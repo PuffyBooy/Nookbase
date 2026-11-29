@@ -29,6 +29,7 @@ import {
   volumeRemove,
 } from './docker-resources.js';
 import { stackOp } from './stack.js';
+import { stackApply, stackSnapshot } from './stack-revision.js';
 import { containerLogs } from './logs.js';
 import { logsSearch } from './logs-search.js';
 import { imageScan } from './image-scan.js';
@@ -144,6 +145,9 @@ export const handlers: ActionHandlers = {
   'docker.networks': dockerNetworks,
   'network.remove': networkRemove,
   'stack.op': stackOp,
+  // M24 Docker schnell wechseln
+  'stack.snapshot': stackSnapshot,
+  'stack.apply': stackApply,
 };
 
 export function hasGitSegment(p: unknown): boolean {
