@@ -1,5 +1,6 @@
 import {
   caCertSchema,
+  integrationCertProbeSchema,
   integrationSecretSchema,
   integrationSettingsSchema,
   integrationUrlSchema,
@@ -7,6 +8,7 @@ import {
   proxmoxTokenIdSchema,
   urlOrigin,
   type DnsFilterVariant,
+  type IntegrationCertProbe,
   type IntegrationId,
   type IntegrationSettings,
   type IntegrationSettingsRequest,
@@ -48,6 +50,58 @@ export async function deleteIntegrationSettings(id: IntegrationId): Promise<void
 export function testIntegration(id: IntegrationId): Promise<IntegrationSettings> {
   return api(`/api/${id}/test`, { method: 'POST', schema: integrationSettingsSchema });
 }
+
+/** Reads the certificate the server presents now (nothing is stored or sent). */
+export function probeIntegrationCert(id: IntegrationId): Promise<IntegrationCertProbe> {
+  return api(`/api/${id}/cert/probe`, {
+    method: 'POST',
+    body: {},
+    schema: integrationCertProbeSchema,
+  });
+}
+
+/** Pins the certificate the admin confirmed (step-up: api() asks and retries). */
+export function trustIntegrationCert(
+  id: IntegrationId,
+  fingerprint: string,
+): Promise<IntegrationSettings> {
+  return api(`/api/${id}/cert/trust`, {
+    method: 'POST',
+    body: { fingerprint },
+    schema: integrationSettingsSchema,
+  });
+}
+
+/** TLS errors where showing and pinning the certificate helps. */
+const CERT_ERRORS = new Set([
+  'TLS-Fehler (Zertifikat prüfen)',
+  'Zertifikat hat sich geändert, bitte neu bestätigen',
+]);
+
+/** "Zertifikat anzeigen" makes sense: https and a TLS problem, or a pin to look at. */
+export function certTrustOffered(s: IntegrationSettings): boolean {
+  if (s.url === null || !s.url.startsWith('https:')) return false;
+  return s.certPin !== null || (s.error !== null && CERT_ERRORS.has(s.error));
+}
+
+/** "AB:CD:…:EF" in four lines of eight pairs, easier to compare. */
+export function fingerprintLines(fp: string): string[] {
+  const pairs = fp.split(':');
+  const out: string[] = [];
+  for (let i = 0; i < pairs.length; i += 8) out.push(pairs.slice(i, i + 8).join(':'));
+  return out;
+}
+
+/** Where the admin finds the fingerprint on the device itself. */
+export const CERT_COMPARE_HINT: Record<IntegrationId, string> = {
+  fritzbox:
+    'Vergleiche ihn mit der FRITZ!Box: Internet → Freigaben → FRITZ!Box-Dienste → Zertifikat, oder mit dem Schloss-Symbol im Browser auf der Box.',
+  proxmox:
+    'Vergleiche ihn in Proxmox unter Rechenzentrum → Knoten → System → Zertifikate (Fingerabdruck).',
+  dnsfilter: 'Vergleiche ihn mit dem Schloss-Symbol im Browser auf der Oberfläche des DNS-Filters.',
+  uptimekuma:
+    'Vergleiche ihn mit dem Schloss-Symbol im Browser auf der Oberfläche von Uptime Kuma.',
+};
 
 // ---------------------------------------------------------------------------
 // Labels

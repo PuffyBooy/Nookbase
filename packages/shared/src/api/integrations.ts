@@ -14,8 +14,9 @@ import { serverIdSchema } from './servers.js';
  *   these systems live there.
  * - Redirects are never followed (a 3xx is the error "Weiterleitung").
  * - Hard timeout (8 s), response at most 4 MB, then the request is aborted.
- * - Self-signed certificates only with a pasted CA certificate (`caCert`),
- *   never by switching verification off.
+ * - Self-signed certificates only with a pasted CA certificate (`caCert`) or a
+ *   certificate the admin confirmed by fingerprint (cert/probe + cert/trust,
+ *   trust on first use), never by switching verification off.
  * - Secrets (token, password, API key, webhook URL, bot token) are AES-256-GCM
  *   encrypted in `settings` (HZ_SECRET_KEY, AAD per key). The API only says
  *   `secretSet`. Error texts are fixed German strings, never the remote body.
@@ -105,6 +106,7 @@ export const INTEGRATION_ERRORS = [
   'Unerwartete Antwort',
   'Zugangsdaten nicht lesbar, bitte neu eintragen',
   'Zu viele Anmeldungen am Pi-hole',
+  'Zertifikat hat sich geändert, bitte neu bestätigen',
 ] as const;
 
 // GET /api/<integration>/settings
@@ -117,6 +119,12 @@ export const integrationSettingsSchema = z.strictObject({
   username: z.string().nullable(),
   secretSet: z.boolean(),
   caSet: z.boolean(),
+  /**
+   * SHA-256 fingerprint ("AB:CD:...") of the server certificate the admin
+   * confirmed (trust on first use). Set: the connection must present exactly
+   * this certificate; the host name check is replaced by the pin.
+   */
+  certPin: z.string().max(100).nullable(),
   /** Only dnsfilter, otherwise null. */
   variant: dnsFilterVariantSchema.nullable(),
   status: integrationStatusSchema,
@@ -169,6 +177,51 @@ export function integrationUpdateNeedsStepUp(body: IntegrationSettingsRequest): 
   );
 }
 // DELETE /api/<integration>/settings (step-up): forget url, secret and CA.
+
+// ---- certificate trust on first use (self-signed FRITZ!Box, Proxmox …) -------------------
+//
+// POST /api/<integration>/cert/probe -> integrationCertProbeSchema
+//   Connects once to the stored https URL, reads the certificate the
+//   server presents and closes the connection again. Nothing is sent over it:
+//   no request, no credential. Rate limited like /test.
+// POST /api/<integration>/cert/trust (step-up) -> integrationSettingsSchema
+//   The core probes again and stores the presented chain as CA plus the leaf
+//   fingerprint as pin, but only if the fingerprint equals the one the admin
+//   saw (`fingerprint`). From then on every request must see that exact leaf.
+//   A changed certificate fails with "Zertifikat hat sich geändert, …" until
+//   the admin confirms the new one. Pasting a CA (PUT caCert) or a new URL
+//   origin drops the pin.
+
+/** "AB:CD:…" as Node's X509Certificate.fingerprint256 prints it. */
+export const certFingerprintSchema = z.string().regex(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/, {
+  message: 'SHA-256-Fingerabdruck erwartet',
+});
+
+/** Always the stored URL: a session cannot probe arbitrary hosts. */
+export const integrationCertProbeRequestSchema = z.strictObject({});
+export type IntegrationCertProbeRequest = z.infer<typeof integrationCertProbeRequestSchema>;
+
+export const integrationCertProbeSchema = z.strictObject({
+  fingerprint: certFingerprintSchema,
+  /** Subject CN (or the whole subject line if there is no CN), shortened. */
+  subject: z.string().max(200),
+  issuer: z.string().max(200),
+  /** DNS names and IPs from subjectAltName, at most 20. */
+  altNames: z.array(z.string().max(200)).max(20),
+  validFrom: z.iso.datetime(),
+  validTo: z.iso.datetime(),
+  selfSigned: z.boolean(),
+  /** The certificate already passes normal verification (no pin needed). */
+  trusted: z.boolean(),
+  /** It equals the stored pin. */
+  pinned: z.boolean(),
+});
+export type IntegrationCertProbe = z.infer<typeof integrationCertProbeSchema>;
+
+export const integrationCertTrustRequestSchema = z.strictObject({
+  fingerprint: certFingerprintSchema,
+});
+export type IntegrationCertTrustRequest = z.infer<typeof integrationCertTrustRequestSchema>;
 // POST /api/<integration>/test -> integrationSettingsSchema (runs one request now)
 
 // ---- Proxmox ----------------------------------------------------------------------------
