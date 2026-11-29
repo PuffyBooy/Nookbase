@@ -1,6 +1,7 @@
 import type { ContainerSummary, StackAction } from '@hz/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
+import { Link } from 'react-router';
 import { Alert, Button, StatusDot } from '@hz/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
 import { containersKey } from '../../lib/containers.js';
@@ -100,6 +101,13 @@ export function StackActions({
             {STACK_LABEL[op]}
           </Button>
         ))}
+        <Link
+          className="hz-btn hz-btn-ghost hz-btn-sm"
+          to={`/containers/stacks/${encodeURIComponent(serverId)}/${encodeURIComponent(project)}`}
+          aria-label={`Versionen: Stack ${project}`}
+        >
+          Versionen
+        </Link>
       </span>
       {run.error && !ask ? (
         <div className="app-ctr-error app-stack-error">

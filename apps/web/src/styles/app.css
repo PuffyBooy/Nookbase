@@ -2461,3 +2461,30 @@ a.hz-btn {
   width: auto;
   flex: none;
 }
+
+/* ---------- M24 stack versions: diff of the images (+/- mark the change, not colour alone) ---------- */
+.app-stack-job {
+  margin: var(--space-2) 0 0;
+}
+.app-diff {
+  margin: 0;
+  padding: var(--space-3);
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-000);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-diff-line {
+  display: block;
+}
+.app-diff-add {
+  color: var(--ok);
+}
+.app-diff-del {
+  color: var(--crit);
+}
