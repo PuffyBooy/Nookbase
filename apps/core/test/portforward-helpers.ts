@@ -44,7 +44,8 @@ export interface BoxMapping {
 /** Every argument of a SOAP body (`<NewX>v</NewX>`). */
 export function soapArgs(body: string): Record<string, string> {
   const pairs: [string, string][] = [];
-  for (const m of body.matchAll(/<(New[A-Za-z]+)>([^<]*)<\/\1>/g)) pairs.push([m[1] ?? '', m[2] ?? '']);
+  for (const m of body.matchAll(/<(New[A-Za-z]+)>([^<]*)<\/\1>/g))
+    pairs.push([m[1] ?? '', m[2] ?? '']);
   return Object.fromEntries(pairs);
 }
 
