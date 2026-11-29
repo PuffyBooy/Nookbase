@@ -2,6 +2,9 @@ import {
   APP_CATEGORIES,
   APP_CATEGORY_LABELS,
   APP_COMPOSE_MAX_BYTES,
+  APP_SECRET_MAX_LENGTH,
+  PEM_KEY_BEGIN,
+  PEM_KEY_END,
   appIdSchema,
   appPreviewResponseSchema,
   appSecretsResponseSchema,
@@ -14,6 +17,7 @@ import {
   type AppCategory,
   type AppInstallRequest,
   type AppParam,
+  type AppParamsUpdateRequest,
   type AppPreviewResponse,
   type AppStatus,
   type AppTemplateCustomRequest,
@@ -94,6 +98,18 @@ export function appAction(id: string, action: AppAction): Promise<InstalledApp> 
   return api(`/api/apps/${enc(id)}/${action}`, {
     method: 'POST',
     body: {},
+    schema: installedAppSchema,
+  });
+}
+
+/**
+ * Step-up. Changes values of an installed app (empty password = keep the stored one);
+ * 202, the app goes to `updating` (compose.write, pull, up).
+ */
+export function updateAppParams(id: string, body: AppParamsUpdateRequest): Promise<InstalledApp> {
+  return api(`/api/apps/${enc(id)}/params`, {
+    method: 'PUT',
+    body,
     schema: installedAppSchema,
   });
 }
@@ -305,6 +321,56 @@ export function paramDefaults(params: readonly AppParam[]): Record<string, Param
 }
 
 const BAD_CHARS = /[\r\n\0$]/;
+/** Pasted PEM keys: line breaks and spaces are fine, $ and NUL never. */
+const BAD_MULTILINE = /[\0$]/;
+
+type PasswordParam = Extract<AppParam, { type: 'password' }>;
+
+/** Never generated for pasted keys (multiline), otherwise as the template says. */
+export function passwordGenerated(p: PasswordParam): boolean {
+  return p.generate && !p.multiline;
+}
+
+/** Hint under a password field, from length, optional and generate. */
+export function passwordHint(p: PasswordParam, keep = false): string {
+  const len = p.length ? `Genau ${p.length} Zeichen.` : `Mindestens ${p.minLength} Zeichen.`;
+  if (keep) return `Leer lassen: bleibt unverändert. ${len}`;
+  if (passwordGenerated(p))
+    return `Leer lassen: die Zentrale erzeugt eins. Später unter „Passwörter“ (mit Code).${p.length ? ` ${len}` : ''}`;
+  if (p.optional) return `optional · ${p.multiline ? 'kann später eingetragen werden' : len}`;
+  return p.multiline ? 'Einfügen, z. B. den ganzen PEM-Schlüssel.' : len;
+}
+
+/** Rough shape of a pasted PKCS#8 key (the core checks it exactly). */
+const PEM_SHAPE = new RegExp(`^\\s*${PEM_KEY_BEGIN}[\\sA-Za-z0-9+/=]+${PEM_KEY_END}\\s*$`);
+
+function checkPassword(
+  p: PasswordParam,
+  v: string,
+  keepEmpty: boolean,
+): { error: string | null; value?: string } {
+  if ((p.multiline ? BAD_MULTILINE : BAD_CHARS).test(v))
+    return { error: p.multiline ? 'Ohne $.' : 'Ohne $ und ohne Zeilenumbruch.' };
+  if (!v) {
+    if (keepEmpty || passwordGenerated(p)) return { error: null };
+    if (p.optional) return { error: null, value: '' };
+    return {
+      error: p.multiline ? 'Pflichtfeld.' : `Mindestens ${p.length ?? p.minLength} Zeichen.`,
+    };
+  }
+  const max = p.maxLength ?? 200;
+  if (p.multiline && !PEM_SHAPE.test(v))
+    return { error: 'Privaten Schlüssel im PEM-Format einfügen (BEGIN PRIVATE KEY).' };
+  if (p.charset === 'base64url' && !/^[A-Za-z0-9_-]*$/.test(v))
+    return { error: 'Nur Buchstaben, Ziffern, - und _.' };
+  if (p.length !== undefined && v.length !== p.length)
+    return { error: `Genau ${p.length} Zeichen.` };
+  if (!p.multiline && v.length < p.minLength)
+    return { error: `Mindestens ${p.minLength} Zeichen.` };
+  if (v.length > Math.min(max, APP_SECRET_MAX_LENGTH))
+    return { error: `Höchstens ${max} Zeichen.` };
+  return { error: null, value: v };
+}
 
 function anchored(pattern: string): RegExp | null {
   try {
@@ -318,9 +384,11 @@ function anchored(pattern: string): RegExp | null {
 export function checkParam(
   p: AppParam,
   raw: ParamValue | undefined,
+  opts: { keepEmptyPassword?: boolean } = {},
 ): { error: string | null; value?: string | number | boolean } {
   if (p.type === 'bool') return { error: null, value: raw === true };
   const v = typeof raw === 'string' ? raw : '';
+  if (p.type === 'password') return checkPassword(p, v, opts.keepEmptyPassword === true);
   if (BAD_CHARS.test(v)) return { error: 'Ohne $ und ohne Zeilenumbruch.' };
   switch (p.type) {
     case 'string': {
@@ -332,11 +400,6 @@ export function checkParam(
       }
       return { error: null, value: v };
     }
-    case 'password':
-      if (!v) return p.generate ? { error: null } : { error: `Mindestens ${p.minLength} Zeichen.` };
-      if (v.length < p.minLength) return { error: `Mindestens ${p.minLength} Zeichen.` };
-      if (v.length > 200) return { error: 'Höchstens 200 Zeichen.' };
-      return { error: null, value: v };
     case 'port': {
       const n = Number(v.trim());
       if (!Number.isInteger(n) || n < 1024 || n > 65535) return { error: '1024 bis 65535' };
@@ -386,6 +449,63 @@ export function draftToInstall(
       params,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Change values of an installed app ("Werte ändern")
+
+/** Ports stay as installed (they are in the allowed ports of the server). */
+export function editableParams(params: readonly AppParam[]): AppParam[] {
+  // Generated passwords cannot change after the install (the app keeps its copy).
+  return params.filter(
+    (p) => p.type !== 'port' && !(p.type === 'password' && passwordGenerated(p)),
+  );
+}
+
+/** Current values as form values; passwords start empty ("unverändert"). */
+export function paramsToForm(
+  params: readonly AppParam[],
+  current: InstalledApp['params'],
+): Record<string, ParamValue> {
+  const out = paramDefaults(params);
+  for (const p of params) {
+    const v = current[p.key];
+    if (p.type === 'password' || v === undefined) continue;
+    out[p.key] = p.type === 'bool' ? v === true : String(v);
+  }
+  return out;
+}
+
+/**
+ * Form -> PUT /api/apps/:id/params body: only changed non-port values, passwords only
+ * when typed. `{ ok: true, body: null }` = nothing changed.
+ */
+export function buildParamsUpdate(
+  params: readonly AppParam[],
+  current: InstalledApp['params'],
+  form: Record<string, ParamValue>,
+):
+  | { ok: true; body: AppParamsUpdateRequest | null }
+  | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const out: Record<string, string | number | boolean> = {};
+  for (const p of editableParams(params)) {
+    const r = checkParam(p, form[p.key], { keepEmptyPassword: true });
+    if (r.error) {
+      errors[p.key] = r.error;
+      continue;
+    }
+    if (r.value === undefined) {
+      // An optional text that was set and is now empty: clear it.
+      if (p.type === 'string' && current[p.key] !== undefined && current[p.key] !== '')
+        out[p.key] = '';
+      continue;
+    }
+    if (p.type !== 'password' && current[p.key] === r.value) continue;
+    out[p.key] = r.value;
+  }
+  if (Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, body: Object.keys(out).length ? { params: out } : null };
 }
 
 // ---------------------------------------------------------------------------

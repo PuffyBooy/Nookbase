@@ -144,7 +144,8 @@ describe('compose safety check: every forbidden option', () => {
   it.each([
     '"8080:80"',
     '"0.0.0.0:${WEB_PORT}:80"',
-    '"127.0.0.1:${WEB_PORT}:80"',
+    '"127.0.0.2:${WEB_PORT}:80"',
+    '"localhost:${WEB_PORT}:80"',
     '"${WEB_PORT}:80"',
     '"80"',
     '80',

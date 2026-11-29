@@ -37,6 +37,7 @@ import { HttpError } from '../http/errors.js';
 import { timeZone } from '../timezone.js';
 import { checkCompose } from './compose-check.js';
 import {
+  pemBody,
   renderCompose,
   renderEnv,
   resolveValues,
@@ -698,11 +699,58 @@ export class AppService {
   }
 
   /**
+   * PUT /api/apps/:id/params: new values for an installed app, then like update
+   * (re-render, compose.write, pull, up). Only when the template still exists and
+   * the app already runs its version (no silent upgrade: 409 update_first).
+   * Generated passwords cannot be changed (the app's database or encrypted data
+   * keeps the old one), only pasted secrets (generate false) and plain values.
+   */
+  updateParams(id: string, input: Record<string, ParamValue>): InstalledApp {
+    const row = this.requireRow(id);
+    if (this.busy.has(row.id)) throw new HttpError(409, 'busy');
+    if (row.status === 'installing' || row.status === 'removing' || row.status === 'updating') {
+      throw new HttpError(409, 'busy');
+    }
+    if (!this.ctx.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
+    const template = this.template(row.templateId);
+    if (!template || template.source !== row.source) throw new HttpError(409, 'conflict');
+    if (template.meta.version !== row.version) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Erst die App aktualisieren, dann Werte ändern.',
+      );
+    }
+    for (const p of template.meta.params) {
+      if (
+        p.type === 'password' &&
+        p.generate &&
+        p.multiline !== true &&
+        Object.hasOwn(input, p.key) &&
+        input[p.key] !== ''
+      ) {
+        throw new HttpError(
+          400,
+          'invalid_input',
+          undefined,
+          `„${p.label}“ kann nach der Installation nicht geändert werden.`,
+        );
+      }
+    }
+    return this.update(row, input, true);
+  }
+
+  /**
    * Update: re-renders compose.yml/.env from the current template (new pinned
    * images) with the stored values, then compose.write, compose.pull, compose.up.
    * Without the template (custom one deleted) only pull and up.
    */
-  private update(row: AppRow): InstalledApp {
+  private update(
+    row: AppRow,
+    input: Record<string, ParamValue> = {},
+    paramsChanged = false,
+  ): InstalledApp {
     const template = this.template(row.templateId);
     const server = this.serverRow(row.serverId);
     if (!server) throw new HttpError(404, 'not_found');
@@ -714,11 +762,10 @@ export class AppService {
       const known = new Set(template.meta.params.map((p) => p.key));
       const keep = (r: Record<string, ParamValue>) =>
         Object.fromEntries(Object.entries(r).filter(([k]) => known.has(k)));
-      const { resolved, problems } = resolveValues(
-        template.meta,
-        {},
-        { values: keep(prevValues), secrets: keep(prevSecrets) as Record<string, string> },
-      );
+      const { resolved, problems } = resolveValues(template.meta, input, {
+        values: keep(prevValues),
+        secrets: keep(prevSecrets) as Record<string, string>,
+      });
       const all = [...checkTemplate(template.meta, template.compose).problems, ...problems];
       const bindIp = this.bindIp(server, row.bind as AppBind);
       if (bindIp === null) all.push('Tailscale-IP unbekannt');
@@ -739,14 +786,17 @@ export class AppService {
       next = { resolved, version: template.meta.version };
     }
     this.setStatus(row.id, 'updating', null);
-    this.audit('app.updated', row.id, {
+    this.audit(paramsChanged ? 'app.params_changed' : 'app.updated', row.id, {
       appId: row.appId,
       name: row.name,
       from: row.version,
       to: next?.version ?? row.version,
+      ...(paramsChanged ? { keys: Object.keys(input).sort() } : {}),
     });
     const dir = appDir(row.appId);
-    const secrets = [...Object.values(prevSecrets), ...Object.values(next?.resolved.secrets ?? {})];
+    const raw = [...Object.values(prevSecrets), ...Object.values(next?.resolved.secrets ?? {})];
+    // Also the one-line form of a pasted PEM key, as it stands in .env.
+    const secrets = [...raw, ...raw.map((v) => pemBody(v)).filter((v): v is string => v !== null)];
     this.run(row.id, async () => {
       const hub = this.ctx.hub;
       let what = 'Dateien schreiben';
