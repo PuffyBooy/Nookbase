@@ -3,7 +3,12 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { briefingCollapsed, sortByTone } from '../../lib/briefing.js';
+import {
+  briefingAction,
+  briefingCollapsed,
+  briefingStatusLabel,
+  sortByTone,
+} from '../../lib/briefing.js';
 import { BriefingView } from './BriefingTile.js';
 
 const noop = (): void => undefined;
@@ -70,6 +75,7 @@ describe('briefing tile', () => {
         pending={false}
         error={null}
         onOpen={noop}
+        onClose={noop}
         onRead={noop}
       />,
     );
@@ -91,9 +97,17 @@ describe('briefing tile', () => {
     const b = briefing({ unread: false, items: [], todos: [] });
     expect(briefingCollapsed(b)).toBe(true);
     const out = html(
-      <BriefingView b={b} collapsed pending={false} error={null} onOpen={noop} onRead={noop} />,
+      <BriefingView
+        b={b}
+        collapsed
+        pending={false}
+        error={null}
+        onOpen={noop}
+        onClose={noop}
+        onRead={noop}
+      />,
     );
-    expect(out).toContain('Seit gestern 23:10 nichts Neues. Alles läuft.');
+    expect(out).toContain('Seit gestern 23:10 nichts Neues.');
     expect(out).toContain('>Anzeigen<');
     expect(out).not.toContain('Was passiert ist');
   });
@@ -105,6 +119,52 @@ describe('briefing tile', () => {
       todos: [{ kind: 'checks_down', tone: 'crit', text: 'x', count: 1, href: '/websites' }],
     });
     expect(briefingCollapsed(b)).toBe(false);
+    // Nothing to mark as read: no "Gelesen" button.
+    expect(briefingAction(b, false)).toBeNull();
+    const out = html(
+      <BriefingView
+        b={b}
+        collapsed={false}
+        pending={false}
+        error={null}
+        onOpen={noop}
+        onClose={noop}
+        onRead={noop}
+      />,
+    );
+    expect(out).not.toContain('>Gelesen<');
+    expect(out).not.toContain('hz-btn');
+  });
+
+  it('picks the head button', () => {
+    expect(briefingAction(briefing(), true)).toBe('open');
+    expect(briefingAction(briefing(), false)).toBe('read');
+    expect(briefingAction(briefing({ unread: false, items: [], todos: [] }), false)).toBe('close');
+  });
+
+  it('ok rows say OK, not UP', () => {
+    expect(briefingStatusLabel('ok')).toBe('OK');
+    expect(briefingStatusLabel('warn')).toBeUndefined();
+    const base = briefing();
+    const b = briefing({
+      // Head status is not ok here, so any "UP" would come from a row.
+      status: { ...base.status, tone: 'warn' },
+      items: [{ category: 'backups', tone: 'ok', text: '2 Backups ok', count: 2, href: '/games' }],
+      todos: [],
+    });
+    const out = html(
+      <BriefingView
+        b={b}
+        collapsed={false}
+        pending={false}
+        error={null}
+        onOpen={noop}
+        onClose={noop}
+        onRead={noop}
+      />,
+    );
+    expect(out).toContain('>OK<');
+    expect(out).not.toContain('>UP<');
   });
 
   it('sorts by tone and keeps the order otherwise', () => {

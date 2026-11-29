@@ -48,6 +48,8 @@ export const briefingTodoKindSchema = z.enum([
   'reboot_needed',
   'whitelist_requests',
   'checks_down',
+  /** Open suggestions (M24); only once a suggestions source is wired. */
+  'suggestions_open',
 ]);
 export type BriefingTodoKind = z.infer<typeof briefingTodoKindSchema>;
 
@@ -122,7 +124,7 @@ export const wallBriefingSchema = z.strictObject({
   /** "Seit 22:00". */
   label: z.string().max(40),
   /** "2 Meldungen, 1 Neustart, Backups ok." or "Nichts Besonderes." */
-  sentence: z.string().max(200),
+  sentence: z.string().max(400),
   tone: briefingToneSchema,
 });
 export type WallBriefing = z.infer<typeof wallBriefingSchema>;

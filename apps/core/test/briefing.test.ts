@@ -1,6 +1,19 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { briefingResponseSchema, wallStateSchema, type BriefingResponse } from '@hz/shared';
-import { sinceLabel, wallWindowStart } from '../src/briefing/service.js';
+import {
+  briefingResponseSchema,
+  wallStateSchema,
+  type BriefingResponse,
+  type HaState,
+} from '@hz/shared';
+import {
+  BriefingService,
+  WALL_CACHE_MS,
+  sinceLabel,
+  wallWindowStart,
+  type BriefingDeps,
+} from '../src/briefing/service.js';
+import { openDatabase, type DbHandle } from '../src/db/index.js';
+import { WallService } from '../src/wall/service.js';
 import { fromLocal } from '../src/calendar.js';
 import {
   DAY,
@@ -10,7 +23,7 @@ import {
   seedEvents,
   type BriefingEnv,
 } from './briefing-helpers.js';
-import { authHeaders, T0 } from './helpers.js';
+import { authHeaders, T0, type TestApp } from './helpers.js';
 
 let e: BriefingEnv | undefined;
 
@@ -55,7 +68,10 @@ describe('briefing (M35)', () => {
       text: '1 neue Meldung (1 kritisch), 1 behoben',
       href: '/alerts',
     });
-    expect(item(b, 'restarts')?.text).toBe('2 Neustarts (1 automatisch): nginx');
+    expect(item(b, 'restarts')).toMatchObject({
+      tone: 'warn',
+      text: '2 Neustarts (1 automatisch), 1 fehlgeschlagen: nginx',
+    });
     expect(item(b, 'selfheal')?.text).toBe('1 Selbstheilung: db');
     expect(item(b, 'updates')).toMatchObject({
       tone: 'ok',
@@ -90,7 +106,9 @@ describe('briefing (M35)', () => {
     expect(b.todos.find((t) => t.kind === 'whitelist_requests')?.text).toBe(
       '1 Whitelist-Anfrage warten',
     );
-    expect(b.summary).toContain('2 Neustarts (1 automatisch)');
+    expect(b.summary).toContain('2 Neustarts (1 automatisch), 1 fehlgeschlagen');
+    // The status sentence heads the page already; not repeated in the summary.
+    expect(b.summary).not.toContain(b.status.sentence);
     expect(b.summary).toContain('Offen:');
     // Names stay out of the summary sentence (only in the rows).
     expect(b.summary).not.toContain('nginx');
@@ -204,5 +222,85 @@ describe('briefing helpers', () => {
     expect(wallWindowStart(fromLocal(2026, 11, 29, 23, 15))).toBe(fromLocal(2026, 11, 29, 22, 0));
     expect(wallWindowStart(fromLocal(2026, 12, 1, 3, 0))).toBe(fromLocal(2026, 11, 30, 22, 0));
     expect(T0).toBeGreaterThan(0);
+  });
+});
+
+describe('briefing service units', () => {
+  const svc = (db: DbHandle, now: () => number, extra: Partial<BriefingDeps> = {}) =>
+    new BriefingService({
+      db: db.db,
+      now,
+      modules: { enabled: () => true },
+      servers: () => [],
+      ...extra,
+    });
+  const asApp = (db: DbHandle) => ({ db }) as unknown as TestApp;
+
+  it('the wall line is cached for a minute', () => {
+    const db = openDatabase(':memory:');
+    let now = T0;
+    const s = svc(db, () => now);
+    const first = s.wall();
+    seedEvents(asApp(db), now - 1000);
+    expect(s.wall()).toBe(first);
+    now += WALL_CACHE_MS;
+    expect(s.wall().sentence).toContain('Neustart');
+    db.close();
+  });
+
+  it('a failing briefing never breaks the wall state', () => {
+    const db = openDatabase(':memory:');
+    const errors: unknown[] = [];
+    const wall = new WallService({
+      db: db.db,
+      now: () => T0,
+      sources: {
+        modules: () => ({ games: false, homeassistant: false }),
+        servers: () => [],
+        games: () => [],
+        // Read but unused with the module off.
+        ha: () => ({}) as HaState,
+        briefing: () => {
+          throw new Error('boom');
+        },
+      },
+      onError: (err) => errors.push(err),
+    });
+    const st = wall.state();
+    expect(st.briefing).toBeNull();
+    expect(st.sentence).toBe('Noch nichts verbunden.');
+    expect(errors).toHaveLength(1);
+    db.close();
+  });
+
+  it('suggestions stay skipped until a source is wired, then become a todo', () => {
+    const db = openDatabase(':memory:');
+    const plain = svc(db, () => T0).get(1);
+    expect(plain.skipped).toContain('suggestions');
+    expect(plain.todos.map((t) => t.kind)).not.toContain('suggestions_open');
+    const wired = svc(db, () => T0, { suggestions: () => 2 }).get(1);
+    expect(wired.skipped).not.toContain('suggestions');
+    expect(wired.todos.find((t) => t.kind === 'suggestions_open')?.text).toBe('2 Vorschläge offen');
+    db.close();
+  });
+
+  it('counts sessions and task runs that started before the window', () => {
+    const db = openDatabase(':memory:');
+    seedEvents(asApp(db), T0 - 10 * DAY);
+    // Still open session that began 3 h before the 24-h window; a run started 2 h before.
+    db.sqlite
+      .prepare(
+        `INSERT INTO game_player_sessions (game_id, player, started_at, last_seen) VALUES ('game-000001', 'alex', ?, ?)`,
+      )
+      .run(T0 - 27 * HOUR, T0);
+    db.sqlite
+      .prepare(
+        `INSERT INTO task_runs (id, task_id, trigger, state, started_at, finished_at) VALUES ('tr-x', 'task-000001', 'manual', 'ok', ?, ?)`,
+      )
+      .run(T0 - 26 * HOUR, T0 - HOUR);
+    const b = svc(db, () => T0).get(1);
+    expect(b.items.find((i) => i.category === 'games')?.text).toBe('1 Spieler in 1 Sitzung: welt');
+    expect(b.items.find((i) => i.category === 'tasks')?.text).toBe('1 Aufgabe gelaufen, alle ok');
+    db.close();
   });
 });

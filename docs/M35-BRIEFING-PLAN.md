@@ -15,13 +15,13 @@ Wunsch des Admins vom 27.11.2026: Beim Öffnen der Übersicht steht ganz oben, w
 | Bereich | Quelle |
 | --- | --- |
 | Meldungen neu/behoben | `alerts` (opened_at, resolved_at) |
-| Neustarts | `audit_log` nur `action`/`ts`/`target` von `container.restart`, `container.auto_restarted` (nie `details_json`) |
+| Neustarts | `audit_log` nur `action`/`ts`/`target`/`actor` von `container.restart` minus `container.restart_failed` (Admin), automatische aus `wichtig_restarts` (mit `ok`); Fehlschläge eigene Zahl; nie `details_json` |
 | Selbstheilung | `selfheal_events` (Modul `selfheal`) |
 | Updates eingespielt | `update_runs` (updated, rolled_back, failed, timeout) |
 | Backups | `game_backups` (ok), `audit_log` `game.backup_failed` (Modul `games`) |
-| Aufgaben | `task_runs` fehlgeschlagen (Modul `tasks`) |
+| Aufgaben | `task_runs` über Index (task_id, started_at), Start höchstens 1 Tag vor dem Fenster (Modul `tasks`) |
 | Deploys | `deploys` (Modul `github`) |
-| Gameserver | `game_player_sessions` (Sitzungen, Spieler) |
+| Gameserver | `game_player_sessions`: offene über (game_id, ended_at), beendete über (game_id, started_at), Start höchstens 1 Tag vor dem Fenster |
 | Websites | `check_results` mit Fehlern pro Check |
 | Speedtest | `speedtest_results`: Fehlschläge und Ausreißer (Download unter 50 % des 30-Tage-Medians, mind. 5 Messungen) |
 

@@ -6,7 +6,9 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import {
   BRIEFING_REFRESH_MS,
+  briefingAction,
   briefingCollapsed,
+  briefingStatusLabel,
   briefingKey,
   fetchBriefing,
   markBriefingRead,
@@ -47,6 +49,7 @@ export function BriefingTile(): ReactElement | null {
       pending={read.isPending}
       error={read.error ? errorText(read.error) : null}
       onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
       onRead={() => read.mutate(b)}
     />
   );
@@ -59,6 +62,7 @@ export function BriefingView({
   pending,
   error,
   onOpen,
+  onClose,
   onRead,
 }: {
   b: BriefingResponse;
@@ -66,8 +70,10 @@ export function BriefingView({
   pending: boolean;
   error: string | null;
   onOpen: () => void;
+  onClose: () => void;
   onRead: () => void;
 }): ReactElement {
+  const action = briefingAction(b, collapsed);
   return (
     <div className="hz-grid app-grid">
       <Tile
@@ -77,20 +83,24 @@ export function BriefingView({
         span={4}
         status={b.status.tone}
         actions={
-          collapsed ? (
+          action === 'open' ? (
             <Button size="sm" variant="ghost" onClick={onOpen}>
               Anzeigen
             </Button>
-          ) : (
+          ) : action === 'read' ? (
             <Button size="sm" disabled={pending} onClick={onRead}>
               Gelesen
             </Button>
-          )
+          ) : action === 'close' ? (
+            <Button size="sm" variant="ghost" onClick={onClose}>
+              Einklappen
+            </Button>
+          ) : null
         }
       >
         <div className="app-briefing" data-testid="briefing" data-collapsed={collapsed}>
           <p className="app-briefing-summary">
-            {collapsed ? `${b.sinceLabel} nichts Neues. ${b.status.sentence}` : b.summary}
+            {collapsed ? `${b.sinceLabel} nichts Neues.` : b.summary}
           </p>
           {collapsed ? null : <BriefingDetails b={b} />}
           {error ? <FormError title={error} /> : null}
@@ -130,7 +140,7 @@ function BriefingDetails({ b }: { b: BriefingResponse }): ReactElement {
 function BriefingRow({ row }: { row: BriefingItem | BriefingTodo }): ReactElement {
   return (
     <div className="hz-row" data-testid="briefing-row" data-tone={row.tone}>
-      <StatusDot status={row.tone} />
+      <StatusDot status={row.tone} label={briefingStatusLabel(row.tone)} />
       <div className="hz-row-main">
         <span className="hz-row-name">{row.text}</span>
       </div>

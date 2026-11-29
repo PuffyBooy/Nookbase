@@ -98,8 +98,20 @@ export class WallService {
       db: Db;
       now: Clock;
       sources: Sources;
+      /** Called when an optional source fails (logged without details). */
+      onError?: (err: unknown) => void;
     },
   ) {}
+
+  /** M35 line; an error there must never break the wall. */
+  private briefing(): WallBriefing | null {
+    try {
+      return this.deps.sources.briefing?.() ?? null;
+    } catch (err) {
+      this.deps.onError?.(err);
+      return null;
+    }
+  }
 
   private toDevice(r: WallDeviceRow): WallDevice {
     return {
@@ -277,7 +289,7 @@ export class WallService {
       sentence: wallSentence(servers, open),
       night: isNight(now),
       updatedAt: new Date(now).toISOString(),
-      briefing: this.deps.sources.briefing?.() ?? null,
+      briefing: this.briefing(),
     });
   }
 }

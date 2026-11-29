@@ -668,6 +668,9 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       ha: () => ha.state(),
       briefing: () => briefing.wall(),
     },
+    // Only the error class: a message could carry data.
+    onError: (err) =>
+      app.log.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'wall briefing failed'),
   });
   auth.wallDevices = (token) => wall.resolve(token);
 

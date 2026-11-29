@@ -36,6 +36,24 @@ export function briefingCollapsed(b: BriefingResponse): boolean {
   return !b.unread && !b.todos.some((t) => t.tone === 'crit');
 }
 
+export type BriefingAction = 'open' | 'read' | 'close' | null;
+
+/**
+ * The one button in the tile head: "Anzeigen" while collapsed, "Gelesen" when there is
+ * something unread, "Einklappen" after a manual "Anzeigen", and none while a crit todo
+ * keeps it open with nothing to mark as read.
+ */
+export function briefingAction(b: BriefingResponse, collapsed: boolean): BriefingAction {
+  if (collapsed) return 'open';
+  if (b.unread) return 'read';
+  return briefingCollapsed(b) ? 'close' : null;
+}
+
+/** "OK" instead of the service tag "UP": the rows report results, not running services. */
+export function briefingStatusLabel(tone: string): string | undefined {
+  return tone === 'ok' ? 'OK' : undefined;
+}
+
 /** Problems first: crit, warn, then the rest in server order. */
 export function sortByTone<T extends { tone: string }>(rows: T[]): T[] {
   const rank = (t: string): number => (t === 'crit' ? 0 : t === 'warn' ? 1 : 2);

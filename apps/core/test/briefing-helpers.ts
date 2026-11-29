@@ -88,11 +88,31 @@ export function seedEvents(t: TestApp, at = T0 - HOUR): void {
     target: 'ctr-000001',
     details: { serverId: SERVER_ID, note: AUDIT_SECRET },
   });
+  // A second manual restart that failed: audited before the agent acted, then _failed.
+  writeAudit(t.db.db, at, {
+    actor: 'admin',
+    action: 'container.restart',
+    target: 'ctr-000001',
+    details: { serverId: SERVER_ID },
+  });
+  writeAudit(t.db.db, at, {
+    actor: 'admin',
+    action: 'container.restart_failed',
+    target: 'ctr-000001',
+    details: { serverId: SERVER_ID, error: AUDIT_SECRET },
+  });
+  // Automatic restart of a `wichtig` container: counted from wichtig_restarts (ok),
+  // the audit entry (details with ok) is never read.
+  run(
+    `INSERT INTO wichtig_restarts (container_id, server_id, ts, ok) VALUES ('ctr-000001', ?, ?, 1)`,
+    SERVER_ID,
+    at,
+  );
   writeAudit(t.db.db, at, {
     actor: 'system',
     action: 'container.auto_restarted',
     target: 'ctr-000001',
-    details: { reason: AUDIT_SECRET },
+    details: { reason: AUDIT_SECRET, ok: true },
   });
   run(
     `INSERT INTO selfheal_events (at, server_id, container, reason, action, attempt)

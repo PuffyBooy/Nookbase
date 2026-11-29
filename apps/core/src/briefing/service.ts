@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, isNotNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   BRIEFING_DEFAULT_WINDOW_MS,
@@ -39,6 +39,7 @@ import {
   taskRuns,
   updateRuns,
   whitelistRequests,
+  wichtigRestarts,
 } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
 import { clockTime } from '../format.js';
@@ -72,6 +73,17 @@ export interface BriefingDeps {
   /** UpdateService.response(); null when the update service is not wired. */
   updates?: () => UpdatesResponse | null;
   summarizer?: BriefingSummarizer;
+  /**
+   * Number of open suggestions (M24, not merged yet). Once wired, `suggestions` leaves
+   * `skipped` and a todo `suggestions_open` appears.
+   */
+  suggestions?: () => number;
+}
+
+interface OpenAlert {
+  level: string;
+  serverId: string | null;
+  ackedAt: number | null;
 }
 
 /** Per admin user, in the settings table (no migration). */
@@ -89,6 +101,12 @@ const TOUCH_MS = 60_000;
 const SPEED_OUTLIER_SHARE = 0.5;
 const SPEED_MIN_SAMPLES = 5;
 const DAY_MS = 24 * 60 * 60_000;
+/** Task runs are searched from this long before the window (longer than any task timeout). */
+const TASK_LOOKBACK_MS = DAY_MS;
+/** Ended player sessions are searched from this long before the window. */
+const SESSION_LOOKBACK_MS = DAY_MS;
+/** The wall polls every 15 s; its briefing line is recomputed at most once a minute. */
+export const WALL_CACHE_MS = 60_000;
 
 /** Wall: the night starts at 22:00 local time. */
 const WALL_FROM_HOUR = 22;
@@ -230,9 +248,11 @@ export class BriefingService {
   private build(st: UserState, now: number): BriefingResponse {
     const { since, kind } = this.window(st, now);
     const items = this.items(since, now);
-    const todos = this.todos();
-    const status = this.status();
-    const summary = this.summary(since, now, items, todos, status);
+    // One query for the open alerts of this request (status and todos share it).
+    const open = this.openAlerts();
+    const todos = this.todos(open);
+    const status = this.status(open);
+    const summary = this.summary(since, now, items, todos);
     const ai = this.deps.summarizer?.({ since, until: now, items, todos, status }) ?? null;
     return briefingResponseSchema.parse({
       since: new Date(since).toISOString(),
@@ -246,13 +266,18 @@ export class BriefingService {
       status,
       items,
       todos,
-      skipped: [...BRIEFING_SKIPPED],
+      skipped: this.skipped(),
     });
   }
 
   // ---- current state ---------------------------------------------------------------
 
-  private openAlerts(): { level: string; serverId: string | null; ackedAt: number | null }[] {
+  /** Sources without data; `suggestions` drops out once a suggestions source is wired. */
+  private skipped(): BriefingSkipped[] {
+    return BRIEFING_SKIPPED.filter((s) => s !== 'suggestions' || !this.deps.suggestions);
+  }
+
+  private openAlerts(): OpenAlert[] {
     return this.deps.db
       .select({ level: alerts.level, serverId: alerts.serverId, ackedAt: alerts.ackedAt })
       .from(alerts)
@@ -260,9 +285,9 @@ export class BriefingService {
       .all();
   }
 
-  private status(): BriefingStatus {
+  private status(all: OpenAlert[]): BriefingStatus {
     const servers = this.deps.servers();
-    const open = this.openAlerts().filter((a) => a.ackedAt === null);
+    const open = all.filter((a) => a.ackedAt === null);
     const up = servers.filter((s) => s.status !== 'crit' && s.status !== 'off').length;
     const crit = open.filter((a) => a.level === 'crit').length;
     const warn = open.filter((a) => a.level === 'warn').length;
@@ -345,12 +370,17 @@ export class BriefingService {
   }
 
   /** Audit by action/ts/target only (details_json is never read). */
-  private auditTargets(actions: string[], since: number, until: number): string[] {
+  private auditTargets(actions: string[], since: number, until: number, actor?: string): string[] {
     return this.deps.db
       .select({ target: auditLog.target })
       .from(auditLog)
       .where(
-        and(inArray(auditLog.action, actions), gt(auditLog.ts, since), lte(auditLog.ts, until)),
+        and(
+          inArray(auditLog.action, actions),
+          gt(auditLog.ts, since),
+          lte(auditLog.ts, until),
+          actor === undefined ? undefined : eq(auditLog.actor, actor),
+        ),
       )
       .orderBy(asc(auditLog.ts))
       .all()
@@ -383,23 +413,55 @@ export class BriefingService {
     );
   }
 
+  /**
+   * Manual restarts: `container.restart` is audited before the agent acts and a failure
+   * adds `container.restart_failed` (actor admin), so each failure cancels one attempt.
+   * Automatic restarts of `wichtig` containers come from wichtig_restarts (with `ok`).
+   */
   private restartsItem(since: number, until: number): BriefingItem | null {
-    const manual = this.auditTargets(['container.restart'], since, until);
-    const auto = this.auditTargets(['container.auto_restarted'], since, until);
-    const total = manual.length + auto.length;
-    if (total === 0) return null;
-    const map = this.containerNames([...manual, ...auto]);
-    const head =
-      plural(total, 'Neustart', 'Neustarts') +
-      (auto.length ? ` (${n(auto.length)} automatisch)` : '');
+    const attempts = this.auditTargets(['container.restart'], since, until, 'admin');
+    const failedManual = this.auditTargets(['container.restart_failed'], since, until, 'admin');
+    const manual = [...attempts];
+    const failed: string[] = [];
+    for (const id of failedManual) {
+      const i = manual.indexOf(id);
+      if (i === -1) continue;
+      manual.splice(i, 1);
+      failed.push(id);
+    }
+    const autoRows = this.deps.db
+      .select({ containerId: wichtigRestarts.containerId, ok: wichtigRestarts.ok })
+      .from(wichtigRestarts)
+      .where(and(gt(wichtigRestarts.ts, since), lte(wichtigRestarts.ts, until)))
+      .orderBy(asc(wichtigRestarts.ts))
+      .all();
+    const auto = autoRows.filter((r) => r.ok).map((r) => r.containerId);
+    for (const r of autoRows) if (!r.ok) failed.push(r.containerId);
+    const ok = manual.length + auto.length;
+    if (ok === 0 && failed.length === 0) return null;
+    const map = this.containerNames([...failed, ...manual, ...auto]);
+    const parts: string[] = [];
+    if (ok) {
+      parts.push(
+        plural(ok, 'Neustart', 'Neustarts') +
+          (auto.length ? ` (${n(auto.length)} automatisch)` : ''),
+      );
+    }
+    if (failed.length) {
+      parts.push(
+        ok
+          ? `${n(failed.length)} fehlgeschlagen`
+          : `${plural(failed.length, 'Neustart', 'Neustarts')} fehlgeschlagen`,
+      );
+    }
     return {
       category: 'restarts',
-      tone: 'info',
+      tone: failed.length ? 'warn' : 'info',
       text: withNames(
-        head,
-        [...manual, ...auto].map((id) => map.get(id)),
+        parts.join(', '),
+        [...failed, ...manual, ...auto].map((id) => map.get(id)),
       ),
-      count: total,
+      count: ok + failed.length,
       href: '/containers',
     };
   }
@@ -495,19 +557,36 @@ export class BriefingService {
   }
 
   private tasksItem(since: number, until: number): BriefingItem | null {
+    // Index task_runs_task (task_id, started_at): runs started at most TASK_LOOKBACK_MS
+    // before the window; finished_at is checked afterwards.
+    const tasks = this.deps.db
+      .select({ id: scheduledTasks.id, name: scheduledTasks.name })
+      .from(scheduledTasks)
+      .all();
+    if (tasks.length === 0) return null;
+    const nameOf = new Map(tasks.map((t) => [t.id, t.name]));
     const rows = this.deps.db
-      .select({ state: taskRuns.state, name: scheduledTasks.name })
+      .select({ taskId: taskRuns.taskId, state: taskRuns.state, finishedAt: taskRuns.finishedAt })
       .from(taskRuns)
-      .innerJoin(scheduledTasks, eq(taskRuns.taskId, scheduledTasks.id))
       .where(
         and(
-          isNotNull(taskRuns.finishedAt),
-          gt(taskRuns.finishedAt, since),
-          lte(taskRuns.finishedAt, until),
-          inArray(taskRuns.state, ['ok', 'failed']),
+          inArray(
+            taskRuns.taskId,
+            tasks.map((t) => t.id),
+          ),
+          gt(taskRuns.startedAt, since - TASK_LOOKBACK_MS),
+          lte(taskRuns.startedAt, until),
         ),
       )
-      .all();
+      .all()
+      .filter(
+        (r) =>
+          (r.state === 'ok' || r.state === 'failed') &&
+          r.finishedAt !== null &&
+          r.finishedAt > since &&
+          r.finishedAt <= until,
+      )
+      .map((r) => ({ state: r.state, name: nameOf.get(r.taskId) ?? null }));
     if (rows.length === 0) return null;
     const failed = rows.filter((r) => r.state === 'failed');
     const head = failed.length
@@ -554,12 +633,41 @@ export class BriefingService {
   }
 
   private gamesItem(since: number, until: number): BriefingItem | null {
-    const rows = this.deps.db
-      .select({ player: gamePlayerSessions.player, game: gameServers.name })
-      .from(gamePlayerSessions)
-      .innerJoin(gameServers, eq(gamePlayerSessions.gameId, gameServers.id))
-      .where(and(gt(gamePlayerSessions.lastSeen, since), lte(gamePlayerSessions.startedAt, until)))
+    // Open sessions via game_player_sessions_open (game_id, ended_at IS NULL); ended ones
+    // via game_player_sessions_game (game_id, started_at) with a bounded range (started at
+    // most SESSION_LOOKBACK_MS before the window), ended_at is checked afterwards.
+    const games = this.deps.db
+      .select({ id: gameServers.id, name: gameServers.name })
+      .from(gameServers)
       .all();
+    if (games.length === 0) return null;
+    const nameOf = new Map(games.map((g) => [g.id, g.name]));
+    const ids = games.map((g) => g.id);
+    const pick = {
+      gameId: gamePlayerSessions.gameId,
+      player: gamePlayerSessions.player,
+      startedAt: gamePlayerSessions.startedAt,
+    };
+    const open = this.deps.db
+      .select(pick)
+      .from(gamePlayerSessions)
+      .where(and(inArray(gamePlayerSessions.gameId, ids), isNull(gamePlayerSessions.endedAt)))
+      .all();
+    const ended = this.deps.db
+      .select({ ...pick, endedAt: gamePlayerSessions.endedAt })
+      .from(gamePlayerSessions)
+      .where(
+        and(
+          inArray(gamePlayerSessions.gameId, ids),
+          gt(gamePlayerSessions.startedAt, since - SESSION_LOOKBACK_MS),
+          lte(gamePlayerSessions.startedAt, until),
+        ),
+      )
+      .all()
+      .filter((r) => r.endedAt !== null && r.endedAt > since);
+    const rows = [...open, ...ended]
+      .filter((r) => r.startedAt <= until)
+      .map((r) => ({ player: r.player, game: nameOf.get(r.gameId) ?? null }));
     if (rows.length === 0) return null;
     const players = new Set(rows.map((r) => r.player)).size;
     const head = `${plural(players, 'Spieler', 'Spieler')} in ${plural(rows.length, 'Sitzung', 'Sitzungen')}`;
@@ -646,9 +754,9 @@ export class BriefingService {
 
   // ---- what is waiting -------------------------------------------------------------
 
-  private todos(): BriefingTodo[] {
+  private todos(open: OpenAlert[]): BriefingTodo[] {
     const out: BriefingTodo[] = [];
-    const unacked = this.openAlerts().filter((a) => a.ackedAt === null);
+    const unacked = open.filter((a) => a.ackedAt === null);
     if (unacked.length) {
       out.push({
         kind: 'alerts_unacked',
@@ -707,6 +815,16 @@ export class BriefingService {
         });
       }
     }
+    const suggestions = this.deps.suggestions?.() ?? 0;
+    if (suggestions > 0) {
+      out.push({
+        kind: 'suggestions_open',
+        tone: 'info',
+        text: `${plural(suggestions, 'Vorschlag', 'Vorschläge')} offen`,
+        count: suggestions,
+        href: null,
+      });
+    }
     const down = this.deps.db
       .select({ name: checks.name })
       .from(checks)
@@ -734,7 +852,6 @@ export class BriefingService {
     now: number,
     items: BriefingItem[],
     todos: BriefingTodo[],
-    status: BriefingStatus,
   ): string {
     const label = sinceLabel(since, now);
     const happened = items.length
@@ -743,13 +860,23 @@ export class BriefingService {
     const open = todos.length
       ? ` Offen: ${todos.map((t) => t.text.split(':')[0]).join(', ')}.`
       : '';
-    const state = status.sentence.endsWith('.') ? status.sentence : `${status.sentence}.`;
-    return `${happened} ${state}${open}`.slice(0, 1000);
+    // The status sentence already heads the page (shell header) and is not repeated.
+    return `${happened}${open}`.slice(0, 1000);
   }
 
-  /** Compact wall variant (since 22:00): counts only, no names. */
+  private wallCache: { at: number; value: WallBriefing } | null = null;
+
+  /** Compact wall variant (since 22:00): counts only, no names. Cached WALL_CACHE_MS. */
   wall(): WallBriefing {
     const now = this.deps.now();
+    const c = this.wallCache;
+    if (c && now >= c.at && now - c.at < WALL_CACHE_MS) return c.value;
+    const value = this.wallFresh(now);
+    this.wallCache = { at: now, value };
+    return value;
+  }
+
+  private wallFresh(now: number): WallBriefing {
     const since = wallWindowStart(now);
     const items = this.items(since, now);
     const parts = items.map((i) => {
@@ -758,7 +885,8 @@ export class BriefingService {
           // Counts only ("2 neue Meldungen (1 kritisch), 1 behoben"), never titles.
           return i.text;
         case 'restarts':
-          return plural(i.count, 'Neustart', 'Neustarts');
+          // Head without the names: "2 Neustarts (1 automatisch), 1 fehlgeschlagen".
+          return i.text.split(':')[0] ?? '';
         case 'selfheal':
           return plural(i.count, 'Selbstheilung', 'Selbstheilungen');
         case 'updates':

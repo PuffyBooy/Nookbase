@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { Button, Metric, StatusDot, Tile, cx } from '@hz/ui';
 import { Brand } from '../../components/Brand.js';
 import { isApiError } from '../../lib/api.js';
+import { briefingStatusLabel } from '../../lib/briefing.js';
 import { formatTime } from '../../lib/format.js';
 import { forceTheme } from '../../lib/theme.js';
 import {
@@ -89,7 +90,10 @@ export function WallPage(): ReactElement {
             </h1>
             {data.briefing ? (
               <p className="app-wall-briefing" data-testid="wall-briefing">
-                <StatusDot status={data.briefing.tone} />
+                <StatusDot
+                  status={data.briefing.tone}
+                  label={briefingStatusLabel(data.briefing.tone)}
+                />
                 <span className="app-wall-briefing-label">{data.briefing.label}</span>
                 <span>{data.briefing.sentence}</span>
               </p>

@@ -84,7 +84,7 @@ test('a restart shows up in the briefing, "Gelesen" collapses it for good', asyn
   const row = briefing.getByTestId('briefing-row').filter({ hasText: CONTAINER });
   await expect(row).toContainText('Neustart');
   // Status always with shape and text.
-  await expect(row.locator('.hz-status-label')).toHaveText(/^(UP|WARN|DOWN|OFF|INFO)$/);
+  await expect(row.locator('.hz-status-label')).toHaveText(/^(OK|WARN|DOWN|OFF|INFO)$/);
   await expect(page.locator('.hz-tile-head', { hasText: 'Briefing' })).toContainText(/Seit/);
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: `${SHOTS}/briefing.png` });
@@ -114,5 +114,5 @@ test('the wall shows the compact briefing since 22:00', async () => {
   await expect(line).toContainText('Neustart');
   // Counts only, never names.
   await expect(line).not.toContainText(CONTAINER);
-  await expect(line.locator('.hz-status-label')).toHaveText(/^(UP|WARN|DOWN|OFF|INFO)$/);
+  await expect(line.locator('.hz-status-label')).toHaveText(/^(OK|WARN|DOWN|OFF|INFO)$/);
 });

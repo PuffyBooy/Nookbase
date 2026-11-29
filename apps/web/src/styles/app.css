@@ -2485,8 +2485,9 @@ a.hz-btn {
   align-items: center;
   gap: var(--space-3);
   margin: var(--space-2) 0 0;
-  font-size: 24px;
-  line-height: 32px;
+  /* wall-label size (design/tokens.css) */
+  font-size: 20px;
+  line-height: 28px;
   color: var(--ink-muted);
 }
 .app-wall-briefing-label {
