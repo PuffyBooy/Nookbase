@@ -58,6 +58,8 @@ describe('agent protocol allowlist', () => {
         'game.remove',
         'game.backup',
         'game.backups.purge',
+        'game.config.read',
+        'game.config.set',
         'game.export',
         'game.import',
         'game.rcon',

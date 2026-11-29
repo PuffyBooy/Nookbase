@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { gameTemplateSchema, type GameTemplate } from '@hz/shared';
+import { gameTemplateSchema, templateSettingsProblems, type GameTemplate } from '@hz/shared';
 import { GAMEDIG_TYPES } from '../src/actions/games.js';
 
 /**
@@ -112,6 +112,13 @@ describe('game templates', () => {
       expect((t.raw as { $schema?: string }).$schema).toBe('../template.schema.json');
       expect(tpl.dataDir).toBe('./data');
       for (const p of tpl.ports) expect(Number.isInteger(p.count)).toBe(true);
+    });
+
+    it('settings[] are consistent (M24)', () => {
+      expect(templateSettingsProblems(tpl)).toEqual([]);
+      for (const s of tpl.settings ?? []) {
+        if (s.target.kind === 'field') expect(secretKeys.has(s.target.field)).toBe(false);
+      }
     });
 
     it('pins the image (no :latest) and uses the same image as template.json', () => {

@@ -48,5 +48,20 @@
       ],
       "default": "2G"
     }
+  ],
+  "settings": [
+    {
+      "key": "space-age",
+      "label": "Space-Age-DLC",
+      "description": "Schaltet die Erweiterung Space Age ein. Alle Spieler brauchen sie dann.",
+      "group": "Spiel",
+      "type": "boolean",
+      "default": false,
+      "target": {
+        "kind": "field",
+        "field": "DLC_SPACE_AGE"
+      },
+      "live": "restart"
+    }
   ]
 }

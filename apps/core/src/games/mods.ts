@@ -45,7 +45,13 @@ const searchSchema = z.object({
     .max(100),
 });
 
-const projectSchema = z.object({ id: idSchema, title: z.string().min(1) });
+const projectSchema = z.object({
+  id: idSchema,
+  slug: z.string().optional(),
+  title: z.string().min(1),
+});
+/** M24: id or slug (slugs are resolved to the id through the project lookup). */
+const refSchema = z.union([idSchema, z.string().regex(/^[a-z0-9][a-z0-9_-]{2,63}$/)]);
 
 const versionsSchema = z
   .array(
@@ -67,6 +73,12 @@ const versionsSchema = z
     }),
   )
   .max(500);
+
+const gameVersionsSchema = z
+  .array(z.object({ version: z.string(), version_type: z.string(), date: z.string() }))
+  .max(5000);
+/** M24 suggestions: Modrinth answers are kept this long. */
+const SUGGEST_CACHE_MS = 6 * 60 * 60_000;
 
 type Version = z.infer<typeof versionsSchema>[number];
 export type ModFile = Version['files'][number];
@@ -259,16 +271,18 @@ export class GameModsService {
   }
 
   /** Newest version for loader + game version, then game.mods.install on the agent. */
-  async install(gameId: string, projectId: string): Promise<GameModsView> {
+  async install(gameId: string, ref: string): Promise<GameModsView> {
     const row = this.requireRow(gameId);
     const tgt = this.target(row);
-    if (!idSchema.safeParse(projectId).success) throw new HttpError(400, 'invalid_input');
+    if (!refSchema.safeParse(ref).success) throw new HttpError(400, 'invalid_input');
     const project = projectSchema.safeParse(
-      await this.getJson(`/project/${encodeURIComponent(projectId)}`),
+      await this.getJson(`/project/${encodeURIComponent(ref)}`),
     );
-    if (!project.success || project.data.id !== projectId) {
+    if (!project.success || (project.data.id !== ref && project.data.slug !== ref)) {
       throw new HttpError(502, 'internal', undefined, MODRINTH_DOWN);
     }
+    // From here on only the id Modrinth returned is used.
+    const projectId = project.data.id;
     const params = new URLSearchParams({ loaders: JSON.stringify([tgt.loader]) });
     if (tgt.version) params.set('game_versions', JSON.stringify([tgt.version]));
     const versions = versionsSchema.safeParse(
@@ -338,6 +352,68 @@ export class GameModsService {
       details: { name: row.name, fileName },
     });
     return this.list(gameId);
+  }
+
+  // ---- M24 suggestions ------------------------------------------------------------------
+
+  private readonly cache = new Map<string, { at: number; value: unknown }>();
+
+  private async cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const hit = this.cache.get(key);
+    if (hit && this.deps.now() - hit.at < SUGGEST_CACHE_MS) return hit.value as T;
+    const value = await fn();
+    if (this.cache.size > 2000) this.cache.clear();
+    this.cache.set(key, { at: this.deps.now(), value });
+    return value;
+  }
+
+  /** Loader, kind and Minecraft version of a game, null when it has no mods. */
+  targetOf(row: GameServerRow): { kind: ModKind; loader: string; version: string | null } | null {
+    try {
+      return this.target(row);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Mods/plugins the core installed (metadata only, no agent call). */
+  installedProjects(gameId: string): { projectId: string; title: string }[] {
+    return [...this.meta(gameId).values()];
+  }
+
+  /** Newest Minecraft release (not snapshot) known to Modrinth. Cached 6 h. */
+  async latestRelease(): Promise<string | null> {
+    return this.cached('release', async () => {
+      const parsed = gameVersionsSchema.safeParse(await this.getJson('/tag/game_version'));
+      if (!parsed.success) throw new HttpError(502, 'internal', undefined, MODRINTH_DOWN);
+      const newest = parsed.data
+        .filter((v) => v.version_type === 'release' && VERSION_RE.test(v.version))
+        .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0];
+      return newest?.version ?? null;
+    });
+  }
+
+  /** Whether a project has a version for loader + game version. Cached 6 h. */
+  async hasVersionFor(projectId: string, loader: string, version: string): Promise<boolean> {
+    if (!idSchema.safeParse(projectId).success || !VERSION_RE.test(version)) return false;
+    return this.cached(`v:${projectId}:${loader}:${version}`, async () => {
+      const params = new URLSearchParams({
+        loaders: JSON.stringify([loader]),
+        game_versions: JSON.stringify([version]),
+      });
+      let data: unknown;
+      try {
+        data = await this.getJson(
+          `/project/${encodeURIComponent(projectId)}/version?${params.toString()}`,
+        );
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 404) return false;
+        throw err;
+      }
+      const parsed = versionsSchema.safeParse(data);
+      if (!parsed.success) throw new HttpError(502, 'internal', undefined, MODRINTH_DOWN);
+      return parsed.data.some((v) => v.project_id === projectId);
+    });
   }
 
   private requireRow(gameId: string): GameServerRow {

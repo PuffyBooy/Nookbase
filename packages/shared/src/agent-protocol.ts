@@ -3,6 +3,11 @@ import { backupTargetRpcParams } from './agent-backup-target.js';
 import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
 import { automationRpcParams } from './agent-automation.js';
+import {
+  configValueSchema,
+  gameConfigFileSchema,
+  serverPropertyKeySchema,
+} from './api/game-settings.js';
 
 /**
  * Agent <-> core protocol (docs/ARCHITECTURE.md, "Agent-Protokoll").
@@ -1129,6 +1134,36 @@ export const rpcParamsByAction = {
     gameId: gameFolderNameSchema,
     kind: modKindSchema,
     fileName: modFileNameSchema,
+  }),
+  /**
+   * M24 settings. Reads only the given keys of a config file below
+   * /opt/homelab/games/<gameId>/data/ (regular file, no symlinks, at most
+   * 256 KiB). Keys are an allowlist (no RCON, query, port or password keys), so
+   * nothing secret leaves the file. A missing file is `exists: false`.
+   * Result: gameConfigReadDataSchema.
+   */
+  'game.config.read': z.strictObject({
+    gameId: gameFolderNameSchema,
+    file: gameConfigFileSchema,
+    keys: z.array(serverPropertyKeySchema).min(1).max(20),
+  }),
+  /**
+   * M24 settings. Sets `key=value` lines in a config file below
+   * /opt/homelab/games/<gameId>/data/: replaces the first line of the key, drops
+   * duplicates, appends missing keys, keeps every other line as it is. Keys are
+   * the allowlist, values the strict character set (no line break, quote, `;`,
+   * backslash or `=`); non-ASCII is written as \uXXXX. Written to an O_EXCL temp
+   * file in the same folder and renamed over the old one (owner and mode kept).
+   * Result: gameConfigSetDataSchema.
+   */
+  'game.config.set': z.strictObject({
+    gameId: gameFolderNameSchema,
+    file: gameConfigFileSchema,
+    values: z
+      .partialRecord(serverPropertyKeySchema, configValueSchema)
+      .refine((v) => Object.keys(v).length >= 1 && Object.keys(v).length <= 20, {
+        message: '1 to 20 keys',
+      }),
   }),
   /**
    * M12, stream. Restores /opt/homelab/backups/<gameId>/<fileName> into

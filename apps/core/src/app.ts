@@ -42,6 +42,9 @@ import { seedDemoGames } from './demo/games.js';
 import { seedDemoUpdates } from './demo/updates.js';
 import { migrateRoutes } from './games/migrate-routes.js';
 import { GameService } from './games/service.js';
+import { gameSettingsRoutes } from './games/settings-routes.js';
+import { GameSettingsService } from './games/settings.js';
+import { GameSuggestionService } from './games/suggestions.js';
 import { loadTemplates } from './games/templates.js';
 import type { HaClientOptions } from './homeassistant/client.js';
 import { haRoutes } from './homeassistant/routes.js';
@@ -588,6 +591,15 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ...(deps.gameFetch ? { fetch: deps.gameFetch } : {}),
   });
   const whitelistRequests = new WhitelistRequests({ db: db.db, now, games, alerts });
+  // M24: settings form and stage-1 suggestions.
+  const gameSettings = new GameSettingsService({ db: db.db, now, games, log: gameLog });
+  const gameSuggestions = new GameSuggestionService({
+    db: db.db,
+    now,
+    games,
+    mods: gameMods,
+    cloudEnabled: () => modules.enabled('cloud'),
+  });
   scheduler.at(
     'games.statsPrune',
     (from) => nextWallClock(from, { hour: 5, minute: 10 }),
@@ -1129,6 +1141,14 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     stats: gameStats,
     mods: gameMods,
     whitelist: whitelistRequests,
+  });
+  await app.register(gameSettingsRoutes, {
+    prefix: '/api',
+    db: db.db,
+    now,
+    games,
+    settings: gameSettings,
+    suggestions: gameSuggestions,
   });
   await app.register(migrateRoutes, {
     prefix: '/api',
