@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   caCertSchema,
+  certFingerprintSchema,
   dnsFilterVariantSchema,
   integrationUrlSchema,
   urlOrigin,
@@ -25,9 +26,11 @@ const storedSchema = z.object({
   username: z.string().max(120).nullable().catch(null),
   variant: dnsFilterVariantSchema.nullable().catch(null),
   caCert: caCertSchema.nullable().catch(null),
+  /** Leaf fingerprint confirmed by the admin (TOFU), only together with caCert. */
+  certPin: certFingerprintSchema.nullable().optional().catch(null),
 });
 type Stored = z.infer<typeof storedSchema>;
-const EMPTY: Stored = { url: null, username: null, variant: null, caCert: null };
+const EMPTY: Stored = { url: null, username: null, variant: null, caCert: null, certPin: null };
 
 const statusSchema = z.object({ lastOkAt: z.number().nullable().catch(null) });
 
@@ -37,6 +40,7 @@ export interface IntegrationConfig {
   username: string | null;
   variant: DnsFilterVariant | null;
   caCert: string | null;
+  certPin: string | null;
   secret: string | null;
   secretSet: boolean;
 }
@@ -103,7 +107,12 @@ export class IntegrationStore {
 
   config(): IntegrationConfig {
     const s = this.stored();
-    return { ...s, secret: this.secret(), secretSet: this.secretSet() };
+    return {
+      ...s,
+      certPin: s.caCert === null ? null : (s.certPin ?? null),
+      secret: this.secret(),
+      secretSet: this.secretSet(),
+    };
   }
 
   lastOkAt(): number | null {
@@ -125,6 +134,7 @@ export class IntegrationStore {
       username: s.username,
       secretSet: this.secretSet(),
       caSet: s.caCert !== null,
+      certPin: s.caCert === null ? null : (s.certPin ?? null),
       variant: this.id === 'dnsfilter' ? (s.variant ?? 'pihole') : null,
       status,
       error,
@@ -134,18 +144,27 @@ export class IntegrationStore {
 
   update(body: IntegrationSettingsRequest): UpdateResult {
     const prev = this.stored();
+    const url = body.url ?? prev.url;
+    // First URL or a new origin: a stored secret was not entered for this host.
+    const originChanged =
+      url !== null && (prev.url === null || urlOrigin(prev.url) !== urlOrigin(url));
+    // A chain stored by cert/trust (prev.certPin set) belongs to the old host too.
+    const caCert =
+      body.caCert !== undefined ? body.caCert : originChanged && prev.certPin ? null : prev.caCert;
     const next: Stored = {
-      url: body.url ?? prev.url,
+      url,
       username: body.username === undefined ? prev.username : body.username,
       variant: body.variant ?? prev.variant,
-      caCert: body.caCert === undefined ? prev.caCert : body.caCert,
+      caCert,
+      // A pin belongs to the host and the certificate it was confirmed for.
+      certPin:
+        body.caCert !== undefined || originChanged || caCert === null
+          ? null
+          : (prev.certPin ?? null),
     };
     const now = this.now();
     writeSetting(this.db, this.settingsKey, next, now);
     this.cache = null;
-    // First URL or a new origin: a stored secret was not entered for this host.
-    const originChanged =
-      next.url !== null && (prev.url === null || urlOrigin(prev.url) !== urlOrigin(next.url));
     let secretDropped = false;
     if (body.secret !== undefined) {
       writeSetting(this.db, this.secretKey, this.box.encrypt(body.secret, this.secretAad), now);
@@ -161,9 +180,16 @@ export class IntegrationStore {
       usernameChanged: next.username !== prev.username,
       secretChanged: body.secret !== undefined,
       secretDropped,
-      caChanged: next.caCert !== prev.caCert,
+      caChanged: next.caCert !== prev.caCert || next.certPin !== (prev.certPin ?? null),
       variantChanged: next.variant !== prev.variant,
     };
+  }
+
+  /** Stores a confirmed certificate chain plus its leaf pin (cert/trust). */
+  pinCertificate(caCert: string, certPin: string): void {
+    const prev = this.stored();
+    writeSetting(this.db, this.settingsKey, { ...prev, caCert, certPin }, this.now());
+    this.cache = null;
   }
 
   /** Forgets url, secret, CA and status (DELETE settings). */

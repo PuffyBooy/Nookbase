@@ -5,6 +5,9 @@ import {
   fritzRebootRequestSchema,
   fritzStatusSchema,
   INTEGRATIONS,
+  integrationCertProbeRequestSchema,
+  integrationCertProbeSchema,
+  integrationCertTrustRequestSchema,
   integrationSettingsRequestSchema,
   integrationSettingsSchema,
   integrationUpdateNeedsStepUp,
@@ -104,6 +107,21 @@ export const integrationRoutes: FastifyPluginAsync<IntegrationRoutesOptions> = a
     app.post(`/${id}/test`, async () => {
       limit(testLimiter, id);
       return integrationSettingsSchema.parse(await svc.test());
+    });
+
+    // Trust on first use for self-signed certificates (FRITZ!Box, Proxmox …).
+    app.post(`/${id}/cert/probe`, async (request) => {
+      integrationCertProbeRequestSchema.parse(request.body ?? {});
+      limit(testLimiter, id);
+      return integrationCertProbeSchema.parse(await svc.probeCertificate());
+    });
+
+    app.post(`/${id}/cert/trust`, { preHandler: stepUp }, async (request) => {
+      const body = integrationCertTrustRequestSchema.parse(request.body);
+      limit(testLimiter, id);
+      const r = await svc.trustCertificate(body.fingerprint);
+      audit(`${id}.cert_pinned`, null, { subject: r.subject, fingerprint: r.fingerprint });
+      return integrationSettingsSchema.parse(svc.settings());
     });
   }
 

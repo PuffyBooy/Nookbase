@@ -1,7 +1,9 @@
 import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
+import { X509Certificate } from 'node:crypto';
 import net from 'node:net';
+import tls from 'node:tls';
 import { integrationUrlSchema, type INTEGRATION_ERRORS } from '@hz/shared';
 
 /**
@@ -14,7 +16,11 @@ import { integrationUrlSchema, type INTEGRATION_ERRORS } from '@hz/shared';
  *   addresses only, one after another (IPv4 first) while a connect fails;
  * - redirects are never followed (a 3xx is an error);
  * - hard total timeout and response cap;
- * - a pasted CA is passed as `ca`, verification is never switched off.
+ * - a pasted CA is passed as `ca`, verification is never switched off;
+ * - with a pin (trust on first use) the chain must still verify against the
+ *   stored certificate and the leaf must have exactly the pinned SHA-256
+ *   fingerprint; that check replaces the host name check (a FRITZ!Box is
+ *   often reached by IP, its certificate names fritz.box).
  * Failures become one of the fixed INTEGRATION_ERRORS; remote bodies, URLs and
  * credentials never reach an error or a log line.
  */
@@ -59,6 +65,8 @@ export interface IntegrationRequest {
   body?: string;
   /** PEM of a CA or the self-signed server certificate. */
   ca?: string | null;
+  /** SHA-256 fingerprint the leaf must have (only together with `ca`). */
+  pin?: string | null;
 }
 
 export interface IntegrationResponse {
@@ -103,6 +111,7 @@ export function errorTextFor(err: unknown): IntegrationErrorText {
   const code = errorCode(err);
   if (code === 'HZ_TIMEOUT' || code === 'ETIMEDOUT') return 'Zeitüberschreitung';
   if (code === 'HZ_TOO_LARGE') return 'Antwort zu groß';
+  if (code === 'HZ_PIN_MISMATCH') return 'Zertifikat hat sich geändert, bitte neu bestätigen';
   if (
     TLS_CODES.has(code) ||
     code.startsWith('ERR_TLS') ||
@@ -157,6 +166,71 @@ const CONNECT_CODES = new Set([
 
 function codedError(code: string): Error & { code: string } {
   return Object.assign(new Error(code), { code });
+}
+
+/** Leaf must equal the pin; replaces the host name check. */
+function pinCheck(pin: string): (host: string, cert: tls.PeerCertificate) => Error | undefined {
+  return (_host, cert) => (cert.fingerprint256 === pin ? undefined : codedError('HZ_PIN_MISMATCH'));
+}
+
+/** What the server presented, for the admin to confirm (cert/probe). */
+export interface CertProbeResult {
+  fingerprint: string;
+  subject: string;
+  issuer: string;
+  altNames: string[];
+  validFrom: string;
+  validTo: string;
+  selfSigned: boolean;
+  /** Passes normal verification (system CAs and host name). */
+  trusted: boolean;
+  /** Presented chain as PEM, leaf first, at most 3 certificates. */
+  chainPem: string;
+}
+
+function shortName(dn: string): string {
+  const cn = /(?:^|\n)CN=([^\n]+)/.exec(dn)?.[1];
+  return (cn ?? dn.replace(/\n/g, ', ')).slice(0, 200);
+}
+
+function toPem(der: Buffer): string {
+  const b64 = der.toString('base64').replace(/.{1,64}/g, '$&\n');
+  return `-----BEGIN CERTIFICATE-----\n${b64}-----END CERTIFICATE-----\n`;
+}
+
+/** Leaf first, following issuerCertificate until the self-signed root (max 3). */
+function chainOf(peer: tls.DetailedPeerCertificate): Buffer[] {
+  const out: Buffer[] = [];
+  let cur: tls.DetailedPeerCertificate | undefined = peer;
+  while (cur?.raw && out.length < 3) {
+    out.push(cur.raw);
+    if (cur.issuerCertificate === cur || cur.issuerCertificate === undefined) break;
+    cur = cur.issuerCertificate;
+  }
+  return out;
+}
+
+export function describeCertificate(chain: Buffer[], trusted: boolean): CertProbeResult {
+  const leafDer = chain[0];
+  if (leafDer === undefined) throw codedError('ERR_TLS_NO_CERT');
+  const leaf = new X509Certificate(leafDer);
+  const altNames = (leaf.subjectAltName ?? '')
+    .split(', ')
+    .map((n) => n.replace(/^(?:DNS|IP Address):/, ''))
+    .filter((n) => n !== '')
+    .slice(0, 20)
+    .map((n) => n.slice(0, 200));
+  return {
+    fingerprint: leaf.fingerprint256,
+    subject: shortName(leaf.subject),
+    issuer: shortName(leaf.issuer),
+    altNames,
+    validFrom: new Date(leaf.validFrom).toISOString(),
+    validTo: new Date(leaf.validTo).toISOString(),
+    selfSigned: leaf.checkIssued(leaf) && leaf.verify(leaf.publicKey),
+    trusted,
+    chainPem: chain.map(toPem).join(''),
+  };
 }
 
 export class IntegrationHttp {
@@ -227,6 +301,73 @@ export class IntegrationHttp {
     throw new IntegrationError(errorTextFor(last));
   }
 
+  /**
+   * Trust on first use: opens one TLS connection to the checked address, reads
+   * the certificate chain the server presents and closes it at once. Nothing
+   * is written to the socket after the handshake, so no request or credential
+   * ever reaches an unverified peer. Normal requests never take this path.
+   */
+  async probeCertificate(base: string): Promise<CertProbeResult> {
+    const url = requestUrl({ base, path: '/' });
+    if (url.protocol !== 'https:') throw new IntegrationError('Unerwartete Antwort');
+    const deadline = AbortSignal.timeout(this.timeoutMs);
+    let targets: LookupAddress[];
+    try {
+      targets = await Promise.race([
+        this.resolve(url.hostname),
+        new Promise<never>((_r, reject) =>
+          deadline.addEventListener('abort', () => reject(codedError('HZ_TIMEOUT')), {
+            once: true,
+          }),
+        ),
+      ]);
+    } catch (err) {
+      throw new IntegrationError(errorTextFor(err));
+    }
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    let last: unknown = codedError('HZ_FAILED');
+    for (const target of targets) {
+      try {
+        return await new Promise<CertProbeResult>((resolve, reject) => {
+          // nosemgrep
+          const socket = tls.connect({
+            host: target.address,
+            port: url.port === '' ? 443 : Number(url.port),
+            ...(net.isIP(host) === 0 ? { servername: host } : {}),
+            // Read-only probe: the handshake must complete for a self-signed
+            // certificate so the admin can compare its fingerprint. No byte of
+            // application data is sent and the socket is destroyed right away.
+            // nosemgrep
+            rejectUnauthorized: false,
+          });
+          const done = (err: unknown, result?: CertProbeResult): void => {
+            deadline.removeEventListener('abort', onAbort);
+            socket.destroy();
+            if (result) resolve(result);
+            else reject(err instanceof Error ? err : codedError('HZ_FAILED'));
+          };
+          const onAbort = (): void => done(codedError('HZ_TIMEOUT'));
+          deadline.addEventListener('abort', onAbort, { once: true });
+          socket.once('secureConnect', () => {
+            try {
+              const peer = socket.getPeerCertificate(true);
+              const authorized =
+                socket.authorized && tls.checkServerIdentity(host, peer) === undefined;
+              done(null, describeCertificate(chainOf(peer), authorized));
+            } catch {
+              done(codedError('ERR_TLS_NO_CERT'));
+            }
+          });
+          socket.once('error', (e) => done(e));
+        });
+      } catch (err) {
+        last = err;
+        if (deadline.aborted || !CONNECT_CODES.has(errorCode(err))) break;
+      }
+    }
+    throw new IntegrationError(errorTextFor(last));
+  }
+
   private send(
     url: URL,
     target: LookupAddress,
@@ -268,6 +409,11 @@ export class IntegrationHttp {
         agent: false,
         lookup,
         ...(isHttps && req.ca ? { ca: req.ca } : {}),
+        // With a pin the exact leaf is fixed, so a chain that ends in a CA the
+        // server does not send (Proxmox' own CA) may stop at the stored leaf.
+        ...(isHttps && req.ca && req.pin
+          ? { checkServerIdentity: pinCheck(req.pin), allowPartialTrustChain: true }
+          : {}),
       };
       const onResponse = (res: http.IncomingMessage): void => {
         const status = res.statusCode ?? 0;
