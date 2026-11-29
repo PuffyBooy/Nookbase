@@ -42,6 +42,7 @@ describe('navigation', () => {
       'Log-Suche',
       'Sicherheit',
       'Cloud',
+      'Karte',
     ]);
   });
 
@@ -93,6 +94,7 @@ describe('shortcuts', () => {
       'l',
       's',
       'c',
+      'm',
     ]);
     expect(shortcutLabel({ id: 'x', label: 'X', icon: 'bell' }, 9)).toBe('');
     // Same targets with the keyed items as NavRail shows them.
@@ -158,6 +160,7 @@ describe('shortcuts', () => {
       'websites',
       'alerts',
       'console',
+      'map',
     ]);
     expect(shortcutTarget('5', items)).toBe('/websites');
     expect(shortcutTarget('`', items)).toBe('/console');

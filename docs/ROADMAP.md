@@ -306,6 +306,17 @@ Wunsch des Admins vom 27.11.2026 (BTicino Classe 100X mit WLAN plus zweite Stati
 
 ---
 
+## M37: Live-Karte des Homelabs
+Wunsch des Admins: eine Live-Karte aller Geräte und Verbindungen, ein Klick auf einen Knoten zeigt die Details. Kein Modul, keine Migration, keine Agent-Aktion. Schema: `packages/shared/src/api/map.ts`. Details: `docs/M37-LIVE-KARTE-PLAN.md`.
+
+- **WP Schema** (`packages/shared`): strikte Knoten und Kanten, nur Name, kurzer Text, Status und App-Link.
+- **WP Core ∥** (`apps/core/src/map`): `GET /api/map` aus Servern, Containern/Stacks, Gameservern, Relay-Eingängen, NAS/Backup-Ziel, Integrationen, Home Assistant und Checks.
+- **WP Web ∥** (`apps/web`): eigenes SVG-Layout (deterministisch) mit Zoomen/Verschieben, Tastatur, Detail-Panel, Listenansicht und Wandansicht, live über die bestehenden Topics.
+
+**Abnahme:** Gegen simulierte Agents zeigt `/map` Server, Stacks mit Containern und das NAS mit Form und Text; Klick öffnet die Details mit der Tailscale-Verbindung; ein getrennter Agent wird ohne Neuladen „getrennt“; Liste und Wandansicht ohne ernste Axe-Funde. Sicherheitstests: ohne Session 401, keine Schreibmethode, keine IP, URL, Token oder Secret in der Antwort, ausgeschaltete Module ohne Knoten.
+
+---
+
 ## Definition of Done (für jeden PR)
 - Code, Tests und Doku sind aktuell (`docs/` mitpflegen, wenn sich etwas ändert)
 - Keine `any`, keine auskommentierten Blöcke, keine TODOs ohne Issue
