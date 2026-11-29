@@ -310,6 +310,15 @@ Wunsch des Admins vom 27.11.2026 (BTicino Classe 100X mit WLAN plus zweite Stati
 Wunsch des Admins vom 27.11.2026. Die Zentrale legt über die FRITZ!Box-Anbindung (M14, TR-064) Portfreigaben für Gameserver selbst an: auf beim Start, zu beim Stopp, Löschen, Umzug und beim Core-Start-Abgleich, Ziel ist die LAN-IP des Hosts, Lease mit Erneuerung. Nur Gameserver-Ports, harte Sperrliste für Zentrale, Core, Agent und Tailscale, erste Freigabe pro Gameserver mit Step-up, Freunde und KI lösen nie etwas aus. Kachel „Offene Ports“ (Netzwerk) mit allen Freigaben der Zentrale (Schließen) und fremden (nur lesen), Hinweis „Selbstständige Portfreigaben“ mit Prüfung. Keine Migration.
 
 **Abnahme:** Mit einer TR-064-Attrappe geht eine Freigabe beim Start auf und beim Stopp, Löschen und Umzug zu, eine liegengebliebene verschwindet nach Neustart, eine fremde bleibt, die Lease wird erneuert. Sicherheitstests: Sperrliste, nur Gameserver-Ports, Step-up bei der ersten Freigabe, Admin-Session, Benutzerlinks öffnen nichts, Zugangsdaten nie in Antwort oder Log. Details: `docs/M32-PORTFREIGABE-PLAN.md`.
+## M43: Finanzen (Firefly III, Enable Banking, Ghostfolio, Sparziele)
+Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.md`. Modul `finance` (Standard aus, Einschalten mit Step-up), Schemas in `packages/shared/src/api/finance.ts`. Keine Migration: Ziele und Zugänge in `settings`, Bilder unter `<HZ_DATA_DIR>/finance/`.
+
+- **WP Schema** (`packages/shared`): Zugänge Firefly/Ghostfolio, Übersicht (Monat, 12 Monate, Kategorien, Konten, Depot, Hinweise), Ziele mit Quelle, Motiv, Frist, Prognose, Bild-Typen per Magic Bytes.
+- **WP Vorlagen ∥** (`templates/apps`): `firefly-iii` (Firefly III, Data Importer mit Enable Banking, MariaDB, täglicher Auto-Import) und `ghostfolio` (Ghostfolio, PostgreSQL, Redis).
+- **WP Core ∥** (`apps/core/src/finance`): Clients über `integrations/http.ts`, Abfrage alle 15 Min mit Cache, Ziele, Einzahlungen, Bild-Upload, Hinweise nach Regeln, Alarme `finance:sync`, `finance:stale:<konto>`, `finance:goal:<id>`, Demo nur mit `HZ_DEMO=1`.
+- **WP Web ∥** (`apps/web`, `packages/ui`): Seite „Finanzen" mit Kennzahlen, Sparzielen als Bild, das sich von unten füllt, 12-Monats-Balken, Kategorien, Konten, Depot, Einrichtung mit Anleitung.
+
+**Abnahme:** Gegen eine Firefly- und Ghostfolio-Attrappe zeigt die Seite Einnahmen, Ausgaben, Sparquote, 12 Monate und Kategorien richtig gerechnet (Cent-genau); ein Ziel „Motorrad" mit Firefly-Sparschwein füllt sich mit dem Stand; ein manuelles Ziel nimmt Einzahlungen; ein eigenes Foto wird hochgeladen und gefüllt dargestellt; ein Konto ohne neue Buchung seit 10 Tagen meldet sich. Sicherheitstests: Modul aus = 404, Zugänge nur mit Step-up, Token nie in Antwort/Log/Fehler, Token verworfen bei Origin-Wechsel, keine Weiterleitungen, link-lokale URLs abgelehnt, Bild nur PNG/JPEG/WebP per Magic Bytes (kein SVG/HTML), Größenlimit, Bild mit `nosniff` und CSP `sandbox`, Ziel-IDs ohne Pfadteile, Vorlagen bestehen die Compose-Prüfung.
 
 ---
 

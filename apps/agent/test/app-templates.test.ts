@@ -25,6 +25,9 @@ const REQUIRED_IDS = [
   'freshrss',
   'uptime-kuma',
   'mealie',
+  // M43 Finanzen
+  'firefly-iii',
+  'ghostfolio',
 ] as const;
 
 const ids = readdirSync(APPS).filter((d) => statSync(path.join(APPS, d)).isDirectory());
@@ -111,7 +114,7 @@ const FORBIDDEN_SERVICE_KEYS = [
 ];
 
 describe('app templates', () => {
-  it('has at least the templates from ROADMAP M21', () => {
+  it('has at least the templates from ROADMAP M21 and M43', () => {
     for (const id of REQUIRED_IDS) expect(ids).toContain(id);
   });
 
@@ -140,7 +143,11 @@ describe('app templates', () => {
         if (isSecretKey(p.key)) {
           expect(p.type, `${p.key} must be a password`).toBe('password');
         }
-        if (p.type === 'password') expect(p.generate).toBe(true);
+        // Pasted secrets (tokens, keys created after the install) are optional and never generated.
+        if (p.type === 'password') {
+          expect(p.generate || p.optional === true, `${p.key} generated or optional`).toBe(true);
+          if (!p.generate) expect(p.maxLength ?? 0).toBeGreaterThan(200);
+        }
       }
     });
 
@@ -201,11 +208,14 @@ describe('app templates', () => {
       expect(t.body).not.toMatch(/docker\.sock|hz\.role|privileged|\/var\/run|\/proc|\/sys\b/);
     });
 
-    it('every published port is ${BIND}:${PORT_PARAM}:<container port>', () => {
+    it('every published port is ${BIND} (or loopback):${PORT_PARAM}:<container port>', () => {
       const published = new Set<string>();
       for (const s of t.services) {
         for (const p of listOf(s, 'ports')) {
-          const m = /^\$\{BIND\}:\$\{([A-Z][A-Z0-9_]*)\}:(\d{1,5})(?:\/(tcp|udp))?$/.exec(p);
+          const m =
+            /^(?:\$\{BIND\}|127\.0\.0\.1):\$\{([A-Z][A-Z0-9_]*)\}:(\d{1,5})(?:\/(tcp|udp))?$/.exec(
+              p,
+            );
           expect(m, `${s.name}: port ${p}`).not.toBeNull();
           if (!m) continue;
           const param = portParams.get(m[1] as string);

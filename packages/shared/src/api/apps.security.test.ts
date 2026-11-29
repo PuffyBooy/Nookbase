@@ -80,15 +80,14 @@ describe('apps schema: install', () => {
     expect(appInstallRequestSchema.parse(req)).toMatchObject({ bind: 'tailnet', params: {} });
   });
 
-  it.each(['a$b', '${X}', 'a\nb', 'a\rb', 'a\0b', 'x'.repeat(201)])(
-    'parameter value %j is refused',
-    (v) => {
-      expect(appParamValueSchema.safeParse(v).success).toBe(false);
-      expect(appInstallRequestSchema.safeParse({ ...req, params: { WEB_PORT: v } }).success).toBe(
-        false,
-      );
-    },
-  );
+  // Line breaks and long values pass the wire schema (multi-line/long secrets, M43);
+  // the core refuses them for every other parameter (apps-render.security.test.ts).
+  it.each(['a$b', '${X}', 'a\0b', 'x'.repeat(8193)])('parameter value %j is refused', (v) => {
+    expect(appParamValueSchema.safeParse(v).success).toBe(false);
+    expect(appInstallRequestSchema.safeParse({ ...req, params: { WEB_PORT: v } }).success).toBe(
+      false,
+    );
+  });
 
   it.each([
     ['folder traversal', { ...req, appId: '../etc' }],

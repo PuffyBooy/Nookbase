@@ -15,6 +15,7 @@ import { Dialog } from '../../components/Dialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { SelectField } from '../../components/SelectField.js';
+import { TextareaField } from '../../components/TextareaField.js';
 import {
   BIND_OPTIONS,
   appErrorText,
@@ -24,6 +25,7 @@ import {
   fetchAppTemplate,
   installApp,
   paramDefaults,
+  passwordHint,
   previewApp,
   serverChoice,
   suggestAppId,
@@ -261,16 +263,19 @@ export function InstallForm({
   );
 }
 
-function ParamField({
+/** One template parameter as a field. `keep`: password fields of an installed app. */
+export function ParamField({
   p,
   value,
   error,
   onChange,
+  keep = false,
 }: {
   p: AppParam;
   value: ParamValue | undefined;
   error: string | undefined;
   onChange: (v: ParamValue) => void;
+  keep?: boolean;
 }): ReactElement {
   const text = typeof value === 'string' ? value : '';
   switch (p.type) {
@@ -287,7 +292,21 @@ function ParamField({
         />
       );
     case 'password':
-      return (
+      return p.multiline ? (
+        <TextareaField
+          label={p.label}
+          className="app-fields-wide"
+          value={text}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={keep ? 'unverändert' : '-----BEGIN PRIVATE KEY-----'}
+          hint={passwordHint(p, keep)}
+          error={error}
+          rows={5}
+          spellCheck={false}
+          autoComplete="off"
+          maxLength={p.maxLength ?? 200}
+        />
+      ) : (
         <Field
           label={p.label}
           mono
@@ -295,12 +314,10 @@ function ParamField({
           value={text}
           onChange={(e) => onChange(e.target.value)}
           autoComplete="new-password"
-          hint={
-            p.generate
-              ? 'Leer lassen: die Zentrale erzeugt eins. Später unter „Passwörter“ (mit Code).'
-              : `Mindestens ${p.minLength} Zeichen.`
-          }
+          placeholder={keep ? 'unverändert' : undefined}
+          hint={passwordHint(p, keep)}
           error={error}
+          maxLength={p.length ?? p.maxLength ?? 200}
         />
       );
     case 'port':

@@ -52,6 +52,8 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export interface RequestOptions<T> {
   method?: Method;
   body?: unknown;
+  /** Raw body instead of JSON (image upload): sent as is with its own Content-Type. */
+  raw?: { data: Blob; contentType: string } | undefined;
   schema: Schema<T>;
   signal?: AbortSignal | undefined;
   /** Ask for TOTP and retry once on `step_up_required`. Default true. */
@@ -136,8 +138,11 @@ export async function api<T>(path: string, opts: RequestOptions<T>): Promise<T> 
   if (!path.startsWith('/api/')) throw new Error('api() only talks to /api/*');
   const method = opts.method ?? 'GET';
   const headers: Record<string, string> = { Accept: 'application/json' };
-  let body: string | null = null;
-  if (opts.body !== undefined) {
+  let body: string | Blob | null = null;
+  if (opts.raw) {
+    headers['Content-Type'] = opts.raw.contentType;
+    body = opts.raw.data;
+  } else if (opts.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(opts.body);
   }

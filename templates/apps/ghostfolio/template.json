@@ -1,0 +1,61 @@
+{
+  "id": "ghostfolio",
+  "name": "Ghostfolio",
+  "description": "Depot- und Vermögensübersicht: Wertpapiere, ETFs und Krypto mit Kursen, Performance und Dividenden. Mit PostgreSQL und Redis.",
+  "category": "finanzen",
+  "version": "3.100.0",
+  "website": "https://ghostfol.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 768,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 3333,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "ACCESS_TOKEN_SALT",
+      "label": "Salt für Zugangstokens",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    },
+    {
+      "type": "password",
+      "key": "JWT_SECRET_KEY",
+      "label": "Schlüssel für Sitzungen (JWT)",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    },
+    {
+      "type": "password",
+      "key": "REDIS_PASSWORD",
+      "label": "Redis-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "Gleich nach der Installation „Get started“ wählen: Der erste Benutzer wird Admin. Danach unter Admin Control die Registrierung abschalten.",
+    "Das Security-Token wird nur einmal angezeigt. Sicher aufheben: Es ist der Login und wird im Modul Finanzen der Zentrale eingetragen.",
+    "Trade Republic: Depot-Abrechnungen als Aktivitäten importieren (Portfolio > Aktivitäten > Importieren, CSV oder JSON). Eine direkte Anbindung gibt es nicht.",
+    "Kurse holt Ghostfolio von Yahoo Finance, der Server braucht dafür Internetzugang."
+  ]
+}
