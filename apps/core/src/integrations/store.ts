@@ -148,7 +148,9 @@ export class IntegrationStore {
     // First URL or a new origin: a stored secret was not entered for this host.
     const originChanged =
       url !== null && (prev.url === null || urlOrigin(prev.url) !== urlOrigin(url));
-    const caCert = body.caCert === undefined ? prev.caCert : body.caCert;
+    // A chain stored by cert/trust (prev.certPin set) belongs to the old host too.
+    const caCert =
+      body.caCert !== undefined ? body.caCert : originChanged && prev.certPin ? null : prev.caCert;
     const next: Stored = {
       url,
       username: body.username === undefined ? prev.username : body.username,

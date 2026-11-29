@@ -181,7 +181,7 @@ export function integrationUpdateNeedsStepUp(body: IntegrationSettingsRequest): 
 // ---- certificate trust on first use (self-signed FRITZ!Box, Proxmox …) -------------------
 //
 // POST /api/<integration>/cert/probe -> integrationCertProbeSchema
-//   Connects once to the stored (or given) https URL, reads the certificate the
+//   Connects once to the stored https URL, reads the certificate the
 //   server presents and closes the connection again. Nothing is sent over it:
 //   no request, no credential. Rate limited like /test.
 // POST /api/<integration>/cert/trust (step-up) -> integrationSettingsSchema
@@ -197,10 +197,8 @@ export const certFingerprintSchema = z.string().regex(/^(?:[0-9A-F]{2}:){31}[0-9
   message: 'SHA-256-Fingerabdruck erwartet',
 });
 
-export const integrationCertProbeRequestSchema = z.strictObject({
-  /** Probe this URL instead of the stored one (before saving). */
-  url: integrationUrlSchema.optional(),
-});
+/** Always the stored URL: a session cannot probe arbitrary hosts. */
+export const integrationCertProbeRequestSchema = z.strictObject({});
 export type IntegrationCertProbeRequest = z.infer<typeof integrationCertProbeRequestSchema>;
 
 export const integrationCertProbeSchema = z.strictObject({

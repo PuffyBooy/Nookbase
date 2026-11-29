@@ -1,9 +1,10 @@
 import type { FastifyBaseLogger } from 'fastify';
-import type {
-  IntegrationCertProbe,
-  IntegrationId,
-  IntegrationSettings,
-  IntegrationSettingsRequest,
+import {
+  caCertSchema,
+  type IntegrationCertProbe,
+  type IntegrationId,
+  type IntegrationSettings,
+  type IntegrationSettingsRequest,
 } from '@hz/shared';
 import type { AlertService } from '../alerts/service.js';
 import type { Clock } from '../clock.js';
@@ -172,8 +173,8 @@ export abstract class IntegrationService<TData> {
     this.reset();
   }
 
-  private async probe(url: string | undefined): Promise<CertProbeResult> {
-    const target = url ?? this.store.config().url;
+  private async probe(): Promise<CertProbeResult> {
+    const target = this.store.config().url;
     if (target === null) {
       throw new HttpError(400, 'invalid_input', undefined, 'Zuerst eine Adresse eintragen');
     }
@@ -188,8 +189,8 @@ export abstract class IntegrationService<TData> {
   }
 
   /** POST cert/probe: what the server presents now, nothing is stored. */
-  async probeCertificate(url?: string): Promise<IntegrationCertProbe> {
-    const r = await this.probe(url);
+  async probeCertificate(): Promise<IntegrationCertProbe> {
+    const r = await this.probe();
     const pin = this.store.config().certPin;
     return {
       fingerprint: r.fingerprint,
@@ -209,13 +210,29 @@ export abstract class IntegrationService<TData> {
    * server still presents the certificate the admin confirmed.
    */
   async trustCertificate(fingerprint: string): Promise<{ subject: string; fingerprint: string }> {
-    const r = await this.probe(undefined);
+    const r = await this.probe();
+    if (r.trusted) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Das Zertifikat ist schon gültig, bestätigen ist nicht nötig',
+      );
+    }
     if (r.fingerprint !== fingerprint) {
       throw new HttpError(
         409,
         'conflict',
         undefined,
         'Das Zertifikat ist nicht mehr dasselbe, bitte neu anzeigen',
+      );
+    }
+    if (!caCertSchema.safeParse(r.chainPem).success) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Die Zertifikatskette ist zu lang, bitte das CA-Zertifikat einfügen',
       );
     }
     this.store.pinCertificate(r.chainPem, r.fingerprint);

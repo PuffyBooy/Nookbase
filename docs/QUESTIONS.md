@@ -282,3 +282,6 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 ## Installer: Docker-Snap und no-new-privileges
 - Core und Gateway starten auf Hosts mit eingesperrtem dockerd (Docker-Snap, LXC) nicht mit `no-new-privileges`. Annahme: `--yes` schwächt nie ab; abschwächen nur mit „j“ oder `--allow-no-nnp`, und nur beim bekannten Fehler „operation not permitted“. Den Snap entfernt das Skript nur mit „j“, weil `--purge` dessen Daten löscht.
 - Offen: Agent, Update-Helfer und Trivy-Scan nutzen ebenfalls `no-new-privileges` und hätten auf solchen Hosts dasselbe Problem. `install-agent.sh` prüft das noch nicht; Empfehlung bleibt, den Snap zu entfernen.
+
+## Anbindungen: Zertifikat bestätigen (Trust on first use)
+- Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.

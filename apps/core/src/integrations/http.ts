@@ -313,7 +313,14 @@ export class IntegrationHttp {
     const deadline = AbortSignal.timeout(this.timeoutMs);
     let targets: LookupAddress[];
     try {
-      targets = await this.resolve(url.hostname);
+      targets = await Promise.race([
+        this.resolve(url.hostname),
+        new Promise<never>((_r, reject) =>
+          deadline.addEventListener('abort', () => reject(codedError('HZ_TIMEOUT')), {
+            once: true,
+          }),
+        ),
+      ]);
     } catch (err) {
       throw new IntegrationError(errorTextFor(err));
     }
@@ -402,7 +409,11 @@ export class IntegrationHttp {
         agent: false,
         lookup,
         ...(isHttps && req.ca ? { ca: req.ca } : {}),
-        ...(isHttps && req.ca && req.pin ? { checkServerIdentity: pinCheck(req.pin) } : {}),
+        // With a pin the exact leaf is fixed, so a chain that ends in a CA the
+        // server does not send (Proxmox' own CA) may stop at the stored leaf.
+        ...(isHttps && req.ca && req.pin
+          ? { checkServerIdentity: pinCheck(req.pin), allowPartialTrustChain: true }
+          : {}),
       };
       const onResponse = (res: http.IncomingMessage): void => {
         const status = res.statusCode ?? 0;

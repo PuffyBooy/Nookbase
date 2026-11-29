@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -75,6 +75,78 @@ function makeCert(cn = 'fritz.box'): Cert {
   return {
     key: readFileSync(join(dir, 'k.pem'), 'utf8'),
     cert: readFileSync(join(dir, 'c.pem'), 'utf8'),
+    fingerprint: fp,
+  };
+}
+
+/** Like Proxmox: a leaf signed by the node's own CA, which the server does not send. */
+function makeCaSigned(cn = 'pve.lan'): Cert {
+  const dir = mkdtempSync(join(tmpdir(), 'hz-pin-ca-'));
+  const o = (args: string[]) => execFileSync('openssl', args, { stdio: 'ignore' });
+  const f = (n: string) => join(dir, n);
+  o([
+    'req',
+    '-x509',
+    '-newkey',
+    'ec',
+    '-pkeyopt',
+    'ec_paramgen_curve:prime256v1',
+    '-nodes',
+    '-keyout',
+    f('ca.key'),
+    '-out',
+    f('ca.pem'),
+    '-days',
+    '3',
+    '-subj',
+    '/CN=PVE Cluster CA',
+  ]);
+  o([
+    'req',
+    '-newkey',
+    'ec',
+    '-pkeyopt',
+    'ec_paramgen_curve:prime256v1',
+    '-nodes',
+    '-keyout',
+    f('k.pem'),
+    '-out',
+    f('c.csr'),
+    '-subj',
+    `/CN=${cn}`,
+  ]);
+  writeFileSync(f('ext'), `subjectAltName=DNS:${cn}\nbasicConstraints=critical,CA:FALSE\n`);
+  o([
+    'x509',
+    '-req',
+    '-in',
+    f('c.csr'),
+    '-CA',
+    f('ca.pem'),
+    '-CAkey',
+    f('ca.key'),
+    '-CAcreateserial',
+    '-out',
+    f('c.pem'),
+    '-days',
+    '3',
+    '-extfile',
+    f('ext'),
+  ]);
+  const fp = execFileSync('openssl', [
+    'x509',
+    '-in',
+    f('c.pem'),
+    '-noout',
+    '-fingerprint',
+    '-sha256',
+  ])
+    .toString()
+    .trim()
+    .replace(/^.*=/, '');
+  return {
+    key: readFileSync(f('k.pem'), 'utf8'),
+    cert: readFileSync(f('c.pem'), 'utf8'),
     fingerprint: fp,
   };
 }
@@ -167,6 +239,32 @@ describe.skipIf(!hasOpenssl)('certificate pin (http client)', () => {
     ).toBe('TLS-Fehler (Zertifikat prüfen)');
     // Only the one pinned request reached the box.
     expect(box.requests).toHaveLength(1);
+  });
+
+  it('a leaf signed by an unsent CA (Proxmox) can be pinned', async () => {
+    const c = makeCaSigned();
+    const box = await startBox(c);
+    const http = new IntegrationHttp();
+    const r = await http.probeCertificate(box.base);
+    expect(r).toMatchObject({ fingerprint: c.fingerprint, selfSigned: false, trusted: false });
+    // Without the pin the stored leaf is no trust anchor.
+    expect(await failure(http.request({ base: box.base, path: '/', ca: r.chainPem }))).toBe(
+      'TLS-Fehler (Zertifikat prüfen)',
+    );
+    const ok = await http.request({
+      base: box.base,
+      path: '/',
+      ca: r.chainPem,
+      pin: r.fingerprint,
+    });
+    expect(ok.status).toBe(500);
+    // Another leaf from another CA with the same name still fails.
+    box.setCert(makeCaSigned());
+    expect(
+      await failure(
+        http.request({ base: box.base, path: '/', ca: r.chainPem, pin: r.fingerprint }),
+      ),
+    ).toBe('TLS-Fehler (Zertifikat prüfen)');
   });
 
   it('a pin without CA does nothing (normal verification stays)', async () => {
@@ -289,18 +387,25 @@ describe.skipIf(!hasOpenssl)('certificate pin (routes)', () => {
       url: 'https://127.0.0.2:1',
       secret: SENTINEL,
     });
-    expect(integrationSettingsSchema.parse(moved.json()).certPin).toBeNull();
+    expect(integrationSettingsSchema.parse(moved.json())).toMatchObject({
+      certPin: null,
+      caSet: false,
+    });
   });
 
-  it('probe needs https and a URL; the module gate applies', async () => {
+  it('probe only takes the stored https URL; the module gate applies', async () => {
     s = await withIntegrations();
     const none = await s.req('POST', '/api/fritzbox/cert/probe', {});
     expect(none.statusCode).toBe(400);
-    const plain = await s.req('POST', '/api/fritzbox/cert/probe', { url: 'http://fritz.box' });
+    // A session cannot point the probe at an arbitrary host.
+    const given = await s.req('POST', '/api/fritzbox/cert/probe', { url: 'https://example.org' });
+    expect(given.statusCode).toBe(400);
+    await s.configure('fritzbox', { url: 'http://192.0.2.1:49000', secret: SENTINEL });
+    const plain = await s.req('POST', '/api/fritzbox/cert/probe', {});
     expect(plain.statusCode).toBe(400);
     await s.t.app.close();
     s = await withIntegrations({ modules: { fritzbox: false } });
-    const off = await s.req('POST', '/api/fritzbox/cert/probe', { url: 'https://fritz.box' });
+    const off = await s.req('POST', '/api/fritzbox/cert/probe', {});
     expect(off.statusCode).toBe(404);
   });
 });

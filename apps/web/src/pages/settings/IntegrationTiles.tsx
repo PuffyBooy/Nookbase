@@ -44,7 +44,7 @@ import {
   type IntegrationForm,
   type IntegrationFormErrors,
 } from '../../lib/integrations.js';
-import { formatWhen } from '../../lib/format.js';
+import { formatDateTime } from '../../lib/format.js';
 import { dnsFilterStatusKey, fritzStatusKey } from '../../lib/network.js';
 import { kumaMonitorsKey } from '../../lib/kuma.js';
 import { proxmoxGuestsKey } from '../../lib/proxmox.js';
@@ -397,7 +397,7 @@ export function CertTrust({
           title={changed ? 'Zertifikat geändert' : 'Selbst signiertes Zertifikat?'}
         >
           {changed
-            ? 'Die Box zeigt ein anderes Zertifikat als bestätigt. Das passiert nach einem Zurücksetzen, kann aber auch ein Angriff sein. Prüfe den neuen Fingerabdruck.'
+            ? `${INTEGRATION_TITLE[id]} zeigt ein anderes Zertifikat als bestätigt. Das passiert nach einem Zurücksetzen, kann aber auch ein Angriff sein. Prüfe den neuen Fingerabdruck.`
             : 'Viele Geräte im Heimnetz haben ein eigenes Zertifikat. Lass es dir anzeigen, vergleiche den Fingerabdruck und bestätige es einmal.'}
         </Alert>
       )}
@@ -437,11 +437,11 @@ export function CertTrust({
                   <dt>Aussteller</dt>
                   <dd className="hz-mono">{p.selfSigned ? 'selbst signiert' : p.issuer}</dd>
                   <dt>Gültig bis</dt>
-                  <dd>{formatWhen(new Date(p.validTo))}</dd>
+                  <dd>{formatDateTime(new Date(p.validTo))}</dd>
                   <dt>Fingerabdruck (SHA-256)</dt>
                   <dd className="hz-mono">
                     {fingerprintLines(p.fingerprint).map((l, i) => (
-                      <span key={l}>
+                      <span key={i}>
                         {i > 0 ? <br /> : null}
                         {l}
                       </span>
@@ -462,7 +462,7 @@ export function CertTrust({
               <Button onClick={() => setOpen(false)} data-autofocus="">
                 Abbrechen
               </Button>
-              {p && !p.pinned ? (
+              {p && !p.pinned && !p.trusted ? (
                 <Button
                   variant="primary"
                   disabled={trust.isPending}

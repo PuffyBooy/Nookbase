@@ -111,9 +111,9 @@ export const integrationRoutes: FastifyPluginAsync<IntegrationRoutesOptions> = a
 
     // Trust on first use for self-signed certificates (FRITZ!Box, Proxmox …).
     app.post(`/${id}/cert/probe`, async (request) => {
-      const body = integrationCertProbeRequestSchema.parse(request.body ?? {});
+      integrationCertProbeRequestSchema.parse(request.body ?? {});
       limit(testLimiter, id);
-      return integrationCertProbeSchema.parse(await svc.probeCertificate(body.url));
+      return integrationCertProbeSchema.parse(await svc.probeCertificate());
     });
 
     app.post(`/${id}/cert/trust`, { preHandler: stepUp }, async (request) => {
