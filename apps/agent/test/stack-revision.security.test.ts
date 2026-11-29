@@ -156,7 +156,7 @@ describe('stack.snapshot', () => {
 });
 
 describe('stack.apply', () => {
-  it('writes only the override, pulls, ups with it and passes the gate', async () => {
+  it('writes only the override, ups with it (no pull of other images) and passes the gate', async () => {
     const { d, runs } = setup([blog()]);
     const r = await d.handle(
       rpc('stack.apply', { project: 'blog', images: { web: 'nginx:1.28' }, rollback: null }),
@@ -166,10 +166,10 @@ describe('stack.apply', () => {
     expect(JSON.parse(await readFile(ovFile, 'utf8'))).toEqual({
       services: { web: { image: 'nginx:1.28' } },
     });
-    expect(runs.map((x) => x.args.slice(-4))).toEqual([
-      ['-f', ovFile, 'pull', '--quiet'],
-      [ovFile, 'up', '-d', '--remove-orphans'],
+    expect(runs.map((x) => x.args.slice(-5))).toEqual([
+      ['-f', ovFile, 'up', '-d', '--remove-orphans'],
     ]);
+    expect(runs[0]?.args).toContain(path.join(dir, 'compose.yml'));
     // The project's own files are untouched.
     expect(await readFile(path.join(dir, 'compose.yml'), 'utf8')).toContain('nginx:1.27');
     for (const x of runs) {

@@ -353,7 +353,10 @@ export async function stackApply(
     const rollback = params.rollback ?? previous ?? {};
     const wait = ctx.stackGate ?? {};
 
-    const compose = async (op: 'pull' | 'up', images: StackImages): Promise<void> => {
+    // No separate pull: `up` pulls only images that are missing locally, so the
+    // other services keep exactly the image they run and a rollback finds the old
+    // images still on disk.
+    const compose = async (op: 'up', images: StackImages): Promise<void> => {
       const use = Object.keys(images).length > 0 ? [...base, ov.file] : base;
       if (inside) await insideOp(op, project, dir, containers.length, docker, ctx, use);
       else await hostOp(op, project, dir, use, containers.length, ctx);
@@ -365,7 +368,6 @@ export async function stackApply(
     let reason: string;
     try {
       await writeOverride(ov, params.images, ctx);
-      if (Object.keys(params.images).length > 0) await compose('pull', params.images);
       await compose('up', params.images);
       const gate = await healthGate(docker, project, wait);
       if (gate.ok) {

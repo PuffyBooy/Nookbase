@@ -37,6 +37,7 @@ import { serverIdSchema } from './servers.js';
  * POST /images/preview  { images }         -> StackPreviewResponse
  * POST /images          { images }         -> 202 { job } (only the given services change)
  * POST /pin             {}                 -> 202 { job } (every service on its running digest)
+ * POST /unpin           {}                 -> 202 { job } (override removed: the compose file's images again)
  * GET  /tags?service=<name>                -> StackTagsResponse (registry allowlist below)
  * POST /template-draft  {}                 -> StackTemplateDraftResponse (M21 check result)
  * POST /update-advice   { service, tag }   -> StackUpdateAdviceResponse (404 without the AI module)
@@ -81,6 +82,8 @@ export const stackRevisionReasonSchema = z.enum([
   'images',
   /** Pinned to digests. */
   'pin',
+  /** Pin removed (the compose file's own images again). */
+  'unpin',
   /** Saved by hand ("Version speichern") or as the baseline before a change. */
   'manual',
 ]);
@@ -107,7 +110,7 @@ export const stackRevisionSchema = z.strictObject({
 });
 export type StackRevision = z.infer<typeof stackRevisionSchema>;
 
-export const stackJobKindSchema = z.enum(['switch', 'images', 'pin']);
+export const stackJobKindSchema = z.enum(['switch', 'images', 'pin', 'unpin']);
 export const stackJobStatusSchema = z.enum([
   'running',
   'applied',

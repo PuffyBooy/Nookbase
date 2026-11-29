@@ -12,7 +12,7 @@ import { composeProjectSchema, imagePullRefSchema } from './agent-docker.js';
  *   at most an image reference per compose service. The agent writes these images
  *   into its own override file <homelab root>/stack-overrides/<project>.yml (JSON,
  *   which is valid YAML; nothing but `services.<name>.image`) and runs
- *   `docker compose ... -f <the project's files> -f <override> pull|up -d` the same
+ *   `docker compose ... -f <the project's files> -f <override> up -d` the same
  *   way as stack.op (inside /opt/homelab with the agent's compose, elsewhere through
  *   the host's compose). An empty image map removes the override again.
  * - The project's own compose files and its .env are never written or changed.
@@ -42,7 +42,7 @@ export const stackRevisionRpcParams = {
   /** The project's compose files (redacted), .env (secret values left out), images and digests. Result: stackSnapshotDataSchema. */
   'stack.snapshot': z.strictObject({ project: composeProjectSchema }),
   /**
-   * Sets the images of the agent's override file, pulls, `up -d`, health gate,
+   * Sets the images of the agent's override file, `up -d` (pulls only missing images), health gate,
    * rollback on failure (to `rollback` or, when null, the previous override).
    * Result: stackApplyDataSchema.
    */
