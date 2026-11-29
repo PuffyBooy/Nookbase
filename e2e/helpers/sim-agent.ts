@@ -10,7 +10,9 @@ import { WebSocket } from 'ws';
  * transfer.begin/chunk/ack/end and a sha256 check), for M16/M17 the server
  * administration (du, docker df, services, processes, shutdown, update.*, upgrade) plus
  * inventory.failedServices, with `ops` (M18) logs.search, image.scan, fail2ban.status
- * and fail2ban.unban from canned data, and with `apps` (M21) compose.write of an app.
+ * and fail2ban.unban from canned data, with `apps` (M21) compose.write of an app, and for
+ * M23 container.inspect/remove, docker.images/volumes/networks, image.remove and stack.op
+ * with small fixed data.
  * Nothing here runs a real command.
  */
 
@@ -343,6 +345,51 @@ interface SimPty {
 
 type Msg = { type: string; [k: string]: unknown };
 
+/** Same shape as dockerImageSchema in packages/shared (agent-docker.ts). */
+interface SimDockerImage {
+  id: string;
+  tags: string[];
+  sizeBytes: number;
+  createdAt: string;
+  containers: number;
+  dangling: boolean;
+  protected: boolean;
+}
+const SIM_IMAGE_IDS = {
+  nginx: `sha256:${'a'.repeat(64)}`,
+  old: `sha256:${'b'.repeat(64)}`,
+  agent: `sha256:${'c'.repeat(64)}`,
+} as const;
+const SIM_DOCKER_IMAGES: readonly SimDockerImage[] = [
+  {
+    id: SIM_IMAGE_IDS.nginx,
+    tags: ['nginx:1.27'],
+    sizeBytes: 190 * 1024 ** 2,
+    createdAt: '2026-11-01T10:00:00.000Z',
+    containers: 1,
+    dangling: false,
+    protected: false,
+  },
+  {
+    id: SIM_IMAGE_IDS.old,
+    tags: [],
+    sizeBytes: 72 * 1024 ** 2,
+    createdAt: '2026-09-12T10:00:00.000Z',
+    containers: 0,
+    dangling: true,
+    protected: false,
+  },
+  {
+    id: SIM_IMAGE_IDS.agent,
+    tags: ['ghcr.io/example/homelab-agent:latest'],
+    sizeBytes: 120 * 1024 ** 2,
+    createdAt: '2026-11-20T03:00:00.000Z',
+    containers: 1,
+    dangling: false,
+    protected: true,
+  },
+];
+
 export class SimAgent {
   serverId: string | null = null;
   agentToken: string | null = null;
@@ -382,6 +429,8 @@ export class SimAgent {
   relayRoutes: Record<string, unknown>[] = [];
   /** M15: route ids relay.set reports as failed (port in use). */
   readonly relayFail = new Set<string>();
+  /** M23: images docker.images reports (image.remove drops unused ones). */
+  dockerImages: SimDockerImage[] = SIM_DOCKER_IMAGES.map((i) => ({ ...i }));
 
   constructor(private readonly o: SimAgentOptions) {
     this.containers = (o.containers ?? []).map((c) => ({ ...c }));
@@ -816,6 +865,7 @@ export class SimAgent {
     }
     if (this.answerPty(id, action, params)) return;
     if (this.answerBackupTarget(id, action, params)) return;
+    if (this.answerDocker(id, action, params)) return;
     if (action === 'relay.set') {
       this.answerRelay(id, params);
       return;
@@ -1309,6 +1359,179 @@ export class SimAgent {
       }
       jail.bannedIps = jail.bannedIps.filter((ip) => ip !== params.ip);
       ok(null);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * M23 Docker actions (packages/shared agent-docker.ts) with small fixed data; false when
+   * the action is not one of them. Protected (hz.role) containers are refused like the
+   * real agent does; nothing is forced.
+   */
+  private answerDocker(id: string, action: string, params: Record<string, unknown>): boolean {
+    const ok = (data: unknown): void => this.send({ type: 'rpc.result', id, ok: true, data });
+    const fail = (code: string, message: string): void =>
+      this.send({ type: 'rpc.result', id, ok: false, error: { code, message } });
+    const byRef = (ref: unknown): SimContainer | undefined =>
+      this.containers.find((x) => x.dockerId === ref || x.name === ref);
+    const created = '2026-11-20T08:00:00.000Z';
+    if (action === 'container.inspect') {
+      const c = byRef(params.id);
+      if (!c) {
+        fail('not_found', 'no such container');
+        return true;
+      }
+      const running = c.state === 'running';
+      ok({
+        id: c.dockerId,
+        name: c.name,
+        image: c.image,
+        imageId: c.imageId ?? SIM_IMAGE_IDS.nginx,
+        createdAt: created,
+        startedAt: c.startedAt ?? null,
+        finishedAt: running ? null : new Date().toISOString(),
+        state: c.state,
+        health: c.health,
+        exitCode: running ? null : (c.exitCode ?? 0),
+        restartCount: c.restartCount ?? 0,
+        restartPolicy: 'unless-stopped',
+        envKeys: ['TZ', 'DB_PASSWORD'],
+        mounts: [
+          { type: 'volume', source: 'web-data', destination: '/data', rw: true },
+          { type: 'bind', source: '/opt/homelab/web/conf', destination: '/etc/nginx', rw: false },
+        ],
+        networks: [{ name: 'web_default', ip: running ? '172.18.0.2' : null }],
+        ports: c.ports.map((p) => ({
+          privatePort: p.privatePort,
+          publicPort: p.publicPort ?? null,
+          protocol: p.proto,
+          ip: p.ip ?? null,
+        })),
+        composeProject: c.composeProject ?? null,
+        composeService: c.composeService ?? null,
+        protected: c.role !== undefined,
+        stats: running
+          ? {
+              cpuPercent: c.cpu ?? 1.5,
+              memBytes: c.memBytes ?? 64 * 1024 ** 2,
+              memLimitBytes: null,
+              netRxBytes: 12 * 1024 ** 2,
+              netTxBytes: 3 * 1024 ** 2,
+              blockReadBytes: 8 * 1024 ** 2,
+              blockWriteBytes: 1024 ** 2,
+              pids: 4,
+            }
+          : null,
+      });
+      return true;
+    }
+    if (action === 'container.remove') {
+      const c = byRef(params.id);
+      if (!c) fail('not_found', 'no such container');
+      else if (c.role) fail('not_allowed', 'protected container');
+      else if (c.state === 'running' || c.state === 'restarting' || c.state === 'paused') {
+        fail('busy', 'container is running');
+      } else {
+        this.endStreamsOf(c.dockerId);
+        this.containers = this.containers.filter((x) => x !== c);
+        this.sendInventory();
+        ok(null);
+      }
+      return true;
+    }
+    if (action === 'docker.images') {
+      ok({ images: this.dockerImages.map((i) => ({ ...i })) });
+      return true;
+    }
+    if (action === 'image.remove') {
+      const i = this.dockerImages.find((x) => x.id === params.id);
+      if (!i) fail('not_found', 'no such image');
+      else if (i.protected) fail('not_allowed', 'used by a protected container');
+      else if (i.containers > 0) fail('busy', 'image is in use');
+      else {
+        this.dockerImages = this.dockerImages.filter((x) => x !== i);
+        ok(null);
+      }
+      return true;
+    }
+    if (action === 'docker.volumes') {
+      ok({
+        volumes: [
+          {
+            name: 'web-data',
+            driver: 'local',
+            createdAt: created,
+            sizeBytes: 48 * 1024 ** 2,
+            containers: this.containers
+              .filter((c) => c.composeProject === 'web')
+              .map((c) => c.name),
+            composeProject: 'web',
+            protected: false,
+          },
+          {
+            name: 'scratch',
+            driver: 'local',
+            createdAt: created,
+            sizeBytes: null,
+            containers: [],
+            composeProject: null,
+            protected: false,
+          },
+        ],
+      });
+      return true;
+    }
+    if (action === 'docker.networks') {
+      const net = (name: string, hex: string, driver: string, builtin: boolean) => ({
+        id: hex.repeat(64),
+        name,
+        driver,
+        scope: 'local',
+        builtin,
+        internal: false,
+        containers: [] as string[],
+        composeProject: null as string | null,
+        protected: false,
+      });
+      const web = net('web_default', 'c', 'bridge', false);
+      web.composeProject = 'web';
+      web.containers = this.containers
+        .filter((c) => c.composeProject === 'web' && c.state === 'running')
+        .map((c) => c.name);
+      ok({
+        networks: [net('bridge', 'a', 'bridge', true), net('host', 'b', 'host', true), web],
+      });
+      return true;
+    }
+    if (action === 'stack.op') {
+      const project = String(params.project);
+      const op = String(params.op);
+      const list = this.containers.filter((c) => c.composeProject === project);
+      if (!list.length) {
+        fail('not_found', 'no such project');
+        return true;
+      }
+      if (list.some((c) => c.role)) {
+        fail('not_allowed', 'protected container');
+        return true;
+      }
+      const now = new Date().toISOString();
+      for (const c of list) {
+        if (op === 'stop') this.act('container.stop', { id: c.dockerId });
+        else if (op === 'start' || op === 'restart')
+          this.act('container.restart', { id: c.dockerId });
+        else if (op === 'up') this.recreate(c, now);
+      }
+      if (op === 'down') {
+        for (const c of list) this.endStreamsOf(c.dockerId);
+        this.containers = this.containers.filter((c) => c.composeProject !== project);
+      }
+      this.sendInventory();
+      ok({
+        containers: list.length,
+        via: op === 'pull' || op === 'up' || op === 'down' ? 'host' : 'api',
+      });
       return true;
     }
     return false;
