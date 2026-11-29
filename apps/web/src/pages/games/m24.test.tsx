@@ -12,7 +12,7 @@ import {
   groupSettings,
   parseDraft,
 } from '../../lib/gameSettings.js';
-import { game } from '../../test-fixtures.js';
+import { game, template } from '../../test-fixtures.js';
 import { GameSettingsTab } from './GameSettingsTab.js';
 import { GameSuggestionsTab } from './GameSuggestionsTab.js';
 
@@ -98,10 +98,13 @@ const view: GameSettingsResponse = {
 
 describe('settings tab (M24)', () => {
   it('generates the form with live and restart badges and the restart hint', () => {
-    const out = html(<GameSettingsTab game={g} />, (qc) =>
+    const out = html(<GameSettingsTab game={g} tpl={template()} />, (qc) =>
       qc.setQueryData(gameSettingsKey(g.id), view),
     );
     expect(out).toContain('Spiel-Einstellungen');
+    // The template fields (RAM, version, type) are the first section of the tab.
+    expect(out.indexOf('Grundeinstellungen')).toBeGreaterThan(-1);
+    expect(out.indexOf('Grundeinstellungen')).toBeLessThan(out.indexOf('Spiel-Einstellungen'));
     expect(out).toContain('>Welt<');
     expect(out).toContain('>Leistung<');
     expect(out).toContain('Schwer');
@@ -109,12 +112,12 @@ describe('settings tab (M24)', () => {
     expect(out).toContain('wartet auf Neustart');
     expect(out).toContain('Neustart nötig.');
     expect(out).toContain('Jetzt neu starten');
-    // One primary action in the view (design rule).
+    // The settings form has one primary action (design rule); the basic settings use secondary.
     expect(out.match(/hz-btn-primary/g)).toHaveLength(1);
   });
 
   it('a restart setting shows "wirkt nach Neustart"', () => {
-    const out = html(<GameSettingsTab game={g} />, (qc) =>
+    const out = html(<GameSettingsTab game={g} tpl={template()} />, (qc) =>
       qc.setQueryData(gameSettingsKey(g.id), {
         ...view,
         restartNeeded: false,

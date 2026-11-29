@@ -236,7 +236,8 @@
       "default": false,
       "target": {
         "kind": "gamerule",
-        "rule": "keepInventory"
+        "rule": "keepInventory",
+        "modernRule": "keep_inventory"
       },
       "live": {
         "rcon": "gamerule keepInventory {value}"
@@ -251,7 +252,8 @@
       "default": true,
       "target": {
         "kind": "gamerule",
-        "rule": "doDaylightCycle"
+        "rule": "doDaylightCycle",
+        "modernRule": "advance_time"
       },
       "live": {
         "rcon": "gamerule doDaylightCycle {value}"
@@ -266,7 +268,8 @@
       "default": true,
       "target": {
         "kind": "gamerule",
-        "rule": "doWeatherCycle"
+        "rule": "doWeatherCycle",
+        "modernRule": "advance_weather"
       },
       "live": {
         "rcon": "gamerule doWeatherCycle {value}"
@@ -281,7 +284,8 @@
       "default": true,
       "target": {
         "kind": "gamerule",
-        "rule": "mobGriefing"
+        "rule": "mobGriefing",
+        "modernRule": "mob_griefing"
       },
       "live": {
         "rcon": "gamerule mobGriefing {value}"
@@ -290,13 +294,14 @@
     {
       "key": "doFireTick",
       "label": "Feuer breitet sich aus",
-      "description": "Feuer greift auf Blöcke in der Nähe über.",
+      "description": "Feuer greift auf Blöcke in der Nähe über. Nur bis Minecraft 1.21.10, ab 1.21.11 regelt das eine andere Spielregel.",
       "group": "Spielregeln",
       "type": "boolean",
       "default": true,
       "target": {
         "kind": "gamerule",
-        "rule": "doFireTick"
+        "rule": "doFireTick",
+        "modernRule": null
       },
       "live": {
         "rcon": "gamerule doFireTick {value}"
@@ -311,7 +316,8 @@
       "default": true,
       "target": {
         "kind": "gamerule",
-        "rule": "doInsomnia"
+        "rule": "doInsomnia",
+        "modernRule": "spawn_phantoms"
       },
       "live": {
         "rcon": "gamerule doInsomnia {value}"
@@ -328,7 +334,8 @@
       "max": 100,
       "target": {
         "kind": "gamerule",
-        "rule": "playersSleepingPercentage"
+        "rule": "playersSleepingPercentage",
+        "modernRule": "players_sleeping_percentage"
       },
       "live": {
         "rcon": "gamerule playersSleepingPercentage {value}"

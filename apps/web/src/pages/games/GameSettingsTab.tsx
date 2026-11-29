@@ -18,6 +18,8 @@ import {
   type GameSettingsResponse,
   type SettingDraft,
 } from '../../lib/gameSettings.js';
+import type { TemplateInfo } from '../../lib/games.js';
+import { SettingsTile } from './SettingsTile.js';
 import { gameErrorText, useGameAction } from './useGameAction.js';
 
 /**
@@ -25,14 +27,21 @@ import { gameErrorText, useGameAction } from './useGameAction.js';
  * setting says whether it changes at once (RCON) or after a restart; saved values
  * the running game does not use yet are marked, with one restart button.
  */
-export function GameSettingsTab({ game }: { game: GameSummary }): ReactElement {
+export function GameSettingsTab({
+  game,
+  tpl,
+}: {
+  game: GameSummary;
+  tpl: TemplateInfo | undefined;
+}): ReactElement {
   const q = useQuery({
     queryKey: gameSettingsKey(game.id),
     queryFn: ({ signal }) => fetchGameSettings(game.id, signal),
   });
   return (
     <div className="hz-grid app-grid">
-      <Tile title="Spiel-Einstellungen" icon="cpu" span={4}>
+      <SettingsTile game={game} tpl={tpl} />
+      <Tile title="Spiel-Einstellungen" icon="cpu" span={2}>
         {q.isError && !q.data ? <FormError title={errorText(q.error)} /> : null}
         {q.data ? (
           q.data.settings.length === 0 ? (
@@ -43,10 +52,6 @@ export function GameSettingsTab({ game }: { game: GameSummary }): ReactElement {
             <SettingsForm key={game.id} game={game} data={q.data} />
           )
         ) : null}
-        <p className="app-text app-suggest-skipped">
-          RAM, Version und Server-Typ änderst du in der Übersicht unter „Einstellungen“ (mit
-          Neustart).
-        </p>
       </Tile>
     </div>
   );

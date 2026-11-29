@@ -33,7 +33,6 @@ import { RelayTile } from './RelayTile.js';
 import { ModsTile } from './ModsTile.js';
 import { NotifyTile } from './NotifyTile.js';
 import { SchedulesTile } from './SchedulesTile.js';
-import { SettingsTile } from './SettingsTile.js';
 import { StatsTile } from './StatsTile.js';
 import { WhitelistRequestsTile } from './WhitelistRequestsTile.js';
 import { ShareAuditTile, ShareLinksTile } from './ShareLinksTile.js';
@@ -173,7 +172,7 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
       <>
         <GameTabs active={tab} onChange={setTab} />
         {tab === 'einstellungen' ? (
-          <GameSettingsTab game={game} />
+          <GameSettingsTab game={game} tpl={tpl} />
         ) : (
           <GameSuggestionsTab game={game} onMove={() => setMoving(true)} />
         )}
@@ -239,7 +238,6 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
         <ShareLinksTile game={game} now={now} />
         <ShareAuditTile game={game} now={now} />
         <BackupsTile game={game} now={now} />
-        <SettingsTile game={game} tpl={tpl} />
         <SchedulesTile game={game} now={now} />
         <NotifyTile game={game} now={now} />
         {game.modsKind ? <ModsTile game={game} kind={game.modsKind} /> : null}

@@ -7,7 +7,7 @@ import {
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { auditLog } from '../src/db/schema.js';
-import { gameruleOutput, liveCommand } from '../src/games/settings.js';
+import { gameruleOutput, liveCommand, minecraftVersionOf } from '../src/games/settings.js';
 import { stepUp, type WsClient } from './agent-helpers.js';
 import {
   gameRequest,
@@ -37,7 +37,11 @@ const ALLOWED_RCON = new RegExp(
       s.live === 'restart' ? [] : [s.live.rcon.replace('{value}', '[A-Za-z0-9_.-]{1,20}')],
     ),
     ...(MC.settings ?? []).flatMap((s) =>
-      s.target.kind === 'gamerule' ? [`gamerule ${s.target.rule}`] : [],
+      s.target.kind === 'gamerule'
+        ? [s.target.rule, s.target.modernRule].flatMap((n) =>
+            n === null ? [] : [`gamerule ${n}`, `gamerule ${n} [A-Za-z0-9_.-]{1,20}`],
+          )
+        : [],
     ),
     // From the game itself (status poll, sleep, backups), not from this path:
     'tps',
@@ -148,6 +152,31 @@ describe('game settings (M24)', () => {
     expect(cmds).toContain('gamerule keepInventory true');
     expect(cmds).toContain('gamerule playersSleepingPercentage 50');
     expect(rpcsOf(s, 'game.config.set')).toHaveLength(0);
+  });
+
+  it('Minecraft 1.21.11+ and unknown versions use the snake_case game rule names', async () => {
+    const s = await setup();
+    const g = await readyGame(s, { values: { VERSION: '1.21.11' } });
+    const view = gameSettingsResponseSchema.parse(
+      (await gameRequest(s, 'GET', `/api/games/${g.id}/settings`)).json(),
+    );
+    const reads = rpcsOf(s, 'game.rcon').map((r) => (r.params as { command: string }).command);
+    expect(reads).toContain('gamerule keep_inventory');
+    expect(reads).toContain('gamerule advance_time');
+    expect(reads).not.toContain('gamerule keepInventory');
+    expect(view.settings.find((v) => v.setting.key === 'doFireTick')?.unavailable).toMatch(
+      /nicht mehr/,
+    );
+    expect((await put(s, g.id, { keepInventory: true, doDaylightCycle: false })).statusCode).toBe(
+      200,
+    );
+    const cmds = rpcsOf(s, 'game.rcon').map((r) => (r.params as { command: string }).command);
+    expect(cmds).toContain('gamerule keep_inventory true');
+    expect(cmds).toContain('gamerule advance_time false');
+    expect(cmds.some((c) => /keepInventory|doDaylightCycle/.test(c))).toBe(false);
+    const before = cmds.length;
+    expect((await put(s, g.id, { doFireTick: false })).statusCode).toBe(409);
+    expect(rpcsOf(s, 'game.rcon').length).toBe(before);
   });
 
   it('game rules of a stopped game: 409, nothing sent', async () => {
@@ -276,6 +305,21 @@ describe('settings helpers', () => {
     expect(liveCommand(wl, false)).toBe('whitelist off');
     expect(liveCommand(diff, 'hard')).toBe('difficulty hard');
     expect(liveCommand(diff, 'hard op x')).toBeNull();
+  });
+
+  it('picks game rule names by version (unknown = new names)', () => {
+    const keep = MC.settings?.find((s) => s.key === 'keepInventory');
+    if (!keep) throw new Error('template');
+    expect(liveCommand(keep, true, '1.21.10')).toBe('gamerule keepInventory true');
+    expect(liveCommand(keep, true, '1.20.1')).toBe('gamerule keepInventory true');
+    expect(liveCommand(keep, true, '1.21.11')).toBe('gamerule keep_inventory true');
+    expect(liveCommand(keep, true, '26.1')).toBe('gamerule keep_inventory true');
+    expect(liveCommand(keep, true, null)).toBe('gamerule keep_inventory true');
+    expect(minecraftVersionOf({ VERSION: 'LATEST' }, null)).toBeNull();
+    expect(minecraftVersionOf({ VERSION: '1.21.4' }, null)).toBe('1.21.4');
+    expect(
+      minecraftVersionOf({ VERSION: 'LATEST' }, JSON.stringify({ version: 'Paper 1.21.11' })),
+    ).toBe('1.21.11');
   });
 
   it('parses game rule answers', () => {

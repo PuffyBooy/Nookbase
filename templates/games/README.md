@@ -51,7 +51,7 @@ Keine Compose-Modifier wie `${A:-b}`.
 `settings[]` beschreibt, was der Admin im Reiter „Einstellungen“ ändern kann (Schema `gameSettingSchema` in `packages/shared/src/api/game-settings.ts`):
 
 - `key`, `label`, `description` (Deutsch), `group`, `type` (`boolean`, `number` mit `min`/`max`, `select` mit `options` und optional `optionLabels`, `text` mit `maxLength`), `default`.
-- `target`: `{ "kind": "properties", "file": "server.properties", "key": … }` (nur Schlüssel aus `SERVER_PROPERTIES_KEYS`, nie welche, die das Image aus der Umgebung setzt), `{ "kind": "field", "field": … }` (ein Vorlagenfeld, kein Secret) oder `{ "kind": "gamerule", "rule": … }` (nur live).
+- `target`: `{ "kind": "properties", "file": "server.properties", "key": … }` (nur Schlüssel aus `SERVER_PROPERTIES_KEYS`, nie welche, die das Image aus der Umgebung setzt), `{ "kind": "field", "field": … }` (ein Vorlagenfeld, kein Secret) oder `{ "kind": "gamerule", "rule": "keepInventory", "modernRule": "keep_inventory" }` (nur live; `rule` gilt bis Minecraft 1.21.10, `modernRule` ab 1.21.11, `null` = gibt es dort nicht; `live.rcon` muss `gamerule <rule> {value}` sein).
 - `live`: `"restart"` oder `{ "rcon": "<befehl> {value}", "values": { "true": "on" } }`. Nur Vorlagen mit RCON, nie für Text.
 - `stepUp: true` verlangt eine TOTP-Bestätigung (Whitelist).
 

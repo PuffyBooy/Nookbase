@@ -93,8 +93,17 @@ export const settingTargetSchema = z.discriminatedUnion('kind', [
   }),
   /** A template field (compose environment): written with compose.write, applies on restart. */
   z.strictObject({ kind: z.literal('field'), field: envKeySchema }),
-  /** A Minecraft game rule (stored in the world): only live over RCON, read with `gamerule <rule>`. */
-  z.strictObject({ kind: z.literal('gamerule'), rule: gameruleSchema }),
+  /**
+   * A Minecraft game rule (stored in the world): only live over RCON, read with
+   * `gamerule <name>`. `rule` is the name before 1.21.11 (`keepInventory`),
+   * `modernRule` the name from 1.21.11 on (`keep_inventory`), null when the rule
+   * has no plain successor there. The core picks by the server's version.
+   */
+  z.strictObject({
+    kind: z.literal('gamerule'),
+    rule: gameruleSchema,
+    modernRule: gameruleSchema.nullable(),
+  }),
 ]);
 export type SettingTarget = z.infer<typeof settingTargetSchema>;
 
@@ -273,7 +282,8 @@ export const gameSuggestionActionSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('game.installMod'),
     gameId: z.string().max(64),
-    projectId: z.string().regex(/^[A-Za-z0-9]{8}$/),
+    /** Modrinth project id or slug. */
+    projectId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/),
     title: z.string().max(80),
   }),
   /** PUT /api/games/:id/settings { values: { [key]: value } }. */
@@ -369,6 +379,9 @@ export function templateSettingsProblems(t: {
     switch (s.target.kind) {
       case 'gamerule':
         if (s.live === 'restart') problems.push(`${s.key}: game rules change only live`);
+        else if (s.live.rcon !== `gamerule ${s.target.rule} {value}`) {
+          problems.push(`${s.key}: game rule command must be "gamerule <rule> {value}"`);
+        }
         if (s.type === 'text') problems.push(`${s.key}: game rules are boolean or number`);
         break;
       case 'field': {
@@ -390,4 +403,32 @@ export function templateSettingsProblems(t: {
     }
   }
   return problems;
+}
+
+/** First Minecraft version with snake_case game rules (`keep_inventory`). */
+export const MODERN_GAMERULES_FROM = '1.21.11';
+
+/** `a` >= `b` for dotted versions (`26.1` > `1.21.11`). */
+export function versionAtLeast(a: string, b: string): boolean {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x !== y) return x > y;
+  }
+  return true;
+}
+
+/**
+ * Game rule name for a Minecraft version: legacy camelCase before 1.21.11,
+ * snake_case from then on. Unknown version (LATEST, not reported yet) counts as
+ * new. Null: the rule does not exist in that version.
+ */
+export function gameruleName(
+  target: { rule: string; modernRule: string | null },
+  mcVersion: string | null,
+): string | null {
+  const modern = mcVersion === null || versionAtLeast(mcVersion, MODERN_GAMERULES_FROM);
+  return modern ? target.modernRule : target.rule;
 }

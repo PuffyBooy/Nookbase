@@ -45,7 +45,13 @@ const searchSchema = z.object({
     .max(100),
 });
 
-const projectSchema = z.object({ id: idSchema, title: z.string().min(1) });
+const projectSchema = z.object({
+  id: idSchema,
+  slug: z.string().optional(),
+  title: z.string().min(1),
+});
+/** M24: id or slug (slugs are resolved to the id through the project lookup). */
+const refSchema = z.union([idSchema, z.string().regex(/^[a-z0-9][a-z0-9_-]{2,63}$/)]);
 
 const versionsSchema = z
   .array(
@@ -265,16 +271,18 @@ export class GameModsService {
   }
 
   /** Newest version for loader + game version, then game.mods.install on the agent. */
-  async install(gameId: string, projectId: string): Promise<GameModsView> {
+  async install(gameId: string, ref: string): Promise<GameModsView> {
     const row = this.requireRow(gameId);
     const tgt = this.target(row);
-    if (!idSchema.safeParse(projectId).success) throw new HttpError(400, 'invalid_input');
+    if (!refSchema.safeParse(ref).success) throw new HttpError(400, 'invalid_input');
     const project = projectSchema.safeParse(
-      await this.getJson(`/project/${encodeURIComponent(projectId)}`),
+      await this.getJson(`/project/${encodeURIComponent(ref)}`),
     );
-    if (!project.success || project.data.id !== projectId) {
+    if (!project.success || (project.data.id !== ref && project.data.slug !== ref)) {
       throw new HttpError(502, 'internal', undefined, MODRINTH_DOWN);
     }
+    // From here on only the id Modrinth returned is used.
+    const projectId = project.data.id;
     const params = new URLSearchParams({ loaders: JSON.stringify([tgt.loader]) });
     if (tgt.version) params.set('game_versions', JSON.stringify([tgt.version]));
     const versions = versionsSchema.safeParse(

@@ -154,10 +154,58 @@ describe('game suggestions, stage 1 (M24)', () => {
     expect(r.suggestions.find((x) => x.id === `game.version:${g.id}`)).toBeUndefined();
     const perf = r.suggestions.filter((x) => x.id.startsWith('game.mods.perf:'));
     expect(perf.map((p) => p.action)).toEqual([
-      { kind: 'game.installMod', gameId: g.id, projectId: 'gvQqBUqZ', title: 'Lithium' },
-      { kind: 'game.installMod', gameId: g.id, projectId: 'uXXizFIs', title: 'FerriteCore' },
+      { kind: 'game.installMod', gameId: g.id, projectId: 'lithium', title: 'Lithium' },
+      { kind: 'game.installMod', gameId: g.id, projectId: 'ferrite-core', title: 'FerriteCore' },
     ]);
     for (const c of calls) expect(new URL(c).host).toBe('api.modrinth.com');
+  });
+
+  it('a performance mod installs by slug, resolved to the Modrinth id', async () => {
+    const calls: string[] = [];
+    const SHA = 'b'.repeat(128);
+    const s = await withGames(clients, {
+      templatesDir: REPO_TEMPLATES,
+      gameFetch: async (url) => {
+        calls.push(url);
+        const u = new URL(url);
+        if (u.host !== 'api.modrinth.com') throw new Error('foreign host');
+        if (u.pathname === '/v2/project/lithium') {
+          return json({ id: 'LiTh1234', slug: 'lithium', title: 'Lithium' });
+        }
+        if (u.pathname === '/v2/project/LiTh1234/version') {
+          return json([
+            {
+              id: 'v1',
+              project_id: 'LiTh1234',
+              date_published: '2026-01-01T00:00:00Z',
+              files: [
+                {
+                  url: 'https://cdn.modrinth.com/data/LiTh1234/versions/Ver12345/lithium-1.jar',
+                  filename: 'lithium-1.jar',
+                  primary: true,
+                  size: 1000,
+                  hashes: { sha512: SHA },
+                },
+              ],
+            },
+          ]);
+        }
+        return new Response('', { status: 404 });
+      },
+    });
+    t = s.t;
+    const g = await readyGame(s, { values: { TYPE: 'FABRIC', VERSION: '1.21.4' } });
+    const res = await gameRequest(s, 'POST', `/api/games/${g.id}/mods`, { projectId: 'lithium' });
+    expect(res.statusCode).toBe(200);
+    const row = s.t.db.db.select().from(gameMods).where(eq(gameMods.gameId, g.id)).get();
+    expect(row).toMatchObject({ projectId: 'LiTh1234', title: 'Lithium' });
+    expect(calls.some((c) => c.includes('/project/LiTh1234/version'))).toBe(true);
+    // Installed: no Lithium suggestion any more.
+    const r = await suggestions(s, g.id);
+    expect(r.suggestions.some((x) => x.title === 'Lithium installieren')).toBe(false);
+    expect(
+      (await gameRequest(s, 'POST', `/api/games/${g.id}/mods`, { projectId: '../x' })).statusCode,
+    ).toBe(400);
   });
 
   it('helpers', () => {

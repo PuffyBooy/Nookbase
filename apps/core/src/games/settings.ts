@@ -2,6 +2,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import {
   checkSettingValue,
   gameConfigReadDataSchema,
+  gameruleName,
+  type GameStatusData,
   parseSettingValue,
   settingValueText,
   type GameSetting,
@@ -57,15 +59,48 @@ function asHttp(err: unknown): HttpError {
   return err instanceof HttpError ? err : rpcHttpError(err);
 }
 
-/** The RCON command of a live setting for a checked value, or null when it has none. */
-export function liveCommand(s: GameSetting, v: SettingValue): string | null {
+/**
+ * The RCON command of a live setting for a checked value, or null when it has
+ * none. Game rules use the name for the server's Minecraft version (`mcVersion`,
+ * null = unknown = 1.21.11+ names).
+ */
+export function liveCommand(
+  s: GameSetting,
+  v: SettingValue,
+  mcVersion: string | null = null,
+): string | null {
   if (s.live === 'restart') return null;
   const text = settingValueText(v);
   const word = s.live.values ? s.live.values[text] : text;
   // Only words: a value never brings spaces, quotes or separators into RCON.
   if (word === undefined || !/^[A-Za-z0-9_.-]{1,20}$/.test(word)) return null;
+  if (s.target.kind === 'gamerule') {
+    const name = gameruleName(s.target, mcVersion);
+    return name === null ? null : `gamerule ${name} ${word}`;
+  }
   return s.live.rcon.replace('{value}', word);
 }
+
+/**
+ * Minecraft version of a game: the pinned VERSION field, else the version the
+ * server reported ("Paper 1.21.4"), else null (unknown).
+ */
+export function minecraftVersionOf(
+  values: Record<string, unknown>,
+  statusJson: string | null,
+): string | null {
+  const v = values.VERSION;
+  if (typeof v === 'string' && /^\d+\.\d+(?:\.\d+)?$/.test(v)) return v;
+  let st: GameStatusData | null;
+  try {
+    st = statusJson === null ? null : (JSON.parse(statusJson) as GameStatusData);
+  } catch {
+    st = null;
+  }
+  return /(\d+\.\d+(?:\.\d+)?)/.exec(st?.version ?? '')?.[1] ?? null;
+}
+
+export const GAMERULE_GONE_TEXT = 'Gibt es in dieser Minecraft-Version nicht mehr';
 
 /** `Gamerule keepInventory is currently set to: false` -> `false`. */
 export function gameruleOutput(text: string): string | null {
@@ -146,6 +181,11 @@ export class GameSettingsService {
     }
   }
 
+  private mcVersion(row: GameServerRow): string | null {
+    return minecraftVersionOf(this.deps.games.fieldValuesOf(row), row.statusJson);
+  }
+
+  /** Reads game rules by their version name; the map is keyed by that name. */
   private async readGamerules(row: GameServerRow, rules: string[]): Promise<Map<string, string>> {
     const cached = this.gameruleCache.get(row.id);
     if (cached && this.deps.now() - cached.at < GAMERULE_CACHE_MS) return cached.values;
@@ -173,7 +213,13 @@ export class GameSettingsService {
     const propKeys = settings.flatMap((s) =>
       s.target.kind === 'properties' ? [s.target.key] : [],
     );
-    const rules = settings.flatMap((s) => (s.target.kind === 'gamerule' ? [s.target.rule] : []));
+    const mc = this.mcVersion(row);
+    const nameOf = (s: GameSetting): string | null =>
+      s.target.kind === 'gamerule' ? gameruleName(s.target, mc) : null;
+    const rules = settings.flatMap((s) => {
+      const n = nameOf(s);
+      return n === null ? [] : [n];
+    });
     const props = online ? await this.readProperties(row, propKeys) : { ok: false as const };
     const gamerules =
       running && online && rconOk && rules.length > 0
@@ -182,7 +228,12 @@ export class GameSettingsService {
     const fields = this.deps.games.fieldValuesOf(row);
 
     const views: GameSettingView[] = settings.map((s) => {
-      const liveNow = s.live !== 'restart' && running && online && rconOk;
+      const liveNow =
+        s.live !== 'restart' &&
+        running &&
+        online &&
+        rconOk &&
+        (nameOf(s) !== null || s.target.kind !== 'gamerule');
       let value: SettingValue | null = null;
       let source: GameSettingView['source'] = 'none';
       let unavailable: string | null = null;
@@ -206,10 +257,12 @@ export class GameSettingsService {
           break;
         }
         case 'gamerule': {
-          if (!running || !rconOk) unavailable = NOT_RUNNING_TEXT;
+          const name = nameOf(s);
+          if (name === null) unavailable = GAMERULE_GONE_TEXT;
+          else if (!running || !rconOk) unavailable = NOT_RUNNING_TEXT;
           else if (!online) unavailable = 'Agent offline';
           else {
-            const raw = gamerules.get(s.target.rule);
+            const raw = gamerules.get(name);
             value = raw === undefined ? null : parseSettingValue(s, raw);
             source = 'rcon';
           }
@@ -264,11 +317,14 @@ export class GameSettingsService {
     }
 
     // 1. Game rules first: they only exist live, a failure stops the whole change.
+    const mc = this.mcVersion(row);
     const live = new Set<string>();
     for (const c of changes) {
       if (c.s.target.kind !== 'gamerule') continue;
-      const cmd = liveCommand(c.s, c.v);
-      if (cmd === null) throw new HttpError(400, 'invalid_input');
+      const cmd = liveCommand(c.s, c.v, mc);
+      if (cmd === null) {
+        throw new HttpError(409, 'conflict', undefined, `${c.s.label}: ${GAMERULE_GONE_TEXT}`);
+      }
       try {
         await this.rcon(row, cmd);
       } catch (err) {
@@ -310,7 +366,7 @@ export class GameSettingsService {
         results.push({ key: c.s.key, applied: 'live', note: 'Sofort aktiv' });
         continue;
       }
-      const cmd = liveCommand(c.s, c.v);
+      const cmd = liveCommand(c.s, c.v, mc);
       if (cmd !== null && running && rconOk) {
         try {
           await this.rcon(row, cmd);

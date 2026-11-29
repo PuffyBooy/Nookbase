@@ -19,7 +19,11 @@ import { mergeById } from '../../lib/live.js';
 import { TemplateFields } from './TemplateFields.js';
 import { gameErrorText } from './useGameAction.js';
 
-/** Settings (SPEC 6.3): the same generated form as for "Aufsetzen", saved with a restart. */
+/**
+ * Basic settings (SPEC 6.3): the same generated form as for "Aufsetzen" (RAM,
+ * version, server type …), saved with a restart. First section of the tab
+ * "Einstellungen" (M24).
+ */
 export function SettingsTile({
   game,
   tpl,
@@ -28,7 +32,7 @@ export function SettingsTile({
   tpl: TemplateInfo | undefined;
 }): ReactElement {
   return (
-    <Tile title="Einstellungen" icon="cpu" span={2}>
+    <Tile title="Grundeinstellungen" icon="cpu" span={2}>
       {tpl ? (
         <SettingsForm key={game.id} game={game} tpl={tpl} />
       ) : (

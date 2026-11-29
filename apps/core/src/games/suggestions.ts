@@ -47,8 +47,9 @@ export const QUIET_STRETCH_HOURS = 6;
 export const TPS_LOW = 18;
 /** Fabric performance mods (Modrinth project ids). */
 export const PERFORMANCE_MODS = [
-  { projectId: 'gvQqBUqZ', title: 'Lithium', what: 'schnellere Spiellogik und KI' },
-  { projectId: 'uXXizFIs', title: 'FerriteCore', what: 'weniger RAM pro Chunk' },
+  // Slugs (the core resolves them to the project id when installing).
+  { projectId: 'lithium', title: 'Lithium', what: 'schnellere Spiellogik und KI' },
+  { projectId: 'ferrite-core', title: 'FerriteCore', what: 'weniger RAM pro Chunk' },
 ] as const;
 const CPU_BUSY = 80;
 
@@ -446,9 +447,12 @@ export class GameSuggestionService {
       skipped.push({ rule: 'mods', reason: 'Spielversion unbekannt' });
       return;
     }
-    const have = new Set(this.deps.mods.installedProjects(row.id).map((m) => m.projectId));
+    // Installed mods are stored by id and title; the slug is matched by title.
+    const have = new Set(
+      this.deps.mods.installedProjects(row.id).map((m) => m.title.toLowerCase()),
+    );
     for (const m of PERFORMANCE_MODS) {
-      if (have.has(m.projectId)) continue;
+      if (have.has(m.title.toLowerCase())) continue;
       out.push({
         id: `game.mods.perf:${row.id}:${m.projectId}`,
         area: 'game',

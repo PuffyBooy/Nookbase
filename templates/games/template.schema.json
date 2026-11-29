@@ -480,11 +480,23 @@
                       "rule": {
                         "type": "string",
                         "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "kind",
-                      "rule"
+                      "rule",
+                      "modernRule"
                     ],
                     "additionalProperties": false
                   }
@@ -640,11 +652,23 @@
                       "rule": {
                         "type": "string",
                         "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "kind",
-                      "rule"
+                      "rule",
+                      "modernRule"
                     ],
                     "additionalProperties": false
                   }
@@ -814,11 +838,23 @@
                       "rule": {
                         "type": "string",
                         "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "kind",
-                      "rule"
+                      "rule",
+                      "modernRule"
                     ],
                     "additionalProperties": false
                   }
@@ -994,11 +1030,23 @@
                       "rule": {
                         "type": "string",
                         "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "kind",
-                      "rule"
+                      "rule",
+                      "modernRule"
                     ],
                     "additionalProperties": false
                   }
