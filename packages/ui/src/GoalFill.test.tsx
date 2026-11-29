@@ -46,6 +46,18 @@ describe('GoalFill', () => {
     expect(out).not.toContain('<svg');
   });
 
+  it('ignores image URLs that are not same-origin API paths or blob: previews', () => {
+    for (const bad of [
+      'javascript:alert(1)',
+      'data:image/svg+xml,<svg/>',
+      'https://evil.example/x.png',
+    ]) {
+      const out = html(<GoalFill progress={0.5} imageUrl={bad} preset="auto" label="X" />);
+      expect(countClass(out, 'hz-goal-img')).toBe(0);
+      expect(out).toContain('<svg');
+    }
+  });
+
   it('can be a plain picture inside a labelled control', () => {
     const out = html(<GoalFill progress={0.6} preset="auto" label="Auto" decorative />);
     expect(out).toContain('aria-hidden="true"');

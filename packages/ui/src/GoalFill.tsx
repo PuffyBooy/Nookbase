@@ -67,6 +67,8 @@ export function GoalFill({
   const done = pct >= 100;
   const style = { '--hz-goal-p': String(pct / 100) } as CSSProperties;
   const name = `${label}, ${pct} % gespart${stale ? ', Stand nicht aktuell' : ''}`;
+  // Only same-origin API paths and blob: previews, never other schemes.
+  const src = imageUrl !== undefined && /^(?:\/api\/|blob:)/.test(imageUrl) ? imageUrl : undefined;
   return (
     <figure
       className={cx(
@@ -74,7 +76,7 @@ export function GoalFill({
         size === 'wall' && 'hz-goal-wall',
         done && 'hz-goal-done',
         stale && 'hz-goal-stale',
-        imageUrl && 'hz-goal-photo',
+        src && 'hz-goal-photo',
         className,
       )}
       style={style}
@@ -85,10 +87,10 @@ export function GoalFill({
         role={decorative ? undefined : 'img'}
         aria-label={decorative ? undefined : name}
       >
-        {imageUrl ? (
+        {src ? (
           <>
-            <img className="hz-goal-img hz-goal-empty" src={imageUrl} alt="" draggable={false} />
-            <img className="hz-goal-img hz-goal-full" src={imageUrl} alt="" draggable={false} />
+            <img className="hz-goal-img hz-goal-empty" src={src} alt="" draggable={false} />
+            <img className="hz-goal-img hz-goal-full" src={src} alt="" draggable={false} />
           </>
         ) : (
           <>

@@ -76,7 +76,12 @@ export function GoalDialog({
   const photoHint = useId();
   const [form, setForm] = useState<GoalForm>(() => (goal ? goalToForm(goal) : emptyGoalForm()));
   const [errors, setErrors] = useState<GoalFormErrors>({});
-  const [file, setFile] = useState<{ blob: File; type: GoalImageType; url: string } | null>(null);
+  const [file, setFile] = useState<{
+    blob: Blob;
+    name: string;
+    type: GoalImageType;
+    url: string;
+  } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -154,7 +159,10 @@ export function GoalDialog({
       return;
     }
     if (file) URL.revokeObjectURL(file.url);
-    setFile({ blob: f, type: r.type, url: URL.createObjectURL(f) });
+    // Copy the checked bytes into a new Blob with the detected type: the preview
+    // never uses the picked File (or its name) directly, only a blob: URL.
+    const blob = new Blob([await f.arrayBuffer()], { type: r.type });
+    setFile({ blob, name: f.name, type: r.type, url: URL.createObjectURL(blob) });
     setRemoveImage(false);
   }
 
@@ -260,7 +268,7 @@ export function GoalDialog({
             ) : null}
             <span className="hz-field-hint" id={photoHint}>
               {file
-                ? `${file.blob.name} · wird beim Speichern hochgeladen`
+                ? `${file.name} · wird beim Speichern hochgeladen`
                 : 'PNG, JPEG oder WebP, höchstens 1 MB. Das Foto wird grau gezeigt und füllt sich farbig.'}
             </span>
           </div>
