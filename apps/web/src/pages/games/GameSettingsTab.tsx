@@ -40,7 +40,13 @@ export function GameSettingsTab({
   });
   return (
     <div className="hz-grid app-grid">
-      <SettingsTile game={game} tpl={tpl} />
+      <SettingsTile
+        game={game}
+        tpl={tpl}
+        hiddenFields={(q.data?.settings ?? []).flatMap((v) =>
+          v.setting.target.kind === 'field' ? [v.setting.target.field] : [],
+        )}
+      />
       <Tile title="Spiel-Einstellungen" icon="cpu" span={2}>
         {q.isError && !q.data ? <FormError title={errorText(q.error)} /> : null}
         {q.data ? (

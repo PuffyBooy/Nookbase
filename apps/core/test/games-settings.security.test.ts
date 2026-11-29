@@ -278,6 +278,67 @@ describe('game settings (M24)', () => {
     expect(audit.at(-1)?.detailsJson).toContain('"max-players":6');
   });
 
+  it('MOTD goes into compose (the image would overwrite server.properties on start)', async () => {
+    const s = await setup();
+    const g = await readyGame(s);
+    const res = await put(s, g.id, { motd: 'Hallo Welt!' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(rpcsOf(s, 'game.config.set')).toHaveLength(0);
+    const compose = (rpcsOf(s, 'compose.write').at(-1)?.params as { files: Record<string, string> })
+      .files['compose.yml'];
+    expect(compose).toContain('MOTD: "Hallo Welt!"');
+    expect((await put(s, g.id, { motd: 'a" \\n$(x)' })).statusCode).toBe(400);
+  });
+
+  it('PUT /games/:id: changing ENABLE_WHITELIST needs step-up like the setting', async () => {
+    const s = await setup();
+    const g = await readyGame(s);
+    const denied = await gameRequest(s, 'PUT', `/api/games/${g.id}`, {
+      values: { ENABLE_WHITELIST: false },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toMatchObject({ error: 'step_up_required' });
+    // Unchanged (the form sends all values): no step-up.
+    const same = await gameRequest(s, 'PUT', `/api/games/${g.id}`, {
+      values: { ENABLE_WHITELIST: true, MAX_PLAYERS: 8 },
+    });
+    expect(same.statusCode, same.body).toBe(200);
+    await stepUp(s.t, s.secret, s.cookie);
+    const ok = await gameRequest(s, 'PUT', `/api/games/${g.id}`, {
+      values: { ENABLE_WHITELIST: false },
+    });
+    expect(ok.statusCode, ok.body).toBe(200);
+  });
+
+  it('game rules already live are audited when a later step fails', async () => {
+    const s = await setup();
+    const g = await readyGame(s);
+    s.behaviour.fail['game.config.set'] = { code: 'failed', message: 'disk full' };
+    const res = await put(s, g.id, { keepInventory: true, 'view-distance': 12 });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    const partial = s.t.db.db
+      .select()
+      .from(auditLog)
+      .all()
+      .filter((a) => a.action === 'game.settings_partial');
+    expect(partial).toHaveLength(1);
+    expect(JSON.parse(partial[0]?.detailsJson ?? '{}')).toMatchObject({
+      live: ['keepInventory'],
+      failed: ['view-distance'],
+    });
+  });
+
+  it('module games off: 404 for settings and suggestions', async () => {
+    const s = await setup();
+    const g = await readyGame(s);
+    await stepUp(s.t, s.secret, s.cookie);
+    s.t.app.hzCore.modules.set({ games: false });
+    for (const url of [`/api/games/${g.id}/settings`, `/api/games/${g.id}/suggestions`]) {
+      expect((await gameRequest(s, 'GET', url)).statusCode, url).toBe(404);
+    }
+    expect((await put(s, g.id, { pvp: false })).statusCode).toBe(404);
+  });
+
   it('agent offline: 409, settings without values', async () => {
     const s = await setup();
     const g = await readyGame(s);
@@ -293,6 +354,51 @@ describe('game settings (M24)', () => {
     );
     expect(view.agentOnline).toBe(false);
     expect(view.settings.find((v) => v.setting.key === 'pvp')?.unavailable).toBe('Agent offline');
+  });
+});
+
+/** itzg/minecraft-server env var per server.properties key (property-definitions of the image). */
+const ITZG_ENV: Record<string, string> = {
+  difficulty: 'DIFFICULTY',
+  pvp: 'PVP',
+  'view-distance': 'VIEW_DISTANCE',
+  'simulation-distance': 'SIMULATION_DISTANCE',
+  motd: 'MOTD',
+  'spawn-protection': 'SPAWN_PROTECTION',
+  'allow-flight': 'ALLOW_FLIGHT',
+  'allow-nether': 'ALLOW_NETHER',
+  'spawn-monsters': 'SPAWN_MONSTERS',
+  'spawn-npcs': 'SPAWN_NPCS',
+  'spawn-animals': 'SPAWN_ANIMALS',
+  gamemode: 'MODE',
+  'force-gamemode': 'FORCE_GAMEMODE',
+  hardcore: 'HARDCORE',
+  'player-idle-timeout': 'PLAYER_IDLE_TIMEOUT',
+  'enforce-whitelist': 'ENFORCE_WHITELIST',
+};
+/** Properties the image writes on every start even without an env var (computed default). */
+const IMAGE_DEFAULTED = ['motd'];
+
+describe('minecraft-java: file-written properties survive a restart', () => {
+  const compose = readFileSync(path.join(REPO_TEMPLATES, 'minecraft-java', 'compose.yml'), 'utf8');
+  const envKeys = new Set([...compose.matchAll(/^\s{6}([A-Z_]+):/gm)].map((m) => m[1]));
+
+  it('no properties key has an env var in compose, none is defaulted by the image', () => {
+    const props = (MC.settings ?? []).flatMap((x) =>
+      x.target.kind === 'properties' ? [x.target.key] : [],
+    );
+    expect(props.length).toBeGreaterThan(0);
+    for (const key of props) {
+      expect(ITZG_ENV[key], key).toBeDefined();
+      expect(envKeys.has(ITZG_ENV[key] ?? ''), key).toBe(false);
+      expect(IMAGE_DEFAULTED, key).not.toContain(key);
+    }
+    expect(envKeys.has('OVERRIDE_SERVER_PROPERTIES')).toBe(false);
+    expect(envKeys.has('MOTD')).toBe(true);
+    expect(MC.settings?.find((x) => x.key === 'motd')?.target).toEqual({
+      kind: 'field',
+      field: 'MOTD',
+    });
   });
 });
 

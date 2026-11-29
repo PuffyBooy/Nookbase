@@ -7,6 +7,7 @@ import {
   stackRevisionsResponseSchema,
   stackTagsResponseSchema,
   stackTemplateDraftResponseSchema,
+  stackUpdateAdviceResponseSchema,
   type StackImages,
   type StackJob,
   type StackPreviewResponse,
@@ -14,6 +15,7 @@ import {
   type StackRevisionsResponse,
   type StackTagsResponse,
   type StackTemplateDraftResponse,
+  type StackUpdateAdvice,
 } from '@hz/shared';
 import { api } from './api.js';
 
@@ -123,6 +125,26 @@ export function fetchTags(
     signal,
   });
 }
+
+/** "Lohnt sich das Update?" (module ai with a key; otherwise 404). */
+export function fetchUpdateAdvice(
+  serverId: string,
+  project: string,
+  service: string,
+  tag: string,
+): Promise<StackUpdateAdvice> {
+  return api(`${stackUrl(serverId, project)}/update-advice`, {
+    method: 'POST',
+    body: { service, tag },
+    schema: stackUpdateAdviceResponseSchema,
+  }).then((r) => r.advice);
+}
+
+export const ADVICE_VERDICT: Record<StackUpdateAdvice['verdict'], string> = {
+  yes: 'Lohnt sich',
+  no: 'Eher nicht',
+  unclear: 'Unklar',
+};
 
 export function fetchTemplateDraft(
   serverId: string,

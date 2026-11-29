@@ -56,6 +56,13 @@
       "label": "Online-Mode (nur echte Accounts)",
       "type": "boolean",
       "default": true
+    },
+    {
+      "key": "MOTD",
+      "label": "Begrüßung (MOTD)",
+      "type": "text",
+      "default": "A Minecraft Server",
+      "pattern": "[\\p{L}\\p{N} .,:!?()_+*#§&@%/-]{1,59}"
     }
   ],
   "settings": [
@@ -157,9 +164,8 @@
       "default": "A Minecraft Server",
       "maxLength": 59,
       "target": {
-        "kind": "properties",
-        "file": "server.properties",
-        "key": "motd"
+        "kind": "field",
+        "field": "MOTD"
       },
       "live": "restart"
     },

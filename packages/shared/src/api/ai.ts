@@ -5,6 +5,8 @@ import { serverIdSchema } from './servers.js';
 import { appInstallRequestSchema } from './apps.js';
 import { modrinthRefSchema } from './game-features.js';
 import { configValueSchema, settingKeySchema } from './game-settings.js';
+import { composeProjectSchema } from '../agent-docker.js';
+import { stackRevisionIdSchema } from './stack-revisions.js';
 
 /**
  * M24: Vorschläge (stage 1, fixed rules, no AI) and the optional AI module `ai`
@@ -177,6 +179,31 @@ export const SUGGESTION_ACTIONS = {
     path: (p: { gameId: string }) => `/api/games/${p.gameId}/migrate`,
     body: (p: { serverId: string }) => ({ targetServerId: p.serverId }),
     stepUp: true,
+    confirmName: false,
+  },
+  'stack.switchRevision': {
+    label: 'Stack-Version wechseln',
+    method: 'POST',
+    params: z.strictObject({
+      serverId: serverIdSchema,
+      project: composeProjectSchema,
+      revisionId: stackRevisionIdSchema,
+    }),
+    path: (p: { serverId: string; project: string; revisionId: string }) =>
+      `/api/servers/${p.serverId}/stacks/${p.project}/revisions/${p.revisionId}/switch`,
+    body: () => ({}),
+    // Same as the manual switch (health gate and automatic rollback, no step-up).
+    stepUp: false,
+    confirmName: false,
+  },
+  'stack.pinImage': {
+    label: 'Images festnageln',
+    method: 'POST',
+    params: z.strictObject({ serverId: serverIdSchema, project: composeProjectSchema }),
+    path: (p: { serverId: string; project: string }) =>
+      `/api/servers/${p.serverId}/stacks/${p.project}/pin`,
+    body: () => ({}),
+    stepUp: false,
     confirmName: false,
   },
   'app.install': {
@@ -511,7 +538,7 @@ export type AiAskResponse = z.infer<typeof aiAskResponseSchema>;
 export const aiHistoryEntrySchema = z.strictObject({
   id: z.string().max(64),
   at: z.iso.datetime(),
-  kind: z.enum(['analyze', 'ask', 'test']),
+  kind: z.enum(['analyze', 'ask', 'test', 'advice']),
   question: z.string().max(AI_LIMITS.maxQuestionChars).nullable(),
   /** Short German result line ("3 Vorschläge", "Antwort", "verworfen"). */
   result: z.string().max(300),

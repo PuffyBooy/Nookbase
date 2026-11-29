@@ -11,6 +11,7 @@ import {
   type AiProviderClient,
   type ProviderConfig,
 } from '../ai/providers.js';
+import type { ReleaseFetch } from '../ai/stack-advice.js';
 import { nextWallClock } from '../calendar.js';
 import type { Clock } from '../clock.js';
 import type { ContainerService } from '../containers/service.js';
@@ -19,6 +20,7 @@ import type { Db } from '../db/index.js';
 import { containers as containersTable } from '../db/schema.js';
 import type { GameService } from '../games/service.js';
 import type { GameFindings, GameSuggestionService } from '../games/suggestions.js';
+import type { RevisionStore } from '../docker/revisions.js';
 import type { ModuleService } from '../modules/service.js';
 import type { OpsServices } from '../ops/index.js';
 import type { Scheduler } from '../scheduler.js';
@@ -116,12 +118,16 @@ export interface AdvisorSetupDeps {
   gameSetting?: (gameId: string, key: string) => { label: string; stepUp: boolean } | null;
   modules: ModuleService;
   ops: OpsServices;
+  /** M24 stack revisions (for the preview of stack.* actions). */
+  stackRevisions?: RevisionStore;
   scheduler: Scheduler;
   /** AI transport (tests: a fake, never the network). */
   aiFetch?: AiFetch;
   aiLookup?: AiLookup;
   /** Tests: a fake model instead of the provider clients. */
   aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
+  /** Public GitHub release notes for the stack update advice (tests: a fake). */
+  aiReleaseFetch?: ReleaseFetch;
 }
 
 function parse<T>(json: string | null): T | null {
@@ -200,6 +206,7 @@ export async function setupAdvisor(
     fetch: d.aiFetch ?? defaultAiFetch,
     ...(d.aiLookup ? { lookup: d.aiLookup } : {}),
     ...(d.aiProvider ? { provider: d.aiProvider } : {}),
+    ...(d.aiReleaseFetch ? { releaseFetch: d.aiReleaseFetch } : {}),
     enabled: () => d.modules.enabled('ai'),
     sources: {
       advisor,
@@ -274,6 +281,12 @@ export async function setupAdvisor(
       };
     },
     gameSetting: (gameId, key) => d.gameSetting?.(gameId, key) ?? null,
+    stackRevision: (serverId, project, revisionId) => {
+      const rev = d.stackRevisions?.get(serverId, project, revisionId);
+      return rev ? { createdAt: rev.createdAt, images: rev.services.map((x) => x.image) } : null;
+    },
+    stackImages: (serverId, project) =>
+      d.stackRevisions?.list(serverId, project)[0]?.services.map((x) => x.image) ?? null,
   };
 
   app.addHook('onClose', async () => advisor.stop());

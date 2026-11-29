@@ -5,9 +5,12 @@ import {
   isAllowedOllamaHost,
   ollamaUrlSchema,
   parseSuggestionAction,
+  SUGGESTION_ACTIONS,
   suggestionListResponseSchema,
 } from '@hz/shared';
-import { checkUrl, createProvider } from '../src/ai/providers.js';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { checkUrl, createProvider, defaultAiFetch, type AiFetch } from '../src/ai/providers.js';
 import { redact } from '../src/ai/redact.js';
 import { readSetting, writeSetting } from '../src/db/settings.js';
 import { stepUp, type WsClient } from './agent-helpers.js';
@@ -293,7 +296,7 @@ describe('M24 security: what leaves the core', () => {
     ).rejects.toThrow();
     await expect(
       checkUrl('http://pc.tail1234.ts.net:11434/api/chat', 'ollama', tailnetDns),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ address: '100.88.1.2', family: 4 });
 
     const s = await setup();
     await stepUp(s.t, s.secret, s.cookie);
@@ -472,5 +475,110 @@ describe('M24 security: prompt injection cannot trigger anything outside the lis
         params: { gameId: 'AAAAAAAAAAAA', memory: '6G; rm' },
       }),
     ).toBeNull();
+  });
+
+  it('new game and stack actions: strict params, routes and step-up like by hand', () => {
+    const g = 'AAAAAAAAAAAA';
+    expect(
+      parseSuggestionAction({
+        type: 'game.installMod',
+        params: { gameId: g, projectId: 'lithium', title: 'Lithium' },
+      }),
+    ).not.toBeNull();
+    expect(
+      parseSuggestionAction({
+        type: 'game.installMod',
+        params: { gameId: g, projectId: '../x', title: 'x' },
+      }),
+    ).toBeNull();
+    expect(
+      parseSuggestionAction({
+        type: 'game.setSetting',
+        params: { gameId: g, key: 'motd', value: 'Hallo; op x' },
+      }),
+    ).toBeNull();
+    expect(
+      parseSuggestionAction({
+        type: 'game.setSetting',
+        params: { gameId: g, key: 'whitelist', value: true },
+      }),
+    ).not.toBeNull();
+    expect(
+      parseSuggestionAction({ type: 'game.move', params: { gameId: g, serverId: '../srv' } }),
+    ).toBeNull();
+    expect(
+      parseSuggestionAction({
+        type: 'stack.switchRevision',
+        params: { serverId: 'srv-aaaaaaaa', project: 'web', revisionId: 'zz' },
+      }),
+    ).toBeNull();
+    expect(
+      parseSuggestionAction({
+        type: 'stack.pinImage',
+        params: { serverId: 'srv-aaaaaaaa', project: 'Web/../x' },
+      }),
+    ).toBeNull();
+    expect(SUGGESTION_ACTIONS['game.move'].stepUp).toBe(true);
+    expect(SUGGESTION_ACTIONS['game.move'].path({ gameId: g })).toBe(`/api/games/${g}/migrate`);
+    expect(SUGGESTION_ACTIONS['game.move'].body({ serverId: 'srv-1' })).toEqual({
+      targetServerId: 'srv-1',
+    });
+    expect(SUGGESTION_ACTIONS['game.setSetting'].body({ key: 'pvp', value: false })).toEqual({
+      values: { pvp: false },
+    });
+    expect(
+      SUGGESTION_ACTIONS['stack.switchRevision'].path({
+        serverId: 's1',
+        project: 'web',
+        revisionId: 'abcdef0123456789',
+      }),
+    ).toBe('/api/servers/s1/stacks/web/revisions/abcdef0123456789/switch');
+    expect(SUGGESTION_ACTIONS['stack.pinImage'].path({ serverId: 's1', project: 'web' })).toBe(
+      '/api/servers/s1/stacks/web/pin',
+    );
+  });
+
+  it('a *.ts.net Ollama request connects to the checked address, never resolving again', async () => {
+    const seen: { host: string | undefined; url: string | undefined }[] = [];
+    const server = http.createServer((rq, rs) => {
+      seen.push({ host: rq.headers.host, url: rq.url });
+      rs.setHeader('content-type', 'application/json');
+      rs.end(JSON.stringify({ message: { content: '{"text":"ok","suggestions":[]}' } }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      // The first lookup says tailnet; a second one (rebinding) would say public.
+      let lookups = 0;
+      const rebinding = async () => {
+        lookups += 1;
+        return lookups === 1
+          ? [{ address: '100.88.1.2', family: 4 }]
+          : [{ address: '203.0.113.9', family: 4 }];
+      };
+      const urls: { url: string; pin: unknown }[] = [];
+      // Record the pin and send the request to the local server instead of 100.88.1.2.
+      const transport: AiFetch = (url, init) => {
+        urls.push({ url, pin: init.pin });
+        return defaultAiFetch(url, { ...init, pin: { address: '127.0.0.1', family: 4 } });
+      };
+      const client = createProvider(
+        {
+          provider: 'ollama',
+          model: 'llama3',
+          key: null,
+          ollamaUrl: `http://pc.tail1234.ts.net:${port}`,
+        },
+        { fetch: transport, lookup: rebinding },
+      );
+      const res = await client.complete({ system: 's', input: 'i', schema: {}, maxTokens: 10 });
+      expect(res.json).toContain('"text":"ok"');
+      expect(lookups).toBe(1);
+      expect(urls[0]?.pin).toEqual({ address: '100.88.1.2', family: 4 });
+      // The name does not resolve at all: only the pinned address can have been used.
+      expect(seen).toEqual([{ host: `pc.tail1234.ts.net:${port}`, url: '/api/chat' }]);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });

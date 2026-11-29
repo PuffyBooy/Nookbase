@@ -11,6 +11,11 @@ import {
 import { HttpError } from '../http/errors.js';
 
 const nf = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 2 });
+const dateTime = new Intl.DateTimeFormat('de-AT', {
+  dateStyle: 'short',
+  timeStyle: 'short',
+  timeZone: 'Europe/Vienna',
+});
 
 /** What the preview needs to show "vorher → nachher". */
 export interface ActionLookups {
@@ -22,6 +27,14 @@ export interface ActionLookups {
     memory: string | null;
     autoStopMinutes: number;
   } | null;
+  /** A stored stack revision (M24 Docker schnell wechseln). */
+  stackRevision(
+    serverId: string,
+    project: string,
+    revisionId: string,
+  ): { createdAt: number; images: string[] } | null;
+  /** The images of a stack's newest revision; null when none is stored. */
+  stackImages(serverId: string, project: string): string[] | null;
   /** A setting of the game's template; null when the template has no such setting. */
   gameSetting(gameId: string, key: string): { label: string; stepUp: boolean } | null;
 }
@@ -179,6 +192,27 @@ export function previewOf(s: Suggestion, look: ActionLookups): SuggestionPreview
         field: `${g.name}: Server`,
         before: g.serverName,
         after: `${target.name} (Welt und Einstellungen ziehen mit)`,
+      });
+      break;
+    }
+    case 'stack.switchRevision': {
+      const sv = look.server(str(p.serverId));
+      const rev = look.stackRevision(str(p.serverId), str(p.project), str(p.revisionId));
+      if (!sv || !rev) throw new HttpError(404, 'not_found');
+      changes.push({
+        field: `${sv.name}: Stack ${str(p.project)}`,
+        before: (look.stackImages(str(p.serverId), str(p.project)) ?? []).join(', ') || 'jetzt',
+        after: `Version vom ${dateTime.format(new Date(rev.createdAt))}: ${rev.images.join(', ')}`,
+      });
+      break;
+    }
+    case 'stack.pinImage': {
+      const sv = look.server(str(p.serverId));
+      if (!sv) throw new HttpError(404, 'not_found');
+      changes.push({
+        field: `${sv.name}: Stack ${str(p.project)}`,
+        before: (look.stackImages(str(p.serverId), str(p.project)) ?? []).join(', ') || 'Tags',
+        after: 'jedes Image auf seinem laufenden Digest',
       });
       break;
     }

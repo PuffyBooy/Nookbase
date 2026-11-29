@@ -1,6 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { gameSuggestionsResponseSchema, type GameSuggestionsResponse } from '@hz/shared';
+import {
+  gameSuggestionsResponseSchema,
+  suggestionListResponseSchema,
+  type GameSuggestionsResponse,
+} from '@hz/shared';
 import { localTime } from '../src/calendar.js';
 import { gameMods, gamePlayerHours, gameServers } from '../src/db/schema.js';
 import { neededRamGb, newerVersion } from '../src/games/suggestions.js';
@@ -63,23 +67,44 @@ describe('game suggestions, stage 1 (M24)', () => {
     const g = await readyGame(s, { values: { MEMORY: '8G' } });
     simulateWeek(s, g.id, 2);
     const r = await suggestions(s, g.id);
-    const ram = r.suggestions.find((x) => x.id === `game.ram.down:${g.id}`);
+    const ram = r.suggestions.find((x) => x.ruleId === 'game.ram.down');
     expect(ram).toMatchObject({
       area: 'game',
       severity: 'info',
       title: '4 GB reichen, 8 GB belegt',
-      action: { kind: 'game.setRam', gameId: g.id, memory: '4G' },
+      action: { type: 'game.setRam', params: { gameId: g.id, memory: '4G' } },
     });
     expect(ram?.evidence).toContain('Spitze in 7 Tagen: 2 Spieler');
-    const sleep = r.suggestions.find((x) => x.id === `game.sleep.shorter:${g.id}`);
+    const sleep = r.suggestions.find((x) => x.ruleId === 'game.sleep.shorter');
     expect(sleep).toMatchObject({
       title: 'Schlaf nach 5 statt 15 Min',
-      action: { kind: 'game.setSleep', gameId: g.id, autoStopMinutes: 5 },
+      action: { type: 'game.setSleep', params: { gameId: g.id, autoStopMinutes: 5 } },
     });
     expect(sleep?.evidence[0]).toBe('Kein Spieler in 7 Tagen zwischen 23:00–18:00');
-    const schedule = r.suggestions.find((x) => x.id === `game.schedule:${g.id}`);
+    const schedule = r.suggestions.find((x) => x.ruleId === 'game.schedule');
     expect(schedule?.title).toBe('Neustart und Backup um 04:00 planen');
-    expect(schedule?.action).toBeUndefined();
+    expect(schedule?.action).toBeNull();
+    // The same suggestions are on /api/suggestions (area game) and apply like any other.
+    const all = suggestionListResponseSchema.parse(
+      (await gameRequest(s, 'GET', '/api/suggestions')).json(),
+    ).suggestions;
+    expect(all.find((x) => x.id === sleep?.id)).toMatchObject({ area: 'game', source: 'rule' });
+    const pv = await gameRequest(s, 'GET', `/api/suggestions/${sleep?.id ?? ''}/preview`);
+    expect(pv.statusCode, pv.body).toBe(200);
+    expect(pv.json()).toMatchObject({
+      actionType: 'game.setSleep',
+      method: 'PUT',
+      path: `/api/games/${g.id}`,
+      stepUp: false,
+      changes: [{ before: 'nach 15 Min ohne Spieler', after: 'nach 5 Min ohne Spieler' }],
+    });
+    const ap = await gameRequest(s, 'POST', `/api/suggestions/${sleep?.id ?? ''}/apply`, {});
+    expect(ap.statusCode, ap.body).toBe(200);
+    expect(s.t.app.hzCore.games.summary(g.id)?.autoStopMinutes).toBe(5);
+    // Dismissed on the Vorschläge page: the game tab shows the same state.
+    await gameRequest(s, 'POST', `/api/suggestions/${ram?.id ?? ''}/dismiss`, {});
+    const again = await suggestions(s, g.id);
+    expect(again.suggestions.find((x) => x.id === ram?.id)?.state).toBe('dismissed');
   });
 
   it('TPS drops with 6 players: raise RAM, within the M10 reserve', async () => {
@@ -95,11 +120,11 @@ describe('game suggestions, stage 1 (M24)', () => {
     await tick(s, 30_000);
     simulateWeek(s, g.id, 6);
     const r = await suggestions(s, g.id);
-    const up = r.suggestions.find((x) => x.id === `game.ram.up:${g.id}`);
+    const up = r.suggestions.find((x) => x.ruleId === 'game.ram.up');
     expect(up).toMatchObject({
       severity: 'warn',
       title: 'TPS fällt bei 6 Spielern, auf 6 GB erhöhen',
-      action: { kind: 'game.setRam', memory: '6G' },
+      action: { type: 'game.setRam', params: { memory: '6G' } },
     });
     expect(up?.evidence).toContain('TPS jetzt: 14,2 bei 6 Spielern');
   });
@@ -109,7 +134,8 @@ describe('game suggestions, stage 1 (M24)', () => {
     t = s.t;
     const g = await readyGame(s);
     const r = await suggestions(s, g.id);
-    expect(r.suggestions).toEqual([]);
+    // Only the stage-1 backup rule (it needs no statistics) may speak.
+    expect(r.suggestions.filter((x) => x.ruleId !== 'game.no-backup')).toEqual([]);
     expect(r.skipped.map((x) => x.rule)).toEqual(
       expect.arrayContaining(['ram', 'sleep', 'schedule']),
     );
@@ -148,15 +174,23 @@ describe('game suggestions, stage 1 (M24)', () => {
       })
       .run();
     const r = await suggestions(s, g.id);
-    const outdated = r.suggestions.find((x) => x.id === `game.mods.outdated:${g.id}`);
+    const outdated = r.suggestions.find((x) => x.ruleId === 'game.mods.outdated');
     expect(outdated?.title).toBe('1 Mods noch ohne Version für 1.21.5');
     expect(outdated?.why).toContain('Cool Mod');
-    expect(r.suggestions.find((x) => x.id === `game.version:${g.id}`)).toBeUndefined();
-    const perf = r.suggestions.filter((x) => x.id.startsWith('game.mods.perf:'));
-    expect(perf.map((p) => p.action)).toEqual([
-      { kind: 'game.installMod', gameId: g.id, projectId: 'lithium', title: 'Lithium' },
-      { kind: 'game.installMod', gameId: g.id, projectId: 'ferrite-core', title: 'FerriteCore' },
-    ]);
+    expect(r.suggestions.find((x) => x.ruleId === 'game.version')).toBeUndefined();
+    const perf = r.suggestions.filter((x) => x.ruleId === 'game.mods.perf');
+    expect(perf.map((p) => p.action)).toEqual(
+      expect.arrayContaining([
+        {
+          type: 'game.installMod',
+          params: { gameId: g.id, projectId: 'lithium', title: 'Lithium' },
+        },
+        {
+          type: 'game.installMod',
+          params: { gameId: g.id, projectId: 'ferrite-core', title: 'FerriteCore' },
+        },
+      ]),
+    );
     for (const c of calls) expect(new URL(c).host).toBe('api.modrinth.com');
   });
 

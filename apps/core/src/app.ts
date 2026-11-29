@@ -123,6 +123,7 @@ import { setupAdvisor } from './advisor/index.js';
 import type { AdvisorService } from './advisor/service.js';
 import type { AiService } from './ai/service.js';
 import type { AiFetch, AiLookup, AiProviderClient, ProviderConfig } from './ai/providers.js';
+import type { ReleaseFetch } from './ai/stack-advice.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -175,6 +176,8 @@ export interface AppDeps {
   aiLookup?: AiLookup;
   /** M24: a fake model (tests). */
   aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
+  /** M24: public GitHub release notes for "Lohnt sich das Update?" (tests: a fake). */
+  aiReleaseFetch?: ReleaseFetch;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
   /** M24: transport to the image registries (tests: a fake registry). */
@@ -818,6 +821,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
 
   // ---- M24: Vorschläge (rules) and the optional AI module --------------------------
+  const stackRevisions = new RevisionStore(db.db, now);
   const { advisor, ai, gameCache } = await setupAdvisor(app, {
     db: db.db,
     sqlite: db.sqlite,
@@ -836,9 +840,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     modules,
     ops,
     scheduler,
+    stackRevisions,
     ...(deps.aiFetch ? { aiFetch: deps.aiFetch } : {}),
     ...(deps.aiLookup ? { aiLookup: deps.aiLookup } : {}),
     ...(deps.aiProvider ? { aiProvider: deps.aiProvider } : {}),
+    ...(deps.aiReleaseFetch ? { aiReleaseFetch: deps.aiReleaseFetch } : {}),
   });
 
   // ---- M14: integrations (Proxmox, DNS filter, FRITZ!Box, Uptime Kuma) ------------
@@ -892,8 +898,9 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     if (id === 'domains' && on) relay.queueDns();
   });
 
-  const stackRevisions = new RevisionStore(db.db, now);
-  let stackAdvisor: StackUpdateAdvisor | null = null;
+  // "Lohnt sich das Update?": the AI module (404 while it is off or has no key).
+  let stackAdvisor: StackUpdateAdvisor | null = (input) =>
+    ai.stackAdvice({ image: input.image, tag: input.tag });
   servers.onChange((id, deleted) => {
     if (deleted) stackRevisions.forgetServer(id);
   });

@@ -19,6 +19,7 @@ import {
   type ContainerSummary,
   type GameSummary,
   type ServerDetail,
+  type StackUpdateAdvice,
   type Suggestion,
 } from '@hz/shared';
 import type { AdvisorService } from '../advisor/service.js';
@@ -44,6 +45,16 @@ import {
   type ProviderConfig,
 } from './providers.js';
 import { redact } from './redact.js';
+import {
+  defaultReleaseFetch,
+  fetchRelease,
+  githubRepoOf,
+  RELEASE_TEXT_MAX,
+  STACK_ADVICE_JSON_SCHEMA,
+  stackAdviceAnswerSchema,
+  stackAdviceSystemPrompt,
+  type ReleaseFetch,
+} from './stack-advice.js';
 
 export const AI_SETTINGS_KEY = 'ai.settings';
 const AI_USAGE_KEY = 'ai.usage';
@@ -98,6 +109,8 @@ export interface AiServiceDeps {
   lookup?: AiLookup;
   /** Tests: replace the provider entirely (a fake model). */
   provider?: (cfg: ProviderConfig) => AiProviderClient;
+  /** Public GitHub release notes for "Lohnt sich das Update?" (tests: a fake). */
+  releaseFetch?: ReleaseFetch;
   enabled: () => boolean;
 }
 
@@ -128,7 +141,10 @@ export function systemPrompt(): string {
     '{containerId}; update.applyNow / server.reboot {serverId}; cleanup.run {serverId, items: subset of',
     '["apt-cache","old-kernels","journal","docker-images","docker-build-cache"]}; game.setRam {gameId,',
     'memory like "6G"}; game.setSleep {gameId, autoStopMinutes 0-1440}; game.backup {gameId};',
-    'app.install is never suggested by you. Without a fitting action use null.',
+    'game.installMod {gameId, projectId (Modrinth slug), title}; game.setSetting {gameId, key, value};',
+    'game.move {gameId, serverId (target)}.',
+    'app.install, stack.switchRevision and stack.pinImage are never suggested by you.',
+    'Without a fitting action use null.',
     'Return only JSON matching the schema: {"text": string, "suggestions": [...]}.',
   ].join('\n');
 }
@@ -391,7 +407,8 @@ export class AiService {
       }
       const restored = restoreParams(params, refs);
       if (!restored) return null;
-      if (o.action.type === 'app.install') return null;
+      // Not from the AI: installs and stack changes need ids and names it never sees.
+      if (o.action.type === 'app.install' || o.action.type.startsWith('stack.')) return null;
       action = parseSuggestionAction({ type: o.action.type, params: restored });
       if (!action) return null;
     }
@@ -574,6 +591,104 @@ export class AiService {
       discarded: r.discarded,
       usage: this.usage(),
     };
+  }
+
+  /** The AI can answer: module on and a key set (Ollama: an address set). */
+  ready(): boolean {
+    if (!this.deps.enabled()) return false;
+    const s = this.stored();
+    return s.provider === 'ollama' ? s.ollamaUrl !== null : this.key(s.provider) !== null;
+  }
+
+  /**
+   * "Lohnt sich das Update?" for one stack service. Only the image name, the two
+   * tags and the redacted public GitHub release text go to the provider. 404
+   * while the module is off or no key is set (as without the AI module).
+   */
+  async stackAdvice(input: { image: string; tag: string }): Promise<StackUpdateAdvice> {
+    if (!this.ready()) throw new HttpError(404, 'not_found');
+    const repo = githubRepoOf(input.image);
+    const release = repo
+      ? await fetchRelease(this.deps.releaseFetch ?? defaultReleaseFetch, repo, input.tag)
+      : null;
+    if (!repo || !release) {
+      return {
+        verdict: 'unclear',
+        summary: repo
+          ? `Für ${input.tag} gibt es auf GitHub keine öffentlichen Release-Notizen.`
+          : 'Für dieses Image kennt die Zentrale keine öffentlichen Release-Notizen (nur GitHub-Projekte von ghcr.io und linuxserver).',
+        sources: [],
+      };
+    }
+    const current = /:([A-Za-z0-9_][A-Za-z0-9._-]{0,127})$/.exec(input.image.split('@')[0] ?? '');
+    const raw = JSON.stringify({
+      image: input.image.split('@')[0],
+      currentTag: current?.[1] ?? null,
+      targetTag: input.tag,
+      release: {
+        tag: release.tag_name,
+        name: release.name ?? null,
+        prerelease: release.prerelease === true,
+        notes: (release.body ?? '').slice(0, RELEASE_TEXT_MAX),
+      },
+    });
+    const r = redact(raw);
+    const s = this.stored();
+    const system = stackAdviceSystemPrompt();
+    const hash = sha256Hex(`advice\u0000${s.model}\u0000${system}\u0000${r.text}`);
+    const hit = this.cache.get(hash);
+    if (hit && this.deps.now() - hit.at < CACHE_TTL_MS) return hit.value as StackUpdateAdvice;
+    this.guard();
+    let res;
+    try {
+      res = await this.client().complete({
+        system,
+        input: r.text,
+        schema: STACK_ADVICE_JSON_SCHEMA as unknown as Record<string, unknown>,
+        maxTokens: 600,
+      });
+    } catch (err) {
+      const text = err instanceof AiError ? err.text : 'Anfrage fehlgeschlagen.';
+      this.addHistory({
+        kind: 'advice',
+        question: null,
+        result: text,
+        outcome: 'error',
+        costEur: 0,
+      });
+      throw new HttpError(502, 'ai_error', undefined, text);
+    }
+    const cost = this.record(res.inputTokens, res.outputTokens);
+    let answer;
+    try {
+      answer = stackAdviceAnswerSchema.safeParse(JSON.parse(res.json));
+    } catch {
+      answer = null;
+    }
+    if (!answer?.success) {
+      this.addHistory({
+        kind: 'advice',
+        question: null,
+        result: 'Antwort verworfen (falsches Format)',
+        outcome: 'discarded',
+        costEur: cost,
+      });
+      throw new HttpError(502, 'ai_error', undefined, new AiError('bad_answer').text);
+    }
+    const advice: StackUpdateAdvice = {
+      verdict: answer.data.verdict,
+      summary: answer.data.summary,
+      sources: [release.html_url],
+    };
+    this.cache.set(hash, { at: this.deps.now(), value: advice });
+    this.addHistory({
+      kind: 'advice',
+      question: null,
+      result: `Update ${input.tag}: ${advice.verdict}`,
+      outcome: 'ok',
+      costEur: cost,
+    });
+    return advice;
   }
 
   /** "Verbindung testen": one tiny request. */

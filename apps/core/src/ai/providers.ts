@@ -1,4 +1,7 @@
 import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import type { LookupFunction } from 'node:net';
 import { AI_LIMITS, AI_PROVIDER_HOSTS, isAllowedOllamaHost, type AiProvider } from '@hz/shared';
 
 /**
@@ -8,7 +11,8 @@ import { AI_LIMITS, AI_PROVIDER_HOSTS, isAllowedOllamaHost, type AiProvider } fr
  * - Anthropic and OpenAI: only https://api.anthropic.com and https://api.openai.com
  *   (the URL is built from a constant and checked again before each request).
  * - Ollama: only 127.0.0.1, 100.64.0.0/10 or *.ts.net; a *.ts.net name must
- *   resolve to tailnet addresses only.
+ *   resolve to tailnet addresses only, and the connection goes to exactly the
+ *   address that was checked (`pin`, no second DNS lookup: no DNS rebinding).
  * - No redirects (`redirect: 'error'`), 60 s total timeout, 1 MB answer cap.
  * - Failures become one AiError kind with a fixed German text. The key, the
  *   request and the provider's answer never reach an error or a log line.
@@ -51,6 +55,12 @@ export interface AiFetchInit {
   body: string;
   signal: AbortSignal;
   redirect: 'error';
+  /**
+   * The checked address of a *.ts.net Ollama host. The transport must connect to
+   * it (TLS still checks the certificate for the host name) and never resolve
+   * the name again.
+   */
+  pin?: { address: string; family: 4 | 6 };
 }
 export interface AiFetchResponse {
   status: number;
@@ -104,12 +114,15 @@ export function isTailnetAddress(address: string): boolean {
 
 const defaultLookup: AiLookup = async (h) => dns.promises.lookup(h, { all: true, verbatim: true });
 
-/** Throws host_not_allowed unless the URL is one this client may call. */
+/**
+ * Throws host_not_allowed unless the URL is one this client may call. For a
+ * *.ts.net Ollama host it returns the checked address the request must use.
+ */
 export async function checkUrl(
   url: string,
   provider: AiProvider,
   lookup: AiLookup = defaultLookup,
-): Promise<void> {
+): Promise<{ address: string; family: 4 | 6 } | null> {
   let u: URL;
   try {
     u = new URL(url);
@@ -130,12 +143,16 @@ export async function checkUrl(
       if (addrs.length === 0 || !addrs.every((a) => isTailnetAddress(a.address))) {
         throw new AiError('host_not_allowed');
       }
+      const first = addrs[0];
+      if (!first) throw new AiError('host_not_allowed');
+      return { address: first.address, family: first.address.includes(':') ? 6 : 4 };
     }
-    return;
+    return null;
   }
   if (u.protocol !== 'https:' || u.port !== '' || u.hostname !== AI_PROVIDER_HOSTS[provider]) {
     throw new AiError('host_not_allowed');
   }
+  return null;
 }
 
 async function post(
@@ -145,7 +162,7 @@ async function post(
   headers: Record<string, string>,
   body: unknown,
 ): Promise<unknown> {
-  await checkUrl(url, provider, deps.lookup);
+  const pin = await checkUrl(url, provider, deps.lookup);
   let res: AiFetchResponse;
   try {
     res = await deps.fetch(url, {
@@ -154,6 +171,7 @@ async function post(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(deps.timeoutMs ?? AI_LIMITS.timeoutMs),
       redirect: 'error',
+      ...(pin ? { pin } : {}),
     });
   } catch (err) {
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
@@ -308,8 +326,62 @@ export function providerHost(cfg: Pick<ProviderConfig, 'provider' | 'ollamaUrl'>
   return AI_PROVIDER_HOSTS[cfg.provider];
 }
 
-/** Default transport: global fetch, never following redirects. */
+/** A lookup that answers every name with the one checked address (no DNS). */
+export function pinnedLookup(pin: { address: string; family: 4 | 6 }): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options.all) callback(null, [{ address: pin.address, family: pin.family }]);
+    else callback(null, pin.address, pin.family);
+  };
+}
+
+/**
+ * POST over node:http(s) to the pinned address. The URL's host stays the Host
+ * header and the TLS server name (the certificate is checked for it); the
+ * socket connects only to `pin`. Redirects are not followed (a 3xx is a status).
+ */
+export function pinnedRequest(
+  url: string,
+  init: AiFetchInit & { pin: { address: string; family: 4 | 6 } },
+): Promise<AiFetchResponse> {
+  const u = new URL(url);
+  const mod = u.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = mod.request(
+      u,
+      {
+        method: init.method,
+        headers: { ...init.headers, 'content-length': String(Buffer.byteLength(init.body)) },
+        lookup: pinnedLookup(init.pin),
+        signal: init.signal,
+        // A fresh connection per request: never one resolved for another address.
+        agent: false,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (c: Buffer) => {
+          size += c.length;
+          // One byte over the cap is enough to reject the answer.
+          if (size > MAX_ANSWER_BYTES + 1) res.destroy();
+          else chunks.push(c);
+        });
+        res.on('error', reject);
+        res.on('close', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: res.statusCode ?? 0, text: () => Promise.resolve(text) });
+        });
+      },
+    );
+    req.on('error', reject);
+    req.end(init.body);
+  });
+}
+
+/** Default transport: global fetch, never following redirects; pinned hosts over pinnedRequest. */
 export const defaultAiFetch: AiFetch = async (url, init) => {
-  const res = await fetch(url, init);
+  if (init.pin) return pinnedRequest(url, { ...init, pin: init.pin });
+  const { pin: _pin, ...rest } = init;
+  void _pin;
+  const res = await fetch(url, rest);
   return { status: res.status, text: () => res.text() };
 };

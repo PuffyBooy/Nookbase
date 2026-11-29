@@ -56,6 +56,7 @@ export async function makeApp(
     aiFetch?: AppDeps['aiFetch'];
     aiLookup?: AppDeps['aiLookup'];
     aiProvider?: AppDeps['aiProvider'];
+    aiReleaseFetch?: AppDeps['aiReleaseFetch'];
     registryFetch?: AppDeps['registryFetch'];
     haOptions?: AppDeps['haOptions'];
     consoleOptions?: AppDeps['consoleOptions'];
@@ -105,6 +106,7 @@ export async function makeApp(
     aiFetch: opts.aiFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     aiLookup: opts.aiLookup ?? (() => Promise.reject(new Error('no network in tests'))),
     ...(opts.aiProvider ? { aiProvider: opts.aiProvider } : {}),
+    aiReleaseFetch: opts.aiReleaseFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     registryFetch: opts.registryFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     pushTransport: opts.pushTransport ?? {
       send: () => Promise.reject(new Error('no network in tests')),

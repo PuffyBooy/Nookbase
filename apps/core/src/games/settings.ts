@@ -14,6 +14,7 @@ import {
   type SettingValue,
 } from '@hz/shared';
 import type { Clock } from '../clock.js';
+import { writeAudit } from '../db/audit.js';
 import type { Db } from '../db/index.js';
 import type { GameServerRow } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
@@ -190,15 +191,18 @@ export class GameSettingsService {
     const cached = this.gameruleCache.get(row.id);
     if (cached && this.deps.now() - cached.at < GAMERULE_CACHE_MS) return cached.values;
     const values = new Map<string, string>();
+    let complete = true;
     for (const rule of rules) {
       try {
         const out = gameruleOutput(await this.rcon(row, `gamerule ${rule}`));
         if (out !== null) values.set(rule, out);
       } catch {
+        complete = false;
         break;
       }
     }
-    this.gameruleCache.set(row.id, { at: this.deps.now(), values });
+    // A partial read (RCON failed midway) is shown once but never cached.
+    if (complete) this.gameruleCache.set(row.id, { at: this.deps.now(), values });
     return values;
   }
 
@@ -319,6 +323,39 @@ export class GameSettingsService {
     // 1. Game rules first: they only exist live, a failure stops the whole change.
     const mc = this.mcVersion(row);
     const live = new Set<string>();
+    try {
+      return await this.applyChanges(row, changes, mc, live, running, rconOk);
+    } catch (err) {
+      // Game rules already sent stay live: the audit says which ones.
+      if (live.size > 0) {
+        writeAudit(this.deps.db, this.deps.now(), {
+          actor: 'admin',
+          action: 'game.settings_partial',
+          target: row.id,
+          details: {
+            name: row.name,
+            live: [...live].sort(),
+            failed: changes
+              .map((c) => c.s.key)
+              .filter((k) => !live.has(k))
+              .sort(),
+            error: err instanceof HttpError ? err.code : 'internal',
+          },
+        });
+      }
+      throw err;
+    }
+  }
+
+  private async applyChanges(
+    row: GameServerRow,
+    changes: { s: GameSetting; v: SettingValue }[],
+    mc: string | null,
+    live: Set<string>,
+    running: boolean,
+    rconOk: boolean,
+  ): Promise<GameSettingsUpdateResponse> {
+    const id = row.id;
     for (const c of changes) {
       if (c.s.target.kind !== 'gamerule') continue;
       const cmd = liveCommand(c.s, c.v, mc);

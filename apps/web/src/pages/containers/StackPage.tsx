@@ -17,12 +17,15 @@ import { SelectField } from '../../components/SelectField.js';
 import { useServers } from '../../lib/data.js';
 import { dockerErrorText } from '../../lib/docker.js';
 import { formatDateTime, plural } from '../../lib/format.js';
+import { useModules } from '../../lib/useModules.js';
 import {
+  ADVICE_VERDICT,
   REVISION_REASON,
   diffPrefix,
   fetchRevisions,
   fetchTags,
   fetchTemplateDraft,
+  fetchUpdateAdvice,
   filterTags,
   isPinned,
   jobStatus,
@@ -430,6 +433,10 @@ function TagPicker({
   const next = withTag(image, tag);
   const images: StackImages = { [service]: next };
   const pv = useMutation({ mutationFn: () => previewImages(serverId, project, images) });
+  const aiOn = useModules().ai;
+  const advice = useMutation({
+    mutationFn: () => fetchUpdateAdvice(serverId, project, service, tag),
+  });
   const shown = tags.data ? filterTags(tags.data.tags, filter) : [];
   const options = (shown.includes(tag) ? shown : [tag, ...shown]).map((t) => ({
     value: t,
@@ -461,9 +468,42 @@ function TagPicker({
               onChange={(e) => {
                 setTag(e.target.value);
                 pv.reset();
+                advice.reset();
               }}
             />
           </>
+        ) : null}
+        {aiOn && tag !== current ? (
+          <div className="app-stack">
+            {advice.data ? (
+              <Alert
+                tone={
+                  advice.data.verdict === 'yes'
+                    ? 'ok'
+                    : advice.data.verdict === 'no'
+                      ? 'warn'
+                      : 'info'
+                }
+                title={`${ADVICE_VERDICT[advice.data.verdict]} (KI, aus den Release-Notizen)`}
+              >
+                <p className="app-text">{advice.data.summary}</p>
+                {advice.data.sources.map((u) => (
+                  <p key={u} className="app-steps app-break">
+                    <a href={u} target="_blank" rel="noreferrer noopener">
+                      {u}
+                    </a>
+                  </p>
+                ))}
+              </Alert>
+            ) : (
+              <div>
+                <Button size="sm" disabled={advice.isPending} onClick={() => advice.mutate()}>
+                  {advice.isPending ? 'Fragt die KI …' : 'Lohnt sich das Update?'}
+                </Button>
+              </div>
+            )}
+            {advice.error ? <FormError title={dockerErrorText(advice.error)} /> : null}
+          </div>
         ) : null}
         {pv.data ? <PreviewBody p={pv.data} /> : null}
         {(pv.error ?? job.error) ? (
