@@ -187,8 +187,6 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
     if (jobs.get(k)?.status === 'running') {
       throw new HttpError(409, 'busy', undefined, REVISION_TEXTS.busy);
     }
-    const { snap } = await saveCurrent(server.id, project, 'manual');
-    const images = imagesFor(snap);
     const job: StackJob = {
       kind,
       status: 'running',
@@ -197,7 +195,18 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
       targetRevisionId,
       message: null,
     };
+    // Reserve the stack before the first await: a second request gets 409 busy.
+    const previous = jobs.get(k);
     jobs.set(k, job);
+    let images: StackImages;
+    try {
+      const { snap } = await saveCurrent(server.id, project, 'manual');
+      images = imagesFor(snap);
+    } catch (err) {
+      if (previous) jobs.set(k, previous);
+      else jobs.delete(k);
+      throw err;
+    }
     const details = { serverId: server.id, project, images, targetRevisionId };
     audit(`docker.stack.${kind}`, server.id, details);
     for (const r of rows) o.containers.setIntent(r.id, 'restart', JOB_INTENT_MS);

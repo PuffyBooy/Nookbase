@@ -315,8 +315,10 @@ describe('stack revisions: switching with the health gate', () => {
 
   it('one job per stack; pin uses the running digests', async () => {
     const s = await setup();
-    const a = await post(s, `${base(s)}/pin`);
+    const [a, b] = await Promise.all([post(s, `${base(s)}/pin`), post(s, `${base(s)}/unpin`)]);
     expect(a.statusCode).toBe(202);
+    expect(b.statusCode).toBe(409);
+    expect(b.json()).toMatchObject({ error: 'busy' });
     await waitJob(s);
     expect(applies(s)[0]?.params).toMatchObject({
       images: { web: `nginx:1.27@${D_OLD}` },
