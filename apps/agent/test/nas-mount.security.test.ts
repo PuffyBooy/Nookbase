@@ -3,6 +3,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   realpath,
   rm,
@@ -238,9 +239,15 @@ describe('nas.mount', () => {
     expect(r.path).toBe('/opt/homelab/nas/nas');
     expect(r.credentials).toBe(true);
     const cred = path.join(w.hostRoot, 'opt/homelab/nas/.credentials/nas');
-    expect((await stat(cred)).mode & 0o777).toBe(0o600);
     expect((await stat(path.dirname(cred))).mode & 0o777).toBe(0o700);
-    expect(await readFile(cred, 'utf8')).toBe(`username=zentrale\npassword=${SECRET}\n`);
+    // One handle for mode and content (no check-then-read on the path).
+    const fh = await open(cred, 'r');
+    try {
+      expect((await fh.stat()).mode & 0o777).toBe(0o600);
+      expect(await fh.readFile('utf8')).toBe(`username=zentrale\npassword=${SECRET}\n`);
+    } finally {
+      await fh.close();
+    }
     expect(w.calls).toHaveLength(1);
     expect(w.calls[0]?.file).toBe('mount');
     // Never in argv, the result or the log.
