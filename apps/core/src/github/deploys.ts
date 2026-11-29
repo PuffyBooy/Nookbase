@@ -42,6 +42,15 @@ const FILE_EXT = new Set([
  * M25: IP addresses and host names out of a short text (agent reasons end up in GitHub
  * commit statuses and issues). File names like compose.yml stay.
  */
+/** Public GitHub hosts say nothing about the homelab and stay readable. */
+const PUBLIC_HOSTS: ReadonlySet<string> = new Set([
+  'github.com',
+  'api.github.com',
+  'ghcr.io',
+  'objects.githubusercontent.com',
+  'raw.githubusercontent.com',
+]);
+
 export function scrubAddresses(text: string): string {
   return (
     text
@@ -54,7 +63,8 @@ export function scrubAddresses(text: string): string {
       .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b/g, '[Adresse]')
       .replace(
         /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63})\b(?::\d{1,5})?/gi,
-        (m, tld: string) => (FILE_EXT.has(tld.toLowerCase()) ? m : '[Host]'),
+        (m, tld: string) =>
+          FILE_EXT.has(tld.toLowerCase()) || PUBLIC_HOSTS.has(m.toLowerCase()) ? m : '[Host]',
       )
   );
 }
