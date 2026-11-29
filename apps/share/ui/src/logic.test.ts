@@ -72,6 +72,7 @@ describe('rights -> controls', () => {
       whitelist: false,
       whitelistRequest: false,
       worldDownload: false,
+      wish: false,
     });
     expect(controlsFor(status()).power).toBe('stop');
   });
