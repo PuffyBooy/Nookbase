@@ -47,7 +47,12 @@ export const SCRIPT_API_ROUTES: readonly string[] = [ONBOARDING_EXCHANGE_PATH];
  * The only routes (GET) that accept the read-only wall device cookie instead of an
  * admin session. Every other route ignores that cookie.
  */
-export const DEVICE_API_ROUTES: readonly string[] = ['/api/wall/state'];
+export const DEVICE_API_ROUTES: readonly string[] = [
+  '/api/wall/state',
+  // M30: printer tile and camera frame on the wall (read only, no ids).
+  '/api/printer/wall',
+  '/api/printer/wall/camera',
+];
 /**
  * Prefixes with their own auth (no session). The share gateway API authenticates
  * with a bearer token in a header, not a cookie, so it needs no Origin check

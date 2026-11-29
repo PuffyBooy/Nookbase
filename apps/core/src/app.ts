@@ -253,6 +253,8 @@ const REDACT = [
     'keys',
     'pin',
     'access_token',
+    // M30 printer access code.
+    'accessCode',
   ].flatMap((k) => [k, `*.${k}`, `body.${k}`, `req.body.${k}`]),
 ];
 

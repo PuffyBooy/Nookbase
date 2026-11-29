@@ -18,6 +18,7 @@ import { setupDomains, type DomainsDeps, type DomainsHandle } from './domains/in
 import { setupSelfheal, type SelfhealDeps, type SelfhealHandle } from './selfheal/index.js';
 import { setupSpeedtest, type SpeedtestDeps, type SpeedtestHandle } from './speedtest/index.js';
 import { setupTasks, type TasksDeps, type TasksHandle } from './tasks/index.js';
+import { setupPrinter, type PrinterHandle } from './printer/index.js';
 
 /**
  * M20/M21 optional modules (tasks, selfheal, speedtest, domains, apps). Each lives in
@@ -69,6 +70,8 @@ export interface Features {
   speedtest: SpeedtestHandle;
   domains: DomainsHandle;
   apps: AppsHandle;
+  /** M30 3D-Drucker Bambu Lab. */
+  printer: PrinterHandle;
 }
 
 export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Features {
@@ -80,11 +83,12 @@ export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Feat
     speedtest: setupSpeedtest(child('speedtest'), deps.speedtest),
     domains,
     apps: setupApps(child('apps'), deps.apps),
+    printer: setupPrinter(child('printer')),
   };
 }
 
 function handles(f: Features): FeatureHandle[] {
-  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps];
+  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps, f.printer];
 }
 
 export async function registerFeatureRoutes(app: FastifyInstance, f: Features): Promise<void> {

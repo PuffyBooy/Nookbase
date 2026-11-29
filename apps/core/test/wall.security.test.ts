@@ -385,7 +385,11 @@ describe('the wall cookie is read-only', () => {
     const e = await setup();
     const d = await createDevice(e);
     const session = await pair(e, d.token);
-    expect(DEVICE_API_ROUTES).toEqual(['/api/wall/state']);
+    expect(DEVICE_API_ROUTES).toEqual([
+      '/api/wall/state',
+      '/api/printer/wall',
+      '/api/printer/wall/camera',
+    ]);
     expect((await getState(e, wallCookie(session))).statusCode).toBe(200);
 
     const routes = e.t.app.hzRoutes.filter(
