@@ -26,6 +26,7 @@ import { deployRun } from './deploy.js';
 import { deployKey } from './deploy-key.js';
 import { gameBackup } from './game-backup.js';
 import { gameBackupsPurge } from './game-backups-purge.js';
+import { gameConfigRead, gameConfigSet } from './game-config.js';
 import { gameExport } from './game-export.js';
 import { gameImport } from './game-import.js';
 import { gameModsInstall, gameModsList, gameModsRemove } from './game-mods.js';
@@ -94,6 +95,8 @@ export const handlers: ActionHandlers = {
   'game.mods.list': gameModsList,
   'game.mods.install': gameModsInstall,
   'game.mods.remove': gameModsRemove,
+  'game.config.read': gameConfigRead,
+  'game.config.set': gameConfigSet,
   'game.restore': (p, ctx, id) => gameRestore(p, ctx, id),
   // M16 Server-Verwaltung
   'system.du': systemDu,
