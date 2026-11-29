@@ -243,8 +243,10 @@ export const githubExtRoutes: FastifyPluginAsync<GithubExtRoutesOptions> = async
     githubNotifySettingsSchema.parse(ext.notify.settings()),
   );
 
-  app.put('/github/notify/settings', { preHandler: stepUp }, async (request) => {
+  app.put('/github/notify/settings', async (request, reply) => {
     const { enabled } = githubNotifySettingsRequestSchema.parse(request.body);
+    // Switching on needs step-up; switching off is always allowed.
+    if (enabled && !hasStepUp(request, o.now)) return sendError(reply, 403, 'step_up_required');
     ext.notify.setEnabled(enabled);
     audit(enabled ? 'github.notify_enabled' : 'github.notify_disabled', null);
     return githubNotifySettingsSchema.parse(ext.notify.settings());

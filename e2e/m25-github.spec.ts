@@ -85,7 +85,7 @@ test('Push aus dem CI: step-up, secret once, notify only with a valid signature'
   await expect(page.getByText('Secret ist gesetzt')).toBeVisible();
   await expect(page.getByText(secret)).toHaveCount(0);
 
-  // Off again (step-up still active): notify answers 404.
+  // Off again (never needs a code): notify answers 404.
   await page.getByRole('switch', { name: 'Push aus dem CI' }).click();
   await answerStepUpIfAsked(page, totp);
   await expect(page.getByRole('switch', { name: 'Push aus dem CI' })).toHaveAttribute(

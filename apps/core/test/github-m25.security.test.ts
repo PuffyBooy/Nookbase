@@ -240,6 +240,14 @@ describe('M25 write access', () => {
       expect(res.json()).toMatchObject({ error: 'step_up_required' });
     }
     expect(s.t.app.hzCore.githubExt.notify.settings().enabled).toBe(false);
+    // Switching off never needs a code.
+    const offRes = await s.t.app.inject({
+      method: 'PUT',
+      url: '/api/github/notify/settings',
+      headers: s.headers,
+      payload: { enabled: false },
+    });
+    expect(offRes.statusCode).toBe(200);
     expect(writes(s.gh)).toEqual([]);
   });
 

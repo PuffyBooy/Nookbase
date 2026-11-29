@@ -98,9 +98,12 @@ describe('M25 deploy status back to GitHub', () => {
     await inject(s, 'PUT', `/api/github/repos/${s.repoId}/write`, { enabled: true });
     await deploy(s);
     expect(s.m25.statuses.map((x) => [x.sha, x.state, x.context])).toEqual([
-      [s.sha, 'success', expect.stringMatching(/^homelab\//)],
+      [s.sha, 'success', 'homelab/ziel-1'],
     ]);
+    // Pseudonymised by default: "Ziel 1", never the server name.
+    expect(s.m25.statuses[0]?.description).toBe('Läuft auf Ziel 1');
     expect(s.m25.deployments).toHaveLength(1);
+    expect(s.m25.deployments[0]?.environment).toBe('Ziel 1');
     expect(s.m25.deployments[0]?.statuses).toEqual(['success']);
     s.behaviour.deploy = { kind: 'fail', code: 1 };
     await deploy(s);
@@ -307,7 +310,8 @@ describe('M25 preview deploys', () => {
       status: 'running',
       url: 'http://100.101.102.103:20000',
     });
-    expect(s.m25.prComments[0]?.body).toContain('http://100.101.102.103:20000');
+    expect(s.m25.prComments[0]?.body).toMatch(/läuft auf Ziel 1, Link in der Zentrale/);
+    expect(s.m25.prComments[0]?.body).not.toContain('100.101.102.103');
     // PR merged/closed: the next round removes it via deploy.remove (pr-* only).
     const pull = s.m25.pulls.get('admin/blog')?.find((x) => x.number === 7);
     if (pull) pull.state = 'closed';

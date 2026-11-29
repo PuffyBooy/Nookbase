@@ -115,7 +115,8 @@ export class GithubAutomation {
     const target = this.deps.github.targetRow(o.targetId);
     if (!repo || !target || !this.writable(repo)) return;
     const opts = readRepoOptions(this.deps.db, repo.id);
-    if (opts.deployStatus) this.deps.track(this.reportStatus(repo, o, target.serverId));
+    if (opts.deployStatus)
+      this.deps.track(this.reportStatus(repo, o, target.serverId, opts.pseudonymize));
     if (opts.issues) this.deps.track(this.deployIssue(repo, o, target.serverId, opts));
   }
 
@@ -123,8 +124,15 @@ export class GithubAutomation {
     repo: GithubRepoRow,
     o: DeployOutcome,
     serverId: string,
+    pseudo: boolean,
   ): Promise<void> {
-    const label = serverLabel(this.deps.db, serverId, false, this.targetIndex(repo.id, o.targetId));
+    // "Servernamen verbergen" applies here too: status context and environment say "Ziel N".
+    const label = serverLabel(
+      this.deps.db,
+      serverId,
+      pseudo,
+      this.targetIndex(repo.id, o.targetId),
+    );
     const ok = o.status === 'ok';
     const base = repoPath(repo.fullName);
     const description = ok

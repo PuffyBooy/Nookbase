@@ -293,18 +293,25 @@ export class PreviewService {
     });
     const opts = readRepoOptions(this.deps.db, repo.id);
     if (!ok || !opts.previewComment || !this.deps.github.writeEnabled(repo.id)) return;
-    const view = this.list().find((p) => p.id === entry.id);
-    if (!view?.url) return;
-    // Only a fixed sentence with the tailnet link; reachable only inside the tailnet.
+    // Only a fixed sentence: no server name, no address, no link (the link stays in the core).
     await this.deps.github.client.send(
       'POST',
       `${repoPath(repo.fullName)}/issues/${entry.pull}/comments`,
       () => null,
       {
-        body: { body: `Preview von ${shortSha(entry.sha)} (nur im Tailnet): ${view.url}` },
+        body: {
+          body: `Preview von ${shortSha(entry.sha)} läuft auf ${this.targetLabel(repo.id, entry.serverId)}, Link in der Zentrale.`,
+        },
         ok: [201],
       },
     );
+  }
+
+  /** "Ziel N": position of the server among the repo's target servers (new servers count on). */
+  private targetLabel(repoId: string, serverId: string): string {
+    const ids = [...new Set(this.deps.github.repoTargets(repoId).map((t) => t.serverId))];
+    const i = ids.indexOf(serverId);
+    return `Ziel ${i >= 0 ? i + 1 : ids.length + 1}`;
   }
 
   /** Stops and removes a preview (compose down + folder) via deploy.remove. */
