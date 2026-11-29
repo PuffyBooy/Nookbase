@@ -2381,3 +2381,19 @@ a.hz-btn {
   width: auto;
   flex: none;
 }
+/* M24: game detail tabs (hz-servers/hz-server from design as the tab bar) and suggestions. */
+.app-tabs {
+  margin-bottom: var(--space-4);
+}
+.app-evidence {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+.app-suggest-skipped {
+  margin-top: var(--space-3);
+  font-size: 12px;
+}
