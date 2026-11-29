@@ -8,6 +8,12 @@ import {
   printerProbeResponseSchema,
   printerViewSchema,
   printerWallResponseSchema,
+  printJobListResponseSchema,
+  printJobViewSchema,
+  type PrintJobApproveRequest,
+  type PrintJobListResponse,
+  type PrintJobState,
+  type PrintJobView,
   type PrinterControlRequest,
   type PrinterCreateRequest,
   type PrinterFilesResponse,
@@ -36,6 +42,8 @@ export const printersKey = ['printer'] as const;
 export const printerFilesKey = (id: string) => ['printer', id, 'files'] as const;
 export const printerHistoryKey = (id: string) => ['printer', id, 'history'] as const;
 export const printerWallKey = ['printer', 'wall'] as const;
+export const printJobsKey = ['printer', 'jobs'] as const;
+export type { PrintJobView };
 
 const none = { parse: (d: unknown): unknown => d };
 
@@ -98,6 +106,37 @@ export function fetchPrinterHistory(
 ): Promise<PrinterHistoryResponse> {
   return api(`/api/printer/${id}/history`, { schema: printerHistoryResponseSchema, signal });
 }
+
+export function fetchPrintJobs(signal?: AbortSignal): Promise<PrintJobListResponse> {
+  return api('/api/printer/jobs', { schema: printJobListResponseSchema, signal });
+}
+
+/** Step-up (api() asks). Sends the friend's file to the printer and starts it. */
+export function approvePrintJob(id: string, body: PrintJobApproveRequest): Promise<PrintJobView> {
+  return api(`/api/printer/jobs/${id}/approve`, {
+    method: 'POST',
+    body,
+    schema: printJobViewSchema,
+  });
+}
+
+export function rejectPrintJob(id: string): Promise<PrintJobView> {
+  return api(`/api/printer/jobs/${id}/reject`, {
+    method: 'POST',
+    body: {},
+    schema: printJobViewSchema,
+  });
+}
+
+export const JOB_STATE_TEXT: Record<PrintJobState, string> = {
+  pending: 'Wartet auf Freigabe',
+  sending: 'Wird gesendet',
+  printing: 'Druckt',
+  finished: 'Fertig',
+  failed: 'Fehlgeschlagen',
+  rejected: 'Abgelehnt',
+  withdrawn: 'Zurückgezogen',
+};
 
 export function fetchPrinterWall(signal?: AbortSignal): Promise<PrinterWallResponse> {
   return api('/api/printer/wall', { schema: printerWallResponseSchema, signal, quiet401: true });

@@ -11,6 +11,7 @@ import {
   printerStatus,
   printersKey,
   printerWallKey,
+  printJobsKey,
   tempPair,
   uploadNameError,
 } from '../../lib/printer.js';
@@ -34,6 +35,7 @@ function view(over: Partial<PrinterView> = {}): PrinterView {
     accessCodeSet: true,
     controlEnabled: true,
     camera: 'jpeg',
+    friendJobsPerWeek: 2,
     pins: { mqtt: FP, ftps: FP, camera: FP },
     problem: null,
     live: {
@@ -59,7 +61,8 @@ function view(over: Partial<PrinterView> = {}): PrinterView {
         },
       ],
       errorCode: 0,
-      hms: [],
+      hms: ['HMS_0700_2100_0002_0001'],
+      cameraState: 'ready',
       finishAt: '2026-11-29T22:04:00.000Z',
     },
     ...over,
@@ -94,6 +97,46 @@ describe('printer page', () => {
     // The access code is never rendered, only "gespeichert".
     expect(out).toContain('gespeichert');
     expect(out).not.toContain('style=');
+  });
+
+  it('HMS codes get German text; rtsps without ffmpeg shows the hint instead of an image', () => {
+    const v = view({ camera: 'rtsps', model: 'p2s' });
+    const out = html(<PrinterPage />, (qc) => {
+      qc.setQueryData(printersKey, {
+        printers: [{ ...v, live: v.live ? { ...v.live, cameraState: 'no_ffmpeg' } : null }],
+      });
+      qc.setQueryData(serversKey, []);
+    });
+    expect(out).toContain('AMS A, Fach 2: Filament leer');
+    expect(out).toContain('Kamera braucht ffmpeg');
+    expect(out).not.toContain('/camera?t=');
+  });
+
+  it('friends jobs: pending job with Drucken and Ablehnen, person and file', () => {
+    const out = html(<PrinterPage />, (qc) => {
+      qc.setQueryData(printersKey, { printers: [view({ live: null })] });
+      qc.setQueryData(serversKey, []);
+      qc.setQueryData(printJobsKey, {
+        jobs: [
+          {
+            id: 'AAAAAAAAAAAAAAAA',
+            printerId: '0123456789abcdef',
+            shareId: 'link00000001',
+            person: 'Lena',
+            fileName: 'Drache.3mf',
+            bytes: 2048,
+            state: 'pending',
+            createdAt: '2026-11-29T20:00:00.000Z',
+            decidedAt: null,
+          },
+        ],
+      });
+    });
+    expect(out).toContain('Druckaufträge von Freunden');
+    expect(out).toContain('Drache.3mf');
+    expect(out).toContain('Lena');
+    expect(out).toContain('Wartet auf Freigabe');
+    expect(out).toContain('Ablehnen');
   });
 
   it('without control the buttons are disabled and the hint explains developer mode', () => {
@@ -173,8 +216,11 @@ describe('printer helpers', () => {
       serial: '01P00A000000001',
       accessCode: '12345678',
       controlEnabled: false,
+      friendJobs: '2',
     };
     expect(formErrors(base, true)).toEqual({});
+    expect(formErrors({ ...base, friendJobs: '21' }, true).friendJobs).toBeDefined();
+    expect(formErrors({ ...base, friendJobs: '-1' }, true).friendJobs).toBeDefined();
     expect(formErrors({ ...base, host: '8.8.8.8' }, true).host).toBeDefined();
     expect(formErrors({ ...base, accessCode: '' }, false)).toEqual({});
     expect(formErrors({ ...base, accessCode: '' }, true).accessCode).toBeDefined();

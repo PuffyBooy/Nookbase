@@ -11,6 +11,7 @@ import {
   type PrinterView,
 } from '../../lib/printer.js';
 import { PrinterFilesTile } from './PrinterFilesTile.js';
+import { PrinterJobsTile } from './PrinterJobsTile.js';
 import { PrinterSettingsTile } from './PrinterSettingsTile.js';
 import { PrinterTile } from './PrinterTile.js';
 
@@ -81,6 +82,7 @@ export function PrinterPage(): ReactElement {
         <section key={p.id} className="hz-grid app-grid" aria-label={p.name}>
           <PrinterTile p={p} />
           <PrinterFilesTile p={p} />
+          <PrinterJobsTile p={p} />
           <HistoryTile p={p} />
           <PrinterSettingsTile key={`${p.id}-${p.host}-${p.serial}`} p={p} />
         </section>

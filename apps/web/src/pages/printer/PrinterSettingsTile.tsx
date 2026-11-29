@@ -33,6 +33,8 @@ interface Form {
   serial: string;
   accessCode: string;
   controlEnabled: boolean;
+  /** Friends' jobs per share link and week, as typed (0 = off). */
+  friendJobs: string;
 }
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
@@ -51,6 +53,7 @@ export function formErrors(f: Form, codeRequired: boolean): Partial<Record<keyof
   if ((codeRequired || f.accessCode !== '') && !/^[A-Za-z0-9]{6,16}$/.test(f.accessCode)) {
     e.accessCode = 'Zugangscode vom Drucker (Einstellungen → Netzwerk)';
   }
+  if (!/^\d{1,2}$/.test(f.friendJobs) || Number(f.friendJobs) > 20) e.friendJobs = '0 bis 20';
   return e;
 }
 
@@ -69,6 +72,7 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
     serial: p?.serial ?? '',
     accessCode: '',
     controlEnabled: p?.controlEnabled ?? false,
+    friendJobs: String(p?.friendJobsPerWeek ?? 0),
   }));
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -78,9 +82,14 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
 
   const save = useMutation({
     mutationFn: async () => {
-      const { accessCode, ...rest } = form;
-      if (!p) return createPrinter({ ...rest, accessCode, camera: null });
-      return updatePrinter(p.id, { ...rest, ...(accessCode ? { accessCode } : {}) });
+      const { accessCode, friendJobs, ...rest } = form;
+      const friendJobsPerWeek = Number(friendJobs);
+      if (!p) return createPrinter({ ...rest, accessCode, camera: null, friendJobsPerWeek });
+      return updatePrinter(p.id, {
+        ...rest,
+        friendJobsPerWeek,
+        ...(accessCode ? { accessCode } : {}),
+      });
     },
     onSuccess: () => {
       setForm((f) => ({ ...f, accessCode: '' }));
@@ -191,6 +200,16 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
             error={errors.accessCode}
             maxLength={16}
           />
+          <Field
+            label="Druckaufträge von Freunden pro Woche"
+            mono
+            inputMode="numeric"
+            value={form.friendJobs}
+            onChange={(e) => set('friendJobs', e.target.value.trim())}
+            hint="Pro Freigabe-Link mit Recht „3D-Druck anfragen“. 0 = aus. Du gibst jeden Druck frei."
+            error={errors.friendJobs}
+            maxLength={2}
+          />
         </div>
         <label className="app-check app-check-line">
           <input
@@ -245,7 +264,9 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
                     ? 'Steuerung (8883)'
                     : k === 'ftps'
                       ? 'Speicher (990)'
-                      : 'Kamera (6000)'}
+                      : p?.camera === 'rtsps'
+                        ? 'Kamera (322)'
+                        : 'Kamera (6000)'}
                 </dt>
                 <dd>{c ? `${c.subject} · ausgestellt von ${c.issuer}` : 'nicht erreichbar'}</dd>
                 {c ? (

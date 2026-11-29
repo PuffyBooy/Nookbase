@@ -1,4 +1,4 @@
-import type { PrinterSpeed } from '@hz/shared';
+import { hmsText, type PrinterSpeed } from '@hz/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 import { Button, Metric, Tile, UsageBar } from '@hz/ui';
@@ -107,10 +107,13 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
             </ul>
           ) : null}
           {l?.hms.length ? (
-            <p className="app-text">Meldung vom Drucker: {l.hms.join(', ')}</p>
+            <p className="app-text">Meldung vom Drucker: {l.hms.map(hmsText).join(', ')}</p>
           ) : null}
         </div>
-        {p.camera === 'jpeg' && p.pins.camera && p.problem === null ? (
+        {p.camera !== 'none' &&
+        p.pins.camera &&
+        p.problem === null &&
+        l?.cameraState === 'ready' ? (
           <div className="app-printer-side">
             <PrinterCamera
               src={`/api/printer/${p.id}/camera`}
@@ -121,9 +124,13 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
               {live ? 'Live aus' : 'Live (alle 2 s)'}
             </Button>
           </div>
-        ) : p.camera === 'rtsps' ? (
+        ) : l?.cameraState === 'no_ffmpeg' ? (
           <p className="app-text app-printer-side">
-            Kamera dieses Modells (RTSPS) wird über den Agent noch nicht unterstützt.
+            Kamera braucht ffmpeg im Agent. Den Agent mit ffmpeg bauen (siehe deploy/README.md).
+          </p>
+        ) : p.camera !== 'none' && !p.pins.camera && p.pins.mqtt ? (
+          <p className="app-text app-printer-side">
+            Kamera-Zertifikat noch nicht bestätigt (Einstellungen, Zertifikat erneut prüfen).
           </p>
         ) : null}
       </div>
