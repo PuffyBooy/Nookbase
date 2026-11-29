@@ -114,6 +114,10 @@ import { setupVoice, type VoiceHandle } from './voice/index.js';
 import { setupCloud } from './cloud/index.js';
 import type { AzureFetch } from './cloud/azure.js';
 import type { CloudService } from './cloud/service.js';
+import { setupAdvisor } from './advisor/index.js';
+import type { AdvisorService } from './advisor/service.js';
+import type { AiService } from './ai/service.js';
+import type { AiFetch, AiLookup, AiProviderClient, ProviderConfig } from './ai/providers.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -161,6 +165,11 @@ export interface AppDeps {
   features?: FeatureDeps;
   /** M22: transport to Azure (tests: a fake Azure). */
   cloudFetch?: AzureFetch;
+  /** M24: transport to the AI providers and DNS for *.ts.net (tests: fakes, no network). */
+  aiFetch?: AiFetch;
+  aiLookup?: AiLookup;
+  /** M24: a fake model (tests). */
+  aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
 }
@@ -203,6 +212,9 @@ export interface CoreServices {
   voice: VoiceHandle;
   /** M22 cloud servers (cloud/index.ts). */
   cloud: CloudService;
+  /** M24 Vorschläge (stage 1) and the AI module. */
+  advisor: AdvisorService;
+  ai: AiService;
   integrations: Integrations;
   notify: NotifyService;
   wol: WolService;
@@ -787,6 +799,24 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ...(deps.cloudFetch ? { fetch: deps.cloudFetch } : {}),
   });
 
+  // ---- M24: Vorschläge (rules) and the optional AI module --------------------------
+  const { advisor, ai } = await setupAdvisor(app, {
+    db: db.db,
+    sqlite: db.sqlite,
+    box,
+    now,
+    log: app.log.child({ mod: 'advisor' }),
+    servers,
+    containers,
+    games,
+    modules,
+    ops,
+    scheduler,
+    ...(deps.aiFetch ? { aiFetch: deps.aiFetch } : {}),
+    ...(deps.aiLookup ? { aiLookup: deps.aiLookup } : {}),
+    ...(deps.aiProvider ? { aiProvider: deps.aiProvider } : {}),
+  });
+
   // ---- M14: integrations (Proxmox, DNS filter, FRITZ!Box, Uptime Kuma) ------------
   const integrations = new Integrations({
     db: db.db,
@@ -872,6 +902,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     discordBot,
     voice,
     cloud,
+    advisor,
+    ai,
     integrations,
     notify,
     wol,
