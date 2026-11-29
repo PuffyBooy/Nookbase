@@ -78,14 +78,23 @@ export function WallPage(): ReactElement {
         {unauthorized ? (
           <h1 className="app-wall-sentence">Gerät nicht verbunden.</h1>
         ) : data ? (
-          <h1
-            className={cx(
-              'app-wall-sentence',
-              data.tiles.some((t) => t.tone === 'crit') && 'app-wall-crit',
-            )}
-          >
-            {data.sentence}
-          </h1>
+          <div>
+            <h1
+              className={cx(
+                'app-wall-sentence',
+                data.tiles.some((t) => t.tone === 'crit') && 'app-wall-crit',
+              )}
+            >
+              {data.sentence}
+            </h1>
+            {data.briefing ? (
+              <p className="app-wall-briefing" data-testid="wall-briefing">
+                <StatusDot status={data.briefing.tone} />
+                <span className="app-wall-briefing-label">{data.briefing.label}</span>
+                <span>{data.briefing.sentence}</span>
+              </p>
+            ) : null}
+          </div>
         ) : (
           <h1 className="app-wall-sentence">Verbinde mit der Zentrale …</h1>
         )}
