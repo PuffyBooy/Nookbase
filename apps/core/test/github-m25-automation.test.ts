@@ -8,7 +8,14 @@ import {
   type RepoOptions,
 } from '@hz/shared';
 import { servers } from '../src/db/schema.js';
+import { scrubAddresses } from '../src/github/deploys.js';
 import { notifySignature } from '../src/github/notify.js';
+import {
+  GITHUB_POLL_BUSY_MS,
+  GITHUB_POLL_MS,
+  GITHUB_POLL_QUIET_MS,
+  pollIntervalMs,
+} from '../src/github/service.js';
 import {
   composeImages,
   parseImage,
@@ -17,7 +24,7 @@ import {
   updateBranch,
 } from '../src/github/updates.js';
 import { stepUp, until, type WsClient } from './agent-helpers.js';
-import { deployDone } from './github-helpers.js';
+import { deployDone, pollOnce } from './github-helpers.js';
 import { setContainer, withM25, writes, type M25Setup } from './github-m25-helpers.js';
 import type { TestApp } from './helpers.js';
 
@@ -344,5 +351,95 @@ describe('M25 preview deploys', () => {
     await s.t.app.hzCore.githubExt.previews.tick();
     expect(s.rpcs.some((r) => r.action === 'deploy.remove')).toBe(true);
     expect(s.t.app.hzCore.githubExt.previews.list()).toEqual([]);
+  });
+});
+
+describe('M25 adaptive polling', () => {
+  it('10 s while busy, 60 s normally, 5 min after a quiet day; the rate limit only stretches', () => {
+    const now = Date.parse('2026-11-29T12:00:00Z');
+    const base = { now, lastActivityAt: now - 60_000, rateRemaining: 5000 };
+    expect(pollIntervalMs({ ...base, busy: true })).toBe(GITHUB_POLL_BUSY_MS);
+    expect(pollIntervalMs({ ...base, busy: false })).toBe(GITHUB_POLL_MS);
+    const quiet = { ...base, lastActivityAt: now - 25 * 60 * 60_000 };
+    expect(pollIntervalMs({ ...quiet, busy: false })).toBe(GITHUB_POLL_QUIET_MS);
+    expect(pollIntervalMs({ ...base, busy: true, rateRemaining: 300 })).toBe(GITHUB_POLL_MS);
+    expect(pollIntervalMs({ ...base, busy: true, rateRemaining: 50 })).toBe(GITHUB_POLL_QUIET_MS);
+    expect(pollIntervalMs({ ...base, busy: true, rateRemaining: null })).toBe(GITHUB_POLL_BUSY_MS);
+  });
+
+  it('polls a repo with a running CI every 10 s and a quiet one only every 5 min', async () => {
+    const s = await setup({ deploy: false });
+    const tick = async (ms: number): Promise<void> => {
+      s.t.clock.advance(ms);
+      await s.keepAlive();
+      await s.t.app.hzCore.scheduler.tick();
+      await s.t.app.hzCore.github.idle();
+    };
+    const commits = () => s.gh.countPath('/repos/admin/blog/commits');
+    const sha = s.gh.push('admin/blog', 'Running');
+    s.gh.ci(sha, 'in_progress');
+    await pollOnce(s);
+    expect(s.t.app.hzCore.github.summary(s.repoId)?.ci).toBe('busy');
+    let n = commits();
+    await tick(10_000);
+    expect(commits()).toBeGreaterThan(n);
+    // CI done: back to 60 s.
+    s.gh.ci(sha, 'success');
+    await tick(10_000);
+    n = commits();
+    await tick(10_000);
+    expect(commits()).toBe(n);
+    await tick(50_000);
+    expect(commits()).toBeGreaterThan(n);
+    // A day without changes: only every 5 min.
+    for (let i = 0; i < 25; i++) await tick(60 * 60_000);
+    n = commits();
+    await tick(60_000);
+    await tick(60_000);
+    expect(commits()).toBe(n);
+    await tick(3 * 60_000);
+    expect(commits()).toBeGreaterThan(n);
+  });
+});
+
+describe('M25 texts to GitHub', () => {
+  it('agent reasons lose IP addresses and host names, file names stay', () => {
+    const out = scrubAddresses(
+      'pull failed: dial tcp 192.168.1.20:5000 and [fd7a:115c:a1e0::5]:443 via heimserver.tail1234.ts.net, compose.yml line 3 at 23:04:05',
+    );
+    expect(out).not.toMatch(/192\.168|fd7a|ts\.net|heimserver/);
+    expect(out).toContain('compose.yml');
+    expect(out).toContain('23:04:05');
+  });
+});
+
+describe('M25 preview RAM reserve', () => {
+  it('refuses a preview when the M10 reserve leaves too little RAM', async () => {
+    const s = await setup({ write: true });
+    s.t.db.db
+      .update(servers)
+      .set({ tailscaleIp: '100.101.102.103' })
+      .where(eq(servers.id, s.serverId))
+      .run();
+    s.m25.addPull('admin/blog', { number: 11 });
+    await stepUp(s.t, s.secret, s.cookie);
+    await options(s, { previewServerId: s.serverId });
+    s.t.app.hzCore.githubExt.previews.setRamControl({
+      ramCheck: () => ({
+        kind: 'insufficient',
+        details: {
+          freeBytes: 600 * 1024 ** 2,
+          reserveBytes: 400 * 1024 ** 2,
+          neededBytes: 512 * 1024 ** 2,
+        },
+      }),
+      holdRam: () => () => undefined,
+    });
+    const runs = s.rpcs.filter((r) => r.action === 'deploy.run').length;
+    const res = await inject(s, 'POST', `/api/github/repos/${s.repoId}/pulls/11/preview`);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'insufficient_ram' });
+    expect(JSON.stringify(res.json())).toMatch(/Zu wenig RAM/);
+    expect(s.rpcs.filter((r) => r.action === 'deploy.run')).toHaveLength(runs);
   });
 });

@@ -607,6 +607,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'throttle' }),
   });
   containers.setControl((row) => throttle.control(row));
+  // M25 previews: the M10 RAM reserve holds there too.
+  githubExt.previews.setRamControl({
+    ramCheck: (serverId, needed, own) => throttle.ramCheck(serverId, needed, own),
+    holdRam: (serverId, bytes) => throttle.holdRam(serverId, bytes),
+  });
   games.setControl({
     throttleOf: (gameId) => throttle.throttleOf(gameId),
     ramCheck: (serverId, needed, own) => throttle.ramCheck(serverId, needed, own),

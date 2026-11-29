@@ -45,6 +45,35 @@ import {
 import { Deployer, type DeployTrigger } from './deploys.js';
 
 export const GITHUB_POLL_MS = 60_000;
+/** M25 adaptive polling: while a run or deploy is open, and for repos quiet for a day. */
+export const GITHUB_POLL_BUSY_MS = 10_000;
+export const GITHUB_POLL_QUIET_MS = 5 * 60_000;
+const QUIET_AFTER_MS = 24 * 60 * 60_000;
+/** Below this many remaining requests the busy rate is not used; below LOW, only the quiet rate. */
+const RATE_RESERVE = 500;
+const RATE_LOW = 100;
+
+/**
+ * How often a repo is polled (M25, Grundsatz 5): 10 s while CI runs or a deploy is
+ * open, 60 s normally, 5 min when nothing happened for 24 h. A shrinking rate limit
+ * stretches the interval, it never shortens it.
+ */
+export function pollIntervalMs(o: {
+  busy: boolean;
+  lastActivityAt: number;
+  now: number;
+  rateRemaining: number | null;
+}): number {
+  let ms = o.busy
+    ? GITHUB_POLL_BUSY_MS
+    : o.now - o.lastActivityAt > QUIET_AFTER_MS
+      ? GITHUB_POLL_QUIET_MS
+      : GITHUB_POLL_MS;
+  if (o.rateRemaining !== null && o.rateRemaining < RATE_RESERVE) ms = Math.max(ms, GITHUB_POLL_MS);
+  if (o.rateRemaining !== null && o.rateRemaining < RATE_LOW)
+    ms = Math.max(ms, GITHUB_POLL_QUIET_MS);
+  return ms;
+}
 const TOKEN_KEY = 'github.token';
 const TOKEN_AAD = 'settings.github.token';
 const STATUS_KEY = 'github.status';
@@ -117,6 +146,9 @@ export class GithubService {
   readonly forbiddenListeners = new Set<(callId: string, accepted: string | null) => void>();
   private readonly background = new Set<Promise<void>>();
   private polling: Promise<void> | null = null;
+  /** M25: when each repo was last polled, and when something last changed there. */
+  private readonly polledAt = new Map<string, number>();
+  private readonly changedAt = new Map<string, number>();
 
   constructor(private readonly deps: GithubServiceDeps) {
     const etags: EtagStore = {
@@ -216,7 +248,8 @@ export class GithubService {
   start(): void {
     this.deployer.recoverAfterRestart();
     const s = this.deps.scheduler;
-    s.every('github.poll', GITHUB_POLL_MS, () => this.poll());
+    // Ticks at the busy rate; each repo is polled when its own interval is due.
+    s.every('github.poll', GITHUB_POLL_BUSY_MS, () => this.pollDue());
     s.every('github.deployTimeouts', 10_000, () => this.deployer.checkTimeouts());
     s.every('github.prune', 60 * 60_000, () => void this.prune());
     if (this.active && this.token() !== null) this.track(this.poll());
@@ -620,15 +653,58 @@ export class GithubService {
 
   // ---- polling -------------------------------------------------------------------
 
-  /** One polling round over all tracked repos (scheduler, every 60 s). */
+  /** One polling round over all tracked repos (button, CI hint, after a change). */
   poll(): Promise<void> {
-    this.polling ??= this.pollAll().finally(() => {
+    this.polling ??= this.pollAll(() => true).finally(() => {
       this.polling = null;
     });
     return this.polling;
   }
 
-  private async pollAll(): Promise<void> {
+  /** Scheduler round: only the repos whose adaptive interval is due. */
+  pollDue(): Promise<void> {
+    if (this.polling) return this.polling;
+    const now = this.deps.now();
+    const due = (r: GithubRepoRow): boolean => {
+      const last = this.polledAt.get(r.id);
+      return last === undefined || now - last >= this.pollInterval(r, now) - 1_000;
+    };
+    if (!this.repoRows().some(due)) return Promise.resolve();
+    this.polling = this.pollAll(due).finally(() => {
+      this.polling = null;
+    });
+    return this.polling;
+  }
+
+  /** Interval of one repo right now (see pollIntervalMs). */
+  pollInterval(r: GithubRepoRow, now = this.deps.now()): number {
+    const targets = this.targetRows(r.id);
+    let busy = r.ciStatus === 'busy' || targets.some((t) => this.deployer.isBusy(t.id));
+    let lastActivityAt = Math.max(r.createdAt, this.changedAt.get(r.id) ?? 0);
+    for (const b of this.deps.db
+      .select({ commitsJson: githubBranches.commitsJson })
+      .from(githubBranches)
+      .where(eq(githubBranches.repoId, r.id))
+      .all()) {
+      let head: { at?: unknown; ci?: unknown } | undefined;
+      try {
+        head = (JSON.parse(b.commitsJson) as { at?: unknown; ci?: unknown }[])[0];
+      } catch {
+        head = undefined;
+      }
+      if (head?.ci === 'busy') busy = true;
+      const at = typeof head?.at === 'string' ? Date.parse(head.at) : Number.NaN;
+      if (Number.isFinite(at)) lastActivityAt = Math.max(lastActivityAt, at);
+    }
+    return pollIntervalMs({
+      busy,
+      lastActivityAt,
+      now,
+      rateRemaining: this.client.rate.remaining,
+    });
+  }
+
+  private async pollAll(due: (r: GithubRepoRow) => boolean): Promise<void> {
     if (!this.active || this.token() === null) return;
     if (this.status().login === null) {
       // Token stored while GitHub was unreachable: check it first.
@@ -642,6 +718,8 @@ export class GithubService {
     }
     let error: string | null = null;
     for (const repo of this.repoRows()) {
+      if (!due(repo)) continue;
+      this.polledAt.set(repo.id, this.deps.now());
       try {
         await this.pollRepo(repo);
       } catch (err) {
@@ -726,6 +804,8 @@ export class GithubService {
       )
       .run();
     const head = byBranch.get(repo.defaultBranch)?.[0] ?? null;
+    if (head?.sha !== repo.lastCommitSha || (head?.ci ?? 'off') !== repo.ciStatus)
+      this.changedAt.set(repo.id, this.deps.now());
     this.deps.db
       .update(githubRepos)
       .set({

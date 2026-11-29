@@ -15,6 +15,8 @@ import {
 import type { AgentHub } from '../agents/hub.js';
 import type { Clock } from '../clock.js';
 import { writeAudit } from '../db/audit.js';
+import { gigabytes } from '../format.js';
+import type { RamCheckResult } from '../games/service.js';
 import type { Db } from '../db/index.js';
 import { servers, type GithubRepoRow } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
@@ -39,6 +41,14 @@ const DEPLOY_TIMEOUT_MS = 20 * 60_000;
 const REMOVE_TIMEOUT_MS = 6 * 60_000;
 const TICK_MS = 5 * 60_000;
 const MAX_PREVIEWS = 20;
+/** RAM a preview needs at least (M10 reserve check before it starts). */
+export const PREVIEW_RAM_BYTES = 512 * 1024 * 1024;
+
+/** M10 hooks (the throttle service is created after the GitHub module). */
+export interface PreviewRamControl {
+  ramCheck(serverId: string, neededBytes: number, own: readonly string[]): RamCheckResult;
+  holdRam(serverId: string, bytes: number): () => void;
+}
 
 const storedSchema = z.object({
   id: z.string(),
@@ -88,7 +98,13 @@ export interface PreviewDeps {
 }
 
 export class PreviewService {
+  private ram: PreviewRamControl | null = null;
+
   constructor(private readonly deps: PreviewDeps) {}
+
+  setRamControl(c: PreviewRamControl): void {
+    this.ram = c;
+  }
 
   start(): void {
     this.deps.scheduler.every('github.previews', TICK_MS, () => {
@@ -222,6 +238,18 @@ export class PreviewService {
       );
     if (!this.deps.hub.isConnected(serverId))
       throw new HttpError(409, 'conflict', undefined, 'Agent offline');
+    // M10: the RAM reserve of the server holds for previews too.
+    const ramCheck = this.ram?.ramCheck(serverId, PREVIEW_RAM_BYTES, []) ?? { kind: 'unknown' };
+    if (ramCheck.kind === 'insufficient') {
+      const left = Math.max(0, ramCheck.details.freeBytes - ramCheck.details.reserveBytes);
+      throw new HttpError(
+        409,
+        'insufficient_ram',
+        undefined,
+        `Zu wenig RAM auf dem Preview-Server, ${gigabytes(left)} frei (Reserve eingerechnet)`,
+        ramCheck.details,
+      );
+    }
     const project = previewProject(repo.fullName.split('/')[1] ?? 'app', number);
     const port = this.freePort(serverId, own);
     const now = this.deps.now();
@@ -259,11 +287,14 @@ export class PreviewService {
           preview,
         };
     let done: Promise<{ code: number }>;
+    // Held until compose up returned, so two starts never count the same free RAM.
+    const release = this.ram?.holdRam(serverId, PREVIEW_RAM_BYTES) ?? (() => undefined);
     try {
       done = this.deps.hub.stream(serverId, 'deploy.run', params, {
         timeoutMs: DEPLOY_TIMEOUT_MS,
       }).done;
     } catch {
+      release();
       this.patch(entry.id, { status: 'failed', summary: 'Agent hat den Preview-Deploy abgelehnt' });
       return this.view({ ...entry, status: 'failed' });
     }
@@ -274,10 +305,12 @@ export class PreviewService {
       details: { repo: repo.fullName, pull: number, sha: pull.head.sha, serverId, project, port },
     });
     this.deps.track(
-      done.then(
-        (end) => this.finished(repo, entry, end.code === 0),
-        () => this.finished(repo, entry, false),
-      ),
+      done
+        .then(
+          (end) => this.finished(repo, entry, end.code === 0),
+          () => this.finished(repo, entry, false),
+        )
+        .finally(release),
     );
     return this.view(entry);
   }

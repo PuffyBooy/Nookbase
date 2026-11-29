@@ -299,3 +299,13 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
+
+## M25 (GitHub-Ausbau)
+- 2026-11-29, M25: **Entschieden (Admin):** Job-Log-Weiterleitung als einzige Ausnahme von „keine Weiterleitungen“ (nur `https`, nur `*.actions.githubusercontent.com` und `*.blob.core.windows.net`, ohne Token), dokumentiert in `docs/SECURITY.md`.
+- 2026-11-29, M25: **Entschieden (Admin):** Bei Fine-grained-Tokens bleiben die Schreibrechte „unbekannt“, bis der erste schreibende Aufruf sie zeigt (403 mit `X-Accepted-GitHub-Permissions`); geprobt wird nur mit GET.
+- 2026-11-29, M25: **Entschieden (Admin):** Release-Deploys laufen durch das Health-Gate (3 Min wie M17), bei Fehler automatisch zurück auf den vorigen LIVE-Stand.
+- 2026-11-29, M25: **Entschieden (Admin):** Repos ohne Workflows/Checks dürfen gemergt werden; der Bestätigungsdialog sagt deutlich „keine CI“.
+- 2026-11-29, M25: **Entschieden (Admin):** „Servernamen verbergen“ gilt auch für Commit-Status und Deployments („Ziel N“). Der optionale PR-Kommentar zur Preview sagt nur „läuft auf Ziel N, Link in der Zentrale“, ohne Adresse. Previews privater Repos nutzen den Deploy-Key eines Ziels auf demselben Server. „Push aus dem CI“ ausschalten braucht keinen Code.
+- 2026-11-29, M25: **Verschoben auf M24:** „Warum?“ am roten Run und Sicherheitsfunde (Dependabot, Code-Scanning) als Vorschläge beim Repo und Server. Die Aufrufe stehen schon (lesend) in `GITHUB_CALLS`.
+- 2026-11-29, M25: **Annahme:** Eine Preview braucht mindestens 512 MB frei (nach Abzug der M10-Reserve). Die Compose-Datei eines PRs muss Ports als `${HZ_PREVIEW_HOST}:${HZ_PREVIEW_PORT}:<port>` veröffentlichen; alles andere lehnt der Agent nach `docker compose config` ab.
+- 2026-11-29, M25: **Offen:** „Repo aus Vorlage“ (nur Anleitung mit Link) und Previews/Release-Verlauf direkt im Repo-Detail sind noch nicht gebaut; Previews stehen unter GitHub → Automatik, Releases unter GitHub → Releases.

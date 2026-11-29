@@ -14,7 +14,8 @@ import type { StreamSink } from '../streams.js';
 import { composeArgs, composeEnv, COMPOSE_TIMEOUTS, composeTarget, tail } from './compose.js';
 import { existingKeyPath, SAFE_PATH } from './deploy-key.js';
 import { acquireDirLock } from './dir-lock.js';
-import { assertPreviewDir } from './preview.js';
+import { assertProjectNameFree } from './compose-guard.js';
+import { assertPreviewDir, checkPreviewCompose } from './preview.js';
 import { LineBuffer, LogChunker, type LogChannel } from './logs.js';
 import { assertProjectNotProtected, type ProtectDocker } from './protected.js';
 import { ActionError, type ActionContext } from './types.js';
@@ -308,6 +309,13 @@ export async function runDeploy(
       const docker = ctx.host.docker as unknown as ProtectDocker | null;
       const target = await composeTarget(job.dir, ctx.homelabRoot, docker);
       if (docker) await assertProjectNotProtected(docker, job.dir);
+      if (job.preview) {
+        // The pr-* project itself must be free (no other stack, never agent/core) and
+        // every published port must be <tailnet ip>:<assigned port>; checked before up.
+        if (docker) await assertProjectNameFree(docker, job.preview.project, job.dir, true);
+        out.progress('check preview ports');
+        await checkPreviewCompose(job.dir, target.files, job.preview, ctx);
+      }
       const args = composeArgs(
         'deploy',
         job.dir,

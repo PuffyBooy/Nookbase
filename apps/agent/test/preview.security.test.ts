@@ -3,7 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { rpcParamsByAction } from '@hz/shared';
-import { assertPreviewDir, deployRemove, previewDownArgs } from '../src/actions/preview.js';
+import {
+  assertPreviewDir,
+  assertPreviewPorts,
+  checkPreviewCompose,
+  deployRemove,
+  previewConfigArgs,
+  previewDownArgs,
+} from '../src/actions/preview.js';
 import type { ActionContext } from '../src/actions/types.js';
 import type { RunResult } from '../src/exec.js';
 
@@ -87,5 +94,85 @@ describe('M25 preview deploys on the agent', () => {
     expect(calls).toEqual([{ file: 'docker', args: previewDownArgs('pr-7-blog') }]);
     await expect(stat(dir)).rejects.toThrow();
     expect(await stat(path.join(root, 'apps', 'blog'))).toBeTruthy();
+  });
+
+  describe('published ports only as <tailnet ip>:<assigned port>', () => {
+    const b = { project: 'pr-7-blog', port: 20001, bindIp: '100.101.102.103' };
+    // Shapes as `docker compose config --format json` prints them.
+    const cfg = (ports: unknown[], extra: Record<string, unknown> = {}) => ({
+      name: 'pr-7-blog',
+      services: { web: { image: 'nginx:1.27', ports, ...extra }, db: { image: 'postgres:16' } },
+    });
+    const port = (o: Record<string, unknown>) => ({
+      mode: 'ingress',
+      target: 80,
+      protocol: 'tcp',
+      ...o,
+    });
+
+    it('accepts exactly the binding and services without ports', () => {
+      expect(() =>
+        assertPreviewPorts(cfg([port({ host_ip: b.bindIp, published: '20001' })]), b),
+      ).not.toThrow();
+      expect(() => assertPreviewPorts(cfg([]), b)).not.toThrow();
+    });
+
+    it('refuses 80:80, 0.0.0.0, a random or other port, a range and host networking', () => {
+      for (const [why, c] of [
+        ['80:80', cfg([port({ published: '80' })])],
+        ['0.0.0.0', cfg([port({ host_ip: '0.0.0.0', published: '20001' })])],
+        ['::', cfg([port({ host_ip: '::', published: '20001' })])],
+        ['other ip', cfg([port({ host_ip: '100.64.0.9', published: '20001' })])],
+        ['random host port', cfg([port({ host_ip: b.bindIp })])],
+        ['other port', cfg([port({ host_ip: b.bindIp, published: '20002' })])],
+        ['range', cfg([port({ host_ip: b.bindIp, published: '20001-20002' })])],
+        [
+          'second port',
+          cfg([
+            port({ host_ip: b.bindIp, published: '20001' }),
+            port({ published: '8443', target: 443 }),
+          ]),
+        ],
+        ['host network', cfg([], { network_mode: 'host' })],
+        ['no services', {}],
+      ] as const) {
+        expect(() => assertPreviewPorts(c, b), why).toThrow(/preview refused/);
+      }
+    });
+
+    it('checks the resolved compose config before anything starts', async () => {
+      const calls: { args: readonly string[]; env: unknown }[] = [];
+      const ctxFor = (stdout: string) =>
+        ({
+          dockerSocket: '/var/run/docker.sock',
+          run: async (_f: string, args: readonly string[], o: { env?: unknown }) => {
+            calls.push({ args, env: o.env });
+            return { code: 0, stdout, stderr: '' } as RunResult;
+          },
+        }) as unknown as ActionContext;
+      const dir = path.join(root, 'previews', 'pr-7-blog');
+      const files = [path.join(dir, 'compose.yml')];
+      await expect(
+        checkPreviewCompose(
+          dir,
+          files,
+          b,
+          ctxFor(JSON.stringify(cfg([port({ published: '80' })]))),
+        ),
+      ).rejects.toThrow(/preview refused/);
+      await expect(
+        checkPreviewCompose(
+          dir,
+          files,
+          b,
+          ctxFor(JSON.stringify(cfg([port({ host_ip: b.bindIp, published: 20001 })]))),
+        ),
+      ).resolves.toBeUndefined();
+      expect(calls[0]?.args).toEqual(previewConfigArgs(dir, files, 'pr-7-blog'));
+      expect(calls[0]?.args.slice(-3)).toEqual(['config', '--format', 'json']);
+      expect(calls[0]?.args).toContain('pr-7-blog');
+      expect(calls[0]?.env).toMatchObject({ HZ_PREVIEW_HOST: b.bindIp, HZ_PREVIEW_PORT: '20001' });
+      await expect(checkPreviewCompose(dir, files, b, ctxFor('not json'))).rejects.toThrow();
+    });
   });
 });

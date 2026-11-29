@@ -23,6 +23,42 @@ import { clockTime } from '../format.js';
 export type DeployTrigger = z.infer<typeof deployTriggerSchema>;
 export type DeployLogChunk = z.infer<typeof deployLogChunkSchema>;
 
+const FILE_EXT = new Set([
+  'yml',
+  'yaml',
+  'sh',
+  'json',
+  'js',
+  'ts',
+  'txt',
+  'env',
+  'lock',
+  'md',
+  'toml',
+  'conf',
+]);
+
+/**
+ * M25: IP addresses and host names out of a short text (agent reasons end up in GitHub
+ * commit statuses and issues). File names like compose.yml stay.
+ */
+export function scrubAddresses(text: string): string {
+  return (
+    text
+      // IPv6 (at least two colons; a time like 23:04:05 has no hex letter and no "::").
+      .replace(/\[?\b(?:[0-9a-f]{1,4}:){1,7}:?(?:[0-9a-f]{1,4})?(?:%[\w.-]+)?\]?/gi, (m) =>
+        (m.match(/:/g)?.length ?? 0) >= 2 && (m.includes('::') || /[a-f]/i.test(m))
+          ? '[Adresse]'
+          : m,
+      )
+      .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b/g, '[Adresse]')
+      .replace(
+        /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63})\b(?::\d{1,5})?/gi,
+        (m, tld: string) => (FILE_EXT.has(tld.toLowerCase()) ? m : '[Host]'),
+      )
+  );
+}
+
 /** A deploy that runs longer is cancelled and marked failed. */
 export const DEPLOY_TIMEOUT_MS = 20 * 60_000;
 /** Stored log tail per deploy. */
@@ -103,7 +139,7 @@ export function failureSummary(
     case 'failed':
       break;
     default: {
-      const reason = sanitizeReason(end.error);
+      const reason = scrubAddresses(sanitizeReason(end.error));
       if (reason !== '') return end.code > 0 ? `${reason} (Exit ${end.code})` : reason;
     }
   }

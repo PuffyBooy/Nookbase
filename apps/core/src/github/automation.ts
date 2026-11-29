@@ -9,7 +9,7 @@ import type { Db } from '../db/index.js';
 import { containers, servers, type GithubRepoRow } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
 import { repoPath } from './client.js';
-import { shortSha } from './deploys.js';
+import { scrubAddresses, shortSha } from './deploys.js';
 import type { DeployOutcome } from './gate.js';
 import type { GithubService } from './service.js';
 
@@ -73,7 +73,7 @@ export function statusContext(label: string): string {
 
 /** Removes anything that looks like a secret from a short summary (deploy summaries are core texts already). */
 function safeSummary(s: string | null): string {
-  return (s ?? '')
+  return scrubAddresses(s ?? '')
     .replace(/\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]+/g, '[geschwärzt]')
     .replace(/[\r\n]+/g, ' ')
     .slice(0, 140);
