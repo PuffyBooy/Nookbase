@@ -182,7 +182,11 @@ export const printerRpcParams = {
    * Trust on first use: reads the certificate each printer port presents (MQTT,
    * FTPS, camera) and closes at once. Sends nothing. Result: printerProbeDataSchema.
    */
-  'printer.probe': z.strictObject({ host: printerHostSchema }),
+  'printer.probe': z.strictObject({
+    host: printerHostSchema,
+    /** Which camera port to read: 6000 (jpeg, default) or 322 (rtsps); none skips it. */
+    camera: printerCameraKindSchema.optional(),
+  }),
   /**
    * Configures (or replaces) the MQTT session to one printer and keeps it open
    * with reconnects. The access code stays in memory only. Result: printerStatusDataSchema.
@@ -193,6 +197,8 @@ export const printerRpcParams = {
     serial: printerSerialSchema,
     accessCode: printerAccessCodeSchema,
     model: printerModelSchema,
+    /** Camera kind (admin setting or model default); missing: the model default. */
+    camera: printerCameraKindSchema.optional(),
     pins: z.strictObject({
       mqtt: certPinSchema,
       ftps: certPinSchema.nullable(),
@@ -315,6 +321,9 @@ export const printerAmsSchema = z.strictObject({
 
 export const printerTempPairSchema = z.strictObject({ current: temp, target: temp });
 
+export const printerCameraStateSchema = z.enum(['ready', 'no_ffmpeg', 'none']);
+export type PrinterCameraState = z.infer<typeof printerCameraStateSchema>;
+
 export const printerStatusDataSchema = z.strictObject({
   connection: printerConnectionSchema,
   /** Last MQTT report (any field). */
@@ -336,6 +345,11 @@ export const printerStatusDataSchema = z.strictObject({
   errorCode: z.number().int().min(0).max(0xffffffff).nullable(),
   /** HMS codes, formatted HMS_AAAA_BBBB_CCCC_DDDD. */
   hms: z.array(z.string().regex(/^HMS_[0-9A-F]{4}_[0-9A-F]{4}_[0-9A-F]{4}_[0-9A-F]{4}$/)).max(10),
+  /**
+   * Camera on this agent: ready, no_ffmpeg (rtsps models need ffmpeg in the agent),
+   * none (no camera or no pinned camera certificate).
+   */
+  cameraState: printerCameraStateSchema.default('none'),
 });
 export type PrinterStatusData = z.infer<typeof printerStatusDataSchema>;
 

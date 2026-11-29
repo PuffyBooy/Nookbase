@@ -21,7 +21,7 @@ import { serverIdSchema } from './servers.js';
  * two wall routes also accept a wall device. Module off: 404 module_disabled.
  *
  * A printer is reached through the agent of `serverId` in the same LAN (MQTT over
- * TLS 8883, FTPS 990, camera 6000). The access code is stored AES-256-GCM
+ * TLS 8883, FTPS 990, camera 6000 or RTSPS 322). The access code is stored AES-256-GCM
  * encrypted (AAD `settings.printer.<id>.code`) and never returned: views carry
  * only `accessCodeSet`. Changing host or serial without a new code drops the
  * stored code and the pinned certificates (they belong to that device).
@@ -90,6 +90,8 @@ export const printerWallCameraQuerySchema = z.strictObject({
 /** Camera of the admin page: only the cache buster. */
 export const printerCameraQuerySchema = z.strictObject({ t: cacheBuster });
 
+const friendJobsSchema = z.number().int().min(0).max(20);
+
 export const printerCreateRequestSchema = z.strictObject({
   name: printerNameSchema,
   model: printerModelSchema,
@@ -101,6 +103,8 @@ export const printerCreateRequestSchema = z.strictObject({
   controlEnabled: z.boolean().default(false),
   /** null = model default. */
   camera: printerCameraKindSchema.nullable().default(null),
+  /** M30: friends' print jobs per share link and week (api/printer-jobs.ts), 0 = off. */
+  friendJobsPerWeek: friendJobsSchema.default(0),
 });
 export type PrinterCreateRequest = z.input<typeof printerCreateRequestSchema>;
 
@@ -114,6 +118,7 @@ export const printerUpdateRequestSchema = z
     accessCode: printerAccessCodeSchema,
     controlEnabled: z.boolean(),
     camera: printerCameraKindSchema.nullable(),
+    friendJobsPerWeek: friendJobsSchema,
   })
   .partial()
   .refine((b) => Object.keys(b).length >= 1, { message: 'at least one field' });
@@ -152,6 +157,7 @@ export const printerViewSchema = z.strictObject({
   controlEnabled: z.boolean(),
   /** Effective camera kind (setting or model default). */
   camera: printerCameraKindSchema,
+  friendJobsPerWeek: friendJobsSchema,
   pins: printerPinViewSchema,
   live: printerLiveSchema.nullable(),
   problem: printerProblemSchema.nullable(),

@@ -48,6 +48,11 @@ export const sharePermSchema = z.enum([
   'whitelist_request',
   /** M12: download the world as tar.zst (as long as the link is valid, 1 per hour). */
   'world_download',
+  /**
+   * M30: send print jobs to the 3D printer (api/printer-jobs.ts); the admin approves
+   * every job, quota per link.
+   */
+  'print',
 ]);
 export type SharePerm = z.infer<typeof sharePermSchema>;
 
@@ -90,7 +95,7 @@ export const shareListResponseSchema = z.strictObject({ shares: z.array(shareLin
 // POST /api/games/:id/shares -> 201
 export const shareCreateRequestSchema = z.strictObject({
   person: sharePersonSchema,
-  perms: z.array(sharePermSchema).min(1).max(7),
+  perms: z.array(sharePermSchema).min(1).max(8),
   expires: shareExpirySchema,
   pin: sharePinSchema.optional(),
 });
@@ -115,6 +120,8 @@ export const shareAuditActionSchema = z.enum([
   'whitelist_remove',
   'whitelist_request',
   'world_download',
+  'print_request',
+  'print_withdraw',
   'pin_failed',
   'pin_locked',
   'denied',
