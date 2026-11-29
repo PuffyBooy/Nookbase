@@ -88,9 +88,14 @@ export async function withAgent(
   opts: {
     containers?: ContainerInfo[];
     reply?: (rpc: Received) => Record<string, unknown> | null | 'silent';
+    /** Collect the core log lines in `t.logs`. */
+    captureLogs?: boolean;
   } = {},
 ): Promise<AgentSetup> {
-  const t = await makeApp({ liveOptions: { throttleMs: 10, appendThrottleMs: 5 } });
+  const t = await makeApp({
+    liveOptions: { throttleMs: 10, appendThrottleMs: 5 },
+    ...(opts.captureLogs ? { captureLogs: true } : {}),
+  });
   const admin = await completeSetup(t);
   const url = await listen(t);
   const e = await enrollAgent(t, url, admin.cookie);
