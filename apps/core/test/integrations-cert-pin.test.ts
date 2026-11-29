@@ -393,19 +393,25 @@ describe.skipIf(!hasOpenssl)('certificate pin (routes)', () => {
     });
   });
 
-  it('probe only takes the stored https URL; the module gate applies', async () => {
+  it('probe only takes the stored https URL', async () => {
     s = await withIntegrations();
     const none = await s.req('POST', '/api/fritzbox/cert/probe', {});
     expect(none.statusCode).toBe(400);
     // A session cannot point the probe at an arbitrary host.
     const given = await s.req('POST', '/api/fritzbox/cert/probe', { url: 'https://example.org' });
     expect(given.statusCode).toBe(400);
-    await s.configure('fritzbox', { url: 'http://192.0.2.1:49000', secret: SENTINEL });
+    // Port 1 on loopback refuses at once (the save runs one fetch).
+    await s.configure('fritzbox', { url: 'http://127.0.0.1:1', secret: SENTINEL });
     const plain = await s.req('POST', '/api/fritzbox/cert/probe', {});
     expect(plain.statusCode).toBe(400);
-    await s.t.app.close();
+  });
+
+  it('probe and trust are behind the module gate', async () => {
     s = await withIntegrations({ modules: { fritzbox: false } });
-    const off = await s.req('POST', '/api/fritzbox/cert/probe', {});
-    expect(off.statusCode).toBe(404);
+    expect((await s.req('POST', '/api/fritzbox/cert/probe', {})).statusCode).toBe(404);
+    expect(
+      (await s.req('POST', '/api/fritzbox/cert/trust', { fingerprint: `${'AB:'.repeat(31)}AB` }))
+        .statusCode,
+    ).toBe(404);
   });
 });
