@@ -997,5 +997,6 @@ if (!token) {
   show({ kind: 'invalid' });
 } else {
   show({ kind: 'loading' });
-  void loadStatus();
+  // Friend overview first; a plain share link answers 404 there (start() then polls it).
+  void start();
 }
