@@ -5,6 +5,7 @@ import { isMissingProgram, type RunResult } from '../exec.js';
 import { resolveHomelabPath } from '../paths.js';
 import { assertNoPlantedSymlinks, isStackFolder } from './compose-guard.js';
 import {
+  checkComposeFile,
   composeArgs,
   composeEnv,
   composeTarget,
@@ -47,7 +48,7 @@ import { ActionError, type ActionContext } from './types.js';
  * - down never removes volumes (no --volumes).
  */
 
-interface StackDocker extends ProtectDocker {
+export interface StackDocker extends ProtectDocker {
   getContainer(id: string): {
     inspect(): Promise<unknown>;
     start(): Promise<unknown>;
@@ -77,7 +78,10 @@ export function hostPathProblem(p: unknown): string | null {
   return null;
 }
 
-async function listProject(docker: StackDocker, project: string): Promise<ListedContainer[]> {
+export async function listProject(
+  docker: StackDocker,
+  project: string,
+): Promise<ListedContainer[]> {
   try {
     const list = (await docker.listContainers({
       all: true,
@@ -119,7 +123,7 @@ function isBelow(p: string, root: string): boolean {
 }
 
 /** Below the homelab root as written or as its real path (/opt/homelab may be a symlink). */
-async function isInside(dir: string, root: string): Promise<boolean> {
+export async function isInside(dir: string, root: string): Promise<boolean> {
   if (isBelow(dir, root)) return true;
   const real = await realpath(root).catch(() => null);
   return real !== null && isBelow(dir, real);
@@ -159,13 +163,18 @@ function checkRun(r: RunResult, op: ComposeOp): void {
   if (r.code !== 0) throw new ActionError('failed', `compose ${op} failed`, false);
 }
 
-async function insideOp(
+/**
+ * `files` (M24 stack.apply): the compose files to use instead of the labels' list
+ * (the project's own files plus the agent's override file); each is checked again.
+ */
+export async function insideOp(
   op: 'pull' | 'up' | 'down',
   project: string,
   dir: string,
   count: number,
   docker: StackDocker,
   ctx: ActionContext,
+  files?: readonly string[],
 ): Promise<StackOpData> {
   if (dir.split('/').some((seg) => seg.toLowerCase() === '.git')) {
     throw new ActionError('bad_path', 'working dir inside a .git directory');
@@ -180,10 +189,13 @@ async function insideOp(
     if (target.project !== project) {
       throw new ActionError('failed', 'the working dir belongs to another compose project', false);
     }
+    const use = files
+      ? await Promise.all(files.map((f) => checkComposeFile(f, ctx.homelabRoot)))
+      : target.files;
     if (op === 'up' && (await isStackFolder(check.path, ctx.homelabRoot))) {
-      await assertNoPlantedSymlinks(check.path, target.files);
+      await assertNoPlantedSymlinks(check.path, use);
     }
-    const r = await ctx.run('docker', composeArgs(op, check.path, target.files, project), {
+    const r = await ctx.run('docker', composeArgs(op, check.path, use, project), {
       timeoutMs: COMPOSE_TIMEOUTS[op],
       env: composeEnv(ctx.dockerSocket),
     });
@@ -217,7 +229,7 @@ export async function walkHostPath(hostRoot: string, p: string): Promise<HostPat
 
 const NOT_A_COMMAND = /is not a docker command|unknown command|unknown shorthand flag/i;
 
-async function hostOp(
+export async function hostOp(
   op: 'pull' | 'up' | 'down',
   project: string,
   dir: string,

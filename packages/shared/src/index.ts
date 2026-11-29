@@ -40,3 +40,5 @@ export * from './agent-docker.js';
 export * from './api/docker.js';
 export * from './api/ai.js';
 export * from './api/ai-prices.js';
+export * from './agent-stack-revisions.js';
+export * from './api/stack-revisions.js';

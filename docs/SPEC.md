@@ -140,6 +140,16 @@ Alles, was man sonst per SSH mit `docker` erledigt, geht in der Zentrale, auf je
 - **Netzwerke:** Liste mit Treiber und Containern; Entfernen nur unbenutzt, nie `bridge`, `host`, `none`.
 - **Nie:** Zentrale, Agent und Updater (`hz.role`) samt ihren Images, Volumes und Netzwerken werden nie entfernt, gestoppt oder per Shell betreten. Nichts wird erzwungen (`force`), Aufräumen in großem Stil bleibt bei „Aufräumen“ (M16). Gameserver-Container laufen weiter über die Gameserver-Seite. Jede Änderung steht im Audit-Log.
 
+### 6.1c Docker schnell wechseln (M24)
+Am Stack (Knopf „Versionen“ neben den Stack-Aktionen, Seite `/containers/stacks/<server>/<projekt>`):
+- **Versionen:** Nach jedem `compose up` durch die Zentrale (Aktualisieren, Wechsel, Tag, Festnageln) und mit „Version speichern“ merkt sich die Zentrale den Stand: Compose-Dateien (geschwärzt), `.env` (geheime Werte nur als „geheim“, sie bleiben auf dem Server), Image und Digest pro Dienst. Höchstens 20 pro Stack, gleiche Stände nur einmal. Status mit Form und Text (UP = lief gesund, DOWN = fiel nach dem Health-Gate zurück).
+- **Zu dieser Version wechseln:** Vorschau als Diff der Images, dann holt die Zentrale jeden Dienst auf genau den Digest der Version. Nur die Images werden zurückgeholt; hat sich die Compose-Datei seither geändert, steht das als Hinweis in der Vorschau.
+- **Sicherheitsnetz:** Nach dem Wechsel wartet die Zentrale wie bei M17 bis zu 3 Min, bis jeder Container gesund ist (Health-Check, ohne Health-Check 30 s ohne Neustart; ein Einmal-Container mit Exit-Code 0 zählt als gut). Sonst läuft automatisch wieder die letzte gute Version, mit `warn`-Meldung (`crit`, wenn auch das scheitert). Volumes bleiben immer.
+- **Image-Tag wechseln:** Tags aus der Registry (nur Docker Hub, `ghcr.io`, `lscr.io`, `quay.io`), Filter, Vorschau als Diff, dann Wechsel mit demselben Sicherheitsnetz. **Auf Digest festnageln** setzt jeden Dienst auf das Image, das er gerade hat; „Festnageln lösen“ nimmt wieder die Images aus der Compose-Datei. Ein festgenagelter Stack trägt in der Container-Liste das Abzeichen „festgenagelt“; „Aktualisieren“ weist dort darauf hin, dass keine neuen Images kommen, bis man löst. Ein Tag-Wechsel nimmt nur einen Tag, den die Registry für dasselbe Image listet.
+- Wie das geht: Die Zentrale ändert nie die Compose-Datei oder `.env` des Stacks. Der Agent schreibt die gewünschten Images in eine eigene Datei `/opt/homelab/stack-overrides/<projekt>.yml` und hängt sie als letztes `-f` an. `up` zieht nur fehlende Images.
+- **Als Vorlage speichern:** Der Stack wird zum Entwurf einer eigenen App-Store-Vorlage (M21): Passwörter und Geheimnisse werden Passwort-Parameter (beim Installieren neu erzeugt), `${VAR}` werden Parameter mit dem Wert aus `.env` als Standard, Ports werden Port-Parameter auf `${BIND}`, Bind-Mounts kommen nach `./data/`. Der Entwurf läuft durch dieselbe Sicherheitsprüfung wie jede Vorlage; was sie nicht erlaubt, steht als Liste da und die Vorlage lässt sich so nicht speichern.
+- **„Lohnt sich das Update?“** (KI, M24 KI-Kern) hängt sich hier an; ohne KI-Modul gibt es den Knopf nicht.
+
 ### 6.2 Gameserver anlegen
 „Neuer Gameserver“ öffnet `GameTemplates`:
 

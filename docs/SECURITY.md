@@ -58,6 +58,16 @@ Die Zentrale hat Root-ähnliche Macht über alle Server. Diese Regeln sind **nic
 - Shell im Container nur mit `HZ_AGENT_ALLOW_TERMINAL=1`, Step-up und denselben Limits wie das Host-Terminal; `docker exec` mit fester Argumentliste und der vollen Container-ID aus `inspect`; der Container muss zum gewählten Server gehören.
 - Jede Änderung steht im `audit_log` (Namen und IDs, nie Werte).
 
+## Docker schnell wechseln (M24)
+- Gleiche Prüfungen wie bei den Stack-Aktionen (M23) vor jedem Aufruf: unbekannter Server oder Stack 404, Stack mit `hz.role`-Container 403, Gameserver-Stack 409, Agent offline 409. Wie „Aktualisieren“ ohne Step-up (nichts wird gelöscht, Volumes bleiben, automatischer Rollback); die Web-App fragt vorher mit Vorschau nach.
+- Die Zentrale schickt nur Projektname und je Dienst eine Image-Referenz (Schema `imagePullRefSchema`, kein Pfad, keine Option, kein Befehl). Der Agent prüft, dass jeder Dienst zum Projekt gehört, und schreibt nur `services.<name>.image` in seine eigene Override-Datei unter `/opt/homelab/stack-overrides/` (atomar, ohne Symlinks). Compose-Dateien und `.env` des Stacks werden nie geschrieben; kein `down`, kein `--volumes`.
+- Gespeicherte Versionen enthalten keine Geheimnisse: Der Agent lässt `.env`-Werte mit geheimen Namen (PASS, SECRET, TOKEN, KEY, …) oder geheimem Aussehen (bekannte Token-Formate, lange Zufallswerte, Passwörter in URLs) weg und schwärzt Compose-Texte (`__HZ_SECRET__`); die Zentrale schwärzt beim Speichern noch einmal. Getestet mit gefälschten Tokens in Env und Compose.
+- Registry-Abfragen nur an `registry-1.docker.io`, `ghcr.io`, `lscr.io`, `quay.io`, Token nur von `auth.docker.io`, `ghcr.io`, `lscr.io`, `quay.io` (aus `WWW-Authenticate`, sonst Abbruch); nur HTTPS, keine Weiterleitungen, 10 s, höchstens 1 MB, höchstens 5 Seiten; nur anonyme Abfragen, das Token wird weder gespeichert noch geloggt.
+- Ein Tag-Wechsel nimmt nur einen anderen Tag desselben Images (gleiche Registry und gleiches Repository, kein Digest aus der Anfrage), den die Registry listet; die Referenz baut der Core aus dem laufenden Image und dem Tag aus der Registry-Antwort.
+- Wird ein Server gelöscht, löscht die Zentrale auch seine gespeicherten Versionen.
+- „Als Vorlage speichern“ läuft durch die M21-Prüfung (`checkTemplate`) und beim Speichern noch einmal; geheime Werte werden Passwort-Parameter.
+- Jeder Wechsel steht im `audit_log` (Projekt, Images, Ergebnis), nie Werte aus `.env`.
+
 ## Game-Relay (M15)
 - Relay nur mit `HZ_AGENT_ALLOW_RELAY=1` am Eingang und Step-up für Eingänge und Relays. DNS-Namen setzt das Relay seit M20 über das Domains-Modul (Anbieter und Token dort, Step-up beim Einschalten); Relay-Einträge kann man in den Domains nicht bearbeiten oder löschen.
 - Ziele nur Tailscale-Adressen, Ports ab 1024 im Bereich des Eingangs, keine Überschneidungen; Grenzen für Verbindungen/Sessions (256 je Route) und Leerlauf (TCP 10 Min, UDP 2 Min). Keine Inhalte und keine Client-IPs im Log.

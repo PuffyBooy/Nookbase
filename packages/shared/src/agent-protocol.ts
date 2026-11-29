@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { backupTargetRpcParams } from './agent-backup-target.js';
 import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
+import { stackRevisionRpcParams } from './agent-stack-revisions.js';
 import { automationRpcParams } from './agent-automation.js';
 import {
   configValueSchema,
@@ -972,6 +973,8 @@ export const rpcParamsByAction = {
   ...backupTargetRpcParams,
   /** M23 Docker komplett: details, remove, images, volumes, networks, stacks (agent-docker.ts). */
   ...dockerRpcParams,
+  /** M24 stack versions and image switches with health gate (agent-stack-revisions.ts). */
+  ...stackRevisionRpcParams,
   'container.start': containerIdParams,
   'container.stop': containerIdParams,
   'container.restart': containerIdParams,

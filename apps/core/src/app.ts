@@ -23,6 +23,8 @@ import type { Config } from './config.js';
 import { ContainerLogs } from './containers/logs.js';
 import { containerRoutes } from './containers/routes.js';
 import { dockerRoutes } from './docker/routes.js';
+import { revisionRoutes, type StackUpdateAdvisor } from './docker/revision-routes.js';
+import { recordFromAgent, RevisionStore } from './docker/revisions.js';
 import { ContainerService } from './containers/service.js';
 import { createSecretBox } from './crypto.js';
 import { openDatabase, type DbHandle } from './db/index.js';
@@ -175,6 +177,8 @@ export interface AppDeps {
   aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
+  /** M24: transport to the image registries (tests: a fake registry). */
+  registryFetch?: FetchLike;
 }
 
 /** Core services, decorated on the app as `hzCore` (routes, tests). */
@@ -225,6 +229,8 @@ export interface CoreServices {
   features: Features;
   /** M13b NAS als Backup-Ziel. */
   backupTarget: BackupTargetService;
+  /** M24 stack revisions; the AI module registers "Lohnt sich das Update?" here. */
+  stacks: { store: RevisionStore; setAdvisor(fn: StackUpdateAdvisor | null): void };
   db: DbHandle;
 }
 
@@ -886,8 +892,21 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     if (id === 'domains' && on) relay.queueDns();
   });
 
+  const stackRevisions = new RevisionStore(db.db, now);
+  let stackAdvisor: StackUpdateAdvisor | null = null;
+  servers.onChange((id, deleted) => {
+    if (deleted) stackRevisions.forgetServer(id);
+  });
+  const stacks = {
+    store: stackRevisions,
+    setAdvisor: (fn: StackUpdateAdvisor | null) => {
+      stackAdvisor = fn;
+    },
+  };
+
   app.decorate('hzCore', {
     backupTarget,
+    stacks,
     scheduler,
     tokens,
     hub,
@@ -1124,6 +1143,23 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     servers,
     hub,
     gameIdOf: (row) => throttle.control(row).gameId,
+    // M24: every compose up of a stack (update) is stored as a revision.
+    onStackUp: (serverId, project) =>
+      recordFromAgent(hub, stackRevisions, serverId, project, 'update'),
+  });
+  // M24 Docker schnell wechseln: versions, image switch with health gate, template.
+  await app.register(revisionRoutes, {
+    prefix: '/api',
+    db: db.db,
+    now,
+    containers,
+    servers,
+    hub,
+    alerts,
+    store: stackRevisions,
+    gameIdOf: (row) => throttle.control(row).gameId,
+    advisor: () => stackAdvisor,
+    ...(deps.registryFetch ? { registryFetch: deps.registryFetch } : {}),
   });
   await app.register(throttleRoutes, {
     prefix: '/api',

@@ -33,6 +33,10 @@ const DockerResourcesPage = page(
   () => import('../pages/containers/DockerResourcesPage.js'),
   (m) => m.DockerResourcesPage,
 );
+const StackPage = page(
+  () => import('../pages/containers/StackPage.js'),
+  (m) => m.StackPage,
+);
 const WallPage = page(
   () => import('../pages/wall/WallPage.js'),
   (m) => m.WallPage,
@@ -217,6 +221,7 @@ export function AppRoutes(): ReactElement {
         <Route path="servers/:id" element={<ServerDetailPage />} />
         <Route path="containers" element={<ContainersPage />} />
         <Route path="containers/docker" element={<L c={DockerResourcesPage} />} />
+        <Route path="containers/stacks/:serverId/:project" element={<L c={StackPage} />} />
         <Route path="containers/:id/logs" element={<ContainerLogsPage />} />
         <Route path="vms" element={<G m="proxmox" c={VmsPage} />} />
         <Route path="games" element={<G m="games" c={GamesPage} />} />
