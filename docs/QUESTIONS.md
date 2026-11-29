@@ -285,3 +285,9 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
+
+## M24 Docker schnell wechseln
+- 2026-11-29, M24 (Web): **Diff-Ansicht** (`DiffView` in `apps/web/src/pages/containers/StackPage.tsx`, Stil `app-diff` in `apps/web/src/styles/app.css`): Mono-Block mit Haarlinie auf `bg-000`, jede Zeile mit `+`/`-` vorne (nicht nur Farbe), `--ok`/`--crit` als Textfarbe. Vorschlag: als `DiffView` nach `packages/ui`, sobald die KI-Vorschläge („Anwenden“ mit Diff) sie auch brauchen.
+- 2026-11-29, M24 (Core): **Kein Step-up** für Versionswechsel, Tag-Wechsel und Festnageln, weil die Stack-Aktion „Aktualisieren“ (M23) auch keinen hat und hier nichts gelöscht wird (Volumes bleiben, automatischer Rollback). Annahme, bitte bestätigen.
+- 2026-11-29, M24 (Core): **Versionen im `settings`-Speicher** statt eigener Tabelle, damit keine Migration mit den parallelen M24-Paketen kollidiert. Höchstens 20 Versionen pro Stack, Compose-Text höchstens 256 KB pro Version (größere werden ohne Dateien gespeichert). Wird ein Server gelöscht, bleiben seine Einträge liegen, sind aber nicht mehr erreichbar (404). Eine eigene Tabelle kann später nachziehen.
+- 2026-11-29, M24 (Core): **Rollback-Ziel** ist der Stand direkt vor dem Wechsel (die vorherige Override-Datei des Agents). Weil `up` nur fehlende Images zieht, liegen die alten Images noch lokal. „Zu dieser Version wechseln“ nagelt dagegen jeden Dienst auf den Digest der Version fest.
