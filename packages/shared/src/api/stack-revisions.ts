@@ -42,6 +42,9 @@ import { serverIdSchema } from './servers.js';
  * POST /template-draft  {}                 -> StackTemplateDraftResponse (M21 check result)
  * POST /update-advice   { service, tag }   -> StackUpdateAdviceResponse (404 without the AI module)
  *
+ * GET /api/stacks/pinned -> StackPinnedResponse: stacks whose newest revision has a
+ * service pinned to a digest (badge "festgenagelt"; M23 "Aktualisieren" pulls nothing new there).
+ *
  * One job per stack at a time (409 busy). The job runs in the background (pull,
  * up, health gate up to 3 min, rollback); GET /revisions shows its state.
  */
@@ -138,6 +141,11 @@ export const stackRevisionsResponseSchema = z.strictObject({
   job: stackJobSchema.nullable(),
 });
 export type StackRevisionsResponse = z.infer<typeof stackRevisionsResponseSchema>;
+
+export const stackPinnedResponseSchema = z.strictObject({
+  stacks: z.array(z.strictObject({ serverId: serverIdSchema, project: composeProjectSchema })),
+});
+export type StackPinnedResponse = z.infer<typeof stackPinnedResponseSchema>;
 
 export const stackRevisionResponseSchema = z.strictObject({ revision: stackRevisionSchema });
 export const stackJobResponseSchema = z.strictObject({ job: stackJobSchema });

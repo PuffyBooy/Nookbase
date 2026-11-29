@@ -19,6 +19,8 @@ import type { Db } from '../db/index.js';
 import { HttpError } from '../http/errors.js';
 import { dockerHttpError } from './routes.js';
 import { readSetting, writeSetting } from '../db/settings.js';
+import { settings } from '../db/schema.js';
+import { inArray, like } from 'drizzle-orm';
 
 /**
  * Stack revisions (M24), kept in the settings store under
@@ -121,6 +123,40 @@ export class RevisionStore {
     });
     this.save(serverId, project, [revision, ...list]);
     return revision;
+  }
+
+  /** Stacks whose newest revision pins a service to a digest. */
+  pinned(): { serverId: string; project: string }[] {
+    const out: { serverId: string; project: string }[] = [];
+    const rows = this.db
+      .select({ key: settings.key })
+      .from(settings)
+      .where(like(settings.key, 'stack.revisions.%'))
+      .all();
+    for (const { key: k } of rows) {
+      const m = /^stack\.revisions\.([A-Za-z0-9_-]{8,64})\.([a-z0-9][a-z0-9_-]{0,62})$/.exec(k);
+      if (!m) continue;
+      const [serverId, project] = [m[1] as string, m[2] as string];
+      const newest = this.list(serverId, project)[0];
+      if (Object.values(newest?.override ?? {}).some((r) => /@sha256:[0-9a-f]{64}$/.test(r))) {
+        out.push({ serverId, project });
+      }
+    }
+    return out;
+  }
+
+  /** Server deleted: drop every revision of its stacks. */
+  forgetServer(serverId: string): void {
+    const prefix = `stack.revisions.${serverId}.`;
+    // LIKE narrows (its `_` is a wildcard), startsWith decides.
+    const keys = this.db
+      .select({ key: settings.key })
+      .from(settings)
+      .where(like(settings.key, `${prefix}%`))
+      .all()
+      .map((r) => r.key)
+      .filter((k) => k.startsWith(prefix));
+    if (keys.length > 0) this.db.delete(settings).where(inArray(settings.key, keys)).run();
   }
 
   setStatus(serverId: string, project: string, id: string, status: StackRevision['status']): void {

@@ -1,8 +1,8 @@
 import type { ContainerSummary, StackAction } from '@hz/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
-import { Alert, Button, StatusDot } from '@hz/ui';
+import { Alert, Badge, Button, StatusDot } from '@hz/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
 import { containersKey } from '../../lib/containers.js';
 import {
@@ -14,6 +14,12 @@ import {
   runStackAction,
   stackBlocked,
 } from '../../lib/docker.js';
+import {
+  PINNED_UPDATE_HINT,
+  fetchPinned,
+  pinKey,
+  stackPinnedKey,
+} from '../../lib/stackRevisions.js';
 import { useContainerDialogs } from './ContainerDialogs.js';
 import { StackDownDialog } from './StackDownDialog.js';
 
@@ -60,6 +66,15 @@ export function StackActions({
       );
     },
   });
+  // One shared query for all stacks on the page (M24 pinned stacks).
+  const pinnedQ = useQuery({
+    queryKey: stackPinnedKey,
+    queryFn: ({ signal }) => fetchPinned(signal),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const pinned = pinnedQ.data?.has(pinKey(serverId, project)) ?? false;
+  const stackHref = `/containers/stacks/${encodeURIComponent(serverId)}/${encodeURIComponent(project)}`;
   const blocked = stackBlocked(containers);
   if (blocked) {
     return (
@@ -84,6 +99,7 @@ export function StackActions({
   return (
     <>
       <span className="app-stack-actions" role="toolbar" aria-label={`Stack ${project}`}>
+        {pinned ? <Badge icon="lock">festgenagelt</Badge> : null}
         {pending ? (
           <span className="app-foot-text" aria-live="polite">
             <StatusDot status="busy" label={STACK_PENDING[pending]} />
@@ -103,7 +119,7 @@ export function StackActions({
         ))}
         <Link
           className="hz-btn hz-btn-ghost hz-btn-sm"
-          to={`/containers/stacks/${encodeURIComponent(serverId)}/${encodeURIComponent(project)}`}
+          to={stackHref}
           aria-label={`Versionen: Stack ${project}`}
         >
           Versionen
@@ -130,6 +146,11 @@ export function StackActions({
           onConfirm={() => run.mutate(asked, { onSuccess: () => setAsk(null) })}
         >
           {confirm(project)} Server: {serverName}.
+          {asked === 'update' && pinned ? (
+            <Alert tone="warn" title={PINNED_UPDATE_HINT}>
+              <Link to={`${stackHref}?tab=images`}>Festnageln lösen</Link>
+            </Alert>
+          ) : null}
         </ConfirmDialog>
       ) : null}
       {ask === 'down' ? (

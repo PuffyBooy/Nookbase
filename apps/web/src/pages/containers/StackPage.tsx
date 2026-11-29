@@ -6,7 +6,7 @@ import type {
   StackTemplateDraftResponse,
 } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Alert, Badge, Button, StatusDot, Tile } from '@hz/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
@@ -32,6 +32,7 @@ import {
   saveRevision,
   saveTemplate,
   shortImage,
+  stackPinnedKey,
   stackRevisionsKey,
   stackTagsKey,
   startStackJob,
@@ -65,6 +66,12 @@ export function StackPage(): ReactElement | null {
     refetchInterval: (query) => (query.state.data?.job?.status === 'running' ? 2000 : false),
   });
   const [template, setTemplate] = useState(false);
+  const qc = useQueryClient();
+  const finished = q.data?.job?.finishedAt ?? null;
+  // A finished job may pin or unpin: the badge in the container list follows.
+  useEffect(() => {
+    if (finished !== null) void qc.invalidateQueries({ queryKey: stackPinnedKey });
+  }, [finished, qc]);
   if (!servers.data) return null;
   const offline = !server?.connected;
   const job = q.data?.job ?? null;

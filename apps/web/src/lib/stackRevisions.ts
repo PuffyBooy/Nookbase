@@ -1,6 +1,7 @@
 import {
   appTemplateDetailSchema,
   stackJobResponseSchema,
+  stackPinnedResponseSchema,
   stackPreviewResponseSchema,
   stackRevisionResponseSchema,
   stackRevisionsResponseSchema,
@@ -29,6 +30,18 @@ export const stackRevisionsKey = (serverId: string, project: string) =>
   ['stacks', serverId, project, 'revisions'] as const;
 export const stackTagsKey = (serverId: string, project: string, service: string) =>
   ['stacks', serverId, project, 'tags', service] as const;
+
+export const stackPinnedKey = ['stacks', 'pinned'] as const;
+
+/** Stacks pinned to digests (badge, hint on "Aktualisieren"). */
+export async function fetchPinned(signal?: AbortSignal): Promise<Set<string>> {
+  const res = await api('/api/stacks/pinned', { schema: stackPinnedResponseSchema, signal });
+  return new Set(res.stacks.map((x) => pinKey(x.serverId, x.project)));
+}
+export const pinKey = (serverId: string, project: string): string => `${serverId}/${project}`;
+
+/** Hint in the update dialog of a pinned stack. */
+export const PINNED_UPDATE_HINT = 'Festgenagelt, zieht keine neuen Images – zuerst lösen.';
 
 export function fetchRevisions(
   serverId: string,

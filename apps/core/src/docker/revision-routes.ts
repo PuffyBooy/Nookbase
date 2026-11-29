@@ -4,6 +4,7 @@ import {
   stackImagesRequestSchema,
   stackJobResponseSchema,
   stackParamsSchema,
+  stackPinnedResponseSchema,
   stackPreviewResponseSchema,
   stackRevisionParamsSchema,
   stackRevisionResponseSchema,
@@ -32,7 +33,13 @@ import type { ContainerRow } from '../db/schema.js';
 import { HttpError } from '../http/errors.js';
 import type { ServerService } from '../servers/service.js';
 import { isProtected } from '../throttle/service.js';
-import { parseImageRef, RegistryClient, RegistryError, type FetchLike } from './registry.js';
+import {
+  parseImageRef,
+  RegistryClient,
+  RegistryError,
+  type FetchLike,
+  type ImageRef,
+} from './registry.js';
 import {
   agentSnapshot,
   filesChanged,
@@ -40,6 +47,7 @@ import {
   pinnedRef,
   preview,
   revisionImages,
+  repoOf,
   RevisionStore,
 } from './revisions.js';
 import { DOCKER_TEXTS, dockerHttpError } from './routes.js';
@@ -72,6 +80,8 @@ export const REVISION_TEXTS = {
   registryNotAllowed: 'Tags gibt es nur für Docker Hub, ghcr.io, lscr.io und quay.io',
   registryFailed: 'Registry nicht erreichbar',
   registryNotFound: 'Image in der Registry nicht gefunden',
+  sameImageOnly: 'Nur ein anderer Tag desselben Images',
+  unknownTag: 'Diesen Tag gibt es in der Registry nicht',
 } as const;
 
 /** "Lohnt sich das Update?": registered by the AI module; without it the route is 404. */
@@ -178,7 +188,7 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
   async function startJob(
     params: unknown,
     kind: StackJob['kind'],
-    imagesFor: (snap: StackSnapshotData) => StackImages,
+    imagesFor: (snap: StackSnapshotData) => StackImages | Promise<StackImages>,
     targetRevisionId: string | null = null,
   ): Promise<StackJob> {
     const { server, project, rows } = stackOf(params);
@@ -201,7 +211,7 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
     let images: StackImages;
     try {
       const { snap } = await saveCurrent(server.id, project, 'manual');
-      images = imagesFor(snap);
+      images = await imagesFor(snap);
     } catch (err) {
       if (previous) jobs.set(k, previous);
       else jobs.delete(k);
@@ -255,6 +265,12 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
   }
 
   // ---- revisions ---------------------------------------------------------------------
+
+  app.get('/stacks/pinned', async () =>
+    stackPinnedResponseSchema.parse({
+      stacks: store.pinned().filter((x) => o.servers.row(x.serverId) !== undefined),
+    }),
+  );
 
   app.get('/servers/:serverId/stacks/:project/revisions', async (request) => {
     const { server, project } = stackOf(request.params);
@@ -319,13 +335,48 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
 
   // ---- images -----------------------------------------------------------------------
 
-  /** The current override plus the requested services (each must exist). */
-  function mergedImages(snap: StackSnapshotData, wanted: StackImages): StackImages {
-    const names = new Set(snap.services.map((s) => s.service));
-    for (const s of Object.keys(wanted)) {
-      if (!names.has(s)) throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Dienst');
+  /** Tags from the registry with the errors as fixed texts. */
+  async function registryTags(ref: ImageRef): Promise<{ tags: string[]; truncated: boolean }> {
+    try {
+      return await registry.tags(ref);
+    } catch (err) {
+      if (err instanceof RegistryError) {
+        if (err.code === 'not_found') {
+          throw new HttpError(404, 'not_found', undefined, REVISION_TEXTS.registryNotFound);
+        }
+        if (err.code === 'not_allowed') {
+          throw new HttpError(409, 'conflict', undefined, REVISION_TEXTS.registryNotAllowed);
+        }
+        throw new HttpError(409, 'conflict', undefined, REVISION_TEXTS.registryFailed);
+      }
+      throw err;
     }
-    return { ...(snap.override ?? {}), ...wanted };
+  }
+
+  /**
+   * The requested tags resolved on the server: each service must exist, keep its
+   * repository and name a tag the registry lists. The result is built from the
+   * current image and the registry's own tag string, never from the request text.
+   */
+  async function resolveImages(snap: StackSnapshotData, wanted: StackImages): Promise<StackImages> {
+    const out: Record<string, string> = {};
+    for (const [service, want] of Object.entries(wanted)) {
+      const current = snap.services.find((s) => s.service === service);
+      if (!current) throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Dienst');
+      const cur = parseImageRef(current.image);
+      const next = parseImageRef(want);
+      if (!cur) {
+        throw new HttpError(400, 'invalid_input', undefined, REVISION_TEXTS.registryNotAllowed);
+      }
+      if (!next || next.host !== cur.host || next.repository !== cur.repository || next.digest) {
+        throw new HttpError(400, 'invalid_input', undefined, REVISION_TEXTS.sameImageOnly);
+      }
+      const { tags } = await registryTags(cur);
+      const tag = tags.find((t) => t === (next.tag ?? 'latest'));
+      if (!tag) throw new HttpError(400, 'invalid_input', undefined, REVISION_TEXTS.unknownTag);
+      out[service] = `${repoOf(current.image)}:${tag}`;
+    }
+    return out;
   }
 
   app.post('/servers/:serverId/stacks/:project/images/preview', async (request) => {
@@ -333,14 +384,16 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
     const { images } = stackImagesRequestSchema.parse(request.body ?? {});
     connected(server.id);
     const snap = await snapshot(server.id, project);
-    mergedImages(snap, images);
-    return stackPreviewResponseSchema.parse(preview(snap, images));
+    return stackPreviewResponseSchema.parse(preview(snap, await resolveImages(snap, images)));
   });
 
   app.post('/servers/:serverId/stacks/:project/images', async (request, reply) => {
     stackOf(request.params);
     const { images } = stackImagesRequestSchema.parse(request.body ?? {});
-    const job = await startJob(request.params, 'images', (snap) => mergedImages(snap, images));
+    const job = await startJob(request.params, 'images', async (snap) => ({
+      ...(snap.override ?? {}),
+      ...(await resolveImages(snap, images)),
+    }));
     return reply.code(202).send(stackJobResponseSchema.parse({ job }));
   });
 
@@ -378,28 +431,15 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
     const ref = parseImageRef(image);
     if (!ref)
       throw new HttpError(400, 'invalid_input', undefined, REVISION_TEXTS.registryNotAllowed);
-    try {
-      const { tags, truncated } = await registry.tags(ref);
-      return stackTagsResponseSchema.parse({
-        service,
-        image,
-        registry: ref.host,
-        repository: ref.repository,
-        tags,
-        truncated,
-      });
-    } catch (err) {
-      if (err instanceof RegistryError) {
-        if (err.code === 'not_found') {
-          throw new HttpError(404, 'not_found', undefined, REVISION_TEXTS.registryNotFound);
-        }
-        if (err.code === 'not_allowed') {
-          throw new HttpError(409, 'conflict', undefined, REVISION_TEXTS.registryNotAllowed);
-        }
-        throw new HttpError(409, 'conflict', undefined, REVISION_TEXTS.registryFailed);
-      }
-      throw err;
-    }
+    const { tags, truncated } = await registryTags(ref);
+    return stackTagsResponseSchema.parse({
+      service,
+      image,
+      registry: ref.host,
+      repository: ref.repository,
+      tags,
+      truncated,
+    });
   });
 
   // ---- template and advice -------------------------------------------------------------

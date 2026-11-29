@@ -846,6 +846,9 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
 
   const stackRevisions = new RevisionStore(db.db, now);
   let stackAdvisor: StackUpdateAdvisor | null = null;
+  servers.onChange((id, deleted) => {
+    if (deleted) stackRevisions.forgetServer(id);
+  });
   const stacks = {
     store: stackRevisions,
     setAdvisor: (fn: StackUpdateAdvisor | null) => {

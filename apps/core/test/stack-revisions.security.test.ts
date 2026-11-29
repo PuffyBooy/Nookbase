@@ -39,6 +39,7 @@ const ROUTES = [
   'GET /api/servers/:serverId/stacks/:project/tags',
   'POST /api/servers/:serverId/stacks/:project/template-draft',
   'POST /api/servers/:serverId/stacks/:project/update-advice',
+  'GET /api/stacks/pinned',
 ];
 
 const CONTAINERS = [
@@ -148,6 +149,14 @@ const post = (s: AgentSetup, url: string, payload: object = {}) =>
 const get = (s: AgentSetup, url: string) =>
   s.t.app.inject({ method: 'GET', url, headers: authHeaders(s.cookie) });
 const applies = (s: AgentSetup) => s.rpcs.filter((r) => r.action === 'stack.apply');
+
+/** A fake Docker Hub that lists `tags` (anonymous token first). */
+function hubRegistry(tags: string[]) {
+  return async (url: string): Promise<Response> => {
+    if (url.includes('/token')) return new Response(JSON.stringify({ token: 't' }));
+    return new Response(JSON.stringify({ tags }));
+  };
+}
 
 async function revisions(s: AgentSetup) {
   const res = await get(s, `${base(s)}/revisions`);
@@ -259,7 +268,12 @@ describe('stack revisions: no secrets', () => {
 
 describe('stack revisions: switching with the health gate', () => {
   it('tag switch: preview diff, job, new revision; a M23 update stores one too', async () => {
-    const s = await setup();
+    const s = await setup(undefined, hubRegistry(['1.27', '1.28']));
+    // Only another tag of the same image that the registry lists; nothing else.
+    for (const web of ['httpd:1.28', 'nginx:9.9', `nginx@sha256:${'7'.repeat(64)}`]) {
+      const bad = await post(s, `${base(s)}/images/preview`, { images: { web } });
+      expect(bad.statusCode, web).toBe(400);
+    }
     const pv = await post(s, `${base(s)}/images/preview`, { images: { web: 'nginx:1.28' } });
     expect(pv.statusCode).toBe(200);
     expect(stackPreviewResponseSchema.parse(pv.json())).toMatchObject({
@@ -323,6 +337,8 @@ describe('stack revisions: switching with the health gate', () => {
     expect(applies(s)[0]?.params).toMatchObject({
       images: { web: `nginx:1.27@${D_OLD}` },
     });
+    const pinned = await get(s, '/api/stacks/pinned');
+    expect(pinned.json()).toEqual({ stacks: [{ serverId: s.serverId, project: 'site' }] });
   });
 });
 
@@ -436,6 +452,25 @@ describe('stack revisions: update advice hook', () => {
     const res = await post(s, `${base(s)}/update-advice`, body);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ advice: { verdict: 'yes' } });
+  });
+});
+
+describe('stack revisions: server deleted', () => {
+  it('drops the revisions of that server only', async () => {
+    const s = await setup();
+    await post(s, `${base(s)}/revisions`);
+    const store = s.t.app.hzCore.stacks.store;
+    const other = 'other_server_0001';
+    store.record(other, 'site', snap(), 'manual', 'good');
+    const keys = () =>
+      (
+        s.t.db.sqlite
+          .prepare("SELECT key FROM settings WHERE key LIKE 'stack.revisions.%'")
+          .all() as { key: string }[]
+      ).map((r) => r.key);
+    expect(keys()).toHaveLength(2);
+    expect(s.t.app.hzCore.servers.delete(s.serverId)).toBe(true);
+    expect(keys()).toEqual([`stack.revisions.${other}.site`]);
   });
 });
 

@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   filterTags,
   isPinned,
+  pinKey,
+  stackPinnedKey,
   jobStatus,
   revisionStatus,
   shortImage,
@@ -17,9 +19,9 @@ import { container } from '../../test-fixtures.js';
 import { StackActions } from './StackActions.js';
 import { DiffView } from './StackPage.js';
 
-function html(el: ReactElement): string {
+function html(el: ReactElement, qc = new QueryClient()): string {
   return renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={qc}>
       <MemoryRouter>{el}</MemoryRouter>
     </QueryClientProvider>,
   ).replace(/<!-- -->/g, '');
@@ -107,5 +109,18 @@ describe('M24 stack versions: views', () => {
     );
     expect(out).toContain('href="/containers/stacks/srv-home0001/web"');
     expect(out).toContain('Versionen');
+  });
+
+  it('a pinned stack shows the badge "festgenagelt"', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(stackPinnedKey, new Set([pinKey('srv-home0001', 'web')]));
+    const props = {
+      serverId: 'srv-home0001',
+      serverName: 'heimserver',
+      containers: [container({ composeProject: 'web' })],
+      offline: false,
+    };
+    expect(html(<StackActions {...props} project="web" />, qc)).toContain('festgenagelt');
+    expect(html(<StackActions {...props} project="blog" />, qc)).not.toContain('festgenagelt');
   });
 });
