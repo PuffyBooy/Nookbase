@@ -54,6 +54,7 @@ Die Zentrale hat Root-ähnliche Macht über alle Server. Diese Regeln sind **nic
 - Container und Volume entfernen: Step-up und eingetippter Name; Stack `down`: eingetippter Projektname, Volumes bleiben immer.
 - Env-Werte verlassen den Agent nie (nur Namen), auch nicht in Logs oder Audit.
 - Die Zentrale schickt für Stacks nur den Projektnamen. Ordner und Dateien liest der Agent aus den Container-Labels und prüft sie (absolut, normalisiert, kein führendes `-`, keine Steuerzeichen, nicht `/`, `/proc`, `/sys`, `/dev`, `/run`, jeder Pfadteil ohne Symlink, reguläre Datei). Außerhalb von `/opt/homelab/` läuft `docker compose` auf dem Host per nsenter mit fester Argumentliste und nur, wenn `HZ_AGENT_HOST_EXEC` nicht `none` ist.
+- Warum die Labels fremder Stacks vertrauenswürdig genug sind: Wer Container mit beliebigen Compose-Labels anlegen kann, hat Zugriff auf den Docker-Socket und damit ohnehin Root auf dem Host. Die Prüfungen oben verhindern nur, dass ein Label die Zentrale zu etwas anderem als `docker compose` mit genau diesen Dateien bringt; die Ausgabe von `docker compose` wird nie an die Zentrale zurückgegeben.
 - Shell im Container nur mit `HZ_AGENT_ALLOW_TERMINAL=1`, Step-up und denselben Limits wie das Host-Terminal; `docker exec` mit fester Argumentliste und der vollen Container-ID aus `inspect`; der Container muss zum gewählten Server gehören.
 - Jede Änderung steht im `audit_log` (Namen und IDs, nie Werte).
 
