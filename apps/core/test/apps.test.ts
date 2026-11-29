@@ -464,3 +464,63 @@ describe('custom templates', () => {
     expect((await appRequest(s, 'POST', '/api/apps/templates', badDefault)).statusCode).toBe(400);
   });
 });
+
+describe('M43: change parameters of an installed app', () => {
+  it('PUT /api/apps/:id/params needs step-up, keeps empty passwords and re-renders', async () => {
+    const s = await setup();
+    const res = await appRequest(s, 'POST', '/api/apps', installBody(s));
+    const created = installedAppSchema.parse(res.json());
+    await s.idle();
+    const env1 = (rpcsOf(s, 'compose.write')[0]?.params as { files: Record<string, string> }).files[
+      '.env'
+    ];
+    const token = (x: string | undefined) => /^ADMIN_TOKEN='(.*)'$/m.exec(x ?? '')?.[1];
+
+    const noStepUp = await appRequest(s, 'PUT', `/api/apps/${created.id}/params`, {
+      params: { SIGNUPS_ALLOWED: true },
+    });
+    expect(noStepUp.statusCode).toBe(403);
+
+    const before = s.rpcs.length;
+    const ok = await withStepUp(s.t, () =>
+      appRequest(s, 'PUT', `/api/apps/${created.id}/params`, {
+        params: { SIGNUPS_ALLOWED: true, ADMIN_TOKEN: '' },
+      }),
+    );
+    expect(ok.statusCode).toBe(202);
+    await s.idle();
+    expect(s.rpcs.slice(before).map((r) => r.action)).toEqual([
+      'compose.write',
+      'compose.pull',
+      'compose.up',
+    ]);
+    const env2 = (s.rpcs[before]?.params as { files: Record<string, string> }).files['.env'];
+    expect(env2).toContain("SIGNUPS_ALLOWED='true'");
+    expect(token(env2)).toBe(token(env1));
+    expect((await getApp(s, created.id))?.params).toMatchObject({ SIGNUPS_ALLOWED: true });
+
+    const bad = await withStepUp(s.t, () =>
+      appRequest(s, 'PUT', `/api/apps/${created.id}/params`, { params: { NOPE: 'x' } }),
+    );
+    expect(bad.statusCode).toBe(400);
+    // Generated passwords stay as installed (the app keeps its own copy).
+    const gen = await withStepUp(s.t, () =>
+      appRequest(s, 'PUT', `/api/apps/${created.id}/params`, {
+        params: { ADMIN_TOKEN: 'x'.repeat(30) },
+      }),
+    );
+    expect(gen.statusCode).toBe(400);
+    // No silent upgrade: an older installed version must be updated first.
+    s.t.db.sqlite.prepare("UPDATE apps SET version = '0.0.1' WHERE id = ?").run(created.id);
+    const old = await withStepUp(s.t, () =>
+      appRequest(s, 'PUT', `/api/apps/${created.id}/params`, {
+        params: { SIGNUPS_ALLOWED: false },
+      }),
+    );
+    expect(old.statusCode).toBe(409);
+    const audit = s.t.db.sqlite
+      .prepare("SELECT action FROM audit_log WHERE action = 'app.params_changed'")
+      .all();
+    expect(audit.length).toBe(1);
+  });
+});

@@ -15,6 +15,7 @@ import {
   type AgentSetup,
 } from './container-helpers.js';
 import { authHeaders, type TestApp } from './helpers.js';
+import { INTENT_TTL_MS } from '../src/containers/status.js';
 
 let t: TestApp | undefined;
 const clients: WsClient[] = [];
@@ -494,6 +495,46 @@ describe('docker: compose stacks', () => {
       .prepare("SELECT key FROM alerts WHERE resolved_at IS NULL AND level = 'crit'")
       .all() as { key: string }[];
     expect(crit.map((a) => a.key.split(':').pop())).toEqual(['other']);
+  });
+
+  it('after a failed stop, a member that kept running alerts again once the intent ends', async () => {
+    const s = await withAgent(clients, {
+      containers: CONTAINERS,
+      reply: (m) =>
+        m.action === 'stack.op'
+          ? { type: 'rpc.result', id: m.id, ok: false, error: { code: 'failed', message: 'x' } }
+          : null,
+    });
+    t = s.t;
+    inventory(
+      s.t,
+      s.serverId,
+      CONTAINERS.map((x) => (x.name === 'nc-db' ? { ...x, state: 'exited' as const } : x)),
+    );
+    await until(() => containerByName(s.t, 'nc-db')?.state === 'exited');
+    expect((await post(s, `/api/servers/${s.serverId}/stacks/nc/stop`)).statusCode).toBe(502);
+    const c = s.t.app.hzCore.containers;
+    // Already down: the stop intent stays without end. Still running: only for a while.
+    expect(c.row(idOf(s, 'nc-db'))).toMatchObject({ intent: 'stop', intentUntil: null });
+    expect(c.row(idOf(s, 'nextcloud'))).toMatchObject({
+      intent: 'stop',
+      intentUntil: s.t.clock.t + INTENT_TTL_MS,
+    });
+    s.t.clock.advance(INTENT_TTL_MS + 1);
+    inventory(
+      s.t,
+      s.serverId,
+      CONTAINERS.map((x) =>
+        x.name === 'nc-db' || x.name === 'nextcloud'
+          ? { ...x, state: 'exited' as const, exitCode: 137 }
+          : x,
+      ),
+    );
+    await until(() => containerByName(s.t, 'nextcloud')?.state === 'exited');
+    const crit = s.t.db.sqlite
+      .prepare("SELECT key FROM alerts WHERE resolved_at IS NULL AND level = 'crit'")
+      .all() as { key: string }[];
+    expect(crit.map((a) => a.key.split(':').pop())).toEqual(['nextcloud']);
   });
 
   it('a failed down keeps the stop intent too', async () => {

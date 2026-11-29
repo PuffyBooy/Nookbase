@@ -6,7 +6,7 @@ import { api } from './api.js';
  * Optional modules (decision 2026-11-26): github, homeassistant, games, the M14
  * Anbindungen proxmox, dnsfilter, fritzbox, uptimekuma, storage (M13), the M18
  * operations modules (api/ops.ts), tasks, selfheal, speedtest, domains (M20), apps (M21)
- * and cloud (M22, api/cloud.ts). Their nav items, overview tiles, palette entries and
+ * cloud (M22, api/cloud.ts) and finance (M43, api/finance.ts). Their nav items, overview tiles, palette entries and
  * settings tiles are hidden while switched off. A page that belongs to several modules
  * (Automatik, Internet, Sicherheit, Netzwerk) stays visible while at least one of them is on.
  */
@@ -37,6 +37,7 @@ export const ALL_MODULES_ON: Modules = {
   domains: true,
   apps: true,
   cloud: false,
+  finance: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -59,6 +60,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   domains: 'Domains und Zertifikate',
   apps: 'App-Store',
   cloud: 'Cloud-Server',
+  finance: 'Finanzen',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -85,6 +87,8 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   domains: 'DNS-Einträge bei Cloudflare oder DuckDNS und Let’s-Encrypt-Zertifikate.',
   apps: 'Jellyfin, Nextcloud, Vaultwarden und Co. aus Vorlagen auf einem Server installieren.',
   cloud: 'Server bei Azure bestellen, die nur laufen, solange gespielt wird. Kostet Geld.',
+  finance:
+    'Einnahmen, Ausgaben und Sparziele aus Firefly III (Bankabgleich) und Ghostfolio (Depot). Nur lesend.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -108,6 +112,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   domains: 'Internet',
   apps: 'Apps',
   cloud: 'Cloud',
+  finance: 'Finanzen',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -130,6 +135,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   domains: 'wifi',
   apps: 'cloud',
   cloud: 'cloud',
+  finance: 'lock',
 };
 
 /**
@@ -148,6 +154,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   internet: ['speedtest', 'domains'],
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
+  finance: ['finance'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -162,6 +169,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   internet: ['speedtest', 'domains'],
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
+  finance: ['finance'],
 };
 
 /** First module of a nav item, if any. */
@@ -217,7 +225,7 @@ export function fetchModules(signal?: AbortSignal): Promise<Modules> {
 
 /**
  * Step-up when switching GitHub, Home Assistant, Discord-Bot, Sprachsteuerung, tasks,
- * domains or Cloud on (MODULES_ENABLE_STEP_UP); api() asks and retries.
+ * domains, Cloud or Finanzen on (MODULES_ENABLE_STEP_UP); api() asks and retries.
  */
 export function saveModules(body: Partial<Modules>): Promise<Modules> {
   return api('/api/settings/modules', {
