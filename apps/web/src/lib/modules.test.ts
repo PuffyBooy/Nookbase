@@ -31,6 +31,7 @@ const off = {
   domains: false,
   apps: false,
   cloud: false,
+  printer: false,
 };
 
 describe('modules', () => {

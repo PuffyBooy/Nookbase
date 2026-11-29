@@ -91,6 +91,11 @@ const CloudPage = page(
   (m) => m.CloudPage,
 );
 
+const PrinterPage = page(
+  () => import('../pages/printer/PrinterPage.js'),
+  (m) => m.PrinterPage,
+);
+
 const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
   (m) => m.VmsPage,
@@ -155,6 +160,7 @@ const BUILT = new Set([
   '/logs',
   '/security',
   '/cloud',
+  '/printer',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -234,6 +240,7 @@ export function AppRoutes(): ReactElement {
         <Route path="logs" element={<G m="logsearch" c={LogSearchPage} />} />
         <Route path="security" element={<G m={SECURITY_MODULES} c={SecurityPage} />} />
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
+        <Route path="printer" element={<G m="printer" c={PrinterPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

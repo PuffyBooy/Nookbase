@@ -15,6 +15,7 @@ import {
   wallStateKey,
   wallTokenFrom,
 } from '../../lib/wall.js';
+import { WallPrinters } from './WallPrinters.js';
 
 type Session = 'pending' | 'ready' | 'invalid';
 
@@ -136,6 +137,7 @@ function WallBoard({ state }: { state: WallState }): ReactElement {
           </Tile>
         ))}
       </div>
+      <WallPrinters />
       {state.alerts.length ? (
         <ul className="app-wall-alerts" aria-label="Offene Meldungen">
           {state.alerts.map((a, i) => (

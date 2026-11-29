@@ -441,6 +441,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/printer') {
+    return {
+      title: plain('3D-Drucker'),
+      sub: '3D-Drucker · Bambu Lab im LAN · über den Agent, nie direkt aus dem Browser',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/cloud') {
     return {
       title: plain('Cloud'),

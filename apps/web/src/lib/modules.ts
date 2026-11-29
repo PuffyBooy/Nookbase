@@ -37,6 +37,7 @@ export const ALL_MODULES_ON: Modules = {
   domains: true,
   apps: true,
   cloud: false,
+  printer: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -59,6 +60,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   domains: 'Domains und Zertifikate',
   apps: 'App-Store',
   cloud: 'Cloud-Server',
+  printer: '3D-Drucker',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -85,6 +87,7 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   domains: 'DNS-Einträge bei Cloudflare oder DuckDNS und Let’s-Encrypt-Zertifikate.',
   apps: 'Jellyfin, Nextcloud, Vaultwarden und Co. aus Vorlagen auf einem Server installieren.',
   cloud: 'Server bei Azure bestellen, die nur laufen, solange gespielt wird. Kostet Geld.',
+  printer: 'Bambu-Lab-Drucker im LAN: Status, Kamera, Pause, Dateien und Drucken über den Agent.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -108,6 +111,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   domains: 'Internet',
   apps: 'Apps',
   cloud: 'Cloud',
+  printer: '3D-Drucker',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -130,6 +134,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   domains: 'wifi',
   apps: 'cloud',
   cloud: 'cloud',
+  printer: 'plug',
 };
 
 /**
@@ -148,6 +153,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   internet: ['speedtest', 'domains'],
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
+  printer: ['printer'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -162,6 +168,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   internet: ['speedtest', 'domains'],
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
+  printer: ['printer'],
 };
 
 /** First module of a nav item, if any. */
