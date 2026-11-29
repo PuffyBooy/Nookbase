@@ -24,6 +24,7 @@ const SSH_TEXT: Record<SshFailure['code'], string> = {
   not_configured: 'SSH ist noch nicht eingerichtet.',
   host_key_unknown: 'Host-Schlüssel noch nicht bestätigt.',
   host_key_mismatch: 'Der Host-Schlüssel stimmt nicht mit dem bestätigten überein.',
+  host_key_type: 'Das NAS bietet keinen ed25519-Host-Schlüssel an.',
   auth: 'Der Schlüssel wurde vom NAS nicht angenommen.',
   unreachable: 'NAS nicht erreichbar.',
   timeout: 'Zeitüberschreitung.',

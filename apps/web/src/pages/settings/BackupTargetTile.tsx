@@ -86,12 +86,12 @@ export function BackupTargetTile(): ReactElement {
           />
           <SelectField
             label="Ziel"
-            hint="Eine Freigabe, die der Server selbst eingebunden hat (Kachel „NAS“), oder der von Hand eingebundene Ordner"
+            hint="Eine Freigabe, die ein Server selbst eingebunden hat (Kachel „NAS“). Nur dieser Server schreibt dorthin, die anderen weiter nach /opt/homelab/backup-target."
             options={[
               { value: '', label: '/opt/homelab/backup-target (von Hand eingebunden)' },
               ...(nas.data?.mounts ?? []).map((m) => ({
                 value: m.name,
-                label: `NAS-Freigabe ${m.name} (${m.path})`,
+                label: `NAS-Freigabe ${m.name} auf ${m.serverName} (${m.path})`,
               })),
             ]}
             value={f.nasMount ?? ''}

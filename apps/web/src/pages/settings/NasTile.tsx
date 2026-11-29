@@ -68,29 +68,41 @@ export function NasGuide(): ReactElement {
           <code>sudo apt install cifs-utils</code>).
         </li>
         <li>
-          Unten die Freigabe eintragen: IP des NAS im LAN (am besten fest im Router vergeben) oder{' '}
-          <code>name.local</code>, Ordnername, Benutzer und Passwort. Der Server bindet sie unter{' '}
-          <code>/opt/homelab/nas/&lt;name&gt;</code> ein; dieser Pfad lässt sich für Container,
-          Gameserver und Uploads als Bind-Mount verwenden.
+          Unten die Freigabe eintragen: am besten die feste IP des NAS im LAN (im Router fest
+          vergeben; ein <code>name.local</code> geht nur, wenn mDNS am Server läuft), Ordnername,
+          Benutzer und Passwort. Der Server bindet sie unter{' '}
+          <code>/opt/homelab/nas/&lt;name&gt;</code> ein. Für Container, Gameserver und Uploads nur
+          genau diesen Ordner (oder einen Unterordner davon) als Bind-Mount eintragen, nie{' '}
+          <code>/opt/homelab/nas</code> selbst: dort liegen auch die Zugangsdaten.
         </li>
         <li>
           Für den Status: SSH einschalten (UGOS: Systemsteuerung → Terminal → SSH), dem Benutzer SSH
           erlauben, unten „Schlüssel erzeugen“ und die angezeigte Zeile beim NAS-Benutzer in{' '}
-          <code>~/.ssh/authorized_keys</code> eintragen (Ordner 700, Datei 600).
+          <code>~/.ssh/authorized_keys</code> eintragen (Ordner 700, Datei 600). Vorher{' '}
+          <code>IP-DER-ZENTRALE</code> durch die LAN-IP des Servers ersetzen, auf dem die Zentrale
+          läuft; dann gilt der Schlüssel nur von dort.
         </li>
         <li>
           „Host-Schlüssel abrufen“ und den Fingerabdruck mit dem am NAS vergleichen (
           <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>), dann „Vertrauen“.
         </li>
         <li>
-          Optional SMART ohne Admin-Rechte: nur <code>smartctl</code> per sudo freigeben (
-          <code>zentrale ALL=(root) NOPASSWD: /usr/sbin/smartctl</code> in{' '}
-          <code>/etc/sudoers.d/zentrale</code>). Ohne das zeigt die Zentrale „keine Rechte“.
+          Optional SMART ohne Admin-Rechte: nur genau den lesenden Aufruf von <code>smartctl</code>{' '}
+          per sudo freigeben, in <code>/etc/sudoers.d/zentrale</code> (mit <code>visudo -f</code>):
+          <pre className="app-copy-code">{SUDOERS_RULE}</pre>
+          Ohne das zeigt die Zentrale „keine Rechte“.
         </li>
       </ol>
     </>
   );
 }
+
+/** Exactly the smartctl call of the Zentrale (nas-ssh.ts smartCommand), nothing else. */
+export const SUDOERS_RULE = [
+  'zentrale ALL=(root) NOPASSWD: /usr/sbin/smartctl -j -H -A -i -n standby /dev/sd[a-z], \\',
+  '  /usr/sbin/smartctl -j -H -A -i -n standby /dev/sd[a-z][a-z], \\',
+  '  /usr/sbin/smartctl -j -H -A -i -n standby /dev/nvme[0-9]n[0-9]',
+].join('\n');
 
 const emptyForm = (serverId: string): NasMountInput & { name: string } => ({
   name: 'nas',
@@ -102,8 +114,8 @@ const emptyForm = (serverId: string): NasMountInput & { name: string } => ({
   password: '',
   vers: '3.0',
   readOnly: false,
-  uid: 0,
-  gid: 0,
+  uid: 1000,
+  gid: 1000,
   autoRemount: true,
 });
 
@@ -112,6 +124,8 @@ export function NasMounts({ data }: { data: NasResponse }): ReactElement {
   const servers = useServers();
   const list = servers.data ?? [];
   const [form, setForm] = useState<(NasMountInput & { name: string }) | null>(null);
+  // Editing an existing mount: its name (and so its path) stays fixed.
+  const [locked, setLocked] = useState(false);
   const onData = (d: NasResponse) => qc.setQueryData(nasKey, d);
   const save = useMutation({
     mutationFn: (f: NasMountInput & { name: string }) => {
@@ -121,6 +135,7 @@ export function NasMounts({ data }: { data: NasResponse }): ReactElement {
     onSuccess: (d) => {
       onData(d);
       setForm(null);
+      setLocked(false);
     },
   });
   const act = useMutation({
@@ -128,7 +143,8 @@ export function NasMounts({ data }: { data: NasResponse }): ReactElement {
       nasMountAction(a.name, a.action),
     onSuccess: onData,
   });
-  const edit = (m: NasMountView) =>
+  const edit = (m: NasMountView) => {
+    setLocked(true);
     setForm({
       name: m.name,
       serverId: m.serverId,
@@ -143,6 +159,7 @@ export function NasMounts({ data }: { data: NasResponse }): ReactElement {
       gid: m.gid,
       autoRemount: m.autoRemount,
     });
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (form) save.mutate(form);
@@ -208,6 +225,7 @@ export function NasMounts({ data }: { data: NasResponse }): ReactElement {
               pattern="[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?"
               hint={`Eingebunden unter ${data.mountRoot}/${form.name || '…'}`}
               value={form.name}
+              readOnly={locked}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               required
             />
@@ -221,8 +239,8 @@ export function NasMounts({ data }: { data: NasResponse }): ReactElement {
             <Field
               label="NAS-Adresse"
               mono
-              placeholder="192.168.1.20 oder nas.local"
-              hint="Private IPv4 im LAN oder ein .local-Name"
+              placeholder="192.168.1.20"
+              hint="Am besten eine feste private IPv4 im LAN; .local nur mit mDNS am Server"
               value={form.host}
               onChange={(e) => setForm({ ...form, host: e.target.value })}
               required
@@ -293,14 +311,26 @@ export function NasMounts({ data }: { data: NasResponse }): ReactElement {
             <Button type="submit" variant="primary" disabled={save.isPending}>
               {save.isPending ? 'Binde ein …' : 'Speichern und einbinden'}
             </Button>
-            <Button variant="ghost" onClick={() => setForm(null)}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setForm(null);
+                setLocked(false);
+              }}
+            >
               Abbrechen
             </Button>
           </div>
         </form>
       ) : (
         <div className="hz-form-actions">
-          <Button icon="plus" onClick={() => setForm(emptyForm(list[0]?.id ?? ''))}>
+          <Button
+            icon="plus"
+            onClick={() => {
+              setLocked(false);
+              setForm(emptyForm(list[0]?.id ?? ''));
+            }}
+          >
             Freigabe hinzufügen
           </Button>
         </div>
@@ -387,7 +417,10 @@ export function NasSsh({ data }: { data: NasResponse }): ReactElement {
         </div>
       </form>
       {ssh.authorizedKey ? (
-        <CopyBlock label="Zeile für ~/.ssh/authorized_keys am NAS" text={ssh.authorizedKey} />
+        <CopyBlock
+          label="Zeile für ~/.ssh/authorized_keys am NAS (IP-DER-ZENTRALE ersetzen)"
+          text={ssh.authorizedKey}
+        />
       ) : null}
       {ssh.host ? (
         <dl className="app-kv">
@@ -427,9 +460,7 @@ export function NasSsh({ data }: { data: NasResponse }): ReactElement {
             Host-Schlüssel abrufen
           </Button>
           {scan && !scan.pinned ? (
-            <Button variant="primary" onClick={() => trust.mutate(scan.fingerprint)}>
-              Vertrauen
-            </Button>
+            <Button onClick={() => trust.mutate(scan.fingerprint)}>Vertrauen</Button>
           ) : null}
           <Button
             icon="refresh"
@@ -481,7 +512,7 @@ export function NasSshStatusView({
               SMART_TEXT[d.smart],
               d.temperatureC !== null ? `${d.temperatureC} °C` : null,
               d.powerOnHours !== null ? `${d.powerOnHours.toLocaleString('de-AT')} h` : null,
-              d.badSectors ? `${d.badSectors} defekte Sektoren` : null,
+              d.badSectors ? `${d.badSectors.toLocaleString('de-AT')} defekte Sektoren` : null,
             ]
               .filter(Boolean)
               .join(' · ')}

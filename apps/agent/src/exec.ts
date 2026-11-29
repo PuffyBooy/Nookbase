@@ -129,6 +129,37 @@ export function isDeployScriptCall(file: string, args: readonly string[]): boole
   );
 }
 
+/**
+ * M41: the only argv shapes `mount` and `umount` may have (actions/nas-mount.ts):
+ *   mount -t cifs -o <fixed options incl. nosuid,nodev,noexec> //<host>/<share> <root>/nas/<name>
+ *   umount <root>/nas/<name>
+ */
+const NAS_MOUNT_POINT_RE = /^(?:\/[^/\0]+)*\/nas\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+const NAS_OPTIONS_RE =
+  /^credentials=(?:\/[^/\0,]+)*\/nas\/\.credentials\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?,vers=(?:3\.1\.1|3\.0|2\.1),uid=\d{1,5},gid=\d{1,5},file_mode=0660,dir_mode=0770,nosuid,nodev,noexec,iocharset=utf8,(?:ro|rw)$/;
+const NAS_SOURCE_RE = /^\/\/[a-z0-9.-]{1,70}\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/;
+
+function isNasMountPoint(p: string | undefined): boolean {
+  return typeof p === 'string' && NAS_MOUNT_POINT_RE.test(p) && path.posix.normalize(p) === p;
+}
+
+export function isNasMountCall(args: readonly string[]): boolean {
+  return (
+    args.length === 6 &&
+    args[0] === '-t' &&
+    args[1] === 'cifs' &&
+    args[2] === '-o' &&
+    NAS_OPTIONS_RE.test(args[3] ?? '') &&
+    NAS_SOURCE_RE.test(args[4] ?? '') &&
+    !(args[4] ?? '').includes('..') &&
+    isNasMountPoint(args[5])
+  );
+}
+
+export function isNasUmountCall(args: readonly string[]): boolean {
+  return args.length === 1 && isNasMountPoint(args[0]);
+}
+
 function checkArgs(
   file: string,
   args: readonly string[],
@@ -138,6 +169,11 @@ function checkArgs(
   for (const a of args) {
     if (typeof a !== 'string') throw new ExecPolicyError('arguments must be strings');
     if (a.includes('\0')) throw new ExecPolicyError('NUL in argument');
+  }
+  if (file === 'mount' && !isNasMountCall(args))
+    throw new ExecPolicyError('mount call not allowed');
+  if (file === 'umount' && !isNasUmountCall(args)) {
+    throw new ExecPolicyError('umount call not allowed');
   }
 }
 

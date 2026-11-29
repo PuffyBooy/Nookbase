@@ -62,9 +62,15 @@ export function generateSshKey(): SshKeyPair {
   return { privateKey: pair.private, publicKey: pair.public.trim() };
 }
 
-/** The line for ~/.ssh/authorized_keys: no pty, no forwarding, no agent. */
+/** Placeholder the admin replaces with the LAN IP of the Zentrale. */
+export const CORE_IP_PLACEHOLDER = 'IP-DER-ZENTRALE';
+
+/**
+ * The line for ~/.ssh/authorized_keys: only from the Zentrale's address, no pty,
+ * no forwarding, no agent.
+ */
 export function authorizedKeyLine(publicKey: string): string {
-  return `restrict ${publicKey}`;
+  return `from="${CORE_IP_PLACEHOLDER}",restrict ${publicKey}`;
 }
 
 /** OpenSSH style SHA256 fingerprint of a raw host key blob. */
@@ -115,9 +121,13 @@ export interface SshClient {
   open(target: SshTarget, privateKey: string, pin: string): Promise<SshSession>;
 }
 
+/** Only ed25519 host keys: the guide compares /etc/ssh/ssh_host_ed25519_key.pub. */
+const HOST_KEY_ALGOS = { serverHostKey: ['ssh-ed25519'] as ['ssh-ed25519'] };
+
 function connectError(err: unknown, mismatch: boolean): SshFailure {
   if (mismatch) return new SshFailure('host_key_mismatch');
   const e = err as { level?: string; code?: string; message?: string };
+  if (/no matching host key/i.test(e.message ?? '')) return new SshFailure('host_key_type');
   if (e.level === 'client-authentication') return new SshFailure('auth');
   if (e.level === 'client-timeout' || /timed out/i.test(e.message ?? '')) {
     return new SshFailure('timeout');
@@ -176,6 +186,7 @@ export function createSshClient(
             return false;
           },
           tryKeyboard: false,
+          algorithms: HOST_KEY_ALGOS,
         });
       });
     },
@@ -211,6 +222,7 @@ export function createSshClient(
             return ok;
           },
           tryKeyboard: false,
+          algorithms: HOST_KEY_ALGOS,
           agentForward: false,
           keepaliveInterval: 0,
         });
@@ -412,12 +424,33 @@ export function parseTestparm(r: SshExecResult): string[] | null {
   return out;
 }
 
-/** Runs the allowlist on an open session and builds the status. */
-export async function collectStatus(
+/**
+ * Runs the allowlist with a hard deadline: after runTimeoutMs the session is closed
+ * (which ends a running command) and the run fails with `timeout`.
+ */
+export function collectStatus(
   s: SshSession,
   runTimeoutMs = SSH_RUN_TIMEOUT_MS,
 ): Promise<NasSshStatus> {
-  const deadline = Date.now() + runTimeoutMs;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      s.close();
+      reject(new SshFailure('timeout'));
+    }, runTimeoutMs);
+    collectAll(s, Date.now() + runTimeoutMs).then(
+      (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new SshFailure('failed'));
+      },
+    );
+  });
+}
+
+async function collectAll(s: SshSession, deadline: number): Promise<NasSshStatus> {
   const run = async (cmd: string): Promise<SshExecResult> => {
     if (Date.now() > deadline) throw new SshFailure('timeout');
     return s.exec(cmd);

@@ -80,8 +80,8 @@ export const nasRpcParams = {
     password: smbPasswordSchema.optional(),
     vers: smbVersionSchema.default('3.0'),
     readOnly: z.boolean().default(false),
-    uid: ownerId.default(0),
-    gid: ownerId.default(0),
+    uid: ownerId.default(1000),
+    gid: ownerId.default(1000),
   }),
   /**
    * Unmounts /opt/homelab/nas/<name> (never lazy: a busy share stays mounted

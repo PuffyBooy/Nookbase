@@ -16,7 +16,7 @@ import { serverIdSchema } from './servers.js';
  * Routes (admin session; module `storage`):
  * GET  /api/storage/backup-target       -> BackupTargetResponse
  * PUT  /api/storage/backup-target       (step-up) BackupTargetSettings -> BackupTargetResponse
- * PUT: 400 invalid_input also for an unknown server id.
+ * PUT: 400 invalid_input also for an unknown server id or an unknown nasMount (M41).
  * POST /api/storage/backup-target/run   -> 202 { started: true }, 409 busy (running), 409 conflict (off)
  */
 
@@ -33,7 +33,8 @@ export const backupTargetSettingsSchema = z.strictObject({
   time: hhmm,
   /**
    * M41: null: /opt/homelab/backup-target (mounted by hand, M13b). Set: the share
-   * the agent mounted at /opt/homelab/nas/<nasMount> (api/nas.ts).
+   * the agent mounted at /opt/homelab/nas/<nasMount> (api/nas.ts). Only the server
+   * that mounts that share writes there; the others keep /opt/homelab/backup-target.
    */
   nasMount: nasMountNameSchema.nullable().default(null),
 });

@@ -744,6 +744,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'nas' }),
   });
   nas.setEnabled(modules.enabled('storage'));
+  backupTarget.setNasLookup((name) => nas.serverOf(name));
   servers.onInventoryStored((id, inv) => {
     try {
       storage.onInventory(id, inv.storage);

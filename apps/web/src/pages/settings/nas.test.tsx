@@ -86,6 +86,11 @@ describe('Einstellungen → NAS (M41)', () => {
     expect(h).toContain('ohne Admin-Rechte');
     expect(h).toContain('eigenen freigegebenen Ordner');
     expect(h).toContain('authorized_keys');
+    expect(h).toContain('IP-DER-ZENTRALE');
+    // sudo only for exactly the read-only smartctl call of the Zentrale.
+    expect(h).toContain('/usr/sbin/smartctl -j -H -A -i -n standby /dev/sd[a-z]');
+    expect(h).not.toMatch(/NOPASSWD: \/usr\/sbin\/smartctl\s*</);
+    expect(h).toContain('nie <code>/opt/homelab/nas</code> selbst');
   });
 
   it('mounts: path, state with text, never a password', () => {

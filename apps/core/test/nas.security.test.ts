@@ -18,12 +18,17 @@ const FP_B = 'SHA256:' + 'B'.repeat(43);
 let t: TestApp | undefined;
 let agent: WsClient | undefined;
 let stopResponder: (() => void) | undefined;
+const stoppers: (() => void)[] = [];
+let piAgent: WsClient | undefined;
 const T = (): TestApp => {
   if (!t) throw new Error('no app');
   return t;
 };
 afterEach(async () => {
   stopResponder?.();
+  for (const stop of stoppers.splice(0)) stop();
+  piAgent?.close();
+  piAgent = undefined;
   agent?.close();
   agent = undefined;
   await t?.app.close();
@@ -111,6 +116,7 @@ function respond(a: WsClient, rpcs: Rpc[], state = { mounted: false }) {
   stopResponder = () => {
     on = false;
   };
+  stoppers.push(stopResponder);
   void (async () => {
     while (on) {
       const m = await a.next((x) => x.type === 'rpc', 20_000).catch(() => null);
@@ -150,7 +156,7 @@ async function setup(ssh?: ReturnType<typeof fakeSsh>) {
   const url = await listen(t);
   const e = await enrollAgent(t, url, cookie);
   agent = e.agent;
-  return { cookie, serverId: e.serverId, agent: e.agent };
+  return { cookie, url, serverId: e.serverId, agent: e.agent };
 }
 
 const mountBody = (serverId: string, over: Record<string, unknown> = {}) => ({
@@ -360,6 +366,14 @@ describe('nas mounts', () => {
     const again = rpcs.filter((r) => r.action === 'nas.mount');
     expect(again).toHaveLength(2);
     expect(again[1]?.params).not.toHaveProperty('password');
+    // Lost share: a warning first, then the OK once it is mounted again.
+    const key = nasAlertKey({ kind: 'mount', name: 'nas' });
+    const rows = T()
+      .db.sqlite.prepare('SELECT level, state FROM alerts WHERE key = ? ORDER BY opened_at')
+      .all(key) as { level: string; state: string }[];
+    expect(rows.map((r) => r.level)).toEqual(['warn', 'ok']);
+    expect(rows[0]?.state).not.toBe('open');
+    expect(T().app.hzCore.alerts.active(key)).toBeNull();
     // Unmount by the admin: not mounted again.
     await withStepUp(T(), () =>
       T().app.inject({
@@ -382,32 +396,79 @@ describe('nas mounts', () => {
     expect(T().app.hzCore.nas.view().mounts).toHaveLength(0);
   });
 
-  it('can be chosen as backup target', async () => {
+  it('backup target: only an existing share, and only its own server writes there', async () => {
     const s = await setup();
-    const res = await withStepUp(T(), () =>
-      T().app.inject({
-        method: 'PUT',
-        url: '/api/storage/backup-target',
-        headers: authHeaders(s.cookie),
-        payload: {
-          enabled: true,
-          serverIds: [s.serverId],
-          dbServerId: null,
-          keep: 7,
-          time: '05:00',
-          nasMount: 'nas',
-        },
-      }),
-    );
-    expect(res.statusCode).toBe(200);
-    expect(T().app.hzCore.backupTarget.settings().nasMount).toBe('nas');
+    const target = (nasMount: string | null) =>
+      withStepUp(T(), () =>
+        T().app.inject({
+          method: 'PUT',
+          url: '/api/storage/backup-target',
+          headers: authHeaders(s.cookie),
+          payload: {
+            enabled: true,
+            serverIds: [s.serverId, pi.serverId],
+            dbServerId: null,
+            keep: 7,
+            time: '05:00',
+            nasMount,
+          },
+        }),
+      );
+    const pi = await enrollAgent(T(), s.url, s.cookie, 'pi');
+    piAgent = pi.agent;
+    // Unknown share: refused.
+    expect((await target('nas')).statusCode).toBe(400);
     const rpcs: Rpc[] = [];
     respond(s.agent, rpcs);
+    const piRpcs: Rpc[] = [];
+    respond(pi.agent, piRpcs);
+    await withStepUp(T(), () =>
+      T().app.inject({
+        method: 'PUT',
+        url: '/api/storage/nas/mounts/nas',
+        headers: authHeaders(s.cookie),
+        payload: mountBody(s.serverId),
+      }),
+    );
+    expect((await target('nas')).statusCode).toBe(200);
+    expect(T().app.hzCore.backupTarget.settings().nasMount).toBe('nas');
     void T()
       .app.hzCore.backupTarget.start()
       .catch(() => undefined);
     await until(() => rpcs.some((r) => r.action === 'backup.target.status'), 5000);
     expect(rpcs.find((r) => r.action === 'backup.target.status')?.params).toEqual({ nas: 'nas' });
+    await until(() => piRpcs.some((r) => r.action === 'backup.target.status'), 5000);
+    // The other server keeps /opt/homelab/backup-target.
+    expect(piRpcs.find((r) => r.action === 'backup.target.status')?.params).toEqual({});
+  });
+
+  it('moving a share away from an offline server is refused', async () => {
+    const s = await setup();
+    respond(s.agent, []);
+    const pi = await enrollAgent(T(), s.url, s.cookie, 'pi');
+    piAgent = pi.agent;
+    await withStepUp(T(), () =>
+      T().app.inject({
+        method: 'PUT',
+        url: '/api/storage/nas/mounts/nas',
+        headers: authHeaders(s.cookie),
+        payload: mountBody(s.serverId),
+      }),
+    );
+    stopResponder?.();
+    s.agent.close();
+    await until(() => !T().app.hzCore.hub.isConnected(s.serverId), 5000);
+    const res = await withStepUp(T(), () =>
+      T().app.inject({
+        method: 'PUT',
+        url: '/api/storage/nas/mounts/nas',
+        headers: authHeaders(s.cookie),
+        payload: mountBody(pi.serverId),
+      }),
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'agent_offline' });
+    expect(T().app.hzCore.nas.view().mounts[0]?.serverId).toBe(s.serverId);
   });
 });
 
@@ -433,7 +494,7 @@ describe('nas ssh', () => {
     const res = await put('POST', '/api/storage/nas/ssh/key');
     const body = nasResponseSchema.parse(res.json());
     expect(body.ssh.authorizedKey).toMatch(
-      /^restrict ssh-ed25519 [A-Za-z0-9+/=]+ homelab-zentrale$/,
+      /^from="IP-DER-ZENTRALE",restrict ssh-ed25519 [A-Za-z0-9+/=]+ homelab-zentrale$/,
     );
     expect(res.body).not.toContain('PRIVATE KEY');
     const dump = JSON.stringify(T().db.sqlite.prepare('SELECT value_json FROM settings').all());

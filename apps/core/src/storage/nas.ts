@@ -248,9 +248,9 @@ export class NasService {
     };
   }
 
-  /** Names of mounts usable as backup target on a server (M13b selection). */
-  mountNames(): string[] {
-    return this.mounts().map((m) => m.name);
+  /** Server that mounts this share (backup target selection, M13b), null when unknown. */
+  serverOf(name: string): string | null {
+    return this.mounts().find((m) => m.name === name)?.serverId ?? null;
   }
 
   // ---- mounts -----------------------------------------------------------------------
@@ -316,18 +316,30 @@ export class NasService {
       autoRemount: v.autoRemount,
       wanted: true,
     };
-    // A changed target: take the old mount down first (on its old server).
-    if (old && !sameTarget && this.deps.hub.isConnected(old.serverId)) {
-      await this.deps.hub
-        .call(
+    // A changed target: take the old mount down first (on its old server). With the old
+    // server offline its mount and credentials file would stay behind: refuse.
+    if (old && !sameTarget) {
+      if (!this.deps.hub.isConnected(old.serverId)) throw new NasError('offline');
+      const moved = old.serverId !== v.serverId;
+      const down = nasMountStatusSchema.parse(
+        await this.deps.hub.call(
           old.serverId,
           'nas.unmount',
-          { name, forget: old.serverId !== v.serverId },
+          { name, forget: moved },
           {
             timeoutMs: MOUNT_TIMEOUT_MS,
           },
-        )
-        .catch(() => undefined);
+        ),
+      );
+      if (
+        down.state === 'mounted' ||
+        down.state === 'read_only' ||
+        down.state === 'stale' ||
+        (moved && down.credentials)
+      ) {
+        this.saveMountStatus(name, down);
+        throw new NasError('busy');
+      }
     }
     this.saveMounts([...list.filter((m) => m.name !== name), next]);
     this.audit(old ? 'storage.nas.mount.update' : 'storage.nas.mount.create', name, {
@@ -495,6 +507,9 @@ export class NasService {
           if (!s) continue;
           const down = s.state === 'missing' || s.state === 'not_mounted';
           if (down && m.wanted && m.autoRemount) {
+            // The share was lost: tell the admin first, then mount again (OK alert on success).
+            this.saveMountStatus(m.name, s);
+            this.alertMount(m, s);
             await this.runMount(m, false).catch((err: unknown) =>
               this.logError(err, 'nas remount failed'),
             );

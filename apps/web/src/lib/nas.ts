@@ -74,6 +74,8 @@ export const NAS_SSH_ERROR_TEXT: Record<NasSshError, string> = {
   not_configured: 'SSH ist noch nicht eingerichtet',
   host_key_unknown: 'Host-Schlüssel noch nicht bestätigt',
   host_key_mismatch: 'Host-Schlüssel hat sich geändert, Verbindung abgebrochen',
+  host_key_type:
+    'NAS bietet keinen ed25519-Host-Schlüssel (in der SSH-Konfiguration des NAS einschalten)',
   auth: 'Schlüssel vom NAS nicht angenommen (authorized_keys prüfen)',
   unreachable: 'NAS nicht erreichbar',
   timeout: 'Zeitüberschreitung',

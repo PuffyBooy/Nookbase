@@ -28,7 +28,13 @@ import {
   resetNasLock,
   type NasOptions,
 } from '../src/actions/nas-mount.js';
-import type { RunResult } from '../src/exec.js';
+import {
+  ExecPolicyError,
+  isNasMountCall,
+  isNasUmountCall,
+  makeHostExec,
+  type RunResult,
+} from '../src/exec.js';
 import { makeCtx } from './game-helpers.js';
 
 // A password that must never show up anywhere but the credentials file.
@@ -400,5 +406,45 @@ describe('backup target on a nas mount', () => {
     await expect(resolveTarget(w.ctx, w.nasOpts.dev, '../x')).rejects.toThrow();
     expect(parseRpc(env('backup.target.status', { nas: '../x' })).ok).toBe(false);
     expect(parseRpc(env('backup.target.status', { nas: 'nas' })).ok).toBe(true);
+  });
+});
+
+describe('exec.ts argv guard for mount/umount', () => {
+  const good = [
+    '-t',
+    'cifs',
+    '-o',
+    'credentials=/opt/homelab/nas/.credentials/nas,vers=3.0,uid=1000,gid=1000,file_mode=0660,dir_mode=0770,nosuid,nodev,noexec,iocharset=utf8,rw',
+    '//192.168.1.20/zentrale',
+    '/opt/homelab/nas/nas',
+  ];
+
+  it('accepts exactly the buildMountArgs shape', async () => {
+    const w = await world();
+    const args = buildMountArgs({ ...params(), password: SECRET }, nasPaths(w.ctx, 'nas'));
+    expect(isNasMountCall(args)).toBe(true);
+    expect(isNasMountCall(good)).toBe(true);
+    expect(isNasUmountCall(['/opt/homelab/nas/nas'])).toBe(true);
+  });
+
+  it('refuses any other mount or umount call, also through the host exec', () => {
+    const bad: string[][] = [
+      ['-a'],
+      ['--bind', '/', '/opt/homelab/nas/nas'],
+      good.map((a, i) => (i === 3 ? a.replace('nosuid,nodev,noexec,', '') : a)),
+      good.map((a, i) => (i === 3 ? `${a},exec` : a)),
+      good.map((a, i) => (i === 1 ? 'nfs' : a)),
+      good.map((a, i) => (i === 5 ? '/etc' : a)),
+      good.map((a, i) => (i === 5 ? '/opt/homelab/nas/../../etc' : a)),
+      good.map((a, i) => (i === 4 ? '//192.168.1.20/../x' : a)),
+      [...good, 'extra'],
+    ];
+    for (const args of bad) expect(isNasMountCall(args), args.join(' ')).toBe(false);
+    for (const args of [[], ['-l', '/opt/homelab/nas/nas'], ['/'], ['/opt/homelab/nas']]) {
+      expect(isNasUmountCall(args)).toBe(false);
+    }
+    const exec = makeHostExec('direct');
+    expect(() => exec('mount', ['-a'])).toThrow(ExecPolicyError);
+    expect(() => exec('umount', ['/'])).toThrow(ExecPolicyError);
   });
 });

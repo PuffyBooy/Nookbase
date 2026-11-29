@@ -203,7 +203,12 @@ export async function writeCredentials(
   }
   await fh.close();
   // rename replaces a symlink at the target itself, it never follows it.
-  await rename(tmp, paths.credView);
+  try {
+    await rename(tmp, paths.credView);
+  } catch {
+    await unlink(tmp).catch(() => undefined);
+    throw new ActionError('failed', 'writing credentials failed');
+  }
 }
 
 async function hasCredentials(paths: NasPaths): Promise<boolean> {

@@ -98,8 +98,15 @@ export class BackupTargetService {
   private running: Promise<void> | null = null;
   private next: number | null = null;
 
+  /** M41: server of an agent-mounted NAS share (NasService), null when unknown. */
+  private nasServerOf: (name: string) => string | null = () => null;
+
   constructor(private readonly deps: BackupTargetDeps) {
     this.plan();
+  }
+
+  setNasLookup(fn: (name: string) => string | null): void {
+    this.nasServerOf = fn;
   }
 
   setEnabled(on: boolean): void {
@@ -113,7 +120,10 @@ export class BackupTargetService {
     return r.success ? r.data : { ...BACKUP_TARGET_DEFAULTS };
   }
 
-  /** Throws 'unknown_server' when an id is not a server of this core. */
+  /**
+   * Throws 'unknown_server' when an id is not a server of this core, 'unknown_mount'
+   * when nasMount is not a NAS share of the Zentrale (M41).
+   */
   update(input: BackupTargetSettings): BackupTargetSettings {
     const s = backupTargetSettingsSchema.parse(input);
     const serverIds = [...new Set(s.serverIds)];
@@ -128,6 +138,9 @@ export class BackupTargetService {
           .map((r) => r.id),
       );
       if (ids.some((id) => !known.has(id))) throw new Error('unknown_server');
+    }
+    if (s.nasMount !== null && this.nasServerOf(s.nasMount) === null) {
+      throw new Error('unknown_mount');
     }
     const next = { ...s, serverIds };
     const now = this.deps.now();
@@ -239,10 +252,13 @@ export class BackupTargetService {
     writeSetting(this.deps.db, STATE_KEY, st, this.deps.now());
   }
 
-  /** M41: the agent-mounted share chosen as target, if any. */
-  private nasParam(): { nas?: string } {
+  /**
+   * M41: the agent-mounted share chosen as target, but only for the server that mounts
+   * it; every other server keeps /opt/homelab/backup-target.
+   */
+  private nasParam(id: string): { nas?: string } {
     const nas = this.settings().nasMount;
-    return nas ? { nas } : {};
+    return nas && this.nasServerOf(nas) === id ? { nas } : {};
   }
 
   private serverName(id: string): string {
@@ -287,7 +303,7 @@ export class BackupTargetService {
     const data = await this.deps.hub.call(
       id,
       'backup.target.status',
-      { ...this.nasParam() },
+      { ...this.nasParam(id) },
       {
         timeoutMs: STATUS_TIMEOUT_MS,
       },
@@ -347,7 +363,7 @@ export class BackupTargetService {
       await this.deps.hub.call(
         id,
         'backup.target.sync',
-        { gameIds, keep, ...this.nasParam() },
+        { gameIds, keep, ...this.nasParam(id) },
         {
           timeoutMs: SYNC_TIMEOUT_MS,
         },
@@ -481,7 +497,7 @@ export class BackupTargetService {
       stream = this.deps.hub.stream(
         id,
         'backup.target.store',
-        { ...p, chunks, ...this.nasParam() },
+        { ...p, chunks, ...this.nasParam(id) },
         {
           timeoutMs: STORE_TIMEOUT_MS,
           onTransfer: (f: TransferFrame) => {

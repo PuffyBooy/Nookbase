@@ -44,8 +44,9 @@ export const nasMountInputSchema = z.strictObject({
   password: smbPasswordSchema.optional(),
   vers: smbVersionSchema.default('3.0'),
   readOnly: z.boolean().default(false),
-  uid: z.number().int().min(0).max(65534).default(0),
-  gid: z.number().int().min(0).max(65534).default(0),
+  /** Owner of the files on the server; 1000 fits most containers. */
+  uid: z.number().int().min(0).max(65534).default(1000),
+  gid: z.number().int().min(0).max(65534).default(1000),
   autoRemount: z.boolean().default(true),
 });
 export type NasMountInput = z.input<typeof nasMountInputSchema>;
@@ -92,6 +93,8 @@ export const nasSshErrorSchema = z.enum([
   'host_key_unknown',
   /** The NAS showed another host key than the pinned one; nothing was sent. */
   'host_key_mismatch',
+  /** The NAS offers no ssh-ed25519 host key (the only type the Zentrale accepts). */
+  'host_key_type',
   /** Key not accepted (authorized_keys). */
   'auth',
   'unreachable',
