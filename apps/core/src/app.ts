@@ -85,6 +85,11 @@ import { PortAuditService } from './servers/ports.js';
 import { portRoutes } from './servers/ports-routes.js';
 import { ServerService } from './servers/service.js';
 import { shareGatewayRoutes, shareTailnetRoutes } from './share/friend-routes.js';
+import { FriendService } from './share/friends.js';
+import { friendRoutes } from './share/friends-routes.js';
+import { shareNodeFence } from './share/fence.js';
+import { ShareSetupService, type ShareSetupDeps } from './share/setup.js';
+import { shareSetupRoutes } from './share/setup-routes.js';
 import { redactShareUrl } from './share/redact.js';
 import { shareRoutes } from './share/routes.js';
 import { ShareService } from './share/service.js';
@@ -163,6 +168,8 @@ export interface AppDeps {
   cloudFetch?: AzureFetch;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
+  /** M26: core IP lookup, gateway probe and poll timing of the share setup (tests). */
+  shareSetupOptions?: Pick<ShareSetupDeps, 'resolveCoreIp' | 'probe' | 'sleep' | 'statusTries'>;
 }
 
 /** Core services, decorated on the app as `hzCore` (routes, tests). */
@@ -187,6 +194,8 @@ export interface CoreServices {
   gameMods: GameModsService;
   whitelistRequests: WhitelistRequests;
   shares: ShareService;
+  friends: FriendService;
+  shareSetup: ShareSetupService;
   ha: HaService;
   consoles: ConsoleService;
   wall: WallService;
@@ -368,6 +377,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   await app.register(fastifyCookie);
 
+  // M26 (before the auth guard): the share gateway node (own Tailscale node with Funnel) may only reach the
+  // gateway API; every other route answers 404 to it (filled in once setup exists).
+  let shareNodeIps: () => readonly string[] = () => [];
+  shareNodeFence(app, () => shareNodeIps());
   const box = createSecretBox(config.secretKey);
   // Auth first: it installs the global /api guard that every later route inherits.
   const auth = await setupAuth(app, {
@@ -669,6 +682,26 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     base: tailscaleApiBase(config),
     ...(deps.tailscaleFetch ? { fetch: deps.tailscaleFetch } : {}),
   });
+  // ---- M26: friends, share gateway setup (Weg A) ---------------------------------
+  const friends = new FriendService({
+    db: db.db,
+    now,
+    games,
+    shares,
+    whitelist: whitelistRequests,
+  });
+  const shareSetup = new ShareSetupService({
+    db: db.db,
+    now,
+    log: app.log.child({ mod: 'share-setup' }),
+    tailscale,
+    hub,
+    servers: () => servers.list().map((s) => ({ id: s.id, name: s.name })),
+    shares,
+    ...(deps.shareSetupOptions ?? {}),
+  });
+  shareNodeIps = () => shareSetup.gatewayNodeIps();
+
   const ports = new PortAuditService({
     db: db.db,
     now,
@@ -860,6 +893,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     gameMods,
     whitelistRequests,
     shares,
+    friends,
+    shareSetup,
     ha,
     consoles,
     wall,
@@ -1121,10 +1156,29 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(integrationRoutes, { prefix: '/api', db: db.db, now, integrations });
   await app.register(notifyRoutes, { prefix: '/api', db: db.db, now, notify });
   await app.register(wolRoutes, { prefix: '/api', db: db.db, now, wol });
-  await app.register(shareGatewayRoutes, { prefix: '/api/share-gateway', shares, now });
+  await app.register(friendRoutes, {
+    prefix: '/api',
+    now,
+    friends,
+    shares,
+    baseUrl: config.baseUrl,
+  });
+  await app.register(shareSetupRoutes, {
+    prefix: '/api',
+    now,
+    setup: shareSetup,
+    baseUrl: config.baseUrl,
+  });
+  await app.register(shareGatewayRoutes, {
+    prefix: '/api/share-gateway',
+    shares,
+    friends,
+    now,
+  });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',
     shares,
+    friends,
     now,
     baseUrl: config.baseUrl,
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
