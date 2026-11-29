@@ -8,6 +8,7 @@ import type { ContainerService } from './containers/service.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db/index.js';
 import type { GameService } from './games/service.js';
+import type { Integrations } from './integrations/index.js';
 import type { ModuleService } from './modules/service.js';
 import type { Scheduler } from './scheduler.js';
 import type { PortAuditService } from './servers/ports.js';
@@ -15,6 +16,11 @@ import type { ServerService } from './servers/service.js';
 import type { ThrottleService } from './throttle/service.js';
 import { setupApps, type AppsDeps, type AppsHandle } from './appstore/index.js';
 import { setupDomains, type DomainsDeps, type DomainsHandle } from './domains/index.js';
+import {
+  setupPortForward,
+  type PortForwardDeps,
+  type PortForwardHandle,
+} from './portforward/index.js';
 import { setupFinance, type FinanceDeps, type FinanceHandle } from './finance/index.js';
 import { setupSelfheal, type SelfhealDeps, type SelfhealHandle } from './selfheal/index.js';
 import { setupSpeedtest, type SpeedtestDeps, type SpeedtestHandle } from './speedtest/index.js';
@@ -43,6 +49,8 @@ export interface FeatureContext {
   throttle: ThrottleService;
   ports: PortAuditService;
   modules: ModuleService;
+  /** M14 integrations (M32 port forwarding uses the FRITZ!Box connection). */
+  integrations: Integrations;
 }
 
 /** Common part of every handle. */
@@ -62,6 +70,7 @@ export interface FeatureDeps {
   speedtest?: SpeedtestDeps;
   domains?: DomainsDeps;
   apps?: AppsDeps;
+  portforward?: PortForwardDeps;
   finance?: FinanceDeps;
 }
 
@@ -71,6 +80,7 @@ export interface Features {
   speedtest: SpeedtestHandle;
   domains: DomainsHandle;
   apps: AppsHandle;
+  portforward: PortForwardHandle;
   finance: FinanceHandle;
 }
 
@@ -83,6 +93,7 @@ export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Feat
     selfheal: setupSelfheal(child('selfheal'), deps.selfheal),
     speedtest: setupSpeedtest(child('speedtest'), deps.speedtest),
     domains,
+    portforward: setupPortForward(child('portforward'), deps.portforward),
     apps,
     // M43: reads installed App-Store apps for the URL suggestions.
     finance: setupFinance(child('finance'), apps.service, deps.finance),
@@ -90,7 +101,7 @@ export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Feat
 }
 
 function handles(f: Features): FeatureHandle[] {
-  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps, f.finance];
+  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps, f.portforward, f.finance];
 }
 
 export async function registerFeatureRoutes(app: FastifyInstance, f: Features): Promise<void> {
