@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { and, count, eq, gt, isNull, lt } from 'drizzle-orm';
 import {
   agentCoreUrlSchema,
+  buildBootstrapCommand,
   buildOneLiner,
   formatOnboardingCode,
   hubOriginSchema,
@@ -78,7 +79,8 @@ export const AGENT_HOMELAB_DIR = '/opt/homelab';
  * install.sh for this hub. The same for every server: only the hub origin,
  * the code pattern and the exchange path are filled in. No secret, no code.
  * The install paths are fixed; only `testPaths` (set by the core solely with
- * NODE_ENV=test) makes them overridable via HZ_TEST_CONF_DIR/HZ_TEST_HOMELAB_DIR.
+ * NODE_ENV=test) makes them overridable via HZ_TEST_CONF_DIR/HZ_TEST_HOMELAB_DIR
+ * (and the hosts file via HZ_TEST_HOSTS_FILE).
  */
 export function renderInstallScript(
   hub: OnboardingHub,
@@ -94,6 +96,7 @@ export function renderInstallScript(
     HZ_HOMELAB_DIR: opts.testPaths
       ? `\${HZ_TEST_HOMELAB_DIR:-${AGENT_HOMELAB_DIR}}`
       : AGENT_HOMELAB_DIR,
+    HZ_HOSTS_FILE: opts.testPaths ? '${HZ_TEST_HOSTS_FILE:-/etc/hosts}' : '/etc/hosts',
   };
   return templateCache.replace(/@@([A-Z_]+)@@/g, (_m, key: string) => {
     const v = values[key];
@@ -116,6 +119,20 @@ export class OnboardingError extends Error {
     super(reason);
     this.name = 'OnboardingError';
   }
+}
+
+/** The same onboarding, with a minted single-use Tailscale auth key in the command. */
+export function withAuthKey(
+  res: OnboardingCreateResponse,
+  hubOrigin: string,
+  authKey: string,
+): OnboardingCreateResponse {
+  return {
+    ...res,
+    oneLiner: buildBootstrapCommand({ hubOrigin, code: res.code, hostname: res.name, authKey }),
+    tailscale: 'auto',
+    tailscaleNote: null,
+  };
 }
 
 export type ExchangeResult =
@@ -224,7 +241,15 @@ export class OnboardingService {
           name,
           code: display,
           expiresAt: new Date(expiresAt).toISOString(),
-          oneLiner: buildOneLiner(hub.origin, display),
+          oneLiner: buildBootstrapCommand({
+            hubOrigin: hub.origin,
+            code: display,
+            hostname: name,
+            authKey: null,
+          }),
+          plainOneLiner: buildOneLiner(hub.origin, display),
+          tailscale: 'login',
+          tailscaleNote: null,
         };
       } catch (err) {
         if (attempt >= 4) throw err;

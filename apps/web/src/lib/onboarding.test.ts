@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildBootstrapCommand } from '@hz/shared';
 import {
   cancelOnboarding,
   countdown,
@@ -30,7 +31,15 @@ const created = {
   name: 'pi-garage',
   code: 'ABCD-EFGH',
   expiresAt: '2026-11-26T22:19:00.000Z',
-  oneLiner: 'curl -fsSL https://hub.tail1234.ts.net/install.sh | sudo sh -s -- ABCD-EFGH',
+  oneLiner: buildBootstrapCommand({
+    hubOrigin: 'https://hub.tail1234.ts.net',
+    code: 'ABCD-EFGH',
+    hostname: 'pi-garage',
+    authKey: null,
+  }),
+  plainOneLiner: 'curl -fsSL https://hub.tail1234.ts.net/install.sh | sudo sh -s -- ABCD-EFGH',
+  tailscale: 'login',
+  tailscaleNote: null,
 };
 
 describe('onboarding api', () => {
