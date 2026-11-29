@@ -50,7 +50,9 @@ const PRINTABLE_KEY_RE = /^[A-Za-z0-9_.-]{1,60}$/;
 const PLACEHOLDER_RE = /^\$\{([A-Z][A-Z0-9_]*)\}/;
 /** ./data or ./data/<seg>/... with plain segments. */
 const DATA_PATH_RE = /^\.\/data(?:\/[A-Za-z0-9_.-]+)*\/?$/;
-const SHORT_PORT_RE = /^\$\{BIND\}:\$\{([A-Z][A-Z0-9_]*)\}:(\d{1,5})(?:\/(tcp|udp))?$/;
+/** `${BIND}:${PORT}:80`, or `127.0.0.1:${PORT}:80` for a port that must stay on loopback (M43). */
+const SHORT_PORT_RE =
+  /^(?:\$\{BIND\}|127\.0\.0\.1):\$\{([A-Z][A-Z0-9_]*)\}:(\d{1,5})(?:\/(tcp|udp))?$/;
 const VOLUME_MODE_RE =
   /^(?:ro|rw|z|Z|cached|delegated|consistent|nocopy)(?:,(?:ro|rw|z|Z|cached|delegated|consistent|nocopy))*$/;
 const CONTAINER_NAME_RE = /^\$\{APP_ID\}(?:-[a-z0-9][a-z0-9_.-]{0,30})?$/;
@@ -379,7 +381,7 @@ function checkPorts(c: ServiceCtx, v: Json): void {
         svc(c, 'Port mit nicht erlaubter Option');
         continue;
       }
-      if (p.host_ip !== '${BIND}') {
+      if (p.host_ip !== '${BIND}' && p.host_ip !== '127.0.0.1') {
         svc(c, 'Port ohne ${BIND} als host_ip');
         continue;
       }

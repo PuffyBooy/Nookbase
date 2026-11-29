@@ -1,5 +1,5 @@
-import type { InstalledApp } from '@hz/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { AppParam, AppParamsUpdateRequest, InstalledApp } from '@hz/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Alert, Button, ServiceRow, Tile, Toggle } from '@hz/ui';
 import { shownError } from '../../components/ConfirmDialog.js';
@@ -15,16 +15,24 @@ import {
   appErrorText,
   appStatus,
   appStatusText,
+  appTemplateKey,
   appsKey,
+  buildParamsUpdate,
+  editableParams,
   fetchAppSecrets,
+  fetchAppTemplate,
+  paramsToForm,
+  updateAppParams,
   portsText,
   removeApp,
   sortApps,
   type AppAction,
   type AppSecrets,
+  type ParamValue,
 } from '../../lib/apps.js';
 import { errorText } from '../../lib/errors.js';
 import { plural } from '../../lib/format.js';
+import { ParamField } from './InstallDialog.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
 
@@ -68,6 +76,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
   const qc = useQueryClient();
   const [secrets, setSecrets] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const act = useMutation({
     mutationFn: (action: AppAction) => appAction(a.id, action),
     onSuccess: (next) =>
@@ -157,6 +166,15 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
             <Button
               size="sm"
               variant="ghost"
+              aria-label={`Werte ändern: ${a.name} (mit Code)`}
+              disabled={busy}
+              onClick={() => setEditing(true)}
+            >
+              Werte ändern
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
               aria-label={`${a.name} entfernen`}
               disabled={a.status === 'removing'}
               onClick={() => setRemoving(true)}
@@ -178,6 +196,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
       ) : null}
       {secrets ? <SecretsDialog app={a} onClose={() => setSecrets(false)} /> : null}
       {removing ? <RemoveAppDialog app={a} onClose={() => setRemoving(false)} /> : null}
+      {editing ? <ParamsDialog app={a} onClose={() => setEditing(false)} /> : null}
     </>
   );
 }
@@ -318,6 +337,133 @@ export function RemoveForm({
             : deleteData
               ? 'Mit Code samt Daten entfernen'
               : 'Mit Code entfernen'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * „Werte ändern“: the non-port parameters of an installed app, e.g. an API token or a
+ * key created after the install. Password fields stay empty („unverändert“); saving
+ * needs a code (api() asks), then the app redeploys and shows „wird aktualisiert“.
+ */
+export function ParamsDialog({
+  app,
+  onClose,
+}: {
+  app: InstalledApp;
+  onClose: () => void;
+}): ReactElement {
+  const q = useQuery({
+    queryKey: appTemplateKey(app.templateId),
+    queryFn: ({ signal }) => fetchAppTemplate(app.templateId, signal),
+    staleTime: 60_000,
+  });
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={`Werte von ${app.name} ändern`}
+      className="app-dialog-wide"
+      dismissable={false}
+    >
+      {q.data ? (
+        <ParamsForm app={app} params={q.data.meta.params} onClose={onClose} />
+      ) : (
+        <div className="hz-dialog-body">
+          {q.isError ? (
+            <FormError title={text(q.error)} />
+          ) : (
+            <p className="hz-dialog-text">Lade Vorlage …</p>
+          )}
+          <div className="hz-dialog-foot">
+            <Button onClick={onClose}>Schließen</Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export function ParamsForm({
+  app,
+  params,
+  onClose,
+}: {
+  app: InstalledApp;
+  params: readonly AppParam[];
+  onClose: () => void;
+}): ReactElement {
+  const qc = useQueryClient();
+  const fields = editableParams(params);
+  const [form, setForm] = useState<Record<string, ParamValue>>(() =>
+    paramsToForm(params, app.params),
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (body: AppParamsUpdateRequest) => updateAppParams(app.id, body),
+    onSuccess: (next) => {
+      qc.setQueryData<InstalledApp[]>(appsKey, (old) =>
+        old?.map((x) => (x.id === next.id ? next : x)),
+      );
+      void qc.invalidateQueries({ queryKey: appsKey });
+      onClose();
+    },
+  });
+  function submit(e: FormEvent): void {
+    e.preventDefault();
+    const res = buildParamsUpdate(params, app.params, form);
+    if (!res.ok) {
+      setErrors(res.errors);
+      return;
+    }
+    setErrors({});
+    if (!res.body) {
+      setNotice('Nichts geändert.');
+      return;
+    }
+    save.mutate(res.body);
+  }
+  const err = shownError(save.error, text);
+  return (
+    <form className="hz-dialog-body hz-form" onSubmit={submit} noValidate data-testid="app-params">
+      <p className="hz-dialog-text">
+        Speichern schreibt die .env neu und startet {app.name} auf {app.serverName} neu (wie
+        Aktualisieren). Ports bleiben, wie sie sind. Leere Passwortfelder bleiben unverändert.
+      </p>
+      {fields.length ? (
+        <div className="app-fields">
+          {fields.map((p) => (
+            <ParamField
+              key={p.key}
+              p={p}
+              keep
+              value={form[p.key]}
+              error={errors[p.key]}
+              onChange={(v) => {
+                setForm((f) => ({ ...f, [p.key]: v }));
+                setErrors(({ [p.key]: _drop, ...rest }) => rest);
+                setNotice(null);
+              }}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="app-empty">Diese Vorlage hat außer Ports keine Werte.</p>
+      )}
+      {notice ? <Alert tone="ok" title={notice} /> : null}
+      {err ? <FormError title={err} /> : null}
+      <div className="hz-dialog-foot">
+        <Button onClick={onClose}>Abbrechen</Button>
+        <Button
+          variant="primary"
+          type="submit"
+          icon="lock"
+          disabled={save.isPending || fields.length === 0}
+        >
+          {save.isPending ? 'Speichert …' : 'Mit Code speichern'}
         </Button>
       </div>
     </form>

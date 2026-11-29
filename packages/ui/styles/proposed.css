@@ -1,0 +1,264 @@
+/*
+ * Proposed components that design/components.css does not have yet (docs/QUESTIONS.md, M43).
+ * Only tokens: no colours, no gradients, no shadows. Move into design/ once accepted.
+ */
+
+/* GoalFill: picture that fills from the bottom */
+.hz-goal {
+  --hz-goal-p: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.hz-goal-pic {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  background: var(--bg-200);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.hz-goal-svg,
+.hz-goal-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.hz-goal-svg {
+  padding: var(--space-2);
+  box-sizing: border-box;
+  overflow: visible;
+}
+.hz-goal-full {
+  clip-path: inset(calc((1 - var(--hz-goal-p)) * 100%) 0 0 0);
+  transition: clip-path 600ms ease-out;
+}
+.hz-goal-level {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--hz-goal-p) * 100%);
+  border-top: 1px dashed var(--ok);
+  transition: bottom 600ms ease-out;
+  pointer-events: none;
+}
+
+/* Built-in pictures: empty = surface with hairline, full = ok with cut lines */
+.hz-goal-svg path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hz-goal-ground {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.hz-goal-full .hz-goal-ground {
+  stroke: var(--ok);
+}
+.hz-goal-empty .hz-goal-body {
+  fill: var(--bg-300);
+  stroke: var(--line-strong);
+  stroke-width: 1.25;
+}
+.hz-goal-empty .hz-goal-line {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 3.5;
+}
+.hz-goal-empty .hz-goal-detail {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.25;
+}
+.hz-goal-full .hz-goal-body {
+  fill: var(--ok);
+  stroke: var(--ok);
+  stroke-width: 1.25;
+}
+.hz-goal-full .hz-goal-line {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 3.5;
+}
+.hz-goal-full .hz-goal-detail {
+  fill: none;
+  stroke: var(--bg-200);
+  stroke-width: 1.75;
+}
+
+/* Own photo: grey and dimmed, the saved part in colour */
+.hz-goal-img {
+  object-fit: cover;
+  user-select: none;
+}
+.hz-goal-img.hz-goal-empty {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+
+.hz-goal-cap {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+}
+.hz-goal-pct {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.hz-goal-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--ok);
+}
+.hz-goal-done .hz-goal-pic {
+  border-color: var(--ok);
+}
+
+/* Source not reachable: everything muted, the number stays readable */
+.hz-goal-stale .hz-goal-full .hz-goal-body,
+.hz-goal-stale .hz-goal-full .hz-goal-line {
+  fill: var(--off);
+  stroke: var(--off);
+}
+.hz-goal-stale .hz-goal-full .hz-goal-line {
+  fill: none;
+}
+.hz-goal-stale .hz-goal-full .hz-goal-ground {
+  stroke: var(--off);
+}
+.hz-goal-stale .hz-goal-img.hz-goal-full {
+  filter: grayscale(1);
+}
+.hz-goal-stale .hz-goal-level {
+  border-top-color: var(--off);
+}
+.hz-goal-stale .hz-goal-pct {
+  color: var(--ink-muted);
+}
+
+.hz-goal-wall .hz-goal-pct {
+  font-size: 48px;
+  line-height: 52px;
+}
+.hz-goal-wall .hz-goal-tag {
+  font-size: 20px;
+  line-height: 28px;
+}
+[data-theme='wall'] .hz-goal-pic {
+  background: var(--bg-100);
+}
+[data-theme='wall'] .hz-goal-full .hz-goal-detail {
+  stroke: var(--bg-100);
+}
+
+/* MonthBars: income (solid) next to expense (outlined) per month, no axes */
+.hz-mbars {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.hz-mbars-legend {
+  display: flex;
+  gap: var(--space-4);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-muted);
+}
+.hz-mbars-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hz-mbars-key i {
+  width: 10px;
+  height: 10px;
+}
+.hz-mbars-plot {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  height: 132px;
+}
+.hz-mbars-col {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) 2px 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+button.hz-mbars-col {
+  cursor: pointer;
+}
+button.hz-mbars-col:hover {
+  background: var(--bg-200);
+}
+button.hz-mbars-col:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.hz-mbars-active,
+button.hz-mbars-active:hover {
+  background: var(--bg-300);
+}
+.hz-mbars-pair {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  min-height: 0;
+}
+.hz-mbars-pair i {
+  display: block;
+  width: min(10px, 40%);
+  box-sizing: border-box;
+  border-radius: 1px 1px 0 0;
+  transition: height 300ms ease-out;
+}
+.hz-mbars-in {
+  background: var(--ok);
+  border: 1px solid var(--ok);
+}
+.hz-mbars-out {
+  background: var(--bg-300);
+  border: 1px solid var(--ink-muted);
+}
+.hz-mbars-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--ink-faint);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.hz-mbars-active .hz-mbars-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hz-goal-full,
+  .hz-goal-level,
+  .hz-mbars-pair i {
+    transition: none;
+  }
+}

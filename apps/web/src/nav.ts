@@ -23,6 +23,8 @@ export const navItems: NavItem[] = [
   { id: 'security', label: 'Sicherheit', icon: 'lock', href: '/security', key: 's' },
   // M22, module cloud (off by default).
   { id: 'cloud', label: 'Cloud', icon: 'cloud', href: '/cloud', key: 'c' },
+  // M43, module finance (off by default). No money icon in the set: lock (Tresor).
+  { id: 'finance', label: 'Finanzen', icon: 'lock', href: '/finance', key: 'f' },
 ];
 
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */
