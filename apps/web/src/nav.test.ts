@@ -149,6 +149,7 @@ describe('shortcuts', () => {
       domains: false,
       apps: false,
       cloud: false,
+      ai: false,
     });
     expect(items.map((i) => i.id)).toEqual([
       'overview',
@@ -182,6 +183,7 @@ describe('shortcuts', () => {
       domains: false,
       apps: false,
       cloud: false,
+      ai: false,
     });
     expect(shortcutTarget('9', items)).toBe('/console');
   });

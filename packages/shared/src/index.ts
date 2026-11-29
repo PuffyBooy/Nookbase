@@ -37,3 +37,5 @@ export * from './api/apps.js';
 export * from './api/cloud.js';
 export * from './agent-docker.js';
 export * from './api/docker.js';
+export * from './api/ai.js';
+export * from './api/ai-prices.js';

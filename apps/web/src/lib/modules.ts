@@ -37,6 +37,7 @@ export const ALL_MODULES_ON: Modules = {
   domains: true,
   apps: true,
   cloud: false,
+  ai: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -59,6 +60,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   domains: 'Domains und Zertifikate',
   apps: 'App-Store',
   cloud: 'Cloud-Server',
+  ai: 'KI-Vorschläge',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -85,6 +87,7 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   domains: 'DNS-Einträge bei Cloudflare oder DuckDNS und Let’s-Encrypt-Zertifikate.',
   apps: 'Jellyfin, Nextcloud, Vaultwarden und Co. aus Vorlagen auf einem Server installieren.',
   cloud: 'Server bei Azure bestellen, die nur laufen, solange gespielt wird. Kostet Geld.',
+  ai: 'Ein Sprachmodell sortiert und erklärt die Vorschläge und beantwortet Fragen. Braucht einen API-Key, sendet einen geschwärzten Schnappschuss.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -108,6 +111,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   domains: 'Internet',
   apps: 'Apps',
   cloud: 'Cloud',
+  ai: 'Vorschläge',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -130,6 +134,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   domains: 'wifi',
   apps: 'cloud',
   cloud: 'cloud',
+  ai: 'check',
 };
 
 /**
