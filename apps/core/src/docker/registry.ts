@@ -36,6 +36,7 @@ export interface ImageRef {
 }
 
 const DOCKER_HUB_ALIASES = new Set(['docker.io', 'index.docker.io', 'registry-1.docker.io']);
+const ALLOWED_HOSTS: ReadonlySet<string> = new Set(STACK_REGISTRY_HOSTS);
 const REPO_RE = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$/;
 const TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
@@ -72,7 +73,8 @@ export function parseImageRef(ref: string): ImageRef | null {
     host = 'registry-1.docker.io';
     if (!repository.includes('/')) repository = `library/${repository}`;
   }
-  if (!(STACK_REGISTRY_HOSTS as readonly string[]).includes(host)) return null;
+  // Exact host match against the allowlist (never a substring check).
+  if (!ALLOWED_HOSTS.has(host)) return null;
   if (!REPO_RE.test(repository) || repository.length > 255) return null;
   return { host: host as RegistryHost, repository, tag, digest };
 }

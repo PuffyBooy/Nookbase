@@ -79,7 +79,8 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
 ];
 /** scheme://user:password@ -> the password part. */
-const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/[^\s:@/'"]+:)([^\s@/'"]+)(@)/gi;
+// Bounded quantifiers keep the scan linear on long, hostile lines.
+const URL_CREDENTIALS = /([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:@/'"]{1,256}:)([^\s@/'"]{1,1024})(@)/gi;
 
 /** A value that looks like a random token (long, mixed letters and digits, no spaces). */
 export function looksLikeSecretValue(value: string): boolean {
@@ -94,9 +95,17 @@ export function looksLikeSecretValue(value: string): boolean {
   return v.length >= 24 && /^[A-Za-z0-9+=_-]+$/.test(v) && /\d/.test(v) && /[A-Za-z]/.test(v);
 }
 
-const ONLY_REFERENCES = /^(?:["']?\$\{[A-Za-z_][A-Za-z0-9_]*\}["']?)+$/;
-const ENTRY_RE =
-  /^(\s*(?:-\s+)?["']?)([A-Za-z_][A-Za-z0-9_.-]*)(["']?\s*(?::\s+|=))(.*?)(\s+#.*)?$/;
+const ONLY_REFERENCES = /^["']?(?:\$\{[A-Za-z_][A-Za-z0-9_]*\})+["']?$/;
+const ENTRY_RE = /^(\s*(?:-\s+)?["']?)([A-Za-z_][A-Za-z0-9_.-]*)(["']?\s*(?::\s|=))(.*)$/;
+
+/** Splits `value  # comment` into value and comment without a backtracking regex. */
+function splitComment(rest: string): [string, string] {
+  const hash = rest.search(/\s#/);
+  if (hash < 0) return [rest, ''];
+  let start = hash;
+  while (start > 0 && /\s/.test(rest[start - 1] as string)) start--;
+  return [rest.slice(0, start), rest.slice(start)];
+}
 
 function redactValue(key: string, value: string): string | null {
   const v = value.trim();
@@ -129,8 +138,9 @@ export function redactSecretText(text: string): string {
     let line = raw;
     const m = ENTRY_RE.exec(line);
     if (m) {
-      const replaced = redactValue(m[2] as string, m[4] as string);
-      if (replaced !== null) line = `${m[1]}${m[2]}${m[3]}${replaced}${m[5] ?? ''}`;
+      const [value, comment] = splitComment(m[4] as string);
+      const replaced = redactValue(m[2] as string, value);
+      if (replaced !== null) line = `${m[1]}${m[2]}${m[3]}${replaced}${comment}`;
     }
     for (const re of TOKEN_PATTERNS) line = line.replace(re, STACK_SECRET_PLACEHOLDER);
     line = line.replace(URL_CREDENTIALS, `$1${STACK_SECRET_PLACEHOLDER}$3`);

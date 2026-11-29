@@ -56,13 +56,12 @@ async function resolveConfig(
 
 /** Opens the config file read-only; null when it does not exist. Refuses symlinks. */
 async function openConfig(p: string): Promise<FileHandle | null> {
-  const st = await lstat(p).catch(() => null);
-  if (!st) return null;
-  if (!st.isFile()) throw new ActionError('bad_path', 'config is not a regular file');
+  // Open first, then check the handle: no lstat-then-open race on the path.
   let fh: FileHandle;
   try {
     fh = await open(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new ActionError('bad_path', 'config cannot be opened');
   }
   const fst = await fh.stat();

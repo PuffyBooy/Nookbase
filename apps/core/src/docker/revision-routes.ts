@@ -359,7 +359,8 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
    * current image and the registry's own tag string, never from the request text.
    */
   async function resolveImages(snap: StackSnapshotData, wanted: StackImages): Promise<StackImages> {
-    const out: Record<string, string> = {};
+    // Built as pairs: service names come from the request, so no dynamic property writes.
+    const out: [string, string][] = [];
     for (const [service, want] of Object.entries(wanted)) {
       const current = snap.services.find((s) => s.service === service);
       if (!current) throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Dienst');
@@ -374,9 +375,9 @@ export const revisionRoutes: FastifyPluginAsync<RevisionRoutesOptions> = async (
       const { tags } = await registryTags(cur);
       const tag = tags.find((t) => t === (next.tag ?? 'latest'));
       if (!tag) throw new HttpError(400, 'invalid_input', undefined, REVISION_TEXTS.unknownTag);
-      out[service] = `${repoOf(current.image)}:${tag}`;
+      out.push([current.service, `${repoOf(current.image)}:${tag}`]);
     }
-    return out;
+    return Object.fromEntries(out);
   }
 
   app.post('/servers/:serverId/stacks/:project/images/preview', async (request) => {
