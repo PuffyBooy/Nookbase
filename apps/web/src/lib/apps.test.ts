@@ -1,4 +1,5 @@
-import type { AppTemplateDetail, AppTemplateSummary, InstalledApp } from '@hz/shared';
+import { PEM_KEY_BEGIN, PEM_KEY_END } from '@hz/shared';
+import type { AppParam, AppTemplateDetail, AppTemplateSummary, InstalledApp } from '@hz/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../test-fixtures.js';
 import { ApiError, configureApi } from './api.js';
@@ -8,17 +9,21 @@ import {
   appStatus,
   appStatusText,
   appsSentence,
+  buildParamsUpdate,
   checkParam,
   draftToInstall,
   draftToTemplate,
   emptyTemplateDraft,
   groupTemplates,
   paramDefaults,
+  paramsToForm,
+  passwordHint,
   portsText,
   removeApp,
   serverChoice,
   suggestAppId,
   templateToDraft,
+  updateAppParams,
 } from './apps.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -313,5 +318,133 @@ describe('template editor', () => {
         '[{"type":"bool","key":"A","label":"a","default":true},{"type":"bool","key":"A","label":"b","default":false}]',
     });
     expect(!dup.ok && dup.errors.params).toBe('Jeder Schlüssel nur einmal.');
+  });
+});
+
+describe('password parameters (length, maxLength, multiline, optional)', () => {
+  const appKey: AppParam = {
+    type: 'password',
+    key: 'APP_KEY',
+    label: 'App-Key',
+    generate: true,
+    minLength: 12,
+    length: 32,
+  };
+  const token: AppParam = {
+    type: 'password',
+    key: 'FIREFLY_TOKEN',
+    label: 'Firefly-Token',
+    generate: false,
+    minLength: 16,
+    maxLength: 4096,
+    optional: true,
+  };
+  const pem: AppParam = {
+    type: 'password',
+    key: 'EB_KEY',
+    label: 'Enable-Banking-Schlüssel',
+    generate: true,
+    minLength: 8,
+    maxLength: 8192,
+    multiline: true,
+    optional: true,
+  };
+  const required: AppParam = {
+    type: 'password',
+    key: 'DB_PASSWORD',
+    label: 'DB',
+    generate: false,
+    minLength: 12,
+  };
+
+  it('checks exact length, max length, line breaks and empty values', () => {
+    expect(checkParam(appKey, '')).toEqual({ error: null });
+    expect(checkParam(appKey, 'a'.repeat(31)).error).toBe('Genau 32 Zeichen.');
+    expect(checkParam(appKey, 'a'.repeat(32))).toEqual({ error: null, value: 'a'.repeat(32) });
+    expect(checkParam(token, '')).toEqual({ error: null, value: '' });
+    expect(checkParam(token, 'x'.repeat(4000)).error).toBeNull();
+    expect(checkParam(token, 'x'.repeat(4097)).error).toBe('Höchstens 4096 Zeichen.');
+    expect(checkParam(token, 'kurz').error).toBe('Mindestens 16 Zeichen.');
+    expect(checkParam(token, 'a\nb'.repeat(10)).error).toBe('Ohne $ und ohne Zeilenumbruch.');
+    expect(checkParam(required, '').error).toBe('Mindestens 12 Zeichen.');
+    expect(checkParam(required, 'x'.repeat(201)).error).toBe('Höchstens 200 Zeichen.');
+    const key = `${PEM_KEY_BEGIN}\nMIIEv QIBADANBg\n${PEM_KEY_END}\n`;
+    expect(checkParam(pem, key)).toEqual({ error: null, value: key });
+    expect(checkParam(pem, `${key}$x`).error).toBe('Ohne $.');
+    expect(checkParam(pem, 'kein Schlüssel').error).toBe(
+      'Privaten Schlüssel im PEM-Format einfügen (BEGIN PRIVATE KEY).',
+    );
+    expect(checkParam({ ...token, charset: 'base64url' }, `${'a'.repeat(16)}&x`).error).toBe(
+      'Nur Buchstaben, Ziffern, - und _.',
+    );
+    // A pasted key is never generated: empty is only fine because it is optional.
+    expect(checkParam(pem, '')).toEqual({ error: null, value: '' });
+    expect(checkParam({ ...pem, optional: false }, '').error).toBe('Pflichtfeld.');
+    // Installed app: empty keeps the stored value.
+    expect(checkParam(token, '', { keepEmptyPassword: true })).toEqual({ error: null });
+  });
+
+  it('has hints per kind', () => {
+    expect(passwordHint(appKey as Extract<AppParam, { type: 'password' }>)).toContain(
+      'Genau 32 Zeichen.',
+    );
+    expect(passwordHint(pem as Extract<AppParam, { type: 'password' }>)).toContain('optional');
+    expect(passwordHint(token as Extract<AppParam, { type: 'password' }>, true)).toContain(
+      'bleibt unverändert',
+    );
+  });
+
+  it('builds the params update: only changed values, ports never, passwords when typed', () => {
+    const params: AppParam[] = [
+      { type: 'port', key: 'WEB_PORT', label: 'Web', default: 8080, protocol: 'tcp', web: true },
+      { type: 'string', key: 'TZ_NAME', label: 'Zone', required: false, default: 'Europe/Vienna' },
+      { type: 'bool', key: 'IMPORT', label: 'Auto-Import', default: true },
+      token,
+      pem,
+    ];
+    const current = { WEB_PORT: 8080, TZ_NAME: 'Europe/Vienna', IMPORT: true };
+    const form = paramsToForm(params, current);
+    expect(form).toMatchObject({ TZ_NAME: 'Europe/Vienna', IMPORT: true, FIREFLY_TOKEN: '' });
+    expect(buildParamsUpdate(params, current, form)).toEqual({ ok: true, body: null });
+    const next = { ...form, WEB_PORT: '9999', IMPORT: false, FIREFLY_TOKEN: 't'.repeat(40) };
+    expect(buildParamsUpdate(params, current, next)).toEqual({
+      ok: true,
+      body: { params: { IMPORT: false, FIREFLY_TOKEN: 't'.repeat(40) } },
+    });
+    expect(buildParamsUpdate(params, current, { ...form, FIREFLY_TOKEN: 'kurz' })).toEqual({
+      ok: false,
+      errors: { FIREFLY_TOKEN: 'Mindestens 16 Zeichen.' },
+    });
+    expect(buildParamsUpdate(params, current, { ...form, TZ_NAME: '' })).toEqual({
+      ok: true,
+      body: { params: { TZ_NAME: '' } },
+    });
+  });
+
+  it('sends PUT /api/apps/:id/params', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: 'not_found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      updateAppParams('app-00000001', { params: { FIREFLY_TOKEN: 'x'.repeat(20) } }),
+    ).rejects.toBeInstanceOf(ApiError);
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/apps/app-00000001/params');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(String(init.body))).toEqual({ params: { FIREFLY_TOKEN: 'x'.repeat(20) } });
+  });
+
+  it('shows the category Finanzen', () => {
+    const groups = groupTemplates(
+      [summary({ id: 'firefly-iii', name: 'Firefly III', category: 'finanzen' })],
+      '',
+    );
+    expect(groups.map((g) => g.label)).toEqual(['Finanzen']);
+    expect(groupTemplates([summary({ category: 'finanzen' })], 'finanzen')).toHaveLength(1);
   });
 });

@@ -8,7 +8,7 @@ import { emptyTemplateDraft } from '../../lib/apps.js';
 import { server } from '../../test-fixtures.js';
 import { CatalogTile } from './CatalogTile.js';
 import { InstallForm } from './InstallDialog.js';
-import { AppRow, RemoveForm } from './InstalledAppsTile.js';
+import { AppRow, ParamsForm, RemoveForm } from './InstalledAppsTile.js';
 import { TemplateForm } from './TemplatesTile.js';
 
 const noop = (): void => undefined;
@@ -159,6 +159,7 @@ describe('installed apps', () => {
     expect(out).toContain('aria-label="Vaultwarden aktualisieren"');
     expect(out).toContain('aria-label="Passwörter von Vaultwarden anzeigen (mit Code)"');
     expect(out).toContain('aria-label="Vaultwarden entfernen"');
+    expect(out).toContain('aria-label="Werte von Vaultwarden ändern (mit Code)"');
     const stopped = html(<AppRow app={app({ status: 'stopped', url: null, hasSecrets: false })} />);
     expect(stopped).toContain('hz-status-off');
     expect(stopped).toContain('aria-label="Vaultwarden starten"');
@@ -190,5 +191,90 @@ describe('template editor', () => {
     expect(out).toContain('>compose.yml</label>');
     expect(out).toMatch(/<textarea[^>]*class="hz-input app-textarea-raw hz-input-mono"/);
     expect(out).toContain('${BIND}:${WEB_PORT}:80');
+  });
+});
+
+describe('change values of an installed app', () => {
+  it('non-port values, passwords empty with "unverändert", pasted keys as a text area', () => {
+    const out = html(
+      <ParamsForm
+        app={app({ params: { WEB_PORT: 8081, SIGNUPS: true } })}
+        params={[
+          ...tpl.meta.params,
+          {
+            type: 'password',
+            key: 'FIREFLY_TOKEN',
+            label: 'Firefly-Token',
+            generate: false,
+            minLength: 16,
+            maxLength: 4096,
+            optional: true,
+          },
+          {
+            type: 'password',
+            key: 'EB_KEY',
+            label: 'Enable-Banking-Schlüssel',
+            generate: false,
+            minLength: 8,
+            maxLength: 8192,
+            multiline: true,
+            optional: true,
+          },
+        ]}
+        onClose={noop}
+      />,
+    );
+    expect(out).not.toContain('Web-Port');
+    // Generated passwords cannot change after the install.
+    expect(out).not.toContain('Admin-Token');
+    expect(out).toMatch(/<input type="password"[^>]*placeholder="unverändert"/);
+    expect(out).toContain('Leer lassen: bleibt unverändert.');
+    expect(out).toContain('aria-checked="true" aria-label="Registrierung offen"');
+    expect(out).toMatch(/<textarea[^>]*placeholder="unverändert"[^>]*maxLength="8192"/);
+    expect(out).toContain('Mit Code speichern');
+    expect(out).toContain('Ports bleiben, wie sie sind.');
+  });
+
+  it('install dialog: a multiline secret is a text area, never generated', () => {
+    const out = html(
+      <InstallForm
+        templateId="firefly-iii"
+        tpl={{
+          ...tpl,
+          meta: {
+            ...tpl.meta,
+            id: 'firefly-iii',
+            category: 'finanzen',
+            params: [
+              {
+                type: 'password',
+                key: 'EB_KEY',
+                label: 'Enable-Banking-Schlüssel',
+                generate: true,
+                minLength: 8,
+                maxLength: 8192,
+                multiline: true,
+                optional: true,
+              },
+              {
+                type: 'password',
+                key: 'APP_KEY',
+                label: 'App-Key',
+                generate: true,
+                minLength: 12,
+                length: 32,
+              },
+            ],
+          },
+        }}
+        servers={[server({ id: 'srv-home0001', name: 'heimserver', arch: 'x64' })]}
+        apps={[]}
+        onClose={noop}
+      />,
+    );
+    expect(out).toMatch(/<textarea[^>]*placeholder="-----BEGIN PRIVATE KEY-----"/);
+    expect(out).toContain('optional · kann später eingetragen werden');
+    expect(out).toMatch(/<input type="password"[^>]*maxLength="32"/);
+    expect(out).toContain('Genau 32 Zeichen.');
   });
 });

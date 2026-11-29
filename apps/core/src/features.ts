@@ -15,12 +15,13 @@ import type { ServerService } from './servers/service.js';
 import type { ThrottleService } from './throttle/service.js';
 import { setupApps, type AppsDeps, type AppsHandle } from './appstore/index.js';
 import { setupDomains, type DomainsDeps, type DomainsHandle } from './domains/index.js';
+import { setupFinance, type FinanceDeps, type FinanceHandle } from './finance/index.js';
 import { setupSelfheal, type SelfhealDeps, type SelfhealHandle } from './selfheal/index.js';
 import { setupSpeedtest, type SpeedtestDeps, type SpeedtestHandle } from './speedtest/index.js';
 import { setupTasks, type TasksDeps, type TasksHandle } from './tasks/index.js';
 
 /**
- * M20/M21 optional modules (tasks, selfheal, speedtest, domains, apps). Each lives in
+ * M20/M21/M43 optional modules (tasks, selfheal, speedtest, domains, apps, finance). Each lives in
  * its own folder and exports setup<Name>(ctx, deps) -> handle. A handle owns its
  * module switch (ctx.modules.onChange), scheduler jobs and routes (registered with
  * prefix /api by registerFeatureRoutes). app.ts only calls setupFeatures and
@@ -61,6 +62,7 @@ export interface FeatureDeps {
   speedtest?: SpeedtestDeps;
   domains?: DomainsDeps;
   apps?: AppsDeps;
+  finance?: FinanceDeps;
 }
 
 export interface Features {
@@ -69,22 +71,26 @@ export interface Features {
   speedtest: SpeedtestHandle;
   domains: DomainsHandle;
   apps: AppsHandle;
+  finance: FinanceHandle;
 }
 
 export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Features {
   const child = (mod: string): FeatureContext => ({ ...ctx, log: ctx.log.child({ mod }) });
   const domains = setupDomains(child('domains'), deps.domains);
+  const apps = setupApps(child('apps'), deps.apps);
   return {
     tasks: setupTasks(child('tasks'), deps.tasks),
     selfheal: setupSelfheal(child('selfheal'), deps.selfheal),
     speedtest: setupSpeedtest(child('speedtest'), deps.speedtest),
     domains,
-    apps: setupApps(child('apps'), deps.apps),
+    apps,
+    // M43: reads installed App-Store apps for the URL suggestions.
+    finance: setupFinance(child('finance'), apps.service, deps.finance),
   };
 }
 
 function handles(f: Features): FeatureHandle[] {
-  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps];
+  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps, f.finance];
 }
 
 export async function registerFeatureRoutes(app: FastifyInstance, f: Features): Promise<void> {

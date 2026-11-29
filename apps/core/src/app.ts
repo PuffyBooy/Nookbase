@@ -920,7 +920,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       backupTarget.setEnabled(on);
     } else if (m === 'discordbot') discordBot.setEnabled(on);
     else if (m === 'voice') voice.setEnabled(on);
-    // M14 integrations; M20/M21 modules (features.ts) and cloud (cloud/index.ts) switch themselves.
+    // M14 integrations; M20/M21/M43 modules (features.ts) and cloud (cloud/index.ts) switch themselves.
     else if (m !== 'cloud') integrations.setModule(m, on);
     app.log.info({ module: m, on }, 'module switched');
   });
