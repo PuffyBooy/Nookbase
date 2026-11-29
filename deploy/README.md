@@ -231,6 +231,18 @@ Der Core setzt dieselben Zeitgrenzen; die des Agents sind die zweite Sicherung. 
 - Das PTY gehört zum Container (`/dev/pts` des Containers). Programme, die ihr Terminal über den Pfad neu öffnen (selten), finden es auf dem Host nicht; `/dev/tty` funktioniert.
 - Alles, was in der Konsole getippt wird, geht als Text über den Agent-WebSocket (Tailscale verschlüsselt ihn). Passwörter tippen ist möglich, aber in der Zentrale gibt es keinen Mitschnitt.
 
+### 3D-Drucker mit RTSPS-Kamera (M30)
+
+Bambu X1, P2S und H2 liefern ihr Kamerabild über RTSPS (Port 322). Der Agent holt dafür ein Einzelbild mit `ffmpeg`, das im Standard-Image nicht enthalten ist (es macht das Image einige hundert MB größer). Auf dem Server im selben Netz wie der Drucker das Image mit ffmpeg bauen:
+
+```bash
+docker compose -f deploy/docker-compose.agent.yml -f deploy/docker-compose.agent.build.yml \
+  build --build-arg HZ_AGENT_FFMPEG=1 && \
+docker compose -f deploy/docker-compose.agent.yml -f deploy/docker-compose.agent.build.yml up -d
+```
+
+ffmpeg spricht nie selbst mit dem Drucker: Der Agent prüft das festgenagelte Zertifikat und reicht die Verbindung über `127.0.0.1` weiter. Ohne ffmpeg zeigt die Kachel „Kamera braucht ffmpeg“. P1 und A1 brauchen kein ffmpeg.
+
 ### Prüfen
 
 ### Auto-Update (M17)
