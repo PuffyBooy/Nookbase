@@ -317,6 +317,10 @@ Wunsch des Admins: eine Live-Karte aller Geräte und Verbindungen, ein Klick auf
 
 ---
 
+## M32: Automatische Portfreigabe
+Wunsch des Admins vom 27.11.2026. Die Zentrale legt über die FRITZ!Box-Anbindung (M14, TR-064) Portfreigaben für Gameserver selbst an: auf beim Start, zu beim Stopp, Löschen, Umzug und beim Core-Start-Abgleich, Ziel ist die LAN-IP des Hosts, Lease mit Erneuerung. Nur Gameserver-Ports, harte Sperrliste für Zentrale, Core, Agent und Tailscale, erste Freigabe pro Gameserver mit Step-up, Freunde und KI lösen nie etwas aus. Kachel „Offene Ports“ (Netzwerk) mit allen Freigaben der Zentrale (Schließen) und fremden (nur lesen), Hinweis „Selbstständige Portfreigaben“ mit Prüfung. Keine Migration.
+
+**Abnahme:** Mit einer TR-064-Attrappe geht eine Freigabe beim Start auf und beim Stopp, Löschen und Umzug zu, eine liegengebliebene verschwindet nach Neustart, eine fremde bleibt, die Lease wird erneuert. Sicherheitstests: Sperrliste, nur Gameserver-Ports, Step-up bei der ersten Freigabe, Admin-Session, Benutzerlinks öffnen nichts, Zugangsdaten nie in Antwort oder Log. Details: `docs/M32-PORTFREIGABE-PLAN.md`.
 ## M43: Finanzen (Firefly III, Enable Banking, Ghostfolio, Sparziele)
 Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.md`. Modul `finance` (Standard aus, Einschalten mit Step-up), Schemas in `packages/shared/src/api/finance.ts`. Keine Migration: Ziele und Zugänge in `settings`, Bilder unter `<HZ_DATA_DIR>/finance/`.
 

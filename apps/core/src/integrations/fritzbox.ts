@@ -3,6 +3,23 @@ import { clockTime } from '../format.js';
 import { IntegrationService, type IntegrationDeps, type ReadyConfig } from './base.js';
 import { digestAuthorization, parseDigestChallenge, type DigestChallenge } from './digest.js';
 import { IntegrationError, requireOk, requestUrl, type IntegrationResponse } from './http.js';
+import {
+  portSoapEnvelope,
+  upnpErrorCode,
+  WAN_SERVICES,
+  type PortAction,
+  type WanKind,
+} from './fritz-portmap.js';
+
+/** M32: result of a port mapping action: the answer, or the UPnP error code of a fault. */
+export type PortActionResult = { ok: true; xml: string } | { ok: false; code: number | null };
+
+interface SoapSpec {
+  path: string;
+  service: string;
+  action: string;
+  body: string;
+}
 
 export const FRITZ_POLL_MS = 60_000;
 export const FRITZ_CACHE_MS = 10_000;
@@ -152,6 +169,7 @@ export class FritzService extends IntegrationService<FritzData> {
 
   protected override onReset(): void {
     this.challenge = null;
+    this.wan = null;
     this.nc = 0;
   }
 
@@ -175,27 +193,41 @@ export class FritzService extends IntegrationService<FritzData> {
 
   /** One SOAP call, queued behind any running one, so a nonce count is never reused. */
   private soap(cfg: ReadyConfig, name: ActionName): Promise<string> {
-    const run = this.queue.then(() => this.soapNow(cfg, name));
+    const a = ACTIONS[name];
+    return this.queued(cfg, { ...a, body: soapEnvelope(name) }, false).then((r) => {
+      if (!r.ok) throw new IntegrationError('Unerwartete Antwort');
+      return r.xml;
+    });
+  }
+
+  private queued(cfg: ReadyConfig, spec: SoapSpec, faults: boolean): Promise<PortActionResult> {
+    const run = this.queue.then(() => this.soapNow(cfg, spec, faults));
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  /** One SOAP call; answers the digest challenge once. */
-  private async soapNow(cfg: ReadyConfig, name: ActionName): Promise<string> {
-    const a = ACTIONS[name];
-    const uri = requestUrl({ base: cfg.url, path: a.path }).pathname;
+  /**
+   * One SOAP call; answers the digest challenge once. `faults`: a 500 with a SOAP
+   * fault gives its UPnP error code instead of an error (port mapping actions).
+   */
+  private async soapNow(
+    cfg: ReadyConfig,
+    spec: SoapSpec,
+    faults: boolean,
+  ): Promise<PortActionResult> {
+    const uri = requestUrl({ base: cfg.url, path: spec.path }).pathname;
     const gen = this.generation;
     const send = (): Promise<IntegrationResponse> =>
       this.deps.http.request({
         base: cfg.url,
-        path: a.path,
+        path: spec.path,
         method: 'POST',
         headers: {
           'content-type': 'text/xml; charset="utf-8"',
-          soapaction: `"${a.service}#${a.action}"`,
+          soapaction: `"${spec.service}#${spec.action}"`,
           ...this.authHeader(cfg, uri),
         },
-        body: soapEnvelope(name),
+        body: spec.body,
         ca: cfg.caCert,
         pin: cfg.certPin,
       });
@@ -207,9 +239,13 @@ export class FritzService extends IntegrationService<FritzData> {
       this.nc = 0;
       res = await send();
     }
+    if (faults && res.status === 500) {
+      assertPlainXml(res.body);
+      return { ok: false, code: upnpErrorCode(res.body) };
+    }
     const xml = requireOk(res).body;
     assertPlainXml(xml);
-    return xml;
+    return { ok: true, xml };
   }
 
   /** A call that older boxes may not offer: "Unerwartete Antwort" gives null. */
@@ -295,6 +331,41 @@ export class FritzService extends IntegrationService<FritzData> {
       fetchedAt: this.iso(c.fetchedAt),
       error: c.error,
     };
+  }
+
+  /** M32: WAN connection service of this box (detected once per configuration). */
+  private wan: WanKind | null = null;
+
+  private async wanKind(cfg: ReadyConfig): Promise<WanKind> {
+    if (this.wan !== null) return this.wan;
+    const gen = this.generation;
+    for (const k of ['ip', 'ppp'] as const) {
+      const r = await this.queued(cfg, this.portSpec(k, { action: 'GetStatusInfo' }), true).catch(
+        () => null,
+      );
+      if (r?.ok && xmlValue(r.xml, 'NewConnectionStatus') === 'Connected') {
+        if (gen === this.generation) this.wan = k;
+        return k;
+      }
+    }
+    // Neither reports Connected (line down, box starting): try IP, detect again next time.
+    return 'ip';
+  }
+
+  private portSpec(kind: WanKind, a: PortAction): SoapSpec {
+    return { ...WAN_SERVICES[kind], action: a.action, body: portSoapEnvelope(kind, a) };
+  }
+
+  /**
+   * M32: one port mapping action on the WAN connection service. Not configured or
+   * module off: IntegrationError "Nicht erreichbar". Transport errors throw
+   * IntegrationError with a fixed text; a SOAP fault gives its UPnP code.
+   */
+  async portAction(a: PortAction): Promise<PortActionResult> {
+    const cfg = this.isEnabled() ? this.ready() : null;
+    if (cfg === null) throw new IntegrationError('Nicht erreichbar');
+    const kind = await this.wanKind(cfg);
+    return this.queued(cfg, this.portSpec(kind, a), true);
   }
 
   async reboot(): Promise<void> {
