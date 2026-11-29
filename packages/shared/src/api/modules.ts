@@ -30,6 +30,7 @@ export const MODULES = [
   'domains',
   'apps',
   'cloud',
+  'printer',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -63,6 +64,8 @@ export const modulesSchema = z.strictObject({
   apps: z.boolean(),
   /** M22 Cloud-Server (api/cloud.ts): orders VMs at a cloud provider (Azure), off by default. */
   cloud: z.boolean(),
+  /** M30: 3D-Drucker Bambu Lab (api/printer.ts), off by default. */
+  printer: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -86,6 +89,7 @@ export const MODULE_DEFAULTS: Modules = {
   domains: false,
   apps: false,
   cloud: false,
+  printer: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -104,6 +108,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'domains',
   // Orders VMs that cost money with the admin's cloud credentials.
   'cloud',
+  // Holds the printer access code; controls a device that heats up.
+  'printer',
 ];
 
 // GET /api/settings/modules -> Modules

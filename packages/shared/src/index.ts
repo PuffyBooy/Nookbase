@@ -37,3 +37,5 @@ export * from './api/apps.js';
 export * from './api/cloud.js';
 export * from './agent-docker.js';
 export * from './api/docker.js';
+export * from './agent-printer.js';
+export * from './api/printer.js';

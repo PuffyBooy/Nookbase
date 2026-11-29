@@ -3,6 +3,7 @@ import { backupTargetRpcParams } from './agent-backup-target.js';
 import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
 import { automationRpcParams } from './agent-automation.js';
+import { printerRpcParams } from './agent-printer.js';
 
 /**
  * Agent <-> core protocol (docs/ARCHITECTURE.md, "Agent-Protokoll").
@@ -967,6 +968,8 @@ export const rpcParamsByAction = {
   ...backupTargetRpcParams,
   /** M23 Docker komplett: details, remove, images, volumes, networks, stacks (agent-docker.ts). */
   ...dockerRpcParams,
+  /** M30 3D-Drucker Bambu Lab: MQTT/FTPS/camera of a printer in the LAN (agent-printer.ts). */
+  ...printerRpcParams,
   'container.start': containerIdParams,
   'container.stop': containerIdParams,
   'container.restart': containerIdParams,
