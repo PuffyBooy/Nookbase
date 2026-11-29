@@ -54,7 +54,10 @@ describe('"Warum?" stage 1 (no key)', () => {
     });
     expect(res.statusCode, res.body).toBe(200);
     const body = alertExplainResponseSchema.parse(res.json());
-    expect(body.hints[0]).toMatchObject({ cause: 'Zu wenig Speicher (OOM-Kill)', certainty: 'sicher' });
+    expect(body.hints[0]).toMatchObject({
+      cause: 'Zu wenig Speicher (OOM-Kill)',
+      certainty: 'sicher',
+    });
     expect(body.nextStep).toMatch(/Höheres Speicherlimit/);
     expect(body.ai).toBe(false);
     // No AI module: the AI routes answer 404.
@@ -77,11 +80,12 @@ describe('"Warum?" stage 1 (no key)', () => {
       info('a', { state: 'exited', exitCode: 139 }),
       info('b', { health: 'unhealthy' }),
     ]);
+    const tt = t;
     const get = async (name: string) => {
-      const al = t!.app.hzCore.alerts
+      const al = tt.app.hzCore.alerts
         .list({ state: 'active', limit: 50 })
         .find((x) => x.key.endsWith(`:${name}`));
-      const res = await t!.app.inject({
+      const res = await tt.app.inject({
         method: 'GET',
         url: `/api/alerts/${al?.id ?? 'x'}/explain`,
         headers: authHeaders(admin.cookie),
@@ -106,7 +110,9 @@ describe('"Warum?" stage 1 (no key)', () => {
     expect(list.map((s) => s.id)).toContain(b.suggestion?.id);
     // Info alerts have no "Warum?".
     t.app.hzCore.alerts.raise('test:x', 'info', 'Nur Info', 'x', null, 'system');
-    const infoAlert = t.app.hzCore.alerts.list({ state: 'active', limit: 50 }).find((x) => x.key === 'test:x');
+    const infoAlert = t.app.hzCore.alerts
+      .list({ state: 'active', limit: 50 })
+      .find((x) => x.key === 'test:x');
     const res = await t.app.inject({
       method: 'GET',
       url: `/api/alerts/${infoAlert?.id ?? 'x'}/explain`,
@@ -141,7 +147,11 @@ describe('"Warum?" stage 1 (no key)', () => {
       params: { gameId: g.id, memory: '6G' },
     });
     expect(body.nextStep).toMatch(/von 4 auf 6 GB/);
-    const prev = await gameRequest(s, 'GET', `/api/suggestions/${body.suggestion?.id ?? ''}/preview`);
+    const prev = await gameRequest(
+      s,
+      'GET',
+      `/api/suggestions/${body.suggestion?.id ?? ''}/preview`,
+    );
     expect(prev.statusCode, prev.body).toBe(200);
   });
 });
@@ -189,7 +199,10 @@ describe('"Warum?" with the AI (fake model)', () => {
       cause: 'container-1 hatte zu wenig Speicher',
       certainty: 'sicher',
       text: 'Der Heap von container-1 war voll. Neu starten hilft kurz.',
-      action: { type: 'container.restart', paramsJson: JSON.stringify({ containerId: 'container-1' }) },
+      action: {
+        type: 'container.restart',
+        paramsJson: JSON.stringify({ containerId: 'container-1' }),
+      },
     });
     const res = await req(s, 'POST', `/api/ai/explain/${s.alert.id}`, {});
     expect(res.statusCode, res.body).toBe(200);
@@ -197,7 +210,10 @@ describe('"Warum?" with the AI (fake model)', () => {
     expect(body.cause).toBe('webapp hatte zu wenig Speicher');
     expect(body.certainty).toBe('sicher');
     const id = s.t.app.hzCore.containers.list().find((c) => c.name === 'webapp')?.id;
-    expect(body.suggestion?.action).toEqual({ type: 'container.restart', params: { containerId: id } });
+    expect(body.suggestion?.action).toEqual({
+      type: 'container.restart',
+      params: { containerId: id },
+    });
     // Nothing ran: no container.restart RPC without "Anwenden".
     expect(s.rpcs.filter((r) => r.action === 'container.restart')).toHaveLength(0);
     const preview = await req(s, 'GET', `/api/suggestions/${body.suggestion?.id ?? ''}/preview`);

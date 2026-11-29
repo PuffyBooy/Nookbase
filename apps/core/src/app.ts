@@ -1250,6 +1250,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     db: db.db,
     now,
     modpacks: new ModpackService({ games, mods: gameMods, ai }),
+    games,
     root: app,
   });
   await app.register(migrateRoutes, {

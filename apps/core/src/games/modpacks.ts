@@ -341,6 +341,7 @@ export interface ModpackRoutesOptions {
   db: Db;
   now: Clock;
   modpacks: ModpackService;
+  games: GameService;
   /** The root app: backup and installs run through their existing routes. */
   root: FastifyInstance;
 }
@@ -353,19 +354,25 @@ export const modpackRoutes: FastifyPluginAsync<ModpackRoutesOptions> = async (ap
   });
 
   // Confirmed by the admin (`confirm: true`): backup first, then one install per mod.
-  app.post('/games/:id/modpack/install', async (request, reply) => {
+  app.post('/games/:id/modpack/install', async (request) => {
     const { id } = gameIdParamsSchema.parse(request.params);
     const { projectIds } = modpackInstallRequestSchema.parse(request.body);
     const enc = encodeURIComponent(id);
-    const backup = await injectAs(o.root, request, 'POST', `/api/games/${enc}/backup`, {});
-    if (backup.error !== null) {
-      writeAudit(o.db, o.now(), {
-        actor: 'admin',
-        action: 'game.modpack_failed',
-        target: id,
-        details: { step: 'backup', status: backup.status },
-      });
-      return reply.code(backup.status).send(backup.error);
+    if (!o.games.row(id)) throw new HttpError(404, 'not_found');
+    const backup = await o.games.backupNow(id);
+    writeAudit(o.db, o.now(), {
+      actor: 'admin',
+      action: backup.ok ? 'game.backup' : 'game.modpack_failed',
+      target: id,
+      details: backup.ok ? { via: 'modpack' } : { step: 'backup' },
+    });
+    if (!backup.ok) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        `Backup fehlgeschlagen, nichts installiert: ${backup.reason}`.slice(0, 200),
+      );
     }
     const results: { projectId: string; ok: boolean; error: string | null }[] = [];
     for (const projectId of projectIds) {
