@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import {
+  friendGameKeySchema,
+  friendMinecraftRequestSchema,
+  friendOverviewResponseSchema,
   shareActionRequestSchema,
   shareCommandRequestSchema,
   shareCommandResponseSchema,
@@ -19,7 +22,15 @@ export type ShareErrorBody = z.infer<typeof shareErrorResponseSchema>;
 /** The only API routes of the gateway. Each maps to `${core}/api/share-gateway/<name>`. */
 export interface ApiRoute {
   method: 'GET' | 'POST';
-  name: 'status' | 'action' | 'console' | 'whitelist' | 'whitelist-request' | 'world';
+  name:
+    | 'status'
+    | 'action'
+    | 'console'
+    | 'whitelist'
+    | 'whitelist-request'
+    | 'world'
+    | 'friend'
+    | 'friend/minecraft';
   request?: z.ZodType;
   query?: z.ZodType;
   response: z.ZodType;
@@ -29,6 +40,11 @@ export interface ApiRoute {
   budget: 'api' | 'poll';
   /** M12: the answer is a file (world download), streamed through, never buffered. */
   download?: true;
+  /**
+   * M26: a friend-level call (overview, Minecraft name). It never takes X-Share-Game;
+   * every other route forwards a valid X-Share-Game (the friend's game key).
+   */
+  friend?: true;
 }
 
 export const API_ROUTES: readonly ApiRoute[] = [
@@ -90,7 +106,36 @@ export const API_ROUTES: readonly ApiRoute[] = [
     budget: 'api',
     download: true,
   },
+  // M26 friends: one link for several games.
+  {
+    method: 'GET',
+    name: 'friend',
+    query: z.strictObject({}),
+    response: friendOverviewResponseSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  {
+    method: 'POST',
+    name: 'friend/minecraft',
+    request: friendMinecraftRequestSchema,
+    response: friendOverviewResponseSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
 ];
+
+/**
+ * M26 `X-Share-Game`: undefined when absent, null when malformed (or more than one).
+ * Only the grant key format; whether it belongs to the friend decides the core.
+ */
+export function shareGameFrom(header: string | string[] | undefined): string | null | undefined {
+  if (header === undefined) return undefined;
+  if (typeof header !== 'string') return null;
+  return friendGameKeySchema.safeParse(header).success ? header : null;
+}
 
 /** "<game name>-welt.tar.zst", nothing else may name the file. */
 const DISPOSITION = /^attachment; filename="[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])-welt\.tar\.zst"$/;

@@ -9,6 +9,10 @@ import {
   errorLine,
   expiresText,
   formatWhen,
+  FRIEND_WL_TEXT,
+  isFriendOverview,
+  wantsMinecraftName,
+  type FriendOverview,
   isConsoleResponse,
   isFinal,
   isOutputResponse,
@@ -58,7 +62,12 @@ const app: HTMLElement = root;
 const live = h('div', { class: 'hz-sr', 'aria-live': 'polite' });
 
 const token = tokenFromPath(window.location.pathname);
-const cred: Credentials = { token: token ?? '', pin: null };
+const cred: Credentials = { token: token ?? '', pin: null, game: null };
+/**
+ * M26: `link` = a share link for one game; `friend` = a friend's personal link for several
+ * games (overview first, then one game with X-Share-Game). Found out with the first call.
+ */
+let mode: 'unknown' | 'link' | 'friend' = 'unknown';
 
 let screen: Screen = { kind: 'loading' };
 let gen = 0;
@@ -100,6 +109,10 @@ function show(next: Screen): void {
   view = null;
   clearTimers();
   gen++;
+  if (next.kind === 'friend') {
+    mount(friendScreen(next.overview), prev !== 'loading');
+    return;
+  }
   if (next.kind === 'loading') mount(loadingScreen(), false);
   else if (next.kind === 'pin') mount(pinScreen(next), true);
   else mount(messageScreen(next), true);
@@ -107,7 +120,7 @@ function show(next: Screen): void {
     const wait = Math.max(1000, next.until.getTime() - Date.now());
     lockTimer = setTimeout(() => {
       cred.pin = null;
-      void loadStatus();
+      void start();
     }, wait);
   }
 }
@@ -173,7 +186,7 @@ function pinScreen(s: Extract<Screen, { kind: 'pin' }>): HTMLElement {
     }
     cred.pin = v;
     submit.disabled = true;
-    void loadStatus();
+    void start();
   });
   return h(
     'main',
@@ -216,7 +229,13 @@ class ReadyView {
     this.root = h(
       'main',
       { class: 'sh-page' },
-      h('header', { class: 'sh-head' }, this.title, this.sub),
+      h(
+        'header',
+        { class: 'sh-head' },
+        this.title,
+        this.sub,
+        mode === 'friend' ? backButton() : null,
+      ),
       this.gameTile,
       this.errorSlot,
       this.consolePart?.root,
@@ -381,6 +400,162 @@ class ReadyView {
       this.renderGame();
       fail(r.failure);
     }
+  }
+}
+
+// ---- M26: a friend's overview -------------------------------------------------------------
+
+function backButton(): HTMLButtonElement {
+  return button({
+    label: 'Alle Gameserver',
+    size: 'sm',
+    variant: 'ghost',
+    onClick: () => {
+      cred.game = null;
+      show({ kind: 'loading' });
+      void start();
+    },
+  });
+}
+
+function openGame(key: string): void {
+  cred.game = key;
+  show({ kind: 'loading' });
+  void start();
+}
+
+function friendGameTile(g: FriendOverview['games'][number]): HTMLElement {
+  const wl = FRIEND_WL_TEXT[g.whitelist];
+  return tile({
+    title: g.game.name,
+    icon: 'gamepad',
+    meta: [
+      isSleeping(g.game)
+        ? statusDot(g.game.status, 'Schläft – Starten weckt den Server', 'Schläft')
+        : statusDot(g.game.status, g.game.statusText),
+    ],
+    body: [
+      h('p', { class: 'sh-text' }, g.game.game + (g.game.version ? ` · ${g.game.version}` : '')),
+      h('p', { class: 'sh-text' }, statusLine(g.game)),
+      g.game.address ? addressButton(g.game.address) : null,
+      wl ? h('p', { class: 'sh-text' }, wl) : null,
+    ],
+    footer: [
+      button({
+        label: 'Öffnen',
+        size: 'sm',
+        icon: 'play',
+        onClick: () => openGame(g.key),
+        attrs: { 'aria-label': `${g.game.name} öffnen` },
+      }),
+    ],
+  });
+}
+
+function minecraftTile(o: FriendOverview): HTMLElement {
+  const name = field(
+    'Minecraft-Name',
+    { autocomplete: 'off', maxlength: 16, spellcheck: 'false', value: o.minecraftName ?? '' },
+    'Damit kommst du auf die Whitelist. Der Admin bestätigt das.',
+  );
+  const submit = button({ label: 'Eintragen', variant: 'primary', type: 'submit' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    name.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = name.input.value.trim();
+    const err = playerError(v);
+    name.setError(err);
+    if (err) {
+      name.input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/friend/minecraft',
+      body: { player: v },
+      guard: isFriendOverview,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        show({ kind: 'friend', overview: r.data });
+        say(`${v} eingetragen.`);
+      } else if (!fail(r.failure)) {
+        name.setError(errorLine(r.failure));
+      }
+    });
+  });
+  return tile({ title: 'Whitelist', icon: 'users', body: [form] });
+}
+
+function friendScreen(o: FriendOverview): HTMLElement {
+  document.title = 'Deine Gameserver · Benutzerlink';
+  const games = o.games.length
+    ? o.games.map(friendGameTile)
+    : [alertBox('info', 'Noch kein Gameserver freigegeben.', 'Frag den Admin.')];
+  return h(
+    'main',
+    { class: 'sh-page' },
+    h(
+      'header',
+      { class: 'sh-head' },
+      heading(`Hallo ${o.person}`),
+      h('p', { class: 'sh-sub' }, 'Deine Gameserver'),
+    ),
+    ...games,
+    wantsMinecraftName(o) ? minecraftTile(o) : null,
+    h(
+      'div',
+      { class: 'hz-form-actions' },
+      button({
+        label: 'Aktualisieren',
+        size: 'sm',
+        icon: 'refresh',
+        onClick: () => void start(),
+      }),
+    ),
+    h(
+      'p',
+      { class: 'sh-foot' },
+      `Persönlicher Link für ${o.person} · ${expiresText(o.expiresAt)} · Tipp: „Zum Startbildschirm hinzufügen“ speichert ihn.`,
+    ),
+  );
+}
+
+/**
+ * First call: the friend overview. A share link answers 404 there and is a single game
+ * (mode link). A friend's link with an open game polls that game's status.
+ */
+async function start(): Promise<void> {
+  if (mode === 'link' || (mode === 'friend' && cred.game)) return loadStatus();
+  const myGen = gen;
+  const r = await call({ path: '/s/api/friend', guard: isFriendOverview });
+  if (myGen !== gen) return;
+  if (r.ok) {
+    mode = 'friend';
+    show({ kind: 'friend', overview: r.data });
+    return;
+  }
+  if (mode === 'unknown' && r.failure.error === 'not_found') {
+    mode = 'link';
+    return loadStatus();
+  }
+  if (r.failure.error === 'pin_wrong' || r.failure.error === 'locked') cred.pin = null;
+  if (!fail(r.failure)) {
+    mount(
+      h(
+        'main',
+        { class: 'sh-page sh-narrow' },
+        heading('Benutzerlink'),
+        alertBox('warn', errorLine(r.failure)),
+      ),
+      false,
+    );
   }
 }
 
