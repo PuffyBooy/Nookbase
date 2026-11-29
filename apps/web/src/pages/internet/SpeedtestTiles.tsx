@@ -1,7 +1,7 @@
 import type { ServerSummary, SpeedtestResponse, SpeedtestSettings } from '@hz/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
-import { Alert, Button, Metric, Sparkline, StatusDot, Tile, Toggle } from '@hz/ui';
+import { Alert, Button, Metric, Sparkline, StatusDot, Tile } from '@hz/ui';
 import { shownError } from '../../components/ConfirmDialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
@@ -370,7 +370,8 @@ export function SpeedtestOoklaTile({
           Die offizielle Speedtest-CLI von Ookla (speedtest.net) ist nicht in der Zentrale
           enthalten. Der gewählte Server lädt sie erst nach deiner Zustimmung von
           install.speedtest.net und prüft die Prüfsumme. Bei jeder Messung erhält Ookla deine
-          IP-Adresse und die Messwerte.
+          IP-Adresse und die Messwerte. Die CLI läuft auf dem Server ohne Root-Rechte. Ziehst du die
+          Zustimmung zurück, löscht der Server sie wieder.
         </p>
         <ul className="app-text">
           <li>
@@ -390,19 +391,27 @@ export function SpeedtestOoklaTile({
           </li>
         </ul>
         <div className="app-rows">
-          <Toggle
-            label="Ookla-Lizenz und Nutzungsbedingungen akzeptieren"
-            checked={license}
-            onChange={setLicense}
-          />
-          <Toggle
-            label="Datenschutzbedingungen (DSGVO) akzeptieren"
-            checked={gdpr}
-            onChange={setGdpr}
-          />
+          <label className="app-check app-check-line">
+            <input
+              type="checkbox"
+              checked={license}
+              onChange={(e) => setLicense(e.target.checked)}
+            />
+            <span>Ookla-Lizenz und Nutzungsbedingungen akzeptieren</span>
+          </label>
+          <label className="app-check app-check-line">
+            <input type="checkbox" checked={gdpr} onChange={(e) => setGdpr(e.target.checked)} />
+            <span>Datenschutzbedingungen (DSGVO) akzeptieren</span>
+          </label>
         </div>
         {noServer ? <p className="app-text">Zuerst den Server wählen, der misst.</p> : null}
         {err ? <FormError title={err} /> : null}
+        {withdraw.data && !withdraw.data.removed ? (
+          <Alert tone="warn" title="Zustimmung zurückgezogen, die CLI liegt noch am Server.">
+            Der Server war nicht erreichbar. Ookla misst nicht mehr; eine neue Installation
+            überschreibt die Datei.
+          </Alert>
+        ) : null}
         <div className="hz-form-actions">
           <Button disabled={!license || !gdpr || busy || noServer} onClick={() => install.mutate()}>
             {label}

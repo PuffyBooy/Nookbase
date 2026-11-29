@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
   ooklaInstallRequestSchema,
+  ooklaWithdrawResponseSchema,
   speedtestQuerySchema,
   speedtestResponseSchema,
   speedtestSettingsRequestSchema,
@@ -39,8 +40,11 @@ export function speedtestRoutes(svc: SpeedtestService, now: Clock): FastifyPlugi
     });
 
     app.delete('/speedtest/ookla', async () => {
-      svc.withdrawOokla();
-      return speedtestSettingsSchema.parse(svc.settings());
+      const removed = await svc.withdrawOokla();
+      return ooklaWithdrawResponseSchema.parse({
+        settings: speedtestSettingsSchema.parse(svc.settings()),
+        removed,
+      });
     });
   };
 }

@@ -18,7 +18,8 @@ import {
   withAutomation,
   type AutoSetup,
 } from './tasks-helpers.js';
-import { decodeSource, encodeSource } from '../src/speedtest/service.js';
+import { installErrorText } from '../src/speedtest/service.js';
+import { RpcError } from '../src/agents/hub.js';
 
 let t: TestApp | undefined;
 const clients: WsClient[] = [];
@@ -155,10 +156,13 @@ describe('speedtest Ookla: acceptance and install', () => {
   });
 
   it('a failed install keeps the acceptance and stays on Cloudflare', async () => {
-    const s = await setup({ install: (m) => rpcFail(m, 'failed', 'checksum mismatch') });
+    const s = await setup({
+      install: (m) => rpcFail(m, 'failed', 'checksum mismatch, nothing installed'),
+    });
     const res = await install(s);
     expect(res.statusCode).toBe(502);
     expect(errorResponseSchema.parse(res.json()).error).toBe('agent_error');
+    expect(res.body).toContain('Prüfsumme falsch, nichts installiert');
     expect(res.body).not.toContain('checksum');
     expect(storedOokla(s).acceptedAt).toBe(s.t.clock.t);
     expect(storedOokla(s).installed).toBeNull();
@@ -174,15 +178,73 @@ describe('speedtest Ookla: acceptance and install', () => {
     expect(storedOokla(s)).toEqual({ acceptedAt: null, installed: null });
   });
 
-  it('withdraw switches back to Cloudflare', async () => {
+  it('withdraw switches back to Cloudflare and has the server delete the CLI', async () => {
     const s = await setup();
     expect((await install(s)).statusCode).toBe(200);
     const res = await api(s, 'DELETE', '/api/speedtest/ookla');
     expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { removed: boolean }).removed).toBe(true);
+    const un = rpcsOf(s, 'speedtest.uninstall');
+    expect(un).toHaveLength(1);
+    expect(un[0]?.params).toEqual({});
     expect(storedOokla(s)).toEqual({ acceptedAt: null, installed: null });
     await measure(s);
     const runs = rpcsOf(s, 'speedtest.run');
     expect(runs.map((r) => (r.params as Record<string, unknown>).engine)).toEqual([undefined]);
+  });
+});
+
+describe('speedtest Ookla: withdraw during install', () => {
+  it('refuses DELETE with 409 busy while an install runs; the install result stands', async () => {
+    let pending: Received | null = null;
+    const s = await setup({
+      install: (m) => {
+        pending = m;
+        return 'silent';
+      },
+    });
+    grantStepUp(s.t);
+    const installing = api(s, 'POST', '/api/speedtest/ookla/install', ACCEPT);
+    await new Promise<void>((r) => {
+      const tick = (): void => {
+        if (pending) r();
+        else setTimeout(tick, 5);
+      };
+      tick();
+    });
+    expect((await view(s)).installing).toBe(true);
+    const del = await api(s, 'DELETE', '/api/speedtest/ookla');
+    expect(del.statusCode).toBe(409);
+    expect(errorResponseSchema.parse(del.json()).error).toBe('busy');
+    const m = pending as unknown as Received;
+    s.agent.send(ok(m, { version: '1.2.0', arch: 'x86_64' }));
+    expect((await installing).statusCode).toBe(200);
+    dropStepUp(s.t);
+    expect(storedOokla(s).installed).not.toBeNull();
+    expect(storedOokla(s).acceptedAt).not.toBeNull();
+  });
+
+  it('install errors get fixed German texts, agent messages are never shown', () => {
+    const cases: [RpcError, string][] = [
+      [new RpcError('not_allowed', 'action not allowed'), 'Agent zu alt, bitte aktualisieren'],
+      [
+        new RpcError('failed', 'checksum mismatch, nothing installed'),
+        'Prüfsumme falsch, nichts installiert',
+      ],
+      [
+        new RpcError('failed', 'download redirected, nothing installed'),
+        'Download umgeleitet, bitte melden',
+      ],
+      [new RpcError('failed', 'download failed (status 404)'), 'Download fehlgeschlagen'],
+      [new RpcError('failed', 'install.speedtest.net not reachable'), 'Download fehlgeschlagen'],
+      [
+        new RpcError('failed', 'CPU architecture not supported'),
+        'CPU-Architektur nicht unterstützt',
+      ],
+      [new RpcError('timeout'), 'Zeitüberschreitung'],
+      [new RpcError('failed', '<script>x</script>'), 'Installation fehlgeschlagen'],
+    ];
+    for (const [err, text] of cases) expect(installErrorText(err), err.detail).toBe(text);
   });
 });
 
@@ -277,26 +339,14 @@ describe('speedtest Ookla: runs and fallback', () => {
   });
 });
 
-describe('speedtest Ookla: stored source', () => {
-  it('plain Cloudflare rows keep the old colo format; others are JSON; junk is Cloudflare', () => {
-    expect(
-      encodeSource({ engine: 'cloudflare', fallback: false, colo: 'VIE', location: null }),
-    ).toBe('VIE');
-    expect(
-      encodeSource({ engine: 'cloudflare', fallback: false, colo: null, location: null }),
-    ).toBeNull();
-    const o = { engine: 'ookla' as const, fallback: false, colo: null, location: 'A1 · Graz' };
-    expect(decodeSource(encodeSource(o))).toEqual(o);
-    const f = { engine: 'cloudflare' as const, fallback: true, colo: 'VIE', location: null };
-    expect(decodeSource(encodeSource(f))).toEqual(f);
-    expect(decodeSource('VIE')).toEqual({
-      engine: 'cloudflare',
-      fallback: false,
-      colo: 'VIE',
-      location: null,
-    });
-    for (const junk of ['{', '{"e":"x"}', '{"e":"ookla","x":1}', 'vie', '<b>']) {
-      expect(decodeSource(junk).engine, junk).toBe('cloudflare');
-    }
+describe('speedtest Ookla: stored columns (migration 20)', () => {
+  it('engine, fallback and location are columns; colo keeps the Cloudflare code', async () => {
+    const s = await setup({ ooklaRun: (m) => rpcFail(m, 'failed', 'Ookla CLI exited with 1') });
+    expect((await install(s)).statusCode).toBe(200);
+    await measure(s);
+    const row = s.t.db.sqlite
+      .prepare('SELECT engine, fallback, colo, location FROM speedtest_results')
+      .get();
+    expect(row).toEqual({ engine: 'cloudflare', fallback: 1, colo: 'VIE', location: null });
   });
 });

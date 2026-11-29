@@ -86,6 +86,7 @@ describe('agent protocol allowlist', () => {
         'task.exec',
         'speedtest.run',
         'speedtest.install',
+        'speedtest.uninstall',
         'cert.write',
         'cert.remove',
         'app.remove',

@@ -1,6 +1,6 @@
 import { constants as fsc } from 'node:fs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmod, lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
+import { chmod, lchown, lstat, mkdir, open, rename, rm, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { z } from 'zod';
@@ -16,7 +16,11 @@ import {
   OOKLA_BIN_NAME,
   OOKLA_DIR_NAME,
   OOKLA_FIXED_ARGS,
+  OOKLA_RUN_GID,
+  OOKLA_RUN_UID,
+  ooklaIdentity,
   runOoklaCli,
+  type OoklaIdentity,
   type RunOptions,
 } from '../exec.js';
 import { ActionError, type ActionContext } from './types.js';
@@ -36,12 +40,22 @@ import { ActionError, type ActionContext } from './types.js';
  *   written. A mismatch is refused.
  * - The tarball is gunzipped and parsed here (no tar, no shell); only the regular file
  *   `speedtest` is taken. It is written O_EXCL|O_NOFOLLOW into a temp file and renamed
- *   to <HZ_AGENT_DATA>/speedtest-cli/<version>/speedtest (0700, folders 0700).
+ *   to <HZ_AGENT_DATA>/speedtest-cli/<version>/speedtest.
  *
- * Run: exec.ts runOoklaCli, fixed argv `--accept-license --accept-gdpr --format=json`
- * plus an optional `--server-id=<n>` (validated number), timeout OOKLA_RUN_TIMEOUT_SEC,
- * stdout/stderr capped at MAX_OUTPUT_BYTES, HOME = the install folder (the CLI keeps its
- * config there), output parsed with zod.
+ * Layout (the binary is closed source, so it never runs as root):
+ * - speedtest-cli/ and speedtest-cli/<version>/: owned by the agent (root), 0755;
+ *   speedtest: root, 0755. The run user can read and execute, never write.
+ * - speedtest-cli/home/: owned by OOKLA_RUN_UID:OOKLA_RUN_GID (nobody), 0700; HOME and
+ *   cwd of the CLI (it keeps its config there).
+ * - <HZ_AGENT_DATA> gets o+x (traverse only, no listing) so nobody reaches the binary;
+ *   every other file there has its own 0600/0700 mode.
+ *
+ * Run: exec.ts runOoklaCli as nobody (uid/gid drop, the container's no-new-privileges
+ * holds for the child, no file capabilities), fixed argv `--accept-license
+ * --accept-gdpr --format=json` plus an optional `--server-id=<n>` (validated number),
+ * timeout OOKLA_RUN_TIMEOUT_SEC, stdout/stderr capped at MAX_OUTPUT_BYTES, minimal env,
+ * output parsed with zod. Before each run the binary and folders are checked: regular
+ * file, one link, owned by the agent, not group/other writable, no setuid/setgid.
  */
 
 export type OoklaArch = 'x86_64' | 'aarch64' | 'armhf';
@@ -87,6 +101,15 @@ export function ooklaBinPath(dataDir: string): string {
   return path.join(ooklaInstallDir(dataDir), OOKLA_BIN_NAME);
 }
 
+export function ooklaRootDir(dataDir: string): string {
+  return path.join(path.resolve(dataDir), OOKLA_DIR_NAME);
+}
+
+/** HOME and cwd of the CLI, owned by the run user. */
+export function ooklaHomeDir(dataDir: string): string {
+  return path.join(ooklaRootDir(dataDir), 'home');
+}
+
 type FetchFn = typeof fetch;
 
 export interface OoklaDeps {
@@ -96,6 +119,8 @@ export interface OoklaDeps {
   /** Other pinned hashes: only tests (NODE_ENV=test) with a self-built tarball. */
   pins?: Readonly<Record<OoklaArch, string>>;
 }
+
+export { OOKLA_RUN_GID, OOKLA_RUN_UID };
 
 function resolvePins(deps: OoklaDeps): Readonly<Record<OoklaArch, string>> {
   if (deps.pins === undefined) return OOKLA_SHA256;
@@ -119,10 +144,20 @@ async function download(url: string, fetchFn: FetchFn, limit: number): Promise<B
       credentials: 'omit',
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
-  } catch {
+  } catch (err) {
+    // redirect: 'error' rejects the fetch itself (undici: cause "unexpected redirect").
+    const cause = (err as { cause?: unknown }).cause;
+    if (cause instanceof Error && /redirect/i.test(cause.message)) {
+      throw new ActionError('failed', 'download redirected, nothing installed', false);
+    }
     throw new ActionError('failed', `${OOKLA_DOWNLOAD_HOST} not reachable`, false);
   }
-  if (res.status !== 200 || res.redirected) {
+  if (res.redirected || (res.status >= 300 && res.status < 400)) {
+    await res.body?.cancel().catch(() => undefined);
+    // The core shows "Download umgeleitet, bitte melden": Ookla moved the file.
+    throw new ActionError('failed', 'download redirected, nothing installed', false);
+  }
+  if (res.status !== 200) {
     await res.body?.cancel().catch(() => undefined);
     throw new ActionError('failed', `download failed (status ${res.status})`, false);
   }
@@ -170,7 +205,10 @@ export function extractFromTar(tar: Buffer, wanted = OOKLA_BIN_NAME): Buffer {
     const header = tar.subarray(off, off + 512);
     if (header.every((b) => b === 0)) break;
     const name = cstr(header.subarray(0, 100));
-    const prefix = cstr(header.subarray(345, 500));
+    // The prefix field only exists in POSIX ustar headers ("ustar\0"); GNU headers
+    // ("ustar  ") keep other data there.
+    const ustar = header.subarray(257, 263).toString('latin1') === 'ustar\0';
+    const prefix = ustar ? cstr(header.subarray(345, 500)) : '';
     const sizeText = cstr(header.subarray(124, 136)).trim();
     if (!/^[0-7]{1,12}$/.test(sizeText)) {
       throw new ActionError('failed', 'invalid tarball');
@@ -192,10 +230,13 @@ export function extractFromTar(tar: Buffer, wanted = OOKLA_BIN_NAME): Buffer {
 const ownUid = (): number | null =>
   typeof process.getuid === 'function' ? process.getuid() : null;
 
-/** mkdir 0700 (EEXIST ok), then: real directory owned by the agent. */
+/** Not writable by group/others, no setuid/setgid/sticky. */
+const safeMode = (mode: number): boolean => (mode & 0o7022) === 0;
+
+/** mkdir 0755 (EEXIST ok), then: real directory owned by the agent, not group/other writable. */
 async function ensureDir(dir: string): Promise<void> {
   try {
-    await mkdir(dir, { mode: 0o700 });
+    await mkdir(dir, { mode: 0o755 });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
       throw new ActionError('failed', 'creating the install folder failed');
@@ -207,7 +248,49 @@ async function ensureDir(dir: string): Promise<void> {
   if (uid !== null && st.uid !== uid) {
     throw new ActionError('failed', 'install folder has a foreign owner');
   }
-  if ((st.mode & 0o777) !== 0o700) await chmod(dir, 0o700);
+  if ((st.mode & 0o7777) !== 0o755) await chmod(dir, 0o755);
+}
+
+/** Checks an existing folder of the layout before a run (never creates or fixes it). */
+async function checkDir(dir: string): Promise<void> {
+  const st = await lstat(dir).catch(() => null);
+  const uid = ownUid();
+  if (!st || !st.isDirectory() || (uid !== null && st.uid !== uid) || !safeMode(st.mode)) {
+    throw new ActionError('failed', 'Ookla install folder is unsafe, install again');
+  }
+}
+
+/**
+ * <HZ_AGENT_DATA> is 0700 in the image; the run user needs to traverse it (x only).
+ * Never adds read or write.
+ */
+async function allowTraverse(dataDir: string, id: OoklaIdentity | null): Promise<void> {
+  if (id === null) return;
+  const st = await lstat(path.resolve(dataDir));
+  if (!st.isDirectory()) throw new ActionError('failed', 'data folder is not a directory');
+  if ((st.mode & 0o001) === 0) await chmod(path.resolve(dataDir), (st.mode & 0o7777) | 0o001);
+}
+
+/** speedtest-cli/home owned by the run user, 0700, no symlink. */
+async function ensureHome(dataDir: string, id: OoklaIdentity | null): Promise<string> {
+  const home = ooklaHomeDir(dataDir);
+  try {
+    await mkdir(home, { mode: 0o700 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw new ActionError('failed', 'creating the Ookla home failed');
+    }
+  }
+  const st = await lstat(home);
+  if (!st.isDirectory()) throw new ActionError('failed', 'Ookla home is not a directory');
+  const want = id?.uid ?? ownUid();
+  if (id !== null && (st.uid !== id.uid || st.gid !== id.gid)) {
+    await lchown(home, id.uid, id.gid);
+  } else if (want !== null && st.uid !== want) {
+    throw new ActionError('failed', 'Ookla home has a foreign owner');
+  }
+  if ((st.mode & 0o7777) !== 0o700) await chmod(home, 0o700);
+  return home;
 }
 
 async function writeBinary(dir: string, data: Buffer): Promise<void> {
@@ -215,7 +298,8 @@ async function writeBinary(dir: string, data: Buffer): Promise<void> {
   const fh = await open(tmp, fsc.O_WRONLY | fsc.O_CREAT | fsc.O_EXCL | fsc.O_NOFOLLOW, 0o700);
   try {
     await fh.writeFile(data);
-    await fh.chmod(0o700);
+    // Read + execute for the unprivileged run user, writable only by the agent.
+    await fh.chmod(0o755);
     await fh.sync();
   } catch (err) {
     await fh.close();
@@ -259,11 +343,13 @@ export async function installOokla(
       throw new ActionError('failed', 'invalid tarball');
     }
     const bin = extractFromTar(tar);
-    const root = path.join(path.resolve(dataDir), OOKLA_DIR_NAME);
-    await ensureDir(root);
+    const id = ooklaIdentity();
+    await allowTraverse(dataDir, id);
+    await ensureDir(ooklaRootDir(dataDir));
     const dir = ooklaInstallDir(dataDir);
     await ensureDir(dir);
     await writeBinary(dir, bin);
+    await ensureHome(dataDir, id);
     return { version: OOKLA_CLI_VERSION, arch };
   } finally {
     installing = false;
@@ -365,19 +451,24 @@ export async function runOokla(
     throw new ActionError('not_found', 'Ookla CLI not installed', false);
   }
   const uid = ownUid();
-  if (!st.isFile() || st.nlink !== 1 || (uid !== null && st.uid !== uid)) {
-    throw new ActionError('failed', 'Ookla CLI is not a regular file of the agent');
+  if (!st.isFile() || st.nlink !== 1 || (uid !== null && st.uid !== uid) || !safeMode(st.mode)) {
+    throw new ActionError('failed', 'Ookla CLI is not a safe file of the agent, install again');
   }
+  await checkDir(ooklaRootDir(ctx.dataDir));
+  await checkDir(ooklaInstallDir(ctx.dataDir));
+  const id = ooklaIdentity();
+  await allowTraverse(ctx.dataDir, id);
+  const home = await ensureHome(ctx.dataDir, id);
   const args = ooklaArgs(p.ooklaServerId);
   const opts: RunOptions = {
     timeoutMs: OOKLA_RUN_TIMEOUT_SEC * 1000,
     maxBuffer: MAX_OUTPUT_BYTES,
-    env: { HOME: ooklaInstallDir(ctx.dataDir) },
+    env: { HOME: home },
   };
   const r = await runOoklaCli(
     bin,
     args,
-    { dataDir: ctx.dataDir, version: OOKLA_CLI_VERSION },
+    { dataDir: ctx.dataDir, version: OOKLA_CLI_VERSION, identity: id, cwd: home },
     opts,
   );
   if (r.error === 'timeout') throw new ActionError('timeout', 'Ookla test timed out', false);
@@ -386,4 +477,21 @@ export async function runOokla(
   // Never echo the CLI's output into the error (only the exit code).
   if (r.code !== 0) throw new ActionError('failed', `Ookla CLI exited with ${r.code}`, false);
   return parseOoklaOutput(r.stdout);
+}
+
+/**
+ * speedtest.uninstall: removes <HZ_AGENT_DATA>/speedtest-cli/ (binary, HOME, config).
+ * A symlink in its place is only unlinked; rm never follows symlinks inside.
+ */
+export async function uninstallOokla(dataDir: string): Promise<{ removed: boolean }> {
+  if (installing) throw new ActionError('busy', 'an install is running', false);
+  const root = ooklaRootDir(dataDir);
+  const st = await lstat(root).catch(() => null);
+  if (!st) return { removed: false };
+  if (!st.isDirectory()) {
+    await unlink(root);
+    return { removed: true };
+  }
+  await rm(root, { recursive: true, force: true });
+  return { removed: true };
 }

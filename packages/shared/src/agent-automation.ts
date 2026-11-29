@@ -145,6 +145,12 @@ export const automationRpcParams = {
     acceptGdpr: z.literal(true),
   }),
   /**
+   * Deletes <HZ_AGENT_DATA>/speedtest-cli/ (the Ookla CLI, its HOME and config). Sent
+   * when the admin withdraws the Ookla acceptance. Missing is success; symlinks are
+   * removed, never followed. Result: { removed }.
+   */
+  'speedtest.uninstall': z.strictObject({}),
+  /**
    * M20 certificate deploy. Writes /opt/homelab/certs/<name>/fullchain.pem (0644)
    * and privkey.pem (0600), each via O_EXCL temp file + rename, folder 0750,
    * never following symlinks. Content is never logged. Result: certWriteDataSchema.

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -10,7 +10,14 @@ import {
   rpcParamsByAction,
   speedtestDataSchema,
 } from '@hz/shared';
-import { ExecPolicyError, isOoklaCall, OOKLA_FIXED_ARGS, runOoklaCli } from '../src/exec.js';
+import {
+  ExecPolicyError,
+  isOoklaCall,
+  OOKLA_FIXED_ARGS,
+  ooklaIdentity,
+  ooklaSpawnOptions,
+  runOoklaCli,
+} from '../src/exec.js';
 import {
   extractFromTar,
   installOokla,
@@ -19,13 +26,18 @@ import {
   ooklaArch,
   ooklaArgs,
   ooklaBinPath,
+  ooklaHomeDir,
   ooklaInstallDir,
+  ooklaRootDir,
+  MAX_BINARY_BYTES,
   OOKLA_SHA256,
   OOKLA_TARBALLS,
   parseOoklaOutput,
   runOokla,
+  uninstallOokla,
   type OoklaArch,
 } from '../src/actions/ookla.js';
+import { forRequest, speedtestRun } from '../src/actions/speedtest.js';
 import { ActionError } from '../src/actions/types.js';
 
 const ARCHES: OoklaArch[] = ['x86_64', 'aarch64', 'armhf'];
@@ -252,14 +264,63 @@ describe('ookla: install refusals', () => {
     expect(() => extractFromTar(none)).toThrow(ActionError);
   });
 
-  it('installs 0700 into <data>/speedtest-cli/<version>/speedtest', async () => {
+  it('installs read-only for the run user: binary and folders 0755, own HOME 0700', async () => {
     await installFake();
     const bin = ooklaBinPath(dataDir);
     expect(bin).toBe(path.join(dataDir, 'speedtest-cli', OOKLA_CLI_VERSION, 'speedtest'));
     expect(await readFile(bin)).toEqual(FAKE_CLI);
-    expect((await stat(bin)).mode & 0o777).toBe(0o700);
-    expect((await stat(ooklaInstallDir(dataDir))).mode & 0o777).toBe(0o700);
+    expect((await stat(bin)).mode & 0o7777).toBe(0o755);
+    expect((await stat(ooklaInstallDir(dataDir))).mode & 0o7777).toBe(0o755);
+    expect((await stat(ooklaRootDir(dataDir))).mode & 0o7777).toBe(0o755);
+    expect((await stat(ooklaHomeDir(dataDir))).mode & 0o7777).toBe(0o700);
     expect(await readdir(ooklaInstallDir(dataDir))).toEqual(['speedtest']);
+  });
+
+  it('tar parser: truncated entries and oversized binaries are refused', () => {
+    const entry = tarEntry('speedtest', Buffer.alloc(2048, 1));
+    expect(() => extractFromTar(entry.subarray(0, 1024))).toThrow('invalid tarball');
+    const big = tarEntry('speedtest', Buffer.alloc(0));
+    big.write(`${(MAX_BINARY_BYTES + 1).toString(8).padStart(11, '0')}\0`, 124);
+    const huge = Buffer.concat([big, Buffer.alloc(MAX_BINARY_BYTES + 1024)]);
+    expect(() => extractFromTar(huge)).toThrow('binary too large');
+    // Without the POSIX ustar magic the prefix field is not used.
+    const gnu = tarEntry('speedtest', Buffer.from('good'));
+    gnu.write('ustar  \0', 257);
+    gnu.write('evil', 345);
+    expect(extractFromTar(Buffer.concat([gnu, Buffer.alloc(1024)])).toString()).toBe('good');
+  });
+
+  it('a redirect gets its own clear message', async () => {
+    const archive = tgz([tarEntry('speedtest', FAKE_CLI)]);
+    await expect(
+      installOokla(ACCEPT, dataDir, {
+        fetch: fakeFetch(archive, calls, {
+          status: 301,
+          headers: { location: 'https://x.example/' },
+        }),
+        arch: 'x64',
+        pins: pinsFor(archive),
+      }),
+    ).rejects.toMatchObject({ message: 'download redirected, nothing installed' });
+    const rejecting = (async () => {
+      throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
+    }) as typeof fetch;
+    await expect(
+      installOokla(ACCEPT, dataDir, { fetch: rejecting, arch: 'x64', pins: pinsFor(archive) }),
+    ).rejects.toMatchObject({ message: 'download redirected, nothing installed' });
+  });
+
+  it('uninstall removes the whole speedtest-cli folder; missing is fine', async () => {
+    await installFake();
+    expect(await uninstallOokla(dataDir)).toEqual({ removed: true });
+    expect(await readdir(dataDir)).toEqual([]);
+    expect(await uninstallOokla(dataDir)).toEqual({ removed: false });
+    // A symlink in its place is unlinked, its target stays.
+    const outside = await mkdtemp(path.join(tmpdir(), 'hz-ookla-out-'));
+    await writeFile(path.join(outside, 'keep'), 'x');
+    await symlink(outside, ooklaRootDir(dataDir));
+    expect(await uninstallOokla(dataDir)).toEqual({ removed: true });
+    expect(await readdir(outside)).toEqual(['keep']);
   });
 });
 
@@ -272,7 +333,7 @@ describe('ookla: run', () => {
 
   it('runs with the fixed argv only and parses the JSON', async () => {
     await installFake();
-    const dir = ooklaInstallDir(dataDir);
+    const dir = ooklaHomeDir(dataDir);
     await writeFile(path.join(dir, 'out.json'), `${JSON.stringify(OOKLA_JSON)}\n`);
     const r = await runOokla({ engine: 'ookla', maxSeconds: 10, maxBytes: 1 << 20 }, { dataDir });
     expect(speedtestDataSchema.parse(r)).toEqual(r);
@@ -302,7 +363,7 @@ describe('ookla: run', () => {
 
   it('a non-zero exit, unreadable or oversized output fails without echoing it', async () => {
     await installFake();
-    const dir = ooklaInstallDir(dataDir);
+    const dir = ooklaHomeDir(dataDir);
     const p = { engine: 'ookla' as const, maxSeconds: 10, maxBytes: 1 << 20 };
     await writeFile(path.join(dir, 'out.json'), 'SECRET-ish output');
     await writeFile(path.join(dir, 'code'), '2');
@@ -360,9 +421,71 @@ describe('ookla: exec policy (no free-form arguments)', () => {
     ]) {
       expect(isOoklaCall(file, fixed, d, OOKLA_CLI_VERSION), file).toBe(false);
     }
-    expect(() => runOoklaCli('/bin/sh', ['-c', 'id'], { dataDir: d, version: '1.2.0' })).toThrow(
-      ExecPolicyError,
+    const ctx = { dataDir: d, version: '1.2.0', identity: null, cwd: '/data/speedtest-cli/home' };
+    expect(() => runOoklaCli('/bin/sh', ['-c', 'id'], ctx)).toThrow(ExecPolicyError);
+  });
+
+  it('never runs as root: uid/gid of nobody are passed to execFile', () => {
+    expect(ooklaIdentity(0)).toEqual({ uid: 65534, gid: 65534 });
+    expect(ooklaIdentity(1000)).toBeNull();
+    const home = '/data/speedtest-cli/home';
+    expect(ooklaSpawnOptions({ uid: 65534, gid: 65534 }, home, 0)).toEqual({
+      uid: 65534,
+      gid: 65534,
+      cwd: home,
+    });
+    // An already unprivileged agent runs it as itself.
+    expect(ooklaSpawnOptions(null, home, 1000)).toEqual({ cwd: home });
+    for (const id of [null, { uid: 0, gid: 65534 }, { uid: 65534, gid: 0 }]) {
+      expect(() => ooklaSpawnOptions(id, home, 0), JSON.stringify(id)).toThrow('root');
+    }
+    const d = '/data';
+    expect(() =>
+      runOoklaCli(bin(d), [...OOKLA_FIXED_ARGS], {
+        dataDir: d,
+        version: OOKLA_CLI_VERSION,
+        identity: null,
+        cwd: home,
+        euid: 0,
+      }),
+    ).toThrow('root');
+  });
+
+  it('refuses to run a binary or folder writable by others', async () => {
+    await installFake();
+    const p = { engine: 'ookla' as const, maxSeconds: 10, maxBytes: 1 << 20 };
+    await writeFile(path.join(ooklaHomeDir(dataDir), 'out.json'), JSON.stringify(OOKLA_JSON));
+    await chmod(ooklaBinPath(dataDir), 0o757);
+    await expect(runOokla(p, { dataDir })).rejects.toMatchObject({ code: 'failed' });
+    await chmod(ooklaBinPath(dataDir), 0o4755);
+    await expect(runOokla(p, { dataDir })).rejects.toMatchObject({ code: 'failed' });
+    await chmod(ooklaBinPath(dataDir), 0o755);
+    await chmod(ooklaInstallDir(dataDir), 0o777);
+    await expect(runOokla(p, { dataDir })).rejects.toMatchObject({
+      message: expect.stringContaining('unsafe'),
+    });
+    await chmod(ooklaInstallDir(dataDir), 0o755);
+    await expect(runOokla(p, { dataDir })).resolves.toMatchObject({ engine: 'ookla' });
+  });
+
+  it('a request without engine (old core) gets a result without the engine key', async () => {
+    await installFake();
+    await writeFile(path.join(ooklaHomeDir(dataDir), 'out.json'), JSON.stringify(OOKLA_JSON));
+    const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
+    const ctx = { dataDir, log } as unknown as Parameters<typeof speedtestRun>[1];
+    const withEngine = await speedtestRun(
+      { engine: 'ookla', maxSeconds: 10, maxBytes: 1 << 20 },
+      ctx,
     );
+    expect(withEngine).toHaveProperty('engine', 'ookla');
+    const cf = { ...parseOoklaOutput(JSON.stringify(OOKLA_JSON)), engine: 'cloudflare' as const };
+    const legacy = forRequest({}, cf);
+    expect(legacy).not.toHaveProperty('engine');
+    // The strict schema of a core before the Ookla engine (no engine key) accepts it.
+    expect(speedtestDataSchema.omit({ engine: true }).strict().safeParse(legacy).success).toBe(
+      true,
+    );
+    expect(forRequest({ engine: 'cloudflare' }, cf)).toHaveProperty('engine', 'cloudflare');
   });
 
   it('ooklaArgs builds the argv from a validated number only', () => {

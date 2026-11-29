@@ -1,11 +1,13 @@
 import {
   OOKLA_CLI_VERSION,
   OOKLA_LICENSE_URLS,
+  ooklaWithdrawResponseSchema,
   SPEEDTEST_INTERVALS,
   SPEEDTEST_KEEP_DAYS,
   SPEEDTEST_SLOW_STREAK,
   speedtestResponseSchema,
   speedtestSettingsSchema,
+  type OoklaWithdrawResponse,
   type ServerSummary,
   type SpeedtestEngine,
   type SpeedtestResponse,
@@ -73,9 +75,9 @@ export function installOokla(): Promise<SpeedtestSettings> {
   });
 }
 
-/** Withdraws the acceptance; Cloudflare measures again. */
-export function withdrawOokla(): Promise<SpeedtestSettings> {
-  return api('/api/speedtest/ookla', { method: 'DELETE', schema: speedtestSettingsSchema });
+/** Withdraws the acceptance; Cloudflare measures again, the server deletes the CLI. */
+export function withdrawOokla(): Promise<OoklaWithdrawResponse> {
+  return api('/api/speedtest/ookla', { method: 'DELETE', schema: ooklaWithdrawResponseSchema });
 }
 
 // ---------------------------------------------------------------------------

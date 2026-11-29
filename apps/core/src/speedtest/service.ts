@@ -1,12 +1,10 @@
 import { asc, desc, eq, gte, lt } from 'drizzle-orm';
-import { z } from 'zod';
 import {
   defaultSpeedtestSettings,
   effectiveSpeedtestEngine,
   ooklaInstallDataSchema,
   OOKLA_RUN_TIMEOUT_SEC,
   speedtestDataSchema,
-  speedtestEngineSchema,
   speedtestResultSchema,
   speedtestSettingsSchema,
   SPEEDTEST_KEEP_DAYS,
@@ -64,54 +62,42 @@ const errorText = (err: unknown): string => {
   }
 };
 
-/**
- * Engine, fallback and location of a result live in the `colo` column (no migration):
- * a plain Cloudflare result keeps the old format ("VIE" or null), everything else is a
- * small JSON object {e, f, c, l}. Unreadable values count as Cloudflare without colo.
- */
+/** Engine columns of a result row (migration 20). */
 export interface ResultSource {
   engine: SpeedtestEngine;
   fallback: boolean;
   colo: string | null;
   location: string | null;
 }
-const sourceJsonSchema = z.strictObject({
-  e: speedtestEngineSchema,
-  f: z.boolean().optional(),
-  c: z
-    .string()
-    .regex(/^[A-Z]{3}$/)
-    .optional(),
-  l: z.string().max(170).optional(),
-});
 
-export function encodeSource(src: ResultSource): string | null {
-  if (src.engine === 'cloudflare' && !src.fallback) return src.colo;
-  return JSON.stringify({
-    e: src.engine,
-    ...(src.fallback ? { f: true } : {}),
-    ...(src.colo !== null ? { c: src.colo } : {}),
-    ...(src.location !== null ? { l: src.location.slice(0, 170) } : {}),
-  });
-}
-
-export function decodeSource(raw: string | null): ResultSource {
-  const plain: ResultSource = { engine: 'cloudflare', fallback: false, colo: null, location: null };
-  if (raw === null) return plain;
-  if (/^[A-Z]{3}$/.test(raw)) return { ...plain, colo: raw };
-  if (!raw.startsWith('{')) return plain;
-  try {
-    const j = sourceJsonSchema.safeParse(JSON.parse(raw));
-    if (!j.success) return plain;
-    return {
-      engine: j.data.e,
-      fallback: j.data.f === true,
-      colo: j.data.c ?? null,
-      location: j.data.l ?? null,
-    };
-  } catch {
-    return plain;
+/**
+ * Fixed German text for a failed install. The agent's message is only matched against
+ * its own fixed phrases (actions/ookla.ts), never shown.
+ */
+export function installErrorText(err: unknown): string {
+  if (!(err instanceof RpcError)) return 'Installation fehlgeschlagen';
+  const d = err.detail;
+  switch (err.code) {
+    case 'offline':
+    case 'disconnected':
+      return 'Server offline';
+    case 'timeout':
+      return 'Zeitüberschreitung';
+    case 'busy':
+      return 'Installation läuft bereits';
+    // Agents before the Ookla engine refuse the unknown action.
+    case 'not_allowed':
+      return 'Agent zu alt, bitte aktualisieren';
+    default:
+      break;
   }
+  if (d.startsWith('checksum mismatch')) return 'Prüfsumme falsch, nichts installiert';
+  if (d.startsWith('download redirected')) return 'Download umgeleitet, bitte melden';
+  if (d.startsWith('CPU architecture')) return 'CPU-Architektur nicht unterstützt';
+  if (d.startsWith('download') || d.includes('not reachable') || d.startsWith('invalid tarball')) {
+    return 'Download fehlgeschlagen';
+  }
+  return 'Installation fehlgeschlagen';
 }
 
 type AgentRun =
@@ -269,7 +255,7 @@ export class SpeedtestService {
         timeout ? 504 : 502,
         timeout ? 'agent_timeout' : 'agent_error',
         undefined,
-        `${MSG_OOKLA_INSTALL_FAILED}: ${errorText(err)}`,
+        `${MSG_OOKLA_INSTALL_FAILED}: ${installErrorText(err)}`,
       );
     } finally {
       this.installing = false;
@@ -288,13 +274,32 @@ export class SpeedtestService {
     });
   }
 
-  /** Withdraws the acceptance: no Ookla run any more (Cloudflare measures). */
-  withdrawOokla(): void {
+  /**
+   * Withdraws the acceptance: no Ookla run any more (Cloudflare measures). 409 busy while
+   * an install runs (it would write its result over the withdrawal). The server that has
+   * the CLI deletes it (speedtest.uninstall) when it is online; returns whether it did.
+   */
+  async withdrawOokla(): Promise<boolean> {
+    if (this.installing) throw new HttpError(409, 'busy');
+    const prev = this.settings().ookla.installed;
     this.writeOokla({ acceptedAt: null, installed: null });
     writeAudit(this.ctx.db, this.ctx.now(), {
       actor: 'admin',
       action: 'speedtest.ookla.withdraw',
+      ...(prev ? { target: prev.serverId } : {}),
     });
+    const target = prev?.serverId ?? this.settings().serverId;
+    if (target === null || !this.ctx.hub.isConnected(target)) return false;
+    try {
+      await this.ctx.hub.call(target, 'speedtest.uninstall', {}, { timeoutMs: 30_000 });
+      return true;
+    } catch (err) {
+      this.ctx.log.warn(
+        { code: err instanceof RpcError ? err.code : 'error' },
+        'ookla cli could not be removed',
+      );
+      return false;
+    }
   }
 
   /** The agent reports the CLI missing (new volume, other server): install again. */
@@ -319,7 +324,10 @@ export class SpeedtestService {
       latencyMs: r.latencyMs,
       jitterMs: r.jitterMs,
       bytes: r.bytes,
-      ...decodeSource(r.colo),
+      engine: r.engine === 'ookla' ? 'ookla' : 'cloudflare',
+      fallback: r.fallback,
+      colo: r.colo,
+      location: r.location,
       error: r.error,
     });
   }
@@ -456,7 +464,18 @@ export class SpeedtestService {
     const store = (src: ResultSource, v: Partial<typeof speedtestResults.$inferInsert>): void => {
       this.ctx.db
         .insert(speedtestResults)
-        .values({ at, serverId, trigger, ok: false, bytes: 0, ...v, colo: encodeSource(src) })
+        .values({
+          at,
+          serverId,
+          trigger,
+          ok: false,
+          bytes: 0,
+          ...v,
+          engine: src.engine,
+          fallback: src.fallback,
+          colo: src.colo,
+          location: src.location === null ? null : src.location.slice(0, 170),
+        })
         .run();
     };
     const wanted = effectiveSpeedtestEngine(s);

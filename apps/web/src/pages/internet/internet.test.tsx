@@ -156,6 +156,8 @@ describe('speedtest', () => {
     expect(out).toContain('rel="noopener noreferrer"');
     expect(out).toContain('Ookla-Lizenz und Nutzungsbedingungen akzeptieren');
     expect(out).toContain('Datenschutzbedingungen (DSGVO) akzeptieren');
+    expect(out.match(/type="checkbox"/g)).toHaveLength(2);
+    expect(out).not.toContain('hz-switch');
     expect(out).toContain('Nicht aktiviert. Bis dahin misst Cloudflare.');
     expect(out).toMatch(/<button disabled=""[^>]*><span>Akzeptieren und installieren/);
     expect(out).not.toContain('Zustimmung zurückziehen');

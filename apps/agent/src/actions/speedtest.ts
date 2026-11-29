@@ -1,5 +1,5 @@
 import { SPEEDTEST_HOST, type RpcParams, type SpeedtestData } from '@hz/shared';
-import { installOokla, runOokla } from './ookla.js';
+import { installOokla, runOokla, uninstallOokla } from './ookla.js';
 import { ActionError, type ActionContext } from './types.js';
 
 /**
@@ -281,7 +281,29 @@ async function runOoklaGuarded(
   }
 }
 
+/**
+ * Result of speedtest.run. Without `engine` in the request (a core before the Ookla
+ * engine, whose speedtestDataSchema is strict) the result carries no `engine` key.
+ */
 export async function speedtestRun(
+  p: RpcParams<'speedtest.run'>,
+  ctx: ActionContext,
+): Promise<SpeedtestData | Omit<SpeedtestData, 'engine'>> {
+  return forRequest(p, await speedtestMeasure(p, ctx));
+}
+
+/** Drops `engine` from the result when the request had none (old core, strict schema). */
+export function forRequest(
+  p: Pick<RpcParams<'speedtest.run'>, 'engine'>,
+  r: SpeedtestData,
+): SpeedtestData | Omit<SpeedtestData, 'engine'> {
+  if (p.engine !== undefined) return r;
+  const legacy: Partial<SpeedtestData> = { ...r };
+  delete legacy.engine;
+  return legacy as Omit<SpeedtestData, 'engine'>;
+}
+
+async function speedtestMeasure(
   p: RpcParams<'speedtest.run'>,
   ctx: ActionContext,
 ): Promise<SpeedtestData> {
@@ -302,5 +324,15 @@ export async function speedtestInstall(
 ): Promise<Awaited<ReturnType<typeof installOokla>>> {
   const r = await installOokla(p, ctx.dataDir);
   ctx.log.info('ookla cli installed', { version: r.version, arch: r.arch });
+  return r;
+}
+
+export async function speedtestUninstall(
+  _p: RpcParams<'speedtest.uninstall'>,
+  ctx: ActionContext,
+): Promise<{ removed: boolean }> {
+  if (running) throw new ActionError('busy', 'a speed test is running', false);
+  const r = await uninstallOokla(ctx.dataDir);
+  ctx.log.info('ookla cli removed', { removed: r.removed });
   return r;
 }

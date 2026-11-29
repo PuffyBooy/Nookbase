@@ -28,6 +28,16 @@ import { serverIdSchema } from './servers.js';
  * POST /api/speedtest/run                  -> 202 { startedAt }; 409 busy while running,
  *                                             429 within SPEEDTEST_MANUAL_GAP_MS of the last start,
  *                                             409 no_server when no server is chosen/online
+ * POST /api/speedtest/ookla/install        OoklaInstallRequest -> SpeedtestSettings; step-up.
+ *                                             Stores the acceptance time, then the chosen
+ *                                             server downloads + verifies the CLI
+ *                                             (speedtest.install). 409 without server/offline
+ *                                             or busy, 502/504 when the install failed (the
+ *                                             acceptance stays).
+ * DELETE /api/speedtest/ookla              -> OoklaWithdrawResponse; withdraws the acceptance,
+ *                                             Cloudflare measures again; the server deletes
+ *                                             the CLI when online (removed). 409 busy while
+ *                                             an install runs.
  */
 
 export const SPEEDTEST_INTERVALS = [1, 2, 3, 4, 6, 12, 24] as const;
@@ -111,6 +121,13 @@ export const ooklaInstallRequestSchema = z.strictObject({
   acceptGdpr: z.literal(true),
 });
 export type OoklaInstallRequest = z.infer<typeof ooklaInstallRequestSchema>;
+
+export const ooklaWithdrawResponseSchema = z.strictObject({
+  settings: speedtestSettingsSchema,
+  /** The server deleted the CLI (false: offline or it failed; a new install overwrites it). */
+  removed: z.boolean(),
+});
+export type OoklaWithdrawResponse = z.infer<typeof ooklaWithdrawResponseSchema>;
 
 export const speedtestResultSchema = z.strictObject({
   id: z.number().int(),

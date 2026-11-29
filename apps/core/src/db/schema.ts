@@ -1126,6 +1126,12 @@ export const speedtestResults = sqliteTable(
     bytes: integer('bytes').notNull().default(0),
     colo: text('colo'),
     error: text('error'),
+    /** Migration 20: ookla | cloudflare. */
+    engine: text('engine').notNull().default('cloudflare'),
+    /** Ookla failed, Cloudflare measured instead. */
+    fallback: integer('fallback', { mode: 'boolean' }).notNull().default(false),
+    /** Ookla server ("Magenta · Wien"). */
+    location: text('location'),
   },
   (t) => [index('speedtest_results_at').on(t.at)],
 );
