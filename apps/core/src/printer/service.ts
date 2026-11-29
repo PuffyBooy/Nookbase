@@ -28,6 +28,8 @@ import {
   type ErrorCode,
   printerPrintRequestSchema,
   printerCreateRequestSchema,
+  hmsLevel,
+  hmsText,
 } from '@hz/shared';
 import { RpcError } from '../agents/hub.js';
 import { writeAudit } from '../db/audit.js';
@@ -52,7 +54,7 @@ const CAMERA_CACHE_MS = 2_000;
 
 type PrinterErrorText = (typeof PRINTER_ERRORS)[number];
 
-function fail(status: number, code: ErrorCode, message?: PrinterErrorText): HttpError {
+export function fail(status: number, code: ErrorCode, message?: PrinterErrorText): HttpError {
   return new HttpError(status, code, undefined, message);
 }
 
@@ -96,30 +98,17 @@ interface Runtime {
   connectedWith: string | null;
 }
 
-/** HMS severity (third group): 1 fatal, 2 serious, 3 common, 4 info. */
-export function hmsLevel(code: string): 'crit' | 'warn' | null {
-  const sev = Number.parseInt(code.slice(14, 18), 16);
-  if (sev === 1 || sev === 2) return 'crit';
-  if (sev === 3) return 'warn';
-  return null;
-}
-
-const HMS_MODULE: Record<string, string> = {
-  '03': 'Druckkopf/Bewegung',
-  '05': 'Mainboard',
-  '07': 'AMS (Filament)',
-  '0C': 'Kamera/Sensor',
-  '12': 'AMS Lite (Filament)',
-};
-
-/** German text for an HMS code: the module from its first byte, the code itself. */
-export function hmsText(code: string): string {
-  const mod = HMS_MODULE[code.slice(4, 6)] ?? 'Drucker';
-  return `${mod}: ${code}`;
+/** Alert level of an HMS code (info codes raise no alert). */
+export function hmsAlertLevel(code: string): 'crit' | 'warn' | null {
+  const l = hmsLevel(code);
+  return l === 'info' ? null : l;
 }
 
 export class PrinterService {
   readonly store: PrinterStore;
+  /** M30 friends' jobs (jobs.ts): a print on this printer ended. */
+  onPrintEnded: ((printerId: string, outcome: 'finished' | 'failed' | 'cancelled') => void) | null =
+    null;
   private readonly rt = new Map<string, Runtime>();
   private removeJob: (() => void) | null = null;
   private offAgent: (() => void) | null = null;
@@ -203,6 +192,11 @@ export class PrinterService {
     return p.camera ?? PRINTER_MODELS[p.model].camera;
   }
 
+  /** A camera kind and its pinned certificate (jpeg: port 6000, rtsps: port 322). */
+  private hasCamera(p: StoredPrinter): boolean {
+    return this.cameraKind(p) !== 'none' && p.pins.camera !== null;
+  }
+
   private liveOf(p: StoredPrinter): PrinterLive | null {
     const l = this.rt.get(p.id)?.live;
     if (!l) return null;
@@ -225,6 +219,7 @@ export class PrinterService {
       accessCodeSet: this.store.codeSet(p.id),
       controlEnabled: p.controlEnabled,
       camera: this.cameraKind(p),
+      friendJobsPerWeek: p.friendJobsPerWeek,
       pins: {
         mqtt: p.pins.mqtt?.fingerprint ?? null,
         ftps: p.pins.ftps?.fingerprint ?? null,
@@ -275,6 +270,7 @@ export class PrinterService {
       serial: b.serial,
       controlEnabled: b.controlEnabled,
       camera: b.camera,
+      friendJobsPerWeek: b.friendJobsPerWeek,
       pins: { mqtt: null, ftps: null, camera: null },
       uploaded: [],
     };
@@ -299,6 +295,9 @@ export class PrinterService {
       ...(body.serial !== undefined ? { serial: body.serial } : {}),
       ...(body.controlEnabled !== undefined ? { controlEnabled: body.controlEnabled } : {}),
       ...(body.camera !== undefined ? { camera: body.camera } : {}),
+      ...(body.friendJobsPerWeek !== undefined
+        ? { friendJobsPerWeek: body.friendJobsPerWeek }
+        : {}),
       // Certificates and uploaded files belong to the device they were confirmed for.
       ...(deviceChanged ? { pins: { mqtt: null, ftps: null, camera: null }, uploaded: [] } : {}),
     };
@@ -350,7 +349,7 @@ export class PrinterService {
       data = await this.ctx.hub.call(
         p.serverId,
         'printer.probe',
-        { host: p.host },
+        { host: p.host, camera: this.cameraKind(p) },
         { timeoutMs: 20_000 },
       );
     } catch (err) {
@@ -411,13 +410,15 @@ export class PrinterService {
   private connectParams(p: StoredPrinter, code: string) {
     const mqtt = p.pins.mqtt;
     if (!mqtt) return null;
-    const camera = this.cameraKind(p) === 'jpeg' ? p.pins.camera : null;
+    const kind = this.cameraKind(p);
+    const camera = kind === 'none' ? null : p.pins.camera;
     return {
       printerId: p.id,
       host: p.host,
       serial: p.serial,
       accessCode: code,
       model: p.model,
+      camera: kind,
       pins: { mqtt, ftps: p.pins.ftps, camera },
     };
   }
@@ -555,7 +556,7 @@ export class PrinterService {
     if (s.state !== 'paused') this.ctx.alerts.resolve(`printer:${p.id}:paused`);
     // HMS messages of the printer (filament out, nozzle clog ...).
     const worst = s.hms
-      .map(hmsLevel)
+      .map(hmsAlertLevel)
       .reduce<'crit' | 'warn' | null>(
         (a, b) => (a === 'crit' || b === 'crit' ? 'crit' : (a ?? b)),
         null,
@@ -586,6 +587,7 @@ export class PrinterService {
         layers: s.totalLayers,
       });
       this.store.setJob(p.id, null);
+      this.onPrintEnded?.(p.id, outcome);
       const name = s.fileName ?? job.fileName ?? 'Druck';
       if (outcome === 'finished') {
         this.ctx.alerts.log(
@@ -681,9 +683,9 @@ export class PrinterService {
     this.audit('printer.stop', id);
   }
 
-  async print(id: string, body: PrinterPrintRequest): Promise<void> {
+  /** Control allowed and no print running (else 409). */
+  assertCanPrint(id: string): StoredPrinter {
     const p = this.controllable(id);
-    const job = printerPrintRequestSchema.parse(body);
     const live = this.rt.get(id)?.live?.status;
     if (
       live &&
@@ -691,6 +693,12 @@ export class PrinterService {
     ) {
       throw fail(409, 'busy', 'Drucker ist beschäftigt');
     }
+    return p;
+  }
+
+  async print(id: string, body: PrinterPrintRequest): Promise<void> {
+    const job = printerPrintRequestSchema.parse(body);
+    const p = this.assertCanPrint(id);
     await this.sendCommand(p, { kind: 'print', job });
     this.audit('printer.print', id, { file: job.file, plate: job.plate });
   }
@@ -820,8 +828,10 @@ export class PrinterService {
 
   async camera(id: string): Promise<Buffer> {
     const p = this.must(id);
-    if (this.cameraKind(p) !== 'jpeg' || !p.pins.camera) throw fail(404, 'not_found');
+    if (!this.hasCamera(p)) throw fail(404, 'not_found');
     this.ready(p);
+    // rtsps models need ffmpeg in the agent; the view shows the hint instead.
+    if (this.liveOf(p)?.cameraState === 'no_ffmpeg') throw fail(404, 'not_found');
     const r = this.runtime(id);
     const now = this.ctx.now();
     if (r.camera && now - r.camera.at < CAMERA_CACHE_MS) return r.camera.jpeg;
@@ -877,7 +887,7 @@ export class PrinterService {
           progress: online && live ? live.progress : null,
           remainingMin: online && live ? live.remainingMin : null,
           finishAt: online && live ? live.finishAt : null,
-          camera: this.cameraKind(p) === 'jpeg' && p.pins.camera !== null,
+          camera: this.hasCamera(p) && live?.cameraState === 'ready',
         };
       }),
     };

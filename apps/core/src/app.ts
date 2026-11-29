@@ -1123,13 +1123,19 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(integrationRoutes, { prefix: '/api', db: db.db, now, integrations });
   await app.register(notifyRoutes, { prefix: '/api', db: db.db, now, notify });
   await app.register(wolRoutes, { prefix: '/api', db: db.db, now, wol });
-  await app.register(shareGatewayRoutes, { prefix: '/api/share-gateway', shares, now });
+  await app.register(shareGatewayRoutes, {
+    prefix: '/api/share-gateway',
+    shares,
+    now,
+    printJobs: features.printer.jobs,
+  });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',
     shares,
     now,
     baseUrl: config.baseUrl,
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
+    printJobs: features.printer.jobs,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

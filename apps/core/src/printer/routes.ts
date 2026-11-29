@@ -18,14 +18,23 @@ import {
   printerViewSchema,
   printerWallCameraQuerySchema,
   printerWallResponseSchema,
+  printJobApproveRequestSchema,
+  printJobListResponseSchema,
+  printJobParamsSchema,
+  printJobViewSchema,
 } from '@hz/shared';
 import { requireStepUp } from '../auth/index.js';
 import type { Clock } from '../clock.js';
 import { HttpError } from '../http/errors.js';
+import type { PrintJobService } from './jobs.js';
 import type { PrinterService } from './service.js';
 
 /** Routes of api/printer.ts. Views are built from the stored config, never from the body. */
-export function printerRoutes(svc: PrinterService, now: Clock): FastifyPluginAsync {
+export function printerRoutes(
+  svc: PrinterService,
+  jobs: PrintJobService,
+  now: Clock,
+): FastifyPluginAsync {
   return async (app) => {
     const stepUp = requireStepUp(now);
 
@@ -52,6 +61,20 @@ export function printerRoutes(svc: PrinterService, now: Clock): FastifyPluginAsy
         .header('content-type', 'image/jpeg')
         .header('cache-control', 'no-store')
         .send(jpeg);
+    });
+
+    // M30 friends' print jobs: nothing prints before the admin approves (step-up).
+    app.get('/printer/jobs', async () => printJobListResponseSchema.parse(jobs.adminList()));
+
+    app.post('/printer/jobs/:id/approve', { preHandler: stepUp }, async (request) => {
+      const { id } = printJobParamsSchema.parse(request.params);
+      const body = printJobApproveRequestSchema.parse(request.body ?? {});
+      return printJobViewSchema.parse(await jobs.approve(id, body));
+    });
+
+    app.post('/printer/jobs/:id/reject', async (request) => {
+      const { id } = printJobParamsSchema.parse(request.params);
+      return printJobViewSchema.parse(await jobs.reject(id));
     });
 
     app.put('/printer/:id', async (request) => {

@@ -258,12 +258,26 @@ describe('printer security', () => {
     expect(rpcsOf(s, 'printer.file.delete')).toEqual([]);
   });
 
-  it('camera: only through the agent, only for jpeg models; the wall cookie is limited to the wall routes', async () => {
+  it('camera: only through the agent, not without ffmpeg or camera; the wall cookie is limited to the wall routes', async () => {
     const s = await setup();
     const id = await addTrusted(s);
-    // P2S profile: RTSPS, not supported via the agent yet.
+    // P2S profile: RTSPS, the agent has no ffmpeg -> 404 without asking it.
+    s.sim.status = idleStatus({ cameraState: 'no_ffmpeg' });
+    await poll(s);
     expect((await api(s, 'GET', `/api/printer/${id}/camera`)).statusCode).toBe(404);
     expect(rpcsOf(s, 'printer.camera')).toEqual([]);
+    // Camera switched off by the admin: 404 as well.
+    s.sim.status = idleStatus();
+    await poll(s);
+    expect((await api(s, 'PUT', `/api/printer/${id}`, { camera: 'none' })).statusCode).toBe(200);
+    expect((await api(s, 'GET', `/api/printer/${id}/camera`)).statusCode).toBe(404);
+    expect(rpcsOf(s, 'printer.camera')).toEqual([]);
+    // With ffmpeg the frame comes through the agent.
+    expect((await api(s, 'PUT', `/api/printer/${id}`, { camera: 'rtsps' })).statusCode).toBe(200);
+    const img = await api(s, 'GET', `/api/printer/${id}/camera`);
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/jpeg');
+    expect(rpcsOf(s, 'printer.camera')).toHaveLength(1);
     // A forged wall cookie does not open admin routes.
     const res = await s.t.app.inject({
       method: 'GET',

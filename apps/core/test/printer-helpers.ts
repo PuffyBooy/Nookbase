@@ -29,6 +29,7 @@ export function idleStatus(over: Partial<PrinterStatusData> = {}): PrinterStatus
     ams: [],
     errorCode: 0,
     hms: [],
+    cameraState: 'ready',
     ...over,
   };
 }
@@ -40,6 +41,8 @@ export interface SimPrinter {
   files: Map<string, Buffer>;
   uploads: Map<string, { name: string; chunks: Buffer[] }>;
   connects: Received[];
+  /** Params of every printer.probe. */
+  probes: unknown[];
   /** Answer printer.* with not_allowed (old agent). */
   outdated: boolean;
   /** printer.status answers not_found once (agent restarted). */
@@ -64,6 +67,7 @@ function handle(sim: SimPrinter, m: Received): Record<string, unknown> | null {
   };
   switch (action) {
     case 'printer.probe':
+      sim.probes.push(m.params);
       return ok(m, { mqtt: cert, ftps: cert, camera: cert });
     case 'printer.connect':
       sim.connects.push(m);
@@ -121,7 +125,7 @@ function handle(sim: SimPrinter, m: Received): Record<string, unknown> | null {
 
 export async function withPrinter(
   clients: WsClient[],
-  opts: { modules?: Partial<Modules>; captureLogs?: boolean } = {},
+  opts: { modules?: Partial<Modules>; captureLogs?: boolean; env?: Record<string, string> } = {},
 ): Promise<PrinterSetup> {
   const sim: SimPrinter = {
     status: idleStatus(),
@@ -129,12 +133,14 @@ export async function withPrinter(
     files: new Map(),
     uploads: new Map(),
     connects: [],
+    probes: [],
     outdated: false,
     forgetOnce: false,
   };
   const s = await withAutomation(clients, {
     modules: { printer: true, ...opts.modules },
     ...(opts.captureLogs ? { captureLogs: true } : {}),
+    ...(opts.env ? { env: opts.env } : {}),
     reply: (m) => handle(sim, m),
   });
   return { ...s, sim };

@@ -41,6 +41,8 @@ export const storedPrinterSchema = z.object({
   serial: printerSerialSchema,
   controlEnabled: z.boolean(),
   camera: printerCameraKindSchema.nullable(),
+  /** M30: friends' print jobs per share link and week, 0 = off. */
+  friendJobsPerWeek: z.number().int().min(0).max(20).default(0),
   pins: z.object({
     mqtt: pinSchema.nullable(),
     ftps: pinSchema.nullable(),

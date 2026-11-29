@@ -9,6 +9,7 @@ import type { WsClient } from './agent-helpers.js';
 import { authHeaders, type TestApp } from './helpers.js';
 import {
   addTrusted,
+  FP_A,
   idleStatus,
   JPEG,
   poll,
@@ -40,8 +41,13 @@ describe('printer (M30 acceptance against the simulated agent)', () => {
     const id = await addTrusted(s);
     const connect = s.sim.connects[0];
     expect(connect?.params).toMatchObject({ printerId: id, host: '192.168.1.50', model: 'p2s' });
-    // P2S defaults to an RTSPS camera: no camera pin goes to the agent.
-    expect((connect?.params as { pins: { camera: unknown } }).pins.camera).toBeNull();
+    // P2S defaults to an RTSPS camera (port 322, pinned like the other ports).
+    expect(connect?.params).toMatchObject({
+      camera: 'rtsps',
+      pins: { camera: { fingerprint: FP_A } },
+    });
+    // The probe asked for the camera port of this model.
+    expect(s.sim.probes.at(-1)).toMatchObject({ camera: 'rtsps' });
     s.sim.status = idleStatus({
       state: 'printing',
       fileName: 'Benchy',
