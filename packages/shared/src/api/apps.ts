@@ -43,6 +43,7 @@ import { serverIdSchema } from './servers.js';
  * GET    /api/apps                           -> AppsResponse
  * POST   /api/apps                           AppInstallRequest -> 202 InstalledApp (installing)
  * POST   /api/apps/:id/start|stop|restart|update  -> 202 InstalledApp
+ * PUT    /api/apps/:id/params    (step-up)   AppParamsUpdateRequest -> 202 InstalledApp
  * GET    /api/apps/:id/secrets   (step-up)   -> AppSecretsResponse
  * DELETE /api/apps/:id           (step-up)   AppRemoveRequest -> 202
  *
@@ -54,6 +55,16 @@ export const appTemplateIdParamsSchema = z.strictObject({ id: appTemplateIdSchem
 export const installedAppIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 export const installedAppIdParamsSchema = z.strictObject({ id: installedAppIdSchema });
 
+/**
+ * PEM armour of a PKCS#8 private key. Built from parts so secret scanners
+ * (gitleaks) do not read the source as a key.
+ */
+export const PEM_KEY_BEGIN = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
+export const PEM_KEY_END = ['-----END', 'PRIVATE', 'KEY-----'].join(' ');
+
+/** Longest secret value (pasted PEM key or API token). */
+export const APP_SECRET_MAX_LENGTH = 8192;
+
 export const APP_CATEGORIES = [
   'medien',
   'dateien',
@@ -62,6 +73,7 @@ export const APP_CATEGORIES = [
   'smarthome',
   'netzwerk',
   'werkzeuge',
+  'finanzen',
 ] as const;
 export const appCategorySchema = z.enum(APP_CATEGORIES);
 export type AppCategory = z.infer<typeof appCategorySchema>;
@@ -73,6 +85,7 @@ export const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
   smarthome: 'Smart Home',
   netzwerk: 'Netzwerk',
   werkzeuge: 'Werkzeuge',
+  finanzen: 'Finanzen',
 };
 
 /** Placeholders the core sets itself; templates may not declare them as params. */
@@ -120,7 +133,8 @@ export const appParamSchema = z.discriminatedUnion('type', [
   }),
   /**
    * A secret. `generate: true` -> the core generates 24 random URL-safe chars when
-   * empty. Stored encrypted (AAD `apps.secrets`), shown only via GET .../secrets.
+   * empty (or `length` chars when set). `length`: the value must have exactly this
+   * many characters (e.g. Firefly III APP_KEY, 32). Stored encrypted (AAD `apps.secrets`), shown only via GET .../secrets.
    */
   z.strictObject({
     type: z.literal('password'),
@@ -128,6 +142,19 @@ export const appParamSchema = z.discriminatedUnion('type', [
     label: textLabel,
     generate: z.boolean().default(true),
     minLength: z.number().int().min(8).max(64).default(12),
+    length: z.number().int().min(8).max(64).optional(),
+    /** Longest allowed value (default 200), e.g. 4096 for a pasted API token. */
+    maxLength: z.number().int().min(8).max(APP_SECRET_MAX_LENGTH).optional(),
+    /**
+     * Pasted private key (PKCS#8 PEM, "BEGIN PRIVATE KEY"): textarea in the web. The
+     * core writes only its base64 body as one line to .env (the app must accept
+     * that). Never generated.
+     */
+    multiline: z.boolean().optional(),
+    /** Only A-Z a-z 0-9 - _ (values used in URLs or shell commands of the template). */
+    charset: z.literal('base64url').optional(),
+    /** With generate false: may stay empty (written as ''). */
+    optional: z.boolean().optional(),
   }),
   /** A host port, published as ${BIND}:${KEY}:<container port>. */
   z.strictObject({
@@ -248,11 +275,15 @@ export type AppTemplateCustomRequest = z.input<typeof appTemplateCustomRequestSc
 export const appBindSchema = z.enum(['tailnet', 'localhost', 'all']);
 export type AppBind = z.infer<typeof appBindSchema>;
 
+/**
+ * Wire format of a value. Strings up to APP_SECRET_MAX_LENGTH; line breaks only for
+ * `multiline` passwords (the core checks every value against its parameter).
+ */
 export const appParamValueSchema = z.union([
   z
     .string()
-    .max(200)
-    .refine((v) => !/[\r\n\0$]/.test(v), { message: 'invalid characters' }),
+    .max(APP_SECRET_MAX_LENGTH)
+    .refine((v) => !/[\0$]/.test(v), { message: 'invalid characters' }),
   z.number().int(),
   z.boolean(),
 ]);
@@ -268,6 +299,18 @@ export const appInstallRequestSchema = z.strictObject({
   params: z.record(appParamKeySchema, appParamValueSchema).default({}),
 });
 export type AppInstallRequest = z.input<typeof appInstallRequestSchema>;
+
+/**
+ * PUT /api/apps/:id/params (step-up): change values of an installed app (e.g. paste
+ * an API token created after the install). Missing keys keep their value, an empty
+ * password keeps the stored one. Then like update: compose.write, pull, up.
+ */
+export const appParamsUpdateRequestSchema = z.strictObject({
+  params: z
+    .record(appParamKeySchema, appParamValueSchema)
+    .refine((r) => Object.keys(r).length >= 1, { message: 'nothing to update' }),
+});
+export type AppParamsUpdateRequest = z.infer<typeof appParamsUpdateRequestSchema>;
 
 export const appPreviewResponseSchema = z.strictObject({
   /** Rendered compose.yml (as written to the server). */

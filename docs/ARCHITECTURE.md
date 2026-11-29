@@ -254,3 +254,7 @@ Ein Scheduler im Core (kein externes Cron):
 ## Konfiguration
 
 Alles über Env (`.env.example`), beim Start mit zod geprüft. Fehlt `HZ_SECRET_KEY`, startet der Core nicht.
+
+## Finanzen (M43)
+
+Vertrag: `packages/shared/src/api/finance.ts`. Code: `apps/core/src/finance/` (`setupFinance` über `features.ts`): `firefly.ts` und `ghostfolio.ts` (Clients über `integrations/http.ts`, tolerantes Parsen, Beträge nur über `parseAmountToCents`), `store.ts` (Zugänge in `settings` unter `finance.<dienst>.*`, Token verschlüsselt), `service.ts` (Abfrage alle 15 Min, Cache, Übersicht, Hinweise, Meldungen), `goals.ts` (Ziele in `settings` unter `finance.goals`, Prognose), `images.ts` (Fotos unter `<HZ_DATA_DIR>/finance/`), `demo.ts` (nur mit `HZ_DEMO=1` und ohne eingerichteten Dienst). Keine Migration. Web: `apps/web/src/pages/finance/`, Komponenten `GoalFill` und `MonthBars` in `packages/ui`. Buchungen und Bankabgleich liegen in Firefly III (App-Vorlage `firefly-iii` mit Data Importer und Enable Banking), das Depot in Ghostfolio (`ghostfolio`).

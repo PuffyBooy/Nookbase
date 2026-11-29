@@ -10,12 +10,12 @@ Der Core liefert die Vorlagen im Image unter `/app/templates/apps` aus (`HZ_APP_
 ## Regeln
 
 - Images auf eine konkrete Version gepinnt, nie `:latest`. Die Version der Haupt-App steht auch in `version`.
-- Jeder Port als `'${BIND}:${<PORT_PARAM>}:<Containerport>'`; `BIND` setzt der Core (Tailnet-IP, `127.0.0.1` oder `0.0.0.0`). Höchstens ein Port mit `web: true` (Link „Öffnen“).
+- Jeder Port als `'${BIND}:${<PORT_PARAM>}:<Containerport>'` (oder `'127.0.0.1:${…}:…'` für Dienste ohne eigene Anmeldung, die nur per `tailscale serve` freigegeben werden); `BIND` setzt der Core (Tailnet-IP, `127.0.0.1` oder `0.0.0.0`). Höchstens ein Port mit `web: true` (Link „Öffnen“).
 - Daten nur als Bind-Mount `./data/<ordner>:<pfad>`, keine benannten Volumes, keine Pfade außerhalb des App-Ordners.
 - Verboten (prüft auch der Core, `COMPOSE_FORBIDDEN`): `privileged`, `cap_add`, `devices`, Host-Netz/-PID/-IPC, `security_opt`, `build`, Docker-Socket, `container_name` außer `${APP_ID}…`, das Label `hz.role`, mehr als 10 Dienste.
 - `restart: unless-stopped` bei jedem Dienst.
 - Werte nur über `${KEY}`, ohne Compose-Standardwerte (`${A:-b}`). Reserviert und vom Core gesetzt: `APP_ID`, `APP_DIR`, `BIND`, `TZ`, `PUID`, `PGID` (1000).
-- Passwörter und Schlüssel als Parameter `password` mit `generate: true`. Kein Dienst bekommt die ganze `.env` (`env_file`), nur die Werte, die er braucht.
+- Passwörter und Schlüssel als Parameter `password` mit `generate: true`. Feste Länge mit `length` (z. B. Firefly `APP_KEY`: 32), `charset: "base64url"` für Werte, die in URLs oder Befehlen der Vorlage landen. Geheimnisse, die erst nach der Installation entstehen (API-Token, PEM-Schlüssel), als `password` mit `generate: false`, `optional: true`, `maxLength` und bei mehrzeiligen Schlüsseln `multiline: true` (nur privater Schlüssel im PKCS#8-PEM-Format; in `.env` landet nur der Base64-Inhalt in einer Zeile); der Admin fügt sie später unter „Werte ändern“ ein. Kein Dienst bekommt die ganze `.env` (`env_file`), nur die Werte, die er braucht.
 - Beschreibungen und Hinweise auf Deutsch, kurz.
 
 ## Vorlagen
@@ -33,5 +33,7 @@ Der Core liefert die Vorlagen im Image unter `/app/templates/apps` aus (`HZ_APP_
 | `freshrss`       | `freshrss/freshrss:1.31.0`                                      | 128 MB  | 8280                   |
 | `uptime-kuma`    | `louislam/uptime-kuma:2.5.12`                                   | 256 MB  | 3001                   |
 | `mealie`         | `ghcr.io/mealie-recipes/mealie:v3.31.0`                         | 512 MB  | 9925                   |
+| `firefly-iii`    | `fireflyiii/core:version-6.7.14`, `fireflyiii/data-importer:version-2.3.7`, `mariadb:11.8.9`, `redis:7.4.12-alpine` (Cron) | 1024 MB | 8380, Importer 8381 (braucht HTTPS für Enable Banking) |
+| `ghostfolio`     | `ghostfolio/ghostfolio:3.100.0`, `postgres:17.12-alpine`, `redis:7.4.12-alpine` | 768 MB | 3333 |
 
 Alle Images gibt es für amd64 und arm64. Beim Aktualisieren den Tag in `compose.yml` und `version` in `template.json` gemeinsam ändern. Große Sprünge (Nextcloud-Hauptversionen, PostgreSQL-Hauptversionen) nie überspringen: Nextcloud nur eine Hauptversion pro Update, PostgreSQL braucht eine Datenmigration.

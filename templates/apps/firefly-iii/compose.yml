@@ -1,0 +1,104 @@
+# Firefly III with Data Importer, MariaDB and a daily cron (templates/apps/README.md).
+# Values come from .env. The Firefly token and the Enable Banking key are pasted in
+# the hub after the install (Apps > Firefly III > Werte ändern); the key is written
+# as one line with \n, which the importer expects. Saved import configurations
+# (JSON) go into ./data/import.
+services:
+  app:
+    image: fireflyiii/core:version-6.7.14
+    restart: unless-stopped
+    stop_signal: SIGINT
+    depends_on:
+      - db
+    environment:
+      APP_ENV: production
+      APP_KEY: ${APP_KEY}
+      APP_URL: ${FIREFLY_URL}
+      TRUSTED_PROXIES: '**'
+      DEFAULT_LANGUAGE: de_DE
+      DEFAULT_LOCALE: equal
+      TZ: ${TZ}
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: '3306'
+      DB_DATABASE: firefly
+      DB_USERNAME: firefly
+      DB_PASSWORD: ${DB_PASSWORD}
+      STATIC_CRON_TOKEN: ${STATIC_CRON_TOKEN}
+      APP_LOG_LEVEL: notice
+      AUDIT_LOG_LEVEL: emergency
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/upload:/var/www/html/storage/upload
+  db:
+    image: mariadb:11.8.9
+    restart: unless-stopped
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: '1'
+      MARIADB_DATABASE: firefly
+      MARIADB_USER: firefly
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_AUTO_UPGRADE: '1'
+      TZ: ${TZ}
+    volumes:
+      - ./data/db:/var/lib/mysql
+  importer:
+    image: fireflyiii/data-importer:version-2.3.7
+    restart: unless-stopped
+    depends_on:
+      - app
+      - cron
+    environment:
+      FIREFLY_III_URL: http://app:8080
+      VANITY_URL: ${FIREFLY_URL}
+      FIREFLY_III_ACCESS_TOKEN: ${FIREFLY_III_ACCESS_TOKEN}
+      ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID}
+      ENABLE_BANKING_PRIVATE_KEY: ${ENABLE_BANKING_PRIVATE_KEY}
+      # No PSU-IP header: the importer would ask icanhazip.com for the public IP.
+      ENABLE_BANKING_IMPORT_IP_HEADER: 'false'
+      AUTO_IMPORT_SECRET: ${AUTO_IMPORT_SECRET}
+      CAN_POST_AUTOIMPORT: 'true'
+      CAN_POST_FILES: 'false'
+      IMPORT_DIR_ALLOWLIST: /import
+      FALLBACK_LOCALE: de_DE
+      TRUSTED_PROXIES: '**'
+      LOG_LEVEL: notice
+      TZ: ${TZ}
+    ports:
+      # Loopback only: the importer has no login. Share it with
+      # tailscale serve --https=8444 http://127.0.0.1:<port> on this server.
+      - '127.0.0.1:${IMPORTER_PORT}:8080'
+    volumes:
+      - ./data/import:/import:ro
+  # Daily jobs (busybox crond of the pinned Alpine-based redis image, times in UTC):
+  # 02:00 automatic import of every saved configuration in ./data/import,
+  # 04:00 Firefly III cron (recurring transactions, bills, budgets). The two secrets
+  # come in as environment and are copied into files (mode 0600) at start, so they
+  # never stand in a command line, the crontab or the cron log (-l 9: errors only).
+  # On start it hands ./data/upload to www-data (uid 33), the user of the Firefly
+  # image; Docker creates missing bind-mount folders as root.
+  cron:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    init: true
+    depends_on:
+      - app
+    environment:
+      AUTO_IMPORT_SECRET: ${AUTO_IMPORT_SECRET}
+      STATIC_CRON_TOKEN: ${STATIC_CRON_TOKEN}
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - >-
+        chown 33:33 /fix/upload &&
+        umask 077 && mkdir -p /tmp/crontabs /tmp/hz &&
+        printf 'directory=/import&secret=%s' "`printenv AUTO_IMPORT_SECRET`" > /tmp/hz/import &&
+        printf 'http://app:8080/api/v1/cron/%s' "`printenv STATIC_CRON_TOKEN`" > /tmp/hz/cron &&
+        unset AUTO_IMPORT_SECRET STATIC_CRON_TOKEN &&
+        echo '0 2 * * * wget -q -T 3600 -O /dev/null --post-file /tmp/hz/import http://importer:8080/autoimport' > /tmp/crontabs/root &&
+        echo '0 4 * * * wget -q -T 600 -O /dev/null "`cat /tmp/hz/cron`"' >> /tmp/crontabs/root &&
+        exec crond -f -l 9 -c /tmp/crontabs -L /dev/stdout
+    volumes:
+      - ./data/upload:/fix/upload

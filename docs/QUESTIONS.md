@@ -283,5 +283,19 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Core und Gateway starten auf Hosts mit eingesperrtem dockerd (Docker-Snap, LXC) nicht mit `no-new-privileges`. Annahme: `--yes` schwächt nie ab; abschwächen nur mit „j“ oder `--allow-no-nnp`, und nur beim bekannten Fehler „operation not permitted“. Den Snap entfernt das Skript nur mit „j“, weil `--purge` dessen Daten löscht.
 - Offen: Agent, Update-Helfer und Trivy-Scan nutzen ebenfalls `no-new-privileges` und hätten auf solchen Hosts dasselbe Problem. `install-agent.sh` prüft das noch nicht; Empfehlung bleibt, den Snap zu entfernen.
 
+## M43 (Web)
+
+- 2026-11-29, M43 (Web): **Vorschlag neue Komponente `GoalFill`** (`packages/ui/src/GoalFill.tsx`, Styles in `packages/ui/styles/proposed.css`, nur Tokens). Bild eines Sparziels, das sich von unten füllt: zwei Ebenen (gedämpft `bg-300`/`line-strong`, gefüllt `ok`, nie Bernstein), oben per `clip-path` auf `--hz-goal-p` geschnitten, gestrichelte Füllstandslinie. Prozent steht immer als Text daneben, erreicht zusätzlich `ERREICHT`; Stand veraltet grau (`off`). 12 eingebaute Motive (`GOAL_PRESETS`) als Linien-/Flächen-SVG im 120×80-Raster, ohne Verläufe und Schatten. Eigenes Foto: Graustufen und gedimmt, der gesparte Teil farbig. Übergang 600 ms, statisch bei `prefers-reduced-motion`. Gebaut als sicherste Variante; bitte ins Live-Designsystem übernehmen.
+- 2026-11-29, M43 (Web): **Vorschlag neue Komponente `MonthBars`** (`packages/ui/src/MonthBars.tsx`). `Sparkline` kann nur eine Reihe, die Finanzseite braucht Einnahmen neben Ausgaben pro Monat. Einnahmen gefüllt (`ok`), Ausgaben umrandet (`ink-muted` auf `bg-300`): Form unterscheidet, nicht nur Farbe. Keine Achsen, Legende in Worten, ohne `onSelect` eine versteckte Tabelle mit den Beträgen; mit `onSelect` ist jeder Monat ein Knopf (Tab/Enter wechselt den Monat).
+- 2026-11-29, M43 (Web): **Icon.** Es gibt kein Geld-/Geldbörsen-Icon im Set; „Finanzen“ nutzt `lock` (Tresor), Taste `f`. Wunsch: Icon `wallet` in `design/`.
+- 2026-11-29, M43 (Web): **Eingerichtet** heißt auf der Seite: Firefly-Zugang gespeichert oder die Übersicht antwortet mit `firefly.ok` (mit `HZ_DEMO=1` gibt es Demo-Daten ohne Zugang). Sonst steht die Anleitung oben.
+- 2026-11-29, M43 (Web): **Rohes Hochladen.** `api()` in `apps/web/src/lib/api.ts` kann jetzt `raw: { data: Blob, contentType }` statt JSON senden (Foto eines Ziels). Das Bild wird vorher im Browser per Magic Bytes und Größe (1 MB) geprüft, der Core prüft erneut.
+
+## M43 (Vorlage firefly-iii, nicht im echten Container geprüft)
+- Annahme: Der Firefly Data Importer 2.3.7 nimmt `ENABLE_BANKING_PRIVATE_KEY` als reinen Base64-Inhalt und baut daraus den PEM-Block (`SecretManager::getPrivateKey`, Quelltext gelesen). Die Zentrale schreibt nur diesen Inhalt in `.env`. Beim ersten echten Einrichten prüfen.
+- Annahme: Die in Enable Banking erstellte Import-Konfiguration (JSON in `data/import`) reicht für `/autoimport` ohne weitere Eingaben. Beim ersten echten Einrichten prüfen.
+- Annahme: busybox `crond` im Image `redis:7.4.12-alpine` kennt `-c`, `-l 9`, `-L` und `wget --post-file`. Nach dem ersten Start `docker logs <app>-cron` ansehen: es dürfen keine Geheimnisse darin stehen.
+- Offen: Ein einmal gesetztes optionales Geheimnis lässt sich über „Werte ändern“ nicht wieder leeren (leer heißt „unverändert“). Vorerst durch Ersetzen lösen.
+
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
