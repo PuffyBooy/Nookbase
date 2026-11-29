@@ -94,6 +94,13 @@ Die Ookla Speedtest CLI ist ein fremdes, geschlossenes Programm. Sie wird deshal
 - **Feste Argumente:** `--accept-license --accept-gdpr --format=json`, optional `--server-id=<Zahl>`; `exec.ts` lässt genau diesen Pfad und diese Argumente zu. Zeitlimit 120 s, Ausgabe höchstens 64 KB, Auswertung mit zod, die Ausgabe landet nie in einer Fehlermeldung.
 - **Zurückziehen:** löscht die Zustimmung, Ookla misst nicht mehr, und der Server löscht `speedtest-cli/` (`speedtest.uninstall`, folgt keinen Symlinks). Während einer Installation abgelehnt (409).
 
+## 3D-Drucker (M30)
+- **Nur LAN, nur über den Agent.** Der Core spricht nie mit dem Drucker, der Browser auch nicht (Kamerabilder laufen Agent → Core → Browser mit Session bzw. Wand-Cookie). Ziele sind nur private IPv4-Literale (10/8, 172.16/12, 192.168/16), Ports nur 8883, 990, 6000 (322 reserviert); FTPS-Datenverbindungen gehen immer an die Adresse der Steuerverbindung, die Adresse aus der PASV-Antwort wird ignoriert.
+- **Zertifikat festgenagelt (TOFU).** `printer.probe` liest die Zertifikate der Ports und sendet nichts (einzige Stelle mit `rejectUnauthorized: false`, markiert mit `nosemgrep`). Nach Bestätigung prüft jede Verbindung die Kette gegen das gespeicherte Zertifikat und den exakten SHA-256-Fingerabdruck; ein anderes Zertifikat endet in `pin_mismatch` ohne Login. `trust` speichert nur, was eine frische Probe noch zeigt. IP oder Seriennummer ändern verwirft Zertifikate und Zugangscode.
+- **Zugangscode** AES-256-GCM (AAD `settings.printer.<id>.code`), nie in Antwort, Audit oder Log; zum Agent nur in `printer.connect`, dort nur im Speicher und im Logger maskiert.
+- **Keine freien Befehle.** `printer.command` kennt nur pause, resume, stop, light, speed und print; den MQTT-Text baut `printerCommandPayload` aus festen Feldern. Kein G-Code, keine Themen, keine Pfade vom Draht. Steuern nur mit `controlEnabled` (Admin bestätigt LAN- und Entwicklermodus). Abbrechen: Step-up und Druckername; Drucken: Step-up.
+- **Upload:** nur `.3mf` (ZIP-Signatur) und `.gcode` (Text ohne NUL), Name ohne Ordner und Zeilenumbruch, höchstens 200 MB, gestreamt in Stücken mit Größen- und SHA-256-Prüfung am Agent; Fehler löschen die Teildatei. Löschen nur für Dateien, die die Zentrale selbst hochgeladen hat.
+
 ## Cloud-Server (M22)
 - Azure-Zugang (Client-Secret der App-Registrierung) und Tailscale-Auth-Key AES-256-GCM verschlüsselt (AAD pro Feld), nur schreibbar, nie in Antwort, Log oder Fehlermeldung. Ändern verlangt Step-up; wechseln Tenant, App oder Abo ohne neues Secret, wird das gespeicherte verworfen.
 - Die App-Registrierung hat nur die Rolle *Contributor* auf einer eigenen Ressourcengruppe, nicht auf dem Abo.

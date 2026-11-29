@@ -299,6 +299,8 @@ Wunsch des Admins vom 27.11.2026. Rund 80 eingebaute Apps in Kategorien, Suche (
 ## M30: 3D-Drucker Bambu Lab
 Wunsch des Admins vom 27.11.2026. Modul `printer` (Standard aus): Anbindung im LAN über den Agent (MQTT/FTPS, Zertifikat festgenagelt) oder über Home Assistant, Kachel mit Status, Fortschritt, Restzeit, Temperaturen, AMS und Kamera (auch Wandmodus), Push bei Fertig/Fehler, Pause/Fortsetzen/Licht, Abbrechen und Drucken mit Step-up, Datei-Upload, Verlauf. Details: `docs/M30-BAMBU-PLAN.md`.
 
+**Abnahme (gebaut):** Gegen eine MQTT-/FTPS-/Kamera-Attrappe (`apps/agent/test/printer-fake.ts`) und den simulierten Agent im Core: Status und Fortschritt erscheinen, Fertig erzeugt eine Meldung mit Push, Pause/Fortsetzen wirken, Abbrechen verlangt Step-up und Namen, eine `.3mf` wird hochgeladen und gestartet, der Wandmodus zeigt Restzeit und Kamerabild. Sicherheitstests: Modul aus = 404, ohne Session 401, Zugangscode nie in Antwort/Log/Audit, nur private IPv4 und feste Ports, falsches Zertifikat = kein Login, kein freier G-Code, Upload nur `.3mf`/`.gcode` ohne Pfad und mit Größengrenze, Löschen nur eigener Dateien. Offen: Weg über Home Assistant, RTSPS-Kamera (X1/P2S/H2), Freunde-Druckaufträge mit Kontingent, Filamentverbrauch und Stromkosten.
+
 ---
 
 ## M31: Tür und Gegensprechanlage
