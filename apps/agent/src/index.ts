@@ -19,6 +19,7 @@ import { createLogger } from './log.js';
 import { PtyManager } from './actions/pty.js';
 import { TaskManager } from './actions/task-exec.js';
 import { RelayManager } from './actions/relay.js';
+import { PrinterManager } from './printer/manager.js';
 import { StreamManager } from './streams.js';
 import { markConnected, markDisconnected } from './health.js';
 import { UpdateService } from './update/service.js';
@@ -143,6 +144,8 @@ async function main(): Promise<void> {
   const relay: RelayManager | undefined = config.allowRelay
     ? new RelayManager({ log, wakeHolds: (port, protocol) => wake.holds(port, protocol) })
     : undefined;
+  // M30: printer sessions (MQTT/FTPS/camera to printers in the LAN), in memory only.
+  const printers = new PrinterManager({ log });
   const dispatcher = new Dispatcher(
     {
       name: config.name,
@@ -171,6 +174,7 @@ async function main(): Promise<void> {
       services: config.services,
       ...(updates ? { updates } : {}),
       ...(relay ? { relay } : {}),
+      printers,
     },
     (event) => conn.send(event),
   );
@@ -253,6 +257,7 @@ async function main(): Promise<void> {
     inventorySoon.cancel();
     streams.cancelAll();
     pty?.closeAll();
+    printers.closeAll();
     tasks?.killAll();
     conn.stop();
     clearInterval(flushTimer);

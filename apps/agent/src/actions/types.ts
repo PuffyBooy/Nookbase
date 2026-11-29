@@ -8,6 +8,7 @@ import type { PtyManager } from './pty.js';
 import type { TaskManager } from './task-exec.js';
 import type { UpdateService } from '../update/service.js';
 import type { RelayManager } from './relay.js';
+import type { PrinterManager } from '../printer/manager.js';
 
 /** Thrown by actions; becomes rpc.result {ok:false, error:{code, message}}. */
 export class ActionError extends Error {
@@ -59,6 +60,8 @@ export interface ActionContext {
   updates?: UpdateService;
   /** Game relay routes (relay.set); only set when HZ_AGENT_ALLOW_RELAY=1. */
   relay?: RelayManager;
+  /** M30 printer sessions (printer.*); set by index.ts. */
+  printers?: PrinterManager;
 }
 
 export type ActionHandler<A extends RpcAction> = (
