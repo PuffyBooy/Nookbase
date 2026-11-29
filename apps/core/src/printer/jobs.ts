@@ -22,7 +22,7 @@ import { writeAudit } from '../db/audit.js';
 import { readSetting, writeSetting } from '../db/settings.js';
 import type { FeatureContext } from '../features.js';
 import { ShareError } from '../share/service.js';
-import { fail, typeMatches, type PrinterService } from './service.js';
+import { fail, TypeCheck, type PrinterService } from './service.js';
 import type { StoredPrinter } from './store.js';
 
 /**
@@ -62,6 +62,8 @@ const TERMINAL = new Set(['finished', 'failed', 'rejected', 'withdrawn']);
 export class PrintJobService {
   readonly dir: string;
   private readonly sending = new Set<string>();
+  /** Uploads in progress per share link (count toward the quota until saved). */
+  private readonly uploading = new Map<string, number>();
 
   constructor(
     private readonly ctx: FeatureContext,
@@ -138,7 +140,9 @@ export class PrintJobService {
       perWeek: target?.friendJobsPerWeek ?? 0,
       usedThisWeek: this.usedThisWeek(link.id, list),
       jobs: mine.map((j) => {
-        const live = j.state === 'printing' ? this.printers.one(j.printerId).live : null;
+        // The printer may be gone since (deleted): then no live data, no error.
+        const p = j.state === 'printing' ? this.printers.store.get(j.printerId) : null;
+        const live = p ? this.printers.view(p).live : null;
         const running =
           live &&
           (live.state === 'printing' || live.state === 'paused' || live.state === 'prepare');
@@ -172,37 +176,60 @@ export class PrintJobService {
     if (!Number.isInteger(declared) || declared < 1 || declared > PRINTER_UPLOAD_MAX_BYTES) {
       throw new ShareError(400, 'invalid_input');
     }
+    // Checks and reservation run synchronously (no await in between), so
+    // parallel uploads of one link cannot all pass the quota and then save.
     const list = this.list();
-    if (this.usedThisWeek(link.id, list) >= target.friendJobsPerWeek) {
+    const mineUploading = this.uploading.get(link.id) ?? 0;
+    if (this.usedThisWeek(link.id, list) + mineUploading >= target.friendJobsPerWeek) {
       throw new ShareError(429, 'rate_limited');
     }
-    const waiting = list.filter((j) => j.state === 'pending');
+    const waiting = list.filter((j) => j.state === 'pending' || j.state === 'sending');
     if (
-      waiting.filter((j) => j.shareId === link.id).length >= PRINT_JOB_PENDING_PER_LINK ||
-      waiting.length >= PRINT_JOB_PENDING_MAX
+      waiting.filter((j) => j.shareId === link.id).length + mineUploading >=
+        PRINT_JOB_PENDING_PER_LINK ||
+      waiting.length + this.uploadingTotal() >= PRINT_JOB_PENDING_MAX
     ) {
       throw new ShareError(409, 'busy');
     }
+    this.uploading.set(link.id, mineUploading + 1);
+    try {
+      return await this.store(target, link, name, declared, body);
+    } finally {
+      const n = (this.uploading.get(link.id) ?? 1) - 1;
+      if (n > 0) this.uploading.set(link.id, n);
+      else this.uploading.delete(link.id);
+    }
+  }
 
+  private uploadingTotal(): number {
+    let n = 0;
+    for (const v of this.uploading.values()) n += v;
+    return n;
+  }
+
+  private async store(
+    target: StoredPrinter,
+    link: FriendLink,
+    name: string,
+    declared: number,
+    body: AsyncIterable<Buffer>,
+  ): Promise<StoredJob> {
     const id = randomBytes(12).toString('base64url');
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     const part = join(this.dir, `${id}.part`);
     const out = createWriteStream(part, { mode: 0o600, flags: 'wx' });
     const hash = createHash('sha256');
     let total = 0;
-    let checked = false;
+    const type = new TypeCheck(name);
     try {
       for await (const chunk of body) {
         total += chunk.length;
         if (total > declared) throw new ShareError(400, 'invalid_input');
-        if (!checked) {
-          checked = true;
-          if (!typeMatches(name, chunk)) throw new ShareError(400, 'invalid_input');
-        }
+        if (!type.push(chunk)) throw new ShareError(400, 'invalid_input');
         hash.update(chunk);
         if (!out.write(chunk)) await new Promise<void>((r) => out.once('drain', () => r()));
       }
-      if (total !== declared) throw new ShareError(400, 'invalid_input');
+      if (total !== declared || !type.done()) throw new ShareError(400, 'invalid_input');
       await new Promise<void>((resolve, reject) => {
         out.once('error', reject);
         out.end(() => resolve());
@@ -281,6 +308,8 @@ export class PrintJobService {
     const j = this.pending(id);
     // Busy or no control: refuse before anything is sent to the printer.
     this.printers.assertCanPrint(j.printerId);
+    // One start per printer at a time: a second approval waits for none, it fails.
+    const release = this.printers.lockPrint(j.printerId);
     this.sending.add(id);
     try {
       this.patch(id, { state: 'sending' });
@@ -290,13 +319,14 @@ export class PrintJobService {
         j.bytes,
         createReadStream(this.file(id)),
       );
-      await this.printers.print(j.printerId, { ...opts, file: j.printerFile });
+      await this.printers.print(j.printerId, { ...opts, file: j.printerFile }, true);
     } catch (err) {
       // Nothing printed: the job waits again (the admin may retry or reject).
       this.patch(id, { state: 'pending' });
       throw err;
     } finally {
       this.sending.delete(id);
+      release();
     }
     const done = this.patch(id, { state: 'printing', decidedAt: this.ctx.now() }) ?? j;
     await this.dropFile(id);

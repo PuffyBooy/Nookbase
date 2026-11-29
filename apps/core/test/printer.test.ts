@@ -235,6 +235,7 @@ describe('printer (M30 acceptance against the simulated agent)', () => {
   it('changing the host drops the access code and the pinned certificates', async () => {
     const s = await setup();
     const id = await addTrusted(s);
+    grantStepUp(s.t);
     const res = await api(s, 'PUT', `/api/printer/${id}`, { host: '192.168.1.51' });
     const v = printerViewSchema.parse(res.json());
     expect(v).toMatchObject({

@@ -4,7 +4,7 @@ Stand: Plan vom 27.11.2026, gebaut wird frühestens ab 29.11.2026 18:00 (Wien).
 Wunsch des Admins: „Plan auch eine Bambu-Lab-Einknüpfung.“ Neues optionales Modul `printer` (Standard aus), angelegt wie die Anbindungen aus M14.
 
 ## Zwei Anbindungswege
-1. **Direkt im LAN (Standard):** Der Drucker spricht im LAN-Modus MQTT über TLS (Port 8883, Benutzer `bblp`, Passwort = Zugangscode, Themen `device/<Seriennummer>/report|request`) und FTPS (Port 990) für Dateien. Die Verbindung baut der Agent eines gewählten Servers im selben LAN auf (Heimserver), nicht der Core, damit nichts zusätzlich ins Tailnet muss. Das TLS-Zertifikat des Druckers wird über die mitgelieferte Bambu-CA bzw. beim ersten Verbinden per Fingerabdruck festgenagelt (nie `rejectUnauthorized: false`).
+1. **Direkt im LAN (Standard):** Der Drucker spricht im LAN-Modus MQTT über TLS (Port 8883, Benutzer `bblp`, Passwort = Zugangscode, Themen `device/<Seriennummer>/report|request`) und FTPS (Port 990) für Dateien. Die Verbindung baut der Agent eines gewählten Servers im selben LAN auf (Heimserver), nicht der Core, damit nichts zusätzlich ins Tailnet muss. Das TLS-Zertifikat des Druckers wird über die mitgelieferte Bambu-CA bzw. beim ersten Verbinden per Fingerabdruck festgenagelt. `rejectUnauthorized: false` gibt es nur in der Zertifikatsabfrage (Probe): sie liest das Zertifikat und sendet nichts, ist mit `// nosemgrep` und Begründung markiert (wie bei der FRITZ!Box); jede Verbindung danach prüft gegen den Pin.
 2. **Über Home Assistant (M8):** Wenn die Bambu-Integration in HA läuft, liest die Zentrale deren Entitäten (Status, Fortschritt, Temperaturen, Kamera-Bild) und ruft deren Knöpfe auf. Kein Zugangscode in der Zentrale nötig.
 Die Bambu-Cloud wird nicht benutzt.
 

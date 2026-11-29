@@ -261,4 +261,5 @@ export const PRINTER_ERRORS = [
   'Steuern ist ausgeschaltet (Entwicklermodus am Drucker nötig)',
   'Drucker ist beschäftigt',
   'Aktion fehlgeschlagen',
+  'Eine Datei mit diesem Namen liegt schon auf dem Drucker',
 ] as const;

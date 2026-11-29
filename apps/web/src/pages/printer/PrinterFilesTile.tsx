@@ -73,7 +73,7 @@ export function PrinterFilesTile({ p }: { p: PrinterView }): ReactElement {
                   <div className="app-actions">
                     <Button
                       size="sm"
-                      variant="primary"
+                      variant="secondary"
                       icon="play"
                       disabled={!canControl(p) || isActive(p)}
                       onClick={() => setPrinting(f.name)}

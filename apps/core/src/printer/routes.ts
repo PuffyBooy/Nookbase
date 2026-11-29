@@ -45,7 +45,8 @@ export function printerRoutes(
 
     app.get('/printer', async () => printerListResponseSchema.parse({ printers: svc.list() }));
 
-    app.post('/printer', async (request, reply) => {
+    // Adding a printer stores an access code and lets an agent reach a LAN device: step-up.
+    app.post('/printer', { preHandler: stepUp }, async (request, reply) => {
       const body = printerCreateRequestSchema.parse(request.body);
       const view = svc.create(body);
       return reply.code(201).send(printerViewSchema.parse(view));
@@ -77,13 +78,26 @@ export function printerRoutes(
       return printJobViewSchema.parse(await jobs.reject(id));
     });
 
-    app.put('/printer/:id', async (request) => {
-      const { id } = printerParamsSchema.parse(request.params);
-      const body = printerUpdateRequestSchema.parse(request.body);
-      return printerViewSchema.parse(await svc.update(id, body));
-    });
+    // Name, model and camera are cosmetic; code, device, agent, control and the friends'
+    // quota change what can reach or move the printer: those need step-up.
+    app.put(
+      '/printer/:id',
+      {
+        preHandler: async (request, reply) => {
+          const { id } = printerParamsSchema.parse(request.params);
+          const body = printerUpdateRequestSchema.parse(request.body);
+          if (svc.updateNeedsStepUp(id, body)) return stepUp(request, reply);
+          return undefined;
+        },
+      },
+      async (request) => {
+        const { id } = printerParamsSchema.parse(request.params);
+        const body = printerUpdateRequestSchema.parse(request.body);
+        return printerViewSchema.parse(await svc.update(id, body));
+      },
+    );
 
-    app.delete('/printer/:id', async (request, reply) => {
+    app.delete('/printer/:id', { preHandler: stepUp }, async (request, reply) => {
       const { id } = printerParamsSchema.parse(request.params);
       await svc.remove(id);
       return reply.code(204).send();
@@ -94,7 +108,8 @@ export function printerRoutes(
       return printerProbeResponseSchema.parse(await svc.probe(id));
     });
 
-    app.post('/printer/:id/trust', async (request) => {
+    // Pinning a certificate decides which device gets the access code: step-up.
+    app.post('/printer/:id/trust', { preHandler: stepUp }, async (request) => {
       const { id } = printerParamsSchema.parse(request.params);
       const body = printerTrustRequestSchema.parse(request.body);
       return printerViewSchema.parse(await svc.trust(id, body));

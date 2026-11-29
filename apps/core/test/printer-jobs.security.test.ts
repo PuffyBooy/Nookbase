@@ -258,4 +258,78 @@ describe('friends print jobs (M30)', () => {
     expect(after?.state).toBe('pending');
     expect(readdirSync(jobsDir(s))).toHaveLength(1);
   });
+  it('parallel uploads of one link cannot pass the quota together', async () => {
+    const s = await setup(5);
+    const jobs = s.t.app.hzCore.features.printer.jobs;
+    const link = { id: 'linkPAR', person: 'Lena' };
+    // Uploads that hang until released: all checks must count them already.
+    const gates: (() => void)[] = [];
+    async function* slow(): AsyncGenerator<Buffer> {
+      yield ZIP.subarray(0, 10);
+      await new Promise<void>((r) => gates.push(r));
+      yield ZIP.subarray(10);
+    }
+    const tries = Array.from({ length: 6 }, (_, i) =>
+      jobs.submit(link, `p${i}.3mf`, ZIP.length, slow()).then(
+        () => 'ok',
+        (e: unknown) => (e as { status?: number }).status ?? 'err',
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    for (const g of gates.splice(0)) g();
+    const results = await Promise.all(tries);
+    // Two waiting per link at most, the rest refused before anything is stored.
+    expect(results.filter((r) => r === 'ok')).toHaveLength(2);
+    expect(results.filter((r) => r === 409)).toHaveLength(4);
+    expect(readdirSync(jobsDir(s))).toHaveLength(2);
+    // A failed upload gives its slot back.
+    const rej = jobs.adminList().jobs[0]?.id ?? '';
+    await jobs.reject(rej);
+    await expect(
+      jobs.submit(
+        link,
+        'bad.3mf',
+        ZIP.length,
+        (async function* () {
+          yield Buffer.from('nope');
+        })(),
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      jobs.submit(
+        link,
+        'good.3mf',
+        ZIP.length,
+        (async function* () {
+          yield ZIP;
+        })(),
+      ),
+    ).resolves.toMatchObject({ state: 'pending' });
+  });
+
+  it('two approvals at the same time start one print; a deleted printer does not break the friend view', async () => {
+    const s = await setup(5);
+    const token = addLink(s, ['print']);
+    await friend(s, token, 'POST', 'print?name=a.3mf', { bytes: ZIP });
+    await friend(s, token, 'POST', 'print?name=b.3mf', { bytes: ZIP });
+    const ids = printJobListResponseSchema
+      .parse((await api(s, 'GET', '/api/printer/jobs')).json())
+      .jobs.map((j) => j.id);
+    grantStepUp(s.t);
+    const res = await Promise.all(
+      ids.map((id) => api(s, 'POST', `/api/printer/jobs/${id}/approve`, {})),
+    );
+    expect(res.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(
+      rpcsOf(s, 'printer.command').filter(
+        (c) => (c.params as { command?: { kind?: string } }).command?.kind === 'print',
+      ),
+    ).toHaveLength(1);
+    // The printer is removed while the friend's job is printing.
+    expect((await api(s, 'DELETE', `/api/printer/${s.printerId}`)).statusCode).toBe(204);
+    const st = await friend(s, token, 'GET', 'print');
+    expect(st.statusCode, st.body).toBe(200);
+    const mine = sharePrintStatusSchema.parse(st.json());
+    expect(mine.jobs.find((j) => j.state === 'printing')).toMatchObject({ progress: null });
+  });
 });

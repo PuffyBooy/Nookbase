@@ -1,7 +1,12 @@
 import type { Modules, PrinterStatusData } from '@hz/shared';
 import type { Received, WsClient } from './agent-helpers.js';
 import type { TestApp } from './helpers.js';
-import { api, ok, rpcFail, withAutomation, type AutoSetup } from './tasks-helpers.js';
+import { api, grantStepUp, ok, rpcFail, withAutomation, type AutoSetup } from './tasks-helpers.js';
+
+/** Ends the step-up of every session (the next sensitive call is refused again). */
+export function dropStepUp(t: TestApp): void {
+  t.db.sqlite.prepare('UPDATE sessions SET step_up_until = NULL').run();
+}
 
 /** Fingerprints/PEM the simulated printer presents (fake values, never real keys). */
 export const FP_A = `${'AA:'.repeat(31)}AA`;
@@ -171,6 +176,8 @@ export async function addTrusted(
   s: PrinterSetup,
   over: Record<string, unknown> = {},
 ): Promise<string> {
+  // Create and trust need step-up; it is dropped again afterwards, so tests see the refusal.
+  grantStepUp(s.t);
   const res = await api(s, 'POST', '/api/printer', { ...VALID, serverId: s.serverId, ...over });
   if (res.statusCode !== 201) throw new Error(`create ${res.statusCode} ${res.body}`);
   const id = res.json<{ id: string }>().id;
@@ -182,6 +189,7 @@ export async function addTrusted(
     camera: FP_A,
   });
   if (trust.statusCode !== 200) throw new Error(`trust ${trust.statusCode} ${trust.body}`);
+  dropStepUp(s.t);
   await settlePrinter(s.t);
   return id;
 }

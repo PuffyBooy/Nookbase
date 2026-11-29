@@ -76,7 +76,7 @@ export function PrinterJobsTile({ p }: { p: PrinterView }): ReactElement | null 
                 <div className="app-actions">
                   <Button
                     size="sm"
-                    variant="primary"
+                    variant="secondary"
                     icon="lock"
                     disabled={!free}
                     onClick={() => setConfirm(j)}

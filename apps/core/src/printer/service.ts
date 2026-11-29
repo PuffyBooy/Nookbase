@@ -110,6 +110,7 @@ export class PrinterService {
   onPrintEnded: ((printerId: string, outcome: 'finished' | 'failed' | 'cancelled') => void) | null =
     null;
   private readonly rt = new Map<string, Runtime>();
+  private readonly printLocks = new Set<string>();
   private removeJob: (() => void) | null = null;
   private offAgent: (() => void) | null = null;
   private running = new Set<Promise<unknown>>();
@@ -278,6 +279,19 @@ export class PrinterService {
     this.store.setCode(p.id, b.accessCode);
     this.audit('printer.create', p.id, { name: p.name, model: p.model });
     return this.view(p);
+  }
+
+  /** Changes that need step-up (PUT): access code, device, agent, control, friends' quota. */
+  updateNeedsStepUp(id: string, body: PrinterUpdateRequest): boolean {
+    const p = this.must(id);
+    return (
+      body.accessCode !== undefined ||
+      (body.host !== undefined && body.host !== p.host) ||
+      (body.serial !== undefined && body.serial !== p.serial) ||
+      (body.serverId !== undefined && body.serverId !== p.serverId) ||
+      (body.controlEnabled !== undefined && body.controlEnabled !== p.controlEnabled) ||
+      (body.friendJobsPerWeek !== undefined && body.friendJobsPerWeek !== p.friendJobsPerWeek)
+    );
   }
 
   async update(id: string, body: PrinterUpdateRequest): Promise<PrinterView> {
@@ -696,10 +710,26 @@ export class PrinterService {
     return p;
   }
 
-  async print(id: string, body: PrinterPrintRequest): Promise<void> {
+  /**
+   * One start at a time per printer (admin print, friend approval with its upload).
+   * Returns the release function; a second caller gets 409 busy.
+   */
+  lockPrint(id: string): () => void {
+    if (this.printLocks.has(id)) throw fail(409, 'busy', 'Drucker ist beschäftigt');
+    this.printLocks.add(id);
+    return () => this.printLocks.delete(id);
+  }
+
+  /** `held`: the caller already holds lockPrint (friend approval). */
+  async print(id: string, body: PrinterPrintRequest, held = false): Promise<void> {
     const job = printerPrintRequestSchema.parse(body);
     const p = this.assertCanPrint(id);
-    await this.sendCommand(p, { kind: 'print', job });
+    const release = held ? null : this.lockPrint(id);
+    try {
+      await this.sendCommand(p, { kind: 'print', job });
+    } finally {
+      release?.();
+    }
     this.audit('printer.print', id, { file: job.file, plate: job.plate });
   }
 
@@ -743,6 +773,11 @@ export class PrinterService {
     if (!Number.isInteger(declared) || declared < 1 || declared > PRINTER_UPLOAD_MAX_BYTES) {
       throw fail(413, 'invalid_input');
     }
+    // Never overwrite a file on the printer that the Zentrale did not upload itself.
+    const existing = await this.files(id);
+    if (existing.files.some((f) => f.name === name && !f.ours)) {
+      throw fail(409, 'conflict', 'Eine Datei mit diesem Namen liegt schon auf dem Drucker');
+    }
     const uploadId = randomBytes(12).toString('base64url');
     const call = (
       action: 'printer.upload.chunk' | 'printer.upload.end' | 'printer.upload.abort',
@@ -764,7 +799,7 @@ export class PrinterService {
     let pendingBytes = 0;
     let seq = 0;
     let total = 0;
-    let checked = false;
+    const type = new TypeCheck(name);
     const flush = async (all: boolean): Promise<void> => {
       while (pendingBytes >= PRINTER_UPLOAD_CHUNK_BYTES || (all && pendingBytes > 0)) {
         const buf = Buffer.concat(pending);
@@ -780,16 +815,14 @@ export class PrinterService {
       for await (const chunk of body) {
         total += chunk.length;
         if (total > declared) throw fail(413, 'invalid_input');
-        if (!checked) {
-          checked = true;
-          if (!typeMatches(name, chunk)) throw fail(400, 'invalid_input');
-        }
+        if (!type.push(chunk)) throw fail(400, 'invalid_input');
         hash.update(chunk);
         pending.push(chunk);
         pendingBytes += chunk.length;
         await flush(false);
       }
       if (total !== declared) throw fail(400, 'invalid_input');
+      if (!type.done()) throw fail(400, 'invalid_input');
       await flush(true);
       await call('printer.upload.end', { uploadId, sha256: hash.digest('hex') });
     } catch (err) {
@@ -898,6 +931,35 @@ export class PrinterService {
     const p = this.store.list()[i];
     if (!p) throw fail(404, 'not_found');
     return this.camera(p.id);
+  }
+}
+
+/**
+ * Streaming type check: .3mf must start with the ZIP signature (buffered until 4 bytes
+ * are there), .gcode must not contain NUL anywhere (every chunk is scanned).
+ */
+export class TypeCheck {
+  private head = Buffer.alloc(0);
+  private decided = false;
+  private readonly gcode: boolean;
+
+  constructor(private readonly name: string) {
+    this.gcode = /\.gcode$/i.test(name);
+  }
+
+  /** false: the file does not fit its extension. */
+  push(chunk: Buffer): boolean {
+    if (this.gcode) return !chunk.includes(0);
+    if (this.decided) return true;
+    this.head = Buffer.concat([this.head, chunk.subarray(0, 4 - this.head.length)]);
+    if (this.head.length < 4) return true;
+    this.decided = true;
+    return typeMatches(this.name, this.head);
+  }
+
+  /** At the end of the stream: a .3mf with fewer than 4 bytes is not a ZIP. */
+  done(): boolean {
+    return this.gcode || this.decided;
   }
 }
 

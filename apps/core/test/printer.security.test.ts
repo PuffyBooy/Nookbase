@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { errorResponseSchema, MODULES_ENABLE_STEP_UP, PRINTER_UPLOAD_MAX_BYTES } from '@hz/shared';
+import {
+  errorResponseSchema,
+  MODULES_ENABLE_STEP_UP,
+  PRINTER_UPLOAD_MAX_BYTES,
+  printerListResponseSchema,
+} from '@hz/shared';
 import type { WsClient } from './agent-helpers.js';
 import { authHeaders, SAME_ORIGIN, type TestApp } from './helpers.js';
 import {
@@ -13,6 +18,7 @@ import {
   withPrinter,
   type PrinterSetup,
 } from './printer-helpers.js';
+import { TypeCheck } from '../src/printer/service.js';
 import { api, grantStepUp, rpcsOf } from './tasks-helpers.js';
 
 let t: TestApp | undefined;
@@ -110,6 +116,7 @@ describe('printer security', () => {
 
   it('only private IPv4 addresses, valid serials and codes are accepted', async () => {
     const s = await setup();
+    grantStepUp(s.t);
     for (const bad of [
       { host: '8.8.8.8' },
       { host: '127.0.0.1' },
@@ -158,6 +165,7 @@ describe('printer security', () => {
 
   it('trust stores only the fingerprints a fresh probe still shows', async () => {
     const s = await setup();
+    grantStepUp(s.t);
     const res = await api(s, 'POST', '/api/printer', { ...VALID, serverId: s.serverId });
     const id = res.json<{ id: string }>().id;
     // Not trusted yet: nothing connects, control is refused.
@@ -175,6 +183,53 @@ describe('printer security', () => {
     });
     expect(bad.statusCode).toBe(409);
     expect(rpcsOf(s, 'printer.connect')).toEqual([]);
+  });
+
+  it('create, delete, trust and sensitive edits need step-up; cosmetic edits do not', async () => {
+    const s = await setup();
+    const id = await addTrusted(s);
+    const before = rpcsOf(s, 'printer.probe').length;
+    // Without step-up.
+    expect(
+      (await api(s, 'POST', '/api/printer', { ...VALID, serverId: s.serverId })).json(),
+    ).toMatchObject({ error: 'step_up_required' });
+    expect((await api(s, 'DELETE', `/api/printer/${id}`)).statusCode).toBe(403);
+    expect(
+      (await api(s, 'POST', `/api/printer/${id}/trust`, { mqtt: FP_A, ftps: null, camera: null }))
+        .statusCode,
+    ).toBe(403);
+    expect(rpcsOf(s, 'printer.probe').length).toBe(before);
+    for (const body of [
+      { accessCode: CODE },
+      { host: '192.168.1.51' },
+      { serial: '01P00A000000002' },
+      { controlEnabled: false },
+      { friendJobsPerWeek: 5 },
+      { serverId: 'AAAAAAAAAAAAAAAA' },
+    ]) {
+      const res = await api(s, 'PUT', `/api/printer/${id}`, body);
+      expect(res.statusCode, JSON.stringify(body)).toBe(403);
+    }
+    // Same values as stored and cosmetic fields: no step-up.
+    for (const body of [
+      { name: 'Werkstatt' },
+      { camera: 'none' },
+      { model: 'x1' },
+      { host: VALID.host, controlEnabled: true },
+    ]) {
+      const res = await api(s, 'PUT', `/api/printer/${id}`, body);
+      expect(res.statusCode, JSON.stringify(body)).toBe(200);
+    }
+    const [p] = printerListResponseSchema.parse(
+      (await api(s, 'GET', '/api/printer')).json(),
+    ).printers;
+    expect(p).toMatchObject({ accessCodeSet: true, controlEnabled: true, friendJobsPerWeek: 0 });
+    // With step-up everything works.
+    grantStepUp(s.t);
+    expect((await api(s, 'PUT', `/api/printer/${id}`, { friendJobsPerWeek: 5 })).statusCode).toBe(
+      200,
+    );
+    expect((await api(s, 'DELETE', `/api/printer/${id}`)).statusCode).toBe(204);
   });
 
   it('control is refused while controlEnabled is off (no developer mode)', async () => {
@@ -256,6 +311,38 @@ describe('printer security', () => {
     expect((await api(s, 'DELETE', `/api/printer/${id}/files/foreign.3mf`)).statusCode).toBe(403);
     expect(s.sim.files.has('foreign.3mf')).toBe(true);
     expect(rpcsOf(s, 'printer.file.delete')).toEqual([]);
+  });
+
+  it('an upload never overwrites a file on the SD card the Zentrale did not put there', async () => {
+    const s = await setup();
+    const id = await addTrusted(s);
+    s.sim.files.set('foreign.3mf', Buffer.from('theirs'));
+    const r = await upload(s, id, 'foreign.3mf', ZIP);
+    expect(r.statusCode).toBe(409);
+    expect(s.sim.files.get('foreign.3mf')?.toString()).toBe('theirs');
+    expect(rpcsOf(s, 'printer.upload.begin')).toEqual([]);
+    // An own file may be replaced.
+    expect((await upload(s, id, 'mine.3mf', ZIP)).statusCode).toBe(200);
+    expect((await upload(s, id, 'mine.3mf', ZIP)).statusCode).toBe(200);
+  });
+
+  it('file type check: a .3mf head split over small chunks, NUL in any .gcode chunk', () => {
+    const zip = new TypeCheck('a.3mf');
+    expect(zip.push(Buffer.from([0x50]))).toBe(true);
+    expect(zip.done()).toBe(false);
+    expect(zip.push(Buffer.from([0x4b, 3]))).toBe(true);
+    expect(zip.push(Buffer.from([4, 9, 9]))).toBe(true);
+    expect(zip.done()).toBe(true);
+    const bad = new TypeCheck('b.3mf');
+    expect(bad.push(Buffer.from([0x50, 0x4b]))).toBe(true);
+    expect(bad.push(Buffer.from('xy'))).toBe(false);
+    // Too short to tell: not done, the caller refuses it.
+    const short = new TypeCheck('c.3mf');
+    short.push(Buffer.from([0x50, 0x4b]));
+    expect(short.done()).toBe(false);
+    const g = new TypeCheck('d.gcode');
+    expect(g.push(Buffer.from('G28\n'))).toBe(true);
+    expect(g.push(Buffer.from([0x47, 0, 0x31]))).toBe(false);
   });
 
   it('camera: only through the agent, not without ffmpeg or camera; the wall cookie is limited to the wall routes', async () => {

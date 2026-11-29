@@ -1,6 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
-  answerStepUp,
   answerStepUpIfAsked,
   enrollServer,
   ORIGIN,
@@ -77,11 +76,14 @@ test('set up the printer and confirm its certificate', async () => {
   // LAN mode plus developer mode are on at the printer: control allowed.
   await form.getByLabel(/Steuern erlauben/).check();
   await form.getByRole('button', { name: 'Speichern' }).click();
+  // Adding a printer (it gets an access code) needs step-up.
+  await answerStepUpIfAsked(page, totp);
 
   await page.getByRole('button', { name: 'Zertifikat abrufen' }).click();
   const probe = page.getByTestId('printer-probe');
   await expect(probe).toContainText(FAKE_FP.slice(0, 11));
   await probe.getByRole('button', { name: 'Fingerabdruck stimmt, vertrauen' }).click();
+  await answerStepUpIfAsked(page, totp);
   await expect(tile()).toContainText('Bereit', { timeout: 15_000 });
   // The access code is never shown again.
   expect(await page.content()).not.toContain(CODE);
@@ -113,7 +115,8 @@ test('cancel needs the printer name and the code', async () => {
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel('Druckername').fill('Werkstatt P2S');
   await confirm.click();
-  await answerStepUp(page, totp);
+  // Step-up from adding the printer may still be valid.
+  await answerStepUpIfAsked(page, totp);
   await expect(dialog).toContainText('Druck abgebrochen.', { timeout: 15_000 });
   expect(fake.commands.at(-1)).toEqual({ kind: 'stop' });
   await page.keyboard.press('Escape');
