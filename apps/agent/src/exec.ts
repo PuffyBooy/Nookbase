@@ -39,6 +39,9 @@ export const PROGRAMS = new Set([
   // smartctl in the agent image, only for SMART reads (collect/storage.ts, fixed arguments,
   // --nocheck=standby so sleeping disks stay asleep).
   'smartctl',
+  // M26 share.status: host `tailscale funnel status --json` (read-only, fixed argv,
+  // actions/share.ts), so funnel on the host's own node is noticed.
+  'tailscale',
 ]);
 
 export const CHILD_ENV: Readonly<Record<string, string>> = Object.freeze({

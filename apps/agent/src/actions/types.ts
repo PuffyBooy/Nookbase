@@ -59,6 +59,8 @@ export interface ActionContext {
   updates?: UpdateService;
   /** Game relay routes (relay.set); only set when HZ_AGENT_ALLOW_RELAY=1. */
   relay?: RelayManager;
+  /** M26: HZ_AGENT_ALLOW_SHARE=1, share.* may install the gateway node. Missing = off. */
+  allowShare?: boolean;
 }
 
 export type ActionHandler<A extends RpcAction> = (

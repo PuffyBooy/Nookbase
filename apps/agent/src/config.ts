@@ -72,6 +72,8 @@ export const configSchema = z.object({
   HZ_AGENT_ALLOW_TASKS: boolFlag,
   /** M15: game relay ingress (relay.set). Only on servers marked as ingress. */
   HZ_AGENT_ALLOW_RELAY: boolFlag,
+  /** M26: share gateway node with Tailscale Funnel (share.*). Only with install-agent.sh --share. */
+  HZ_AGENT_ALLOW_SHARE: boolFlag,
   /** M13: read SMART with smartctl (needs deploy/docker-compose.agent.smart.yml). */
   HZ_AGENT_SMART: boolFlag,
   HZ_AGENT_DATA: z.string().min(1).default('/data'),
@@ -103,6 +105,7 @@ export interface AgentConfig {
   allowTerminal: boolean;
   allowTasks: boolean;
   allowRelay: boolean;
+  allowShare: boolean;
   smart: boolean;
   dataDir: string;
   hostExec: 'nsenter' | 'direct' | 'none';
@@ -187,6 +190,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     allowTerminal: c.HZ_AGENT_ALLOW_TERMINAL,
     allowTasks: c.HZ_AGENT_ALLOW_TASKS,
     allowRelay: c.HZ_AGENT_ALLOW_RELAY,
+    allowShare: c.HZ_AGENT_ALLOW_SHARE,
     smart: c.HZ_AGENT_SMART,
     dataDir: c.HZ_AGENT_DATA,
     hostExec: c.HZ_AGENT_HOST_EXEC,

@@ -1,0 +1,201 @@
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { parseRpc, rpcParamsByAction, shareStatusDataSchema } from '@hz/shared';
+import type { RunResult } from '../src/exec.js';
+import { PROGRAMS } from '../src/exec.js';
+import { Dispatcher } from '../src/actions/index.js';
+import {
+  funnelOn,
+  nodeOf,
+  SHARE_COMPOSE,
+  SHARE_GATEWAY_ENV,
+  SHARE_SERVE_CONFIG,
+  SHARE_TS_ENV,
+  shareInstall,
+  shareRemove,
+  shareStatus,
+} from '../src/actions/share.js';
+import { makeCtx } from './game-helpers.js';
+
+// Split so no realistic-looking key or token sits in the repository.
+const KEY = 'tskey-auth-' + 'k'.repeat(24);
+const TOKEN = 'g'.repeat(43);
+const CORE = 'https://heimserver.tail1234.ts.net';
+
+let base: string;
+let root: string;
+
+beforeAll(async () => {
+  base = await realpath(await mkdtemp(path.join(os.tmpdir(), 'hz-share-')));
+  root = path.join(base, 'homelab');
+  await mkdir(root, { recursive: true });
+});
+afterAll(async () => {
+  await rm(base, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  await rm(path.join(root, 'share'), { recursive: true, force: true });
+  await rm(path.join(base, 'outside'), { recursive: true, force: true });
+});
+
+const params = { mode: 'funnel' as const, authKey: KEY, gatewayToken: TOKEN, coreUrl: CORE };
+
+describe('share.* schemas', () => {
+  it('take no compose text, image, path or command from the core', () => {
+    const bad = [
+      { ...params, compose: 'services: {}' },
+      { ...params, image: 'evil/image' },
+      { ...params, dir: '/opt/homelab/share' },
+      { ...params, mode: 'caddy' },
+      { ...params, coreUrl: 'https://evil.example.com' },
+      { ...params, coreUrl: 'http://heimserver.tail1234.ts.net' },
+      { ...params, coreUrl: `${CORE}/api` },
+      { ...params, authKey: 'tskey-auth-x\nTS_EXTRA_ARGS=--x' },
+      { ...params, gatewayToken: `${TOKEN.slice(0, 42)} ` },
+    ];
+    for (const p of bad) {
+      expect(rpcParamsByAction['share.install'].safeParse(p).success).toBe(false);
+    }
+    expect(rpcParamsByAction['share.install'].safeParse(params).success).toBe(true);
+    expect(rpcParamsByAction['share.remove'].safeParse({ dir: '/x' }).success).toBe(false);
+    expect(rpcParamsByAction['share.status'].safeParse({ all: true }).success).toBe(false);
+  });
+
+  it('the fixed compose has Funnel only in the sidecar, no host network, no privileged', () => {
+    expect(SHARE_COMPOSE).not.toMatch(/privileged|network_mode: host|docker\.sock|\/:\/host/);
+    expect(SHARE_COMPOSE).toContain('network_mode: service:tailscale');
+    expect(SHARE_COMPOSE).toContain('HZ_SHARE_HOST: 127.0.0.1');
+    expect(SHARE_COMPOSE).not.toMatch(/ports:/);
+    const serve = JSON.parse(SHARE_SERVE_CONFIG) as {
+      TCP: Record<string, unknown>;
+      Web: Record<string, { Handlers: Record<string, unknown> }>;
+      AllowFunnel: Record<string, boolean>;
+    };
+    expect(Object.keys(serve.TCP)).toEqual(['443']);
+    // Only /s/ is served; /api, / and everything else are 404 at Tailscale already.
+    expect(Object.values(serve.Web).flatMap((w) => Object.keys(w.Handlers))).toEqual(['/s/']);
+    expect(Object.keys(serve.AllowFunnel)).toEqual(['${TS_CERT_DOMAIN}:443']);
+  });
+});
+
+describe('share.install / share.remove', () => {
+  it('refused without HZ_AGENT_ALLOW_SHARE (dispatcher answers not_allowed)', async () => {
+    const { ctx, rec } = makeCtx(root);
+    const d = new Dispatcher(ctx, () => undefined);
+    const env = { type: 'rpc' as const, id: 'r1', action: 'share.install', params };
+    expect(parseRpc(env).ok).toBe(true);
+    const res = await d.handle(env);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe('not_allowed');
+    expect(rec.runs).toHaveLength(0);
+    await expect(readdir(root)).resolves.not.toContain('share');
+    for (const action of ['share.remove', 'share.status']) {
+      const r = await d.handle({ type: 'rpc', id: 'r2', action, params: {} });
+      expect(r.ok).toBe(false);
+    }
+  });
+
+  it('writes only the fixed files into <root>/share, env 0600, key dropped after up', async () => {
+    const { ctx, rec } = makeCtx(root, { allowShare: true });
+    await expect(shareInstall(params, ctx)).resolves.toEqual({ ok: true });
+    const dir = path.join(root, 'share');
+    expect((await readdir(dir)).sort()).toEqual(
+      ['compose.yml', SHARE_GATEWAY_ENV, 'serve.json', SHARE_TS_ENV].sort(),
+    );
+    expect(await readFile(path.join(dir, 'compose.yml'), 'utf8')).toBe(SHARE_COMPOSE);
+    const gw = await readFile(path.join(dir, SHARE_GATEWAY_ENV), 'utf8');
+    expect(gw).toBe(`HZ_SHARE_CORE_URL=${CORE}\nHZ_SHARE_GATEWAY_TOKEN=${TOKEN}\n`);
+    expect((await stat(path.join(dir, SHARE_GATEWAY_ENV))).mode & 0o777).toBe(0o600);
+    expect((await stat(path.join(dir, SHARE_TS_ENV))).mode & 0o777).toBe(0o600);
+    // The single-use key is gone from disk once the stack is up.
+    expect(await readFile(path.join(dir, SHARE_TS_ENV), 'utf8')).toBe('');
+    expect(rec.runs).toHaveLength(1);
+    const args = rec.runs[0]?.args ?? [];
+    expect(args).toEqual(expect.arrayContaining(['-p', 'hz-share', 'up', '-d']));
+    // No secret in the log.
+    expect(rec.logs.join('\n')).not.toContain(TOKEN);
+    expect(rec.logs.join('\n')).not.toContain(KEY);
+  });
+
+  it('a symlinked share folder is refused, nothing is written outside', async () => {
+    const outside = path.join(base, 'outside');
+    await mkdir(outside, { recursive: true });
+    await symlink(outside, path.join(root, 'share'));
+    const { ctx, rec } = makeCtx(root, { allowShare: true });
+    await expect(shareInstall(params, ctx)).rejects.toMatchObject({ code: 'bad_path' });
+    expect(await readdir(outside)).toEqual([]);
+    expect(rec.runs).toHaveLength(0);
+  });
+
+  it('a failing compose never echoes its output (it could quote the env)', async () => {
+    const { ctx } = makeCtx(root, { allowShare: true }, {
+      code: 1,
+      stdout: '',
+      stderr: `bad env HZ_SHARE_GATEWAY_TOKEN=${TOKEN}`,
+    } satisfies RunResult);
+    await expect(shareInstall(params, ctx)).rejects.toThrow(/^compose up failed$/);
+  });
+
+  it('remove: down --volumes, then the folder is gone; missing folder = removed false', async () => {
+    const { ctx, rec } = makeCtx(root, { allowShare: true });
+    await shareInstall(params, ctx);
+    await expect(shareRemove({}, ctx)).resolves.toEqual({ removed: true });
+    expect(rec.runs.at(-1)?.args.slice(-3)).toEqual(['down', '--remove-orphans', '--volumes']);
+    await expect(readdir(root)).resolves.not.toContain('share');
+    await expect(shareRemove({}, ctx)).resolves.toEqual({ removed: false });
+  });
+});
+
+describe('share.status', () => {
+  it('parses node and funnel state and reports funnel on the host', async () => {
+    const statusJson = JSON.stringify({
+      BackendState: 'Running',
+      Self: {
+        DNSName: 'hz-share.tail1234.ts.net.',
+        TailscaleIPs: ['100.101.102.103', 'fd7a:115c:a1e0::1'],
+        Online: true,
+      },
+    });
+    const funnelJson = JSON.stringify({ AllowFunnel: { 'hz-share.tail1234.ts.net:443': true } });
+    const hostCalls: string[][] = [];
+    const { ctx, rec } = makeCtx(root, {
+      allowShare: true,
+      run: async (file, args) => {
+        rec.runs.push({ file, args });
+        if (args.includes('exec') && args.includes('funnel'))
+          return { code: 0, stdout: funnelJson, stderr: '' };
+        if (args.includes('exec')) return { code: 0, stdout: statusJson, stderr: '' };
+        return { code: 0, stdout: '', stderr: '' };
+      },
+    });
+    ctx.host = {
+      ...ctx.host,
+      exec: async (file, args) => {
+        hostCalls.push([file, ...args]);
+        return { code: 0, stdout: funnelJson, stderr: '' };
+      },
+    };
+    await shareInstall(params, ctx);
+    const s = shareStatusDataSchema.parse(await shareStatus({}, ctx));
+    expect(s).toEqual({
+      installed: true,
+      running: true,
+      online: true,
+      dnsName: 'hz-share.tail1234.ts.net',
+      ips: ['100.101.102.103', 'fd7a:115c:a1e0::1'],
+      funnel: true,
+      hostFunnel: true,
+    });
+    expect(hostCalls).toEqual([['tailscale', 'funnel', 'status', '--json']]);
+    expect(PROGRAMS.has('tailscale')).toBe(true);
+  });
+
+  it('helpers ignore junk', () => {
+    expect(funnelOn(null)).toBe(false);
+    expect(funnelOn({ AllowFunnel: { x: 'yes' } })).toBe(false);
+    expect(nodeOf({ Self: { DNSName: 'evil.example.com.' } }).dnsName).toBeNull();
+    expect(nodeOf('x')).toEqual({ online: false, dnsName: null, ips: [] });
+  });
+});
