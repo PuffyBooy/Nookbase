@@ -325,3 +325,17 @@ DNS-Anbieter Cloudflare (API-Token mit Zone:DNS:Edit) und DuckDNS. Einträge A/A
 
 ### 18.5 App-Store und Stack-Vorlagen (`apps`)
 Katalog mit eingebauten Vorlagen (`templates/apps/`: Jellyfin, Nextcloud, Vaultwarden, Forgejo, Paperless-ngx, Syncthing, Audiobookshelf, Navidrome, FreshRSS, Uptime Kuma, Mealie) und eigenen Docker-Compose-Vorlagen mit Parametern. Installation mit einem Klick nach `/opt/homelab/apps/<name>/` auf einem gewählten Server, Ports standardmäßig nur auf der Tailscale-IP des Servers. Jede Vorlage geht durch eine Sicherheitsprüfung (kein `privileged`, kein Docker-Socket, keine Host-Pfade außerhalb des App-Ordners, kein Host-Netz …). Passwörter erzeugt die Zentrale und zeigt sie nur mit Step-up. Start, Stopp, Aktualisieren, Entfernen (Step-up, Name bestätigen, Daten optional löschen).
+
+## 19. Vorschläge und KI (M24)
+
+Zwei Stufen (Plan: `docs/M24-KI-PLAN.md`).
+
+**Stufe 1: feste Regeln, immer an, ohne Key.** Die Seite „Vorschläge“ (`/suggestions`, Taste `v`) und der Abschnitt „Vorschläge“ im Serverdetail zeigen, was sich an den Servern verbessern lässt. Die Regeln laufen nach jeder Meldung der Server (2 s gebündelt) und mit „Neu prüfen“. Regeln:
+- Server: RAM im 7-Tage-Schnitt über 85 % (mindestens 24 Stundenwerte), Platte laut Trend in unter 14 Tagen voll (unter 3 Tagen CRIT, Aktion „Aufräumen“), dauerhaft Swap, ein Server voll und ein anderer fast leer.
+- Docker: Container ohne CPU-Limit (Aktion „CPU-Limit setzen“ über die Drosselroute aus M10), Image mit `:latest`, kein Healthcheck.
+- Sicherheit: Port eines Containers auf `0.0.0.0`/`::`, kritische Lücken aus dem Schwachstellen-Scan (Aktion „Image aktualisieren“), OS-Updates länger als 14 Tage offen (Aktion „Updates installieren“), Neustart nötig (Aktion „Server neu starten“), SSH offen ohne Fail2ban.
+- Gameserver: gespielt in den letzten 14 Tagen, aber kein Backup in 7 Tagen (Aktion „Backup jetzt“).
+
+Gleiche Ursache gibt einen Vorschlag mit fester Id; ist die Ursache weg, verschwindet er von selbst. Jeder Vorschlag zeigt Was und Wo, Schwere als Form und Text (INFO/WARN/CRIT), Begründung und Belege. „Anwenden …“ öffnet zuerst die Vorschau mit vorher/nachher; erst dort ist „Anwenden“ die Hauptaktion. Die Aktion läuft über die bestehende Route mit derselben Session, also mit derselben Step-up- und Namensbestätigung wie von Hand. „Später“ blendet 7 Tage aus, „Ausblenden“ solange die Ursache bleibt, „Wieder zeigen“ holt ihn zurück.
+
+**Stufe 2: Sprachmodell, Modul `ai` (Standard aus, Einschalten mit Step-up).** Einstellungen → KI: Anbieter (Anthropic, OpenAI oder Ollama auf der Zentrale oder im Tailnet), Modell, API-Key (Passwortfeld, danach nur „gesetzt“), Ollama-Adresse, Monatsbudget mit Verbrauch (Warnung ab 80 %, ab 100 % nur noch Stufe 1), Namen pseudonymisieren (Standard an), tägliche KI-Analyse (Standard aus) und „Was geht raus?“ mit dem exakten Text der nächsten Anfrage. Auf „Vorschläge“ gibt es dann „KI-Analyse“ (sortiert und erklärt, ergänzt eigene Vorschläge) und die Seite „Frag die Zentrale“ (`/suggestions/ask`) mit freier Frage. KI-Vorschläge stehen neben den Regel-Vorschlägen und können nur Aktionen aus der festen Liste vorschlagen. Gleicher Stand wird aus dem Zwischenspeicher beantwortet (6 Stunden, keine Kosten), höchstens 30 Anfragen pro Stunde.

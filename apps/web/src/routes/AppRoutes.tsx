@@ -91,6 +91,15 @@ const CloudPage = page(
   (m) => m.CloudPage,
 );
 
+const SuggestionsPage = page(
+  () => import('../pages/suggestions/SuggestionsPage.js'),
+  (m) => m.SuggestionsPage,
+);
+const AskPage = page(
+  () => import('../pages/suggestions/AskPage.js'),
+  (m) => m.AskPage,
+);
+
 const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
   (m) => m.VmsPage,
@@ -155,6 +164,7 @@ const BUILT = new Set([
   '/logs',
   '/security',
   '/cloud',
+  '/suggestions',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -234,6 +244,8 @@ export function AppRoutes(): ReactElement {
         <Route path="logs" element={<G m="logsearch" c={LogSearchPage} />} />
         <Route path="security" element={<G m={SECURITY_MODULES} c={SecurityPage} />} />
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
+        <Route path="suggestions" element={<L c={SuggestionsPage} />} />
+        <Route path="suggestions/ask" element={<G m="ai" c={AskPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

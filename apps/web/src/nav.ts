@@ -23,6 +23,8 @@ export const navItems: NavItem[] = [
   { id: 'security', label: 'Sicherheit', icon: 'lock', href: '/security', key: 's' },
   // M22, module cloud (off by default).
   { id: 'cloud', label: 'Cloud', icon: 'cloud', href: '/cloud', key: 'c' },
+  // M24: stage-1 suggestions need no module (the AI on top is module ai).
+  { id: 'suggestions', label: 'Vorschläge', icon: 'check', href: '/suggestions', key: 'v' },
 ];
 
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */

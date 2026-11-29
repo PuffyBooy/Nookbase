@@ -184,6 +184,8 @@ export const errorCodeSchema = z.enum([
   'over_budget',
   /** M22: the cloud provider refused or did not answer (502); `message` is one of CLOUD_ERRORS. */
   'cloud_error',
+  /** M24: the AI provider failed or its answer was discarded (502); `message` is a fixed German text. */
+  'ai_error',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 export const errorResponseSchema = z.strictObject({

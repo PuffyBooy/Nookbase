@@ -36,6 +36,7 @@ import { ModulesTile } from './ModulesTile.js';
 import { UpdatesSettingsTile } from './UpdatesSettingsTile.js';
 import { TailscaleTile } from './TailscaleTile.js';
 import { DiscordBotTile } from './DiscordBotTile.js';
+import { AiTile } from './AiTile.js';
 import { VoiceTile } from './VoiceTile.js';
 import { enabledIntegrations, IntegrationTiles } from './IntegrationTiles.js';
 import { NotifyChannelsTile } from './NotifyChannelsTile.js';
@@ -70,6 +71,7 @@ export const SETTINGS_SECTIONS: readonly {
   { id: 'share-gateway', label: 'Share-Gateway', module: 'games' },
   { id: 'eingaenge', label: 'Eingänge', module: 'games' },
   { id: 'discord-bot', label: 'Discord-Bot', module: 'discordbot' },
+  { id: 'ki', label: 'KI', module: 'ai' },
   { id: 'backup', label: 'Backup' },
 ];
 
@@ -177,6 +179,7 @@ export function SettingsPage(): ReactElement {
           </>
         ) : null}
         {modules.discordbot ? <DiscordBotTile /> : null}
+        {modules.ai ? <AiTile /> : null}
         <Anchor id="backup">
           <BackupTile />
         </Anchor>
