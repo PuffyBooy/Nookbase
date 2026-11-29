@@ -291,3 +291,4 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Container → Netzwerk/Volume fehlt auf der Karte: das Inventar enthält keine Netzwerke und Mounts. Annahme: kein `container.inspect` für jeden Container bei jedem Laden (Last auf den Agents); die Details verlinken auf die Container-Seite.
 - Ein getrennter Agent macht nur die Verbindung „getrennt“; der Server-Status selbst folgt den bestehenden Offline-Regeln (wie auf der Server-Seite).
 - Wandansicht: `/map?wand=1` mit Admin-Sitzung. Wandgeräte (Gerätecookie) sehen die Karte nicht, weil `/api/map` nur die Admin-Sitzung annimmt.
+- Navigation „Karte“ nutzt das Icon `link` (Verbindungen); das Icon-Set in `design/assets/Icons` hat kein Karten-Icon. Bitte bei Bedarf ein eigenes ergänzen.

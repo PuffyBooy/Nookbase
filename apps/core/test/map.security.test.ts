@@ -61,11 +61,33 @@ describe('GET /api/map (security)', () => {
       }),
       info('app', { composeProject: 'nextcloud' }),
       info('pihole'),
+      info('registry', { image: '100.64.0.7:5000/x' }),
     ]);
+    s.t.app.hzCore.checks.create({
+      kind: 'http',
+      name: 'https://intern.example.lan/admin',
+      url: 'https://intern.example.lan/admin',
+      runFrom: 'core',
+      intervalS: 60,
+      enabled: true,
+      expectStatusMin: 200,
+      expectStatusMax: 399,
+      certCheck: false,
+      serverId: null,
+    });
     const res = await s.req('GET', '/api/map');
     expect(res.statusCode).toBe(200);
     const body = res.body;
-    for (const needle of [SENTINEL, '100.64.0.7', '203.0.113.5', '192.0.2.10', '8006', 'hz@pve']) {
+    for (const needle of [
+      SENTINEL,
+      '100.64.0.7',
+      '203.0.113.5',
+      '192.0.2.10',
+      '8006',
+      'hz@pve',
+      'intern.example.lan',
+      ':5000',
+    ]) {
       expect(body, needle).not.toContain(needle);
     }
     expect(body).not.toMatch(/"(secret|token|password|url|ip|tailscaleIp|publicIp|address)"/i);

@@ -24,7 +24,7 @@ export const navItems: NavItem[] = [
   // M22, module cloud (off by default).
   { id: 'cloud', label: 'Cloud', icon: 'cloud', href: '/cloud', key: 'c' },
   // M37 live map (always on).
-  { id: 'map', label: 'Karte', icon: 'globe', href: '/map', key: 'm' },
+  { id: 'map', label: 'Karte', icon: 'link', href: '/map', key: 'm' },
 ];
 
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */

@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, STATUS_LONG, STATUS_TAG, StatusDot, Tile } from '@hz/ui';
 import { errorText } from '../../lib/errors.js';
@@ -59,12 +68,14 @@ function NodeBox({
   selected,
   wall,
   onSelect,
+  onFocusNode,
 }: {
   node: MapNode;
   box: Box;
   selected: boolean;
   wall: boolean;
   onSelect: (id: string) => void;
+  onFocusNode: (id: string) => void;
 }): ReactElement {
   const small = box.h < 44;
   // Approximate glyph widths of the label font (13 px, wall 15 px) and the mono tag.
@@ -82,6 +93,7 @@ function NodeBox({
       aria-pressed={selected}
       data-node={node.id}
       onClick={() => onSelect(node.id)}
+      onFocus={() => onFocusNode(node.id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -114,6 +126,74 @@ function NodeBox({
   );
 }
 
+interface SceneProps {
+  map: MapResponse;
+  layout: MapLayout;
+  selected: string | null;
+  wall: boolean;
+  onSelect: (id: string) => void;
+  onFocusNode: (id: string) => void;
+}
+
+/**
+ * Frames, edges and nodes. Memoised: panning and zooming only change the transform
+ * of the group around it, so a big map does not re-render on every pointer move.
+ */
+const MapScene = memo(function MapScene({
+  map,
+  layout,
+  selected,
+  wall,
+  onSelect,
+  onFocusNode,
+}: SceneProps): ReactElement {
+  return (
+    <>
+      {layout.frames.map((f) => (
+        <rect
+          key={f.serverId}
+          className="app-map-frame"
+          x={f.x}
+          y={f.y}
+          width={f.w}
+          height={f.h}
+          rx={6}
+        />
+      ))}
+      <g aria-hidden="true">
+        {map.edges.map((e) => {
+          const d = edgePath(e, layout);
+          if (!d) return null;
+          const hot = selected !== null && (e.from === selected || e.to === selected);
+          return (
+            <path
+              key={e.id}
+              className={`app-map-edge app-map-edge-${e.kind}${e.up ? '' : ' app-map-edge-down'}${hot ? ' app-map-edge-hot' : ''}`}
+              d={d}
+            />
+          );
+        })}
+      </g>
+      {map.nodes.map((n) => {
+        const box = layout.boxes.get(n.id);
+        return box ? (
+          <NodeBox
+            key={n.id}
+            node={n}
+            box={box}
+            selected={n.id === selected}
+            wall={wall}
+            onSelect={onSelect}
+            onFocusNode={onFocusNode}
+          />
+        ) : null;
+      })}
+    </>
+  );
+});
+
+const noop = (): void => undefined;
+
 /** The SVG map. Pure apart from the callbacks, so it renders in tests without a DOM. */
 export function MapCanvas({
   map,
@@ -122,6 +202,7 @@ export function MapCanvas({
   selected,
   wall = false,
   onSelect,
+  onFocusNode = noop,
 }: {
   map: MapResponse;
   layout: MapLayout;
@@ -129,48 +210,19 @@ export function MapCanvas({
   selected: string | null;
   wall?: boolean;
   onSelect: (id: string) => void;
+  onFocusNode?: (id: string) => void;
 }): ReactElement {
   return (
     <svg className="app-map-svg" role="group" aria-label="Karte des Homelabs" data-testid="map-svg">
       <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-        {layout.frames.map((f) => (
-          <rect
-            key={f.serverId}
-            className="app-map-frame"
-            x={f.x}
-            y={f.y}
-            width={f.w}
-            height={f.h}
-            rx={6}
-          />
-        ))}
-        <g aria-hidden="true">
-          {map.edges.map((e) => {
-            const d = edgePath(e, layout);
-            if (!d) return null;
-            const hot = selected !== null && (e.from === selected || e.to === selected);
-            return (
-              <path
-                key={e.id}
-                className={`app-map-edge app-map-edge-${e.kind}${e.up ? '' : ' app-map-edge-down'}${hot ? ' app-map-edge-hot' : ''}`}
-                d={d}
-              />
-            );
-          })}
-        </g>
-        {map.nodes.map((n) => {
-          const box = layout.boxes.get(n.id);
-          return box ? (
-            <NodeBox
-              key={n.id}
-              node={n}
-              box={box}
-              selected={n.id === selected}
-              wall={wall}
-              onSelect={onSelect}
-            />
-          ) : null;
-        })}
+        <MapScene
+          map={map}
+          layout={layout}
+          selected={selected}
+          wall={wall}
+          onSelect={onSelect}
+          onFocusNode={onFocusNode}
+        />
       </g>
     </svg>
   );
@@ -266,12 +318,12 @@ export function MapDetails({
         ) : null
       }
     >
-      <section aria-live="polite" className="app-stack" data-testid="map-details">
+      <section className="app-stack" data-testid="map-details">
         <dl className="app-kv">
           <dt>Art</dt>
           <dd>{KIND_LABEL[node.kind]}</dd>
           <dt>Zustand</dt>
-          <dd>{node.statusText}</dd>
+          <dd aria-live="polite">{node.statusText}</dd>
           {node.sub ? (
             <>
               <dt>Info</dt>
@@ -332,6 +384,8 @@ export function MapPage(): ReactElement {
   const viewport = useRef<HTMLDivElement | null>(null);
   const fitted = useRef(false);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<number | null>(null);
 
   const map = q.data;
   const ready = map !== undefined;
@@ -379,11 +433,29 @@ export function MapPage(): ReactElement {
     fitted.current = false;
   };
   const zoom = (f: number) => setView((v) => zoomAt(v, f, size.w / 2, size.h / 2));
-  const select = (id: string) => {
+  // Latest layout and size for the stable callbacks of the memoised scene.
+  const live = useRef({ layout, size, asList });
+  useEffect(() => {
+    live.current = { layout, size, asList };
+  }, [layout, size, asList]);
+  const select = useCallback((id: string) => {
     setSelected(id);
-    const b = layout?.boxes.get(id);
-    if (b && size.w > 0 && !asList) setView((v) => centerOn(v, b, size.w, size.h));
-  };
+    const { layout: l, size: sz, asList: list } = live.current;
+    const b = l?.boxes.get(id);
+    if (b && sz.w > 0 && !list) setView((v) => centerOn(v, b, sz.w, sz.h));
+  }, []);
+  /** Tab onto a node outside the visible part: bring it into view. */
+  const focusNode = useCallback((id: string) => {
+    const { layout: l, size: sz } = live.current;
+    const b = l?.boxes.get(id);
+    if (!b || sz.w === 0) return;
+    setView((v) => {
+      const x = v.x + b.x * v.k;
+      const y = v.y + b.y * v.k;
+      const inside = x >= 0 && y >= 0 && x + b.w * v.k <= sz.w && y + b.h * v.k <= sz.h;
+      return inside ? v : centerOn(v, b, sz.w, sz.h);
+    });
+  }, []);
   const setMode = (list: boolean) => {
     const next = new URLSearchParams(params);
     if (list) next.set('ansicht', 'liste');
@@ -489,23 +561,51 @@ export function MapPage(): ReactElement {
           <div
             ref={viewport}
             className="app-map-viewport"
+            role="application"
             tabIndex={0}
             aria-label="Karte: Pfeiltasten verschieben, Plus und Minus zoomen, 0 passt ein. Tab springt von Gerät zu Gerät, Eingabe zeigt Details."
             onKeyDown={onKey}
             onPointerDown={(e) => {
-              if ((e.target as Element).closest('[data-node]')) return;
-              drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+              const ps = pointers.current;
+              // A tap on a node is a click; a second finger always starts a pinch.
+              if (ps.size === 0 && (e.target as Element).closest('[data-node]')) return;
+              ps.set(e.pointerId, { x: e.clientX, y: e.clientY });
               e.currentTarget.setPointerCapture(e.pointerId);
+              if (ps.size === 1) {
+                drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+              } else if (ps.size === 2) {
+                drag.current = null;
+                const [a, b] = [...ps.values()];
+                pinch.current = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : null;
+              }
             }}
             onPointerMove={(e) => {
+              const ps = pointers.current;
+              if (!ps.has(e.pointerId)) return;
+              ps.set(e.pointerId, { x: e.clientX, y: e.clientY });
+              const [a, b] = [...ps.values()];
+              if (pinch.current !== null && a && b) {
+                const dist = Math.hypot(a.x - b.x, a.y - b.y);
+                const f = pinch.current > 0 ? dist / pinch.current : 1;
+                pinch.current = dist;
+                const r = e.currentTarget.getBoundingClientRect();
+                const mx = (a.x + b.x) / 2 - r.left;
+                const my = (a.y + b.y) / 2 - r.top;
+                setView((v) => zoomAt(v, f, mx, my));
+                return;
+              }
               const d = drag.current;
               if (!d) return;
               setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
+              pointers.current.delete(e.pointerId);
+              if (pointers.current.size < 2) pinch.current = null;
               drag.current = null;
             }}
-            onPointerCancel={() => {
+            onPointerCancel={(e) => {
+              pointers.current.delete(e.pointerId);
+              pinch.current = null;
               drag.current = null;
             }}
           >
@@ -516,6 +616,7 @@ export function MapPage(): ReactElement {
               selected={selected}
               wall={wall}
               onSelect={select}
+              onFocusNode={focusNode}
             />
           </div>
         )}

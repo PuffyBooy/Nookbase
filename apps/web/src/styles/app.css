@@ -2564,10 +2564,15 @@ a.hz-btn {
   fill: var(--crit-soft);
   stroke: var(--crit);
 }
-.app-map-node-sel .app-map-box,
+/* Selected: thicker ink outline on bg-200; amber only for the keyboard focus. */
+.app-map-node-sel .app-map-box {
+  fill: var(--bg-200);
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
 .app-map-node:focus-visible .app-map-box {
   stroke: var(--accent);
-  stroke-width: 2;
+  stroke-width: 2.5;
 }
 .app-map-label {
   font-family: var(--font-sans);
@@ -2676,7 +2681,8 @@ a.hz-btn {
   color: var(--ink);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .app-map-st-crit .app-map-mark {
+  .app-map-st-crit .app-map-mark,
+  .app-map-st-busy .app-map-mark {
     animation: app-map-pulse 1.6s ease-in-out infinite;
   }
 }

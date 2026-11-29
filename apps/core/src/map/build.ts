@@ -1,5 +1,7 @@
 import {
   MAP_CORE_ID,
+  MAP_MAX_EDGES,
+  MAP_MAX_NODES,
   type BackupTargetResponse,
   type CheckSummary,
   type ContainerSummary,
@@ -75,16 +77,28 @@ function clip(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-/** IPv4/IPv6 literals never reach the map, even inside a German status text. */
+/**
+ * Addresses never reach the map, not even inside a name, an image or a status text:
+ * URLs (scheme://…), IPv4 (with port) and IPv6 literals (full form or with `::`, in
+ * brackets, with port). Clock times like 23:04:10 are no IPv6 (no `::`, < 8 groups).
+ */
+const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s,;]*/gi;
 const IPV4 = /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b/g;
-const IPV6 = /\[?\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}\b\]?/gi;
-function noAddr(s: string): string {
-  return s.replace(IPV4, '…').replace(IPV6, '…');
+const H = '[0-9a-f]{1,4}';
+const IPV6 = new RegExp(
+  `\\[?(?<![0-9a-z:])(?:(?:${H}:){7}${H}|(?:${H}(?::${H})*)?::(?:${H}(?::${H})*)?)(?![0-9a-z:])\\]?(?::\\d{1,5})?`,
+  'gi',
+);
+export function noAddr(s: string): string {
+  return s.replace(URL_RE, '…').replace(IPV4, '…').replace(IPV6, '…');
 }
 
 function text(s: string, max = 200): string {
-  return clip(noAddr(s), max);
+  const out = clip(noAddr(s), max).trim();
+  return out.length > 0 ? out : '…';
 }
+
+const byName = (a: string, b: string): number => a.localeCompare(b, 'de');
 
 function serverKind(s: ServerSummary, nas: ReadonlySet<string>): MapNode['kind'] {
   if (nas.has(s.id)) return 'nas';
@@ -117,11 +131,20 @@ export function buildMap(input: MapInput): MapResponse {
   const add = (n: MapNode): void => {
     if (ids.has(n.id)) return;
     ids.add(n.id);
-    nodes.push(n);
+    nodes.push({
+      ...n,
+      label: text(n.label, 160),
+      sub: n.sub === null ? null : text(n.sub),
+      statusText: text(n.statusText),
+    });
   };
   const edge = (e: Omit<MapEdge, 'id'>): void => {
     if (!ids.has(e.from) || !ids.has(e.to)) return;
-    edges.push({ ...e, id: `${e.kind}|${e.from}|${e.to}` });
+    edges.push({
+      ...e,
+      label: e.label === null ? null : text(e.label, 120),
+      id: `${e.kind}|${e.from}|${e.to}`,
+    });
   };
 
   const online = input.servers.filter((s) => s.connected).length;
@@ -154,7 +177,7 @@ export function buildMap(input: MapInput): MapResponse {
           : null,
     ]),
   );
-  const servers = [...input.servers].sort((a, b) => a.name.localeCompare(b.name));
+  const servers = [...input.servers].sort((a, b) => byName(a.name, b.name));
   const serverNode = (id: string) => `server:${safeId(id)}`;
   for (const s of servers) {
     const kind = serverKind(s, nas);
@@ -187,7 +210,7 @@ export function buildMap(input: MapInput): MapResponse {
 
   // ---- games (before containers, so their containers are not drawn twice) --------
   const gameNode = (id: string) => `game:${safeId(id)}`;
-  for (const g of [...input.games].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const g of [...input.games].sort((a, b) => byName(a.name, b.name))) {
     if (!ids.has(serverNode(g.serverId))) continue;
     const players = g.players
       ? `${intFmt.format(g.players.online)}/${intFmt.format(g.players.max)} Spieler`
@@ -209,7 +232,7 @@ export function buildMap(input: MapInput): MapResponse {
     .filter((c) => ids.has(serverNode(c.serverId)))
     // A game container is the game node already (module games on).
     .filter((c) => !(input.gamesOn && c.game !== null))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => byName(a.name, b.name));
   const stacks = new Map<string, ContainerSummary[]>();
   for (const c of containers) {
     if (!c.composeProject) continue;
@@ -220,7 +243,7 @@ export function buildMap(input: MapInput): MapResponse {
   }
   const stackNode = (serverId: string, project: string) =>
     `stack:${safeId(`${serverId}.${project}`)}`;
-  for (const [, list] of [...stacks].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [, list] of [...stacks].sort(([a], [b]) => byName(a, b))) {
     const first = list[0];
     if (!first?.composeProject) continue;
     const running = list.filter((c) => c.state === 'running').length;
@@ -259,7 +282,7 @@ export function buildMap(input: MapInput): MapResponse {
       id,
       kind: 'ingress',
       label: 'Relay-Eingang',
-      sub: `Ports ${intFmt.format(ing.portFrom)}–${intFmt.format(ing.portTo)} · ${intFmt.format(ing.games.length)} Gameserver`,
+      sub: `Ports ${ing.portFrom}–${ing.portTo} · ${intFmt.format(ing.games.length)} Gameserver`,
       status: ing.connected && ing.capable ? 'ok' : ing.connected ? 'warn' : 'crit',
       statusText: !ing.connected
         ? 'Agent getrennt'
@@ -380,7 +403,7 @@ export function buildMap(input: MapInput): MapResponse {
   }
 
   // ---- website and port checks ----------------------------------------------------
-  for (const c of [...input.checks].sort((a, b) => a.def.name.localeCompare(b.def.name))) {
+  for (const c of [...input.checks].sort((a, b) => byName(a.def.name, b.def.name))) {
     const id = `check:${safeId(c.id)}`;
     add({
       id,
@@ -398,5 +421,27 @@ export function buildMap(input: MapInput): MapResponse {
     edge({ from: MAP_CORE_ID, to: id, kind: 'check', up: c.status !== 'crit', label: null });
   }
 
-  return { nodes, edges, generatedAt: new Date(input.now).toISOString() };
+  return {
+    ...limit(nodes, edges),
+    generatedAt: new Date(input.now).toISOString(),
+  };
+}
+
+/**
+ * Keeps a huge homelab under the schema limits instead of failing with 500:
+ * first containers inside stacks go (the stack shows "x von y"), then all other
+ * containers, then the last nodes; edges to removed nodes go with them.
+ */
+export function limit(nodes: MapNode[], edges: MapEdge[]): { nodes: MapNode[]; edges: MapEdge[] } {
+  let out = nodes;
+  if (out.length > MAP_MAX_NODES) {
+    const stacks = new Set(out.filter((n) => n.kind === 'stack').map((n) => n.id));
+    out = out.filter((n) => !(n.kind === 'container' && n.parent && stacks.has(n.parent)));
+  }
+  if (out.length > MAP_MAX_NODES) out = out.filter((n) => n.kind !== 'container');
+  if (out.length > MAP_MAX_NODES) out = out.slice(0, MAP_MAX_NODES);
+  if (out === nodes && edges.length <= MAP_MAX_EDGES) return { nodes, edges };
+  const kept = new Set(out.map((n) => n.id));
+  const e = edges.filter((x) => kept.has(x.from) && kept.has(x.to)).slice(0, MAP_MAX_EDGES);
+  return { nodes: out, edges: e };
 }

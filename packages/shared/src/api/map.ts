@@ -83,9 +83,13 @@ export const mapEdgeSchema = z.strictObject({
 });
 export type MapEdge = z.infer<typeof mapEdgeSchema>;
 
+/** Upper bounds of one map; the core collapses containers before it gets there. */
+export const MAP_MAX_NODES = 5000;
+export const MAP_MAX_EDGES = 10000;
+
 export const mapResponseSchema = z.strictObject({
-  nodes: z.array(mapNodeSchema).max(5000),
-  edges: z.array(mapEdgeSchema).max(10000),
+  nodes: z.array(mapNodeSchema).max(MAP_MAX_NODES),
+  edges: z.array(mapEdgeSchema).max(MAP_MAX_EDGES),
   generatedAt: z.iso.datetime(),
 });
 export type MapResponse = z.infer<typeof mapResponseSchema>;

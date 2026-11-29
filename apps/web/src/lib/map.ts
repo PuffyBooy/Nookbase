@@ -31,12 +31,31 @@ export function fetchMap(signal?: AbortSignal): Promise<MapResponse> {
 /** Live topics whose changes move the map. */
 const LIVE_KEYS: readonly (readonly string[])[] = [serversKey, containersKey, gamesKey, checksKey];
 /** At most one refetch of the map in this interval while live updates arrive. */
-export const MAP_REFRESH_MS = 2_000;
+export const MAP_REFRESH_MS = 10_000;
+
+/** Fields of the live items that the map shows; other changes (CPU, RAM) do not refetch. */
+const MAP_FIELDS = ['id', 'status', 'connected', 'state', 'containersRunning', 'containersTotal'];
+
+/**
+ * Signature of a live list: only what changes the map (status, connection, counts,
+ * items added or removed). Metrics every 10 s keep the same signature.
+ */
+export function liveSignature(data: unknown): string {
+  if (!Array.isArray(data)) return '';
+  return data
+    .map((item: unknown) => {
+      if (!item || typeof item !== 'object') return '';
+      const o = item as Record<string, unknown>;
+      return MAP_FIELDS.map((f) => String(o[f] ?? '')).join(':');
+    })
+    .join('|');
+}
 
 /**
  * The map, kept live: the existing live topics write servers, containers, games and
- * checks into the query cache; every such change fetches the map again (throttled).
- * Integrations and Home Assistant change slowly and come with the 30 s poll.
+ * checks into the query cache. When their status, connection or counts change, the
+ * map is fetched again (leading edge, then at most every 10 s). Integrations and Home
+ * Assistant change slowly and come with the 30 s poll.
  */
 export function useMap(gamesOn: boolean): UseQueryResult<MapResponse> {
   useLiveTopic('servers');
@@ -46,17 +65,29 @@ export function useMap(gamesOn: boolean): UseQueryResult<MapResponse> {
   const qc = useQueryClient();
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let last = 0;
+    const seen = new Map<string, string>();
+    const refetch = () => {
+      timer = null;
+      last = Date.now();
+      void qc.invalidateQueries({ queryKey: mapKey, exact: true });
+    };
     const unsub = qc.getQueryCache().subscribe((ev) => {
       if (ev.type !== 'updated' || ev.action.type !== 'success') return;
       const key = ev.query.queryKey;
-      if (!LIVE_KEYS.some((k) => k.length === key.length && k.every((p, i) => key[i] === p))) {
-        return;
-      }
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = null;
-        void qc.invalidateQueries({ queryKey: mapKey, exact: true });
-      }, MAP_REFRESH_MS);
+      const live = LIVE_KEYS.find(
+        (k) => k.length === key.length && k.every((p, i) => key[i] === p),
+      );
+      if (!live) return;
+      const name = live.join('/');
+      const sig = liveSignature(ev.query.state.data);
+      const before = seen.get(name);
+      seen.set(name, sig);
+      // The first list is the state the map was built from; only changes count.
+      if (before === undefined || before === sig || timer) return;
+      const wait = last + MAP_REFRESH_MS - Date.now();
+      if (wait <= 0) refetch();
+      else timer = setTimeout(refetch, wait);
     });
     return () => {
       unsub();
@@ -107,7 +138,6 @@ export function mapSentence(map: MapResponse | undefined): string {
   return 'Alles verbunden.';
 }
 
-/** Screen reader text of a node. */
 /**
  * Accessible name of a node. It starts with exactly the text the box shows (name, status
  * tag, second line; WCAG 2.5.3 "label in name"), then kind, status and the full texts.

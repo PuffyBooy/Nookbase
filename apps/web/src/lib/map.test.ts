@@ -6,6 +6,7 @@ import {
   edgePath,
   fitView,
   layoutMap,
+  liveSignature,
   mapSentence,
   neighbours,
   statusShape,
@@ -175,5 +176,16 @@ describe('texts', () => {
   it('neighbours lists both directions', () => {
     const n = neighbours(MAP, 'core:zentrale').map((x) => x.node.id);
     expect(n).toEqual(['server:home', 'server:cloud', 'integration:fritzbox']);
+  });
+});
+
+describe('liveSignature', () => {
+  it('ignores metrics, sees status, connection and counts', () => {
+    const a = [{ id: 's1', status: 'ok', connected: true, cpu: 3, containersRunning: 2 }];
+    expect(liveSignature([{ ...a[0], cpu: 90 }])).toBe(liveSignature(a));
+    expect(liveSignature([{ ...a[0], connected: false }])).not.toBe(liveSignature(a));
+    expect(liveSignature([{ ...a[0], containersRunning: 1 }])).not.toBe(liveSignature(a));
+    expect(liveSignature([...a, { id: 's2' }])).not.toBe(liveSignature(a));
+    expect(liveSignature(null)).toBe('');
   });
 });

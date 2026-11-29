@@ -8,7 +8,7 @@ import {
   type Ingress,
   type ServerSummary,
 } from '@hz/shared';
-import { buildMap, type MapInput } from '../src/map/build.js';
+import { buildMap, limit, noAddr, type MapInput } from '../src/map/build.js';
 
 const T = Date.UTC(2026, 10, 29, 12, 0, 0);
 
@@ -68,10 +68,13 @@ function container(
     updatedAt: new Date(T).toISOString(),
     game: null,
     priority: 'normal',
+    allowStop: true,
     protected: false,
+    gameId: null,
     throttled: null,
+    autoStopped: false,
     ...over,
-  } as ContainerSummary;
+  };
 }
 
 function input(over: Partial<MapInput> = {}): MapInput {
@@ -204,6 +207,46 @@ describe('buildMap', () => {
     expect(json).not.toContain('203.0.113.5');
     expect(json).not.toContain('192.0.2.44');
     expect(json).not.toContain('https://example.at/');
+  });
+
+  it('strips URLs and addresses from names, images and sub lines', () => {
+    const m = buildMap(
+      input({
+        containers: [
+          container('cont000009', 'srvhome0001', 'registry', { image: '100.64.0.7:5000/x' }),
+        ],
+        checks: [
+          {
+            ...(input().checks[0] as CheckSummary),
+            def: { name: 'https://intern.example.lan/admin', kind: 'http', url: 'https://x/' },
+          } as CheckSummary,
+        ],
+      }),
+    );
+    const json = JSON.stringify(m);
+    expect(json).not.toContain('100.64.0.7');
+    expect(json).not.toContain('intern.example.lan');
+    expect(m.nodes.find((n) => n.id === 'container:cont000009')?.sub).toBe('…/x');
+  });
+
+  it('noAddr: IPv6 with :: and full form, but no clock times', () => {
+    expect(noAddr('an ::1 und [fe80::1]:8080')).toBe('an … und …');
+    expect(noAddr('2001:db8:0:0:0:0:0:1 weg')).toBe('… weg');
+    expect(noAddr('seit 23:04:10')).toBe('seit 23:04:10');
+    expect(noAddr('http://192.0.2.1:80/a b')).toBe('… b');
+  });
+
+  it('collapses containers instead of failing above the schema limits', () => {
+    const many = Array.from({ length: 6000 }, (_, i) =>
+      container(`cnt${String(i).padStart(7, '0')}`, 'srvhome0001', `c${i}`, {
+        composeProject: `p${i % 50}`,
+      }),
+    );
+    const m = buildMap(input({ containers: many }));
+    expect(() => mapResponseSchema.parse(m)).not.toThrow();
+    expect(m.nodes.some((n) => n.kind === 'container')).toBe(false);
+    expect(m.nodes.filter((n) => n.kind === 'stack')).toHaveLength(50);
+    expect(limit(m.nodes, m.edges).nodes).toHaveLength(m.nodes.length);
   });
 
   it('leaves out switched-off modules', () => {
