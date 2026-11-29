@@ -7,6 +7,7 @@ import { removeBlocked, shellAllowed, shellHref } from '../../lib/docker.js';
 import { errorText } from '../../lib/errors.js';
 import { ThrottleBadge } from '../throttle/ThrottleBadge.js';
 import { ContainerDetailsDialog } from './ContainerDetailsDialog.js';
+import { useDetachedDialog } from './DialogHost.js';
 import { RemoveContainerDialog } from './RemoveContainerDialog.js';
 import { UpdateDialog } from './UpdateDialog.js';
 import { useContainerAction } from './useContainerAction.js';
@@ -42,7 +43,7 @@ export function ContainerRow({
   const action = useContainerAction(c);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeDialog, showRemove] = useDetachedDialog();
   const running = isRunning(c);
   const pending = action.isPending ? action.variables : undefined;
   const busy = pending !== undefined;
@@ -123,7 +124,9 @@ export function ContainerRow({
           variant="ghost"
           aria-label={`${c.name} entfernen`}
           disabled={disabled}
-          onClick={() => setRemoveOpen(true)}
+          onClick={() =>
+            showRemove(<RemoveContainerDialog container={c} onClose={() => showRemove(null)} />)
+          }
         >
           Entfernen
         </Button>
@@ -164,9 +167,7 @@ export function ContainerRow({
             container={c}
             onClose={() => setDetailsOpen(false)}
           />
-          {removeOpen ? (
-            <RemoveContainerDialog container={c} onClose={() => setRemoveOpen(false)} />
-          ) : null}
+          {removeDialog}
         </>
       )}
     </>

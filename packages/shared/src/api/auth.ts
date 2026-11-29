@@ -143,6 +143,8 @@ export const errorCodeSchema = z.enum([
   'agent_error',
   /** The agent did not answer in time (504). */
   'agent_timeout',
+  /** M23: the agent does not know the action yet (older than the core), please update it (409). */
+  'agent_outdated',
   /** confirmName does not match the server name (400). */
   'confirm_mismatch',
   /** A deploy for this target is already running (409, lock per target). */

@@ -12,6 +12,7 @@ import { useNow } from '../../lib/useNow.js';
 import { NoServers } from '../servers/ServerListTile.js';
 import { ContainerRow } from './ContainerRow.js';
 import { ContainersNav } from './ContainersNav.js';
+import { DialogHost } from './DialogHost.js';
 import { StackActions } from './StackActions.js';
 
 /** Compose project heading inside a server tile, with the stack actions (M23). */
@@ -84,7 +85,7 @@ export function ContainerGroups({
   const now = useNow(30_000);
   const groups = useMemo(() => groupContainers(containers), [containers]);
   return (
-    <>
+    <DialogHost>
       {groups.map((g) => {
         const server = servers.find((s) => s.id === g.serverId);
         const offline = server ? !server.connected : false;
@@ -117,7 +118,7 @@ export function ContainerGroups({
           </Tile>
         );
       })}
-    </>
+    </DialogHost>
   );
 }
 
@@ -150,7 +151,15 @@ function ContainerAlerts({ alerts }: { alerts: AlertData[] }): ReactElement | nu
 }
 
 /** /containers (SPEC 6.1): all containers, live over the topic `containers`. */
-export function ContainersPage(): ReactElement | null {
+export function ContainersPage(): ReactElement {
+  return (
+    <DialogHost>
+      <ContainersView />
+    </DialogHost>
+  );
+}
+
+function ContainersView(): ReactElement | null {
   useLiveTopic('containers');
   const servers = useServers();
   const containers = useContainers();

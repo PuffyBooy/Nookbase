@@ -285,7 +285,7 @@ describe('docker routes: agent state', () => {
       expect(res.statusCode, r).toBe(409);
       expect(res.json(), r).toEqual({
         ok: false,
-        error: 'conflict',
+        error: 'agent_outdated',
         message: 'Agent zu alt, bitte aktualisieren',
       });
     }

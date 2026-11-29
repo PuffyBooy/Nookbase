@@ -79,7 +79,7 @@ export function dockerHttpError(err: unknown): HttpError {
   if (err instanceof HttpError) return err;
   if (err instanceof RpcError) {
     if (err.code === 'not_allowed' && err.detail === 'action not allowed') {
-      return new HttpError(409, 'conflict', undefined, DOCKER_TEXTS.agentOutdated);
+      return new HttpError(409, 'agent_outdated', undefined, DOCKER_TEXTS.agentOutdated);
     }
     if (err.code === 'busy') return new HttpError(409, 'busy');
     if (err.code === 'not_found') return new HttpError(404, 'not_found');

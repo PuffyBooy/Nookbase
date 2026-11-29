@@ -38,7 +38,6 @@ export const containerRemoveRequestSchema = z.strictObject({
 });
 export type ContainerRemoveRequest = z.infer<typeof containerRemoveRequestSchema>;
 
-
 export const dockerServerParamsSchema = z.strictObject({ serverId: serverIdSchema });
 
 // GET /api/servers/:serverId/docker/images
