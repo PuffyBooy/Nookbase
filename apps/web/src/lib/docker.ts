@@ -157,6 +157,8 @@ export function pullRefError(ref: string): string | null {
 
 /** Error text for the M23 routes: old agents and the refusals of the core first. */
 export function dockerErrorText(err: unknown): string {
+  // The core's fixed hints win (409 conflict "Agent zu alt, bitte aktualisieren", game, running).
+  if (isApiError(err) && err.hint) return err.hint;
   if (isApiError(err, 'agent_outdated')) return 'Agent zu alt, bitte aktualisieren.';
   if (isApiError(err, 'forbidden')) {
     return 'Geschützt: Zentrale, Agent und Updater werden nie verändert.';

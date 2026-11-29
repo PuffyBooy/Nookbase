@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hostPathProblem, projectLocation } from '../src/actions/stack.js';
+import { hostPathProblem, projectLocation, walkHostPath } from '../src/actions/stack.js';
 import type { RunOptions, RunResult } from '../src/exec.js';
 import { ok, rpc } from './admin-helpers.js';
 import { APP_ID, OTHER_ID, newState, setupDocker, type FakeContainer } from './docker-fakes.js';
@@ -20,6 +20,9 @@ beforeAll(async () => {
   await writeFile(path.join(hostRoot, 'srv', 'web', 'override.yml'), 'services: {}\n');
   await mkdir(path.join(hostRoot, 'srv', 'web', 'adir.yml'));
   await symlink('/etc/passwd', path.join(hostRoot, 'srv', 'web', 'link.yml'));
+  // /lnk -> /srv (a symlinked parent), /srv/linkdir -> /srv/web (a symlinked working dir)
+  await symlink(path.join(hostRoot, 'srv'), path.join(hostRoot, 'lnk'));
+  await symlink(path.join(hostRoot, 'srv', 'web'), path.join(hostRoot, 'srv', 'linkdir'));
   await mkdir(path.join(homelab, 'apps', 'blog'), { recursive: true });
   await writeFile(path.join(homelab, 'apps', 'blog', 'compose.yml'), 'services: {}\n');
 });
@@ -244,14 +247,55 @@ describe('stack.op: host compose', () => {
     }
   });
 
-  it('host exec disabled -> failed', async () => {
+  it('refuses a symlink in any segment of the dir or file path', async () => {
+    for (const [dir, file] of [
+      ['/lnk/web', '/lnk/web/compose.yml'],
+      ['/srv/web', '/lnk/web/compose.yml'],
+      ['/srv/linkdir', '/srv/linkdir/compose.yml'],
+      ['/srv/web', '/srv/linkdir/compose.yml'],
+    ] as const) {
+      const { d, execCalls } = setup([
+        webContainer(APP_ID, 'web', {
+          'com.docker.compose.project.working_dir': dir,
+          'com.docker.compose.project.config_files': file,
+        }),
+      ]);
+      const r = await d.handle(rpc('stack.op', { project: 'web', op: 'up' }));
+      expect(r).toMatchObject({ ok: false, error: { code: 'bad_path' } });
+      expect(execCalls).toEqual([]);
+    }
+  });
+
+  it('walkHostPath reports the kind and never follows a symlink', async () => {
+    expect(await walkHostPath(hostRoot, '/srv/web')).toBe('dir');
+    expect(await walkHostPath(hostRoot, '/srv/web/compose.yml')).toBe('file');
+    expect(await walkHostPath(hostRoot, '/lnk/web/compose.yml')).toBe('symlink');
+    expect(await walkHostPath(hostRoot, '/srv/web/link.yml')).toBe('symlink');
+    expect(await walkHostPath(hostRoot, '/srv/web/compose.yml/x')).toBe('other');
+    expect(await walkHostPath(hostRoot, '/srv/nope/compose.yml')).toBe('missing');
+  });
+
+  it.each([['none'], [undefined], ['bogus']])(
+    'host exec %j -> failed (only nsenter/direct run host commands)',
+    async (mode) => {
+      const { d, ctx, execCalls } = setup([webContainer(APP_ID, 'web')]);
+      (ctx as { hostExec?: unknown }).hostExec = mode;
+      expect(await d.handle(rpc('stack.op', { project: 'web', op: 'up' }))).toMatchObject({
+        ok: false,
+        error: { code: 'failed', message: 'host commands are disabled' },
+      });
+      expect(execCalls).toEqual([]);
+    },
+  );
+
+  it("host exec 'direct' runs the host compose", async () => {
     const { d, ctx, execCalls } = setup([webContainer(APP_ID, 'web')]);
-    ctx.hostExec = 'none';
-    expect(await d.handle(rpc('stack.op', { project: 'web', op: 'up' }))).toMatchObject({
-      ok: false,
-      error: { code: 'failed', message: 'host commands are disabled' },
+    ctx.hostExec = 'direct';
+    expect(await d.handle(rpc('stack.op', { project: 'web', op: 'pull' }))).toMatchObject({
+      ok: true,
+      data: { via: 'host' },
     });
-    expect(execCalls).toEqual([]);
+    expect(execCalls).toHaveLength(1);
   });
 
   it('missing compose plugin on the host -> failed with a clear message', async () => {

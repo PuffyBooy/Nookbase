@@ -1,8 +1,17 @@
 import { containerDetailsDataSchema } from '@hz/shared';
 import { describe, expect, it } from 'vitest';
 import { computeStats, containerInspect, envKeysOf } from '../src/actions/container-inspect.js';
+import { createLogger } from '../src/log.js';
 import { rpc } from './admin-helpers.js';
-import { AGENT_ID, APP_ID, newState, setupDocker, at } from './docker-fakes.js';
+import {
+  AGENT_ID,
+  APP_ID,
+  httpErr,
+  newState,
+  setupDocker,
+  at,
+  type FakeDockerState,
+} from './docker-fakes.js';
 
 const STATS = {
   cpu_stats: {
@@ -144,6 +153,77 @@ describe('container.inspect', () => {
     const { ctx } = setupDocker(slow);
     const data = await containerInspect({ id: APP_ID }, ctx, { statsTimeoutMs: 20 });
     expect(data.stats).toBeNull();
+  });
+
+  it('never writes an env value to any log line (success and failure paths)', async () => {
+    const lines: string[] = [];
+    const log = createLogger('debug', (line) => lines.push(line));
+    const running = (over: Partial<FakeDockerState> = {}) => {
+      const st = newState(over);
+      at(st.containers, 1).State = 'running';
+      at(st.containers, 1).inspect = richInspect();
+      return st;
+    };
+    const cases: { st: FakeDockerState; patch?: (docker: Record<string, unknown>) => void }[] = [
+      // success
+      { st: running({ stats: STATS }) },
+      // stats failing (the fake's error text carries SECRET=hunter2)
+      { st: running() },
+      // stats slow -> timeout
+      { st: running({ stats: STATS, statsDelayMs: 200 }) },
+      // stats returning garbage
+      { st: running({ stats: { cpu_stats: 'PASSWORD=hunter2', memory_stats: null } }) },
+      // inspect failing with a 500 whose text echoes an env value
+      {
+        st: running(),
+        patch: (docker) => {
+          docker.getContainer = () => ({
+            inspect: () => Promise.reject(httpErr(500, 'PASSWORD=hunter2 s3cr3t')),
+            stats: () => Promise.reject(httpErr(500)),
+          });
+        },
+      },
+      // the docker client throwing synchronously with an env value in the message
+      {
+        st: running(),
+        patch: (docker) => {
+          docker.getContainer = () => {
+            throw new Error('PASSWORD=hunter2 s3cr3t');
+          };
+        },
+      },
+      // inspect data that does not map (Env not an array, odd types)
+      {
+        st: running(),
+        patch: (docker) => {
+          docker.getContainer = () => ({
+            inspect: () =>
+              Promise.resolve({
+                Id: 'PASSWORD=hunter2',
+                Name: { toString: () => 'hunter2' },
+                Config: { Env: 'PASSWORD=hunter2', Labels: 'hunter2' },
+                State: { Running: false },
+              }),
+            stats: () => Promise.reject(httpErr(500)),
+          });
+        },
+      },
+    ];
+    let failures = 0;
+    for (const { st, patch } of cases) {
+      const { d, ctx } = setupDocker(st, undefined, { log });
+      patch?.(ctx.host.docker as unknown as Record<string, unknown>);
+      const r = await d.handle(rpc('container.inspect', { id: APP_ID }));
+      if (!r.ok) failures += 1;
+      const json = JSON.stringify(r);
+      expect(json).not.toContain('hunter2');
+      expect(json).not.toContain('s3cr3t');
+    }
+    expect(failures).toBeGreaterThanOrEqual(3);
+    for (const line of lines) {
+      expect(line).not.toContain('hunter2');
+      expect(line).not.toContain('s3cr3t');
+    }
   });
 
   it('404 -> not_found, other failures -> failed', async () => {

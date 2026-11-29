@@ -340,19 +340,18 @@ export function VolumeRow({
         </span>
       </div>
       <span className="hz-row-meta">{v.sizeBytes == null ? '—' : formatBytes(v.sizeBytes)}</span>
-      {blocked ? null : (
-        <div className="hz-row-actions">
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={`Volume ${v.name} entfernen`}
-            disabled={offline}
-            onClick={onRemove}
-          >
-            Entfernen
-          </Button>
-        </div>
-      )}
+      <div className="hz-row-actions">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Volume ${v.name} entfernen`}
+          title={blocked ? `Nicht möglich: ${blocked}` : undefined}
+          disabled={offline || blocked !== null}
+          onClick={onRemove}
+        >
+          Entfernen
+        </Button>
+      </div>
     </li>
   );
 }

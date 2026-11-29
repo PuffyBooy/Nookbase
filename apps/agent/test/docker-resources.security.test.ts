@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imagePull, pullTarget } from '../src/actions/docker-resources.js';
+import { imagePull, imageRepository, pullTarget } from '../src/actions/docker-resources.js';
 import { rpc } from './admin-helpers.js';
 import {
   AGENT_ID,
@@ -63,6 +63,98 @@ describe('image.remove', () => {
     const gone = newState({ removeError: 404 });
     const r3 = await setupDocker(gone).d.handle(rpc('image.remove', { id: IMG_APP }));
     expect(r3).toMatchObject({ ok: false, error: { code: 'not_found' } });
+  });
+});
+
+describe('image.remove: older images of the agent/core repository', () => {
+  const OLD_AGENT = `sha256:${'4'.repeat(64)}`;
+  const OLD_CORE = `sha256:${'5'.repeat(64)}`;
+  const CORE_IMG = `sha256:${'6'.repeat(64)}`;
+  const withOld = [
+    ...images,
+    { Id: OLD_AGENT, RepoTags: ['ghcr.io/x/agent:0.9'], Size: 1, Created: 1 },
+    // an old pull that lost its tag keeps only the digest
+    {
+      Id: OLD_CORE,
+      RepoTags: [],
+      RepoDigests: ['ghcr.io/x/core@sha256:' + 'a'.repeat(64)],
+      Size: 1,
+      Created: 1,
+    },
+    { Id: CORE_IMG, RepoTags: ['ghcr.io/x/core:2'], Size: 1, Created: 1 },
+  ];
+  const coreContainer = () => ({
+    Id: 'c'.repeat(64),
+    Names: ['/homelab-core'],
+    Image: 'ghcr.io/x/core:2',
+    ImageID: CORE_IMG,
+    State: 'exited',
+    Labels: { 'hz.role': 'core' },
+    Mounts: [],
+    NetworkSettings: { Networks: {} },
+  });
+
+  it('refuses images that share the repository of a protected container (any state)', async () => {
+    for (const id of [OLD_AGENT, OLD_CORE]) {
+      const st = newState({ images: withOld });
+      at(st.containers, 0).State = 'exited';
+      st.containers.push(coreContainer());
+      const r = await setupDocker(st).d.handle(rpc('image.remove', { id }));
+      expect(r).toMatchObject({ ok: false, error: { code: 'not_allowed' } });
+      expect(st.calls.some((c) => c.startsWith('rmi'))).toBe(false);
+    }
+  });
+
+  it('uses the repository of the container image reference too', async () => {
+    // the agent image id is not in the image list (e.g. re-tagged); the reference still counts
+    const st = newState({
+      images: [{ Id: OLD_AGENT, RepoTags: ['ghcr.io/x/agent:0.9'], Size: 1, Created: 1 }],
+    });
+    const r = await setupDocker(st).d.handle(rpc('image.remove', { id: OLD_AGENT }));
+    expect(r).toMatchObject({ ok: false, error: { code: 'not_allowed' } });
+  });
+
+  it('still removes images of other repositories and marks old ones protected in the list', async () => {
+    const st = newState({ images: withOld });
+    st.containers.push(coreContainer());
+    expect(await setupDocker(st).d.handle(rpc('image.remove', { id: IMG_APP }))).toMatchObject({
+      ok: true,
+    });
+    const list = await setupDocker(st).d.handle(rpc('docker.images', {}));
+    expect(list).toMatchObject({ ok: true });
+    if (!list.ok) return;
+    const byId = new Map(
+      (list.data as { images: { id: string; protected: boolean }[] }).images.map((i) => [
+        i.id,
+        i.protected,
+      ]),
+    );
+    expect(byId.get(OLD_AGENT)).toBe(true);
+    expect(byId.get(OLD_CORE)).toBe(true);
+    expect(byId.get(IMG_APP)).toBe(false);
+  });
+
+  it('fails closed when the image list cannot be read', async () => {
+    const st = newState({ images: withOld });
+    const { d, ctx } = setupDocker(st);
+    (ctx.host.docker as unknown as { listImages: () => Promise<never> }).listImages = () =>
+      Promise.reject(new Error('boom'));
+    const r = await d.handle(rpc('image.remove', { id: OLD_AGENT }));
+    expect(r).toMatchObject({ ok: false, error: { code: 'failed' } });
+    expect(st.calls.some((c) => c.startsWith('rmi'))).toBe(false);
+  });
+
+  it('imageRepository strips tag, digest and Docker Hub prefixes', () => {
+    expect(imageRepository('ghcr.io/x/agent:1')).toBe('ghcr.io/x/agent');
+    expect(imageRepository('localhost:5000/x/agent')).toBe('localhost:5000/x/agent');
+    expect(imageRepository('localhost:5000/x/agent:2@sha256:' + 'a'.repeat(64))).toBe(
+      'localhost:5000/x/agent',
+    );
+    expect(imageRepository('docker.io/library/nginx:1')).toBe('nginx');
+    expect(imageRepository('nginx')).toBe('nginx');
+    for (const none of [IMG_APP, '1'.repeat(64), '<none>:<none>', '', null, 7]) {
+      expect(imageRepository(none)).toBeNull();
+    }
   });
 });
 

@@ -11,9 +11,9 @@ import {
 import { containerIdSchema, containerSummarySchema } from './containers.js';
 
 /**
- * M23 Docker komplett (SPEC 6.3). Every route needs an admin session; every
+ * M23 Docker komplett (SPEC 6.1b). Every route needs an admin session; every
  * change is written to the audit log (who, what, target), never env values.
- * Old agents without these actions answer not_allowed -> 409 agent_outdated.
+ * Old agents without these actions answer not_allowed -> 409 conflict "Agent zu alt, bitte aktualisieren".
  *
  * Step-up (fresh TOTP, 15 min) for: volume removal, container removal.
  * Name confirmation (typed) for: container removal, volume removal, stack down.
@@ -37,7 +37,6 @@ export const containerRemoveRequestSchema = z.strictObject({
   removeVolumes: z.boolean().default(false),
 });
 export type ContainerRemoveRequest = z.infer<typeof containerRemoveRequestSchema>;
-
 
 export const dockerServerParamsSchema = z.strictObject({ serverId: serverIdSchema });
 

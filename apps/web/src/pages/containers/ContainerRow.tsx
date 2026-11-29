@@ -7,6 +7,7 @@ import { removeBlocked, shellAllowed, shellHref } from '../../lib/docker.js';
 import { errorText } from '../../lib/errors.js';
 import { ThrottleBadge } from '../throttle/ThrottleBadge.js';
 import { ContainerDetailsDialog } from './ContainerDetailsDialog.js';
+import { useContainerDialogs } from './ContainerDialogs.js';
 import { RemoveContainerDialog } from './RemoveContainerDialog.js';
 import { UpdateDialog } from './UpdateDialog.js';
 import { useContainerAction } from './useContainerAction.js';
@@ -40,6 +41,7 @@ export function ContainerRow({
 }: ContainerRowProps): ReactElement {
   const navigate = useNavigate();
   const action = useContainerAction(c);
+  const dialogs = useContainerDialogs();
   const [updateOpen, setUpdateOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -123,7 +125,10 @@ export function ContainerRow({
           variant="ghost"
           aria-label={`${c.name} entfernen`}
           disabled={disabled}
-          onClick={() => setRemoveOpen(true)}
+          onClick={() =>
+            // The row disappears once the container is gone: the host above keeps the dialog.
+            dialogs ? dialogs({ kind: 'remove', container: c }) : setRemoveOpen(true)
+          }
         >
           Entfernen
         </Button>

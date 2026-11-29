@@ -409,7 +409,59 @@ describe('docker: compose stacks', () => {
     expect((await post(s, `/api/servers/${'Q'.repeat(22)}/stacks/nc/stop`)).statusCode).toBe(404);
   });
 
-  it('a failed stack op clears the intents and writes *_failed', async () => {
+  it('update: the restart intent is renewed after a long pull, before up', async () => {
+    const holder: { s?: AgentSetup } = {};
+    const atUp: { intent: string | null; intentUntil: number | null; now: number }[] = [];
+    const s = await withAgent(clients, {
+      containers: CONTAINERS,
+      reply: (m) => {
+        const ref = holder.s;
+        if (m.action !== 'stack.op' || !ref) return null;
+        const p = m.params as { op: string };
+        // The pull takes longer than INTENT_TTL_MS (15 min).
+        if (p.op === 'pull') ref.t.clock.advance(16 * 60_000);
+        if (p.op === 'up') {
+          const c = ref.t.app.hzCore.containers;
+          for (const name of ['nextcloud', 'nc-db']) {
+            const row = c.row(idOf(ref, name));
+            if (!row) throw new Error(`missing ${name}`);
+            atUp.push({
+              intent: c.activeIntent(row),
+              intentUntil: row.intentUntil,
+              now: ref.t.clock.t,
+            });
+          }
+        }
+        return ok(m, { containers: 2, via: 'api' });
+      },
+    });
+    holder.s = s;
+    t = s.t;
+    const res = await post(s, `/api/servers/${s.serverId}/stacks/nc/update`);
+    expect(res.statusCode).toBe(200);
+    expect(atUp).toHaveLength(2);
+    for (const r of atUp) {
+      expect(r.intent).toBe('restart');
+      expect(r.intentUntil).toBe(r.now + 15 * 60_000);
+    }
+    // Recreated containers that come up stopped during `up` raise no crit alert.
+    s.t.clock.advance(60_000);
+    inventory(
+      s.t,
+      s.serverId,
+      CONTAINERS.map((c) =>
+        c.composeProject === 'nc' ? { ...c, state: 'exited' as const, exitCode: 137 } : c,
+      ),
+    );
+    await until(() => containerByName(s.t, 'nextcloud')?.state === 'exited');
+    expect(
+      s.t.db.sqlite
+        .prepare("SELECT key FROM alerts WHERE resolved_at IS NULL AND level = 'crit'")
+        .all(),
+    ).toEqual([]);
+  });
+
+  it('a failed stop keeps the stop intent: already stopped containers raise no crit alert', async () => {
     const s = await withAgent(clients, {
       containers: CONTAINERS,
       reply: (m) =>
@@ -420,11 +472,102 @@ describe('docker: compose stacks', () => {
     t = s.t;
     const res = await post(s, `/api/servers/${s.serverId}/stacks/nc/stop`);
     expect(res.statusCode).toBe(502);
-    expect(s.t.app.hzCore.containers.row(idOf(s, 'nextcloud'))?.intent).toBeNull();
+    const c = s.t.app.hzCore.containers;
+    expect(c.row(idOf(s, 'nextcloud'))?.intent).toBe('stop');
+    expect(c.row(idOf(s, 'nc-db'))?.intent).toBe('stop');
     expect(auditRows(s, 'docker.stack.stop').map((a) => a.action)).toEqual([
       'docker.stack.stop',
       'docker.stack.stop_failed',
     ]);
+    // The agent had stopped nextcloud before it failed on nc-db; `other` really crashed.
+    inventory(
+      s.t,
+      s.serverId,
+      CONTAINERS.map((x) =>
+        x.name === 'nextcloud' || x.name === 'other'
+          ? { ...x, state: 'exited' as const, exitCode: 137 }
+          : x,
+      ),
+    );
+    await until(() => containerByName(s.t, 'nextcloud')?.state === 'exited');
+    const crit = s.t.db.sqlite
+      .prepare("SELECT key FROM alerts WHERE resolved_at IS NULL AND level = 'crit'")
+      .all() as { key: string }[];
+    expect(crit.map((a) => a.key.split(':').pop())).toEqual(['other']);
+  });
+
+  it('a failed down keeps the stop intent too', async () => {
+    const s = await withAgent(clients, {
+      containers: CONTAINERS,
+      reply: (m) =>
+        m.action === 'stack.op'
+          ? { type: 'rpc.result', id: m.id, ok: false, error: { code: 'failed', message: 'x' } }
+          : null,
+    });
+    t = s.t;
+    const res = await post(s, `/api/servers/${s.serverId}/stacks/nc/down`, { confirmName: 'nc' });
+    expect(res.statusCode).toBe(502);
+    expect(s.t.app.hzCore.containers.row(idOf(s, 'nextcloud'))?.intent).toBe('stop');
+  });
+
+  it('a failed restart/update leaves a short restart grace, not the full TTL', async () => {
+    const s = await withAgent(clients, {
+      containers: CONTAINERS,
+      reply: (m) =>
+        m.action === 'stack.op'
+          ? { type: 'rpc.result', id: m.id, ok: false, error: { code: 'failed', message: 'x' } }
+          : null,
+    });
+    t = s.t;
+    const c = s.t.app.hzCore.containers;
+    for (const op of ['restart', 'update']) {
+      const res = await post(s, `/api/servers/${s.serverId}/stacks/nc/${op}`);
+      expect(res.statusCode, op).toBe(502);
+      const row = c.row(idOf(s, 'nextcloud'));
+      expect(row?.intent, op).toBe('restart');
+      expect(row?.intentUntil, op).toBe(s.t.clock.t + 60_000);
+    }
+    // After the grace a crash alerts normally again.
+    s.t.clock.advance(61_000);
+    inventory(
+      s.t,
+      s.serverId,
+      CONTAINERS.map((x) =>
+        x.name === 'nextcloud' ? { ...x, state: 'exited' as const, exitCode: 137 } : x,
+      ),
+    );
+    await until(() => containerByName(s.t, 'nextcloud')?.state === 'exited');
+    const crit = s.t.db.sqlite
+      .prepare("SELECT key FROM alerts WHERE resolved_at IS NULL AND level = 'crit'")
+      .all() as { key: string }[];
+    expect(crit.map((a) => a.key.split(':').pop())).toEqual(['nextcloud']);
+  });
+
+  it('agent bad_path is 409 with a fixed text, never the agent message', async () => {
+    const s = await withAgent(clients, {
+      containers: CONTAINERS,
+      reply: (m) =>
+        m.action === 'stack.op'
+          ? {
+              type: 'rpc.result',
+              id: m.id,
+              ok: false,
+              error: { code: 'bad_path', message: '/srv/private/nc/compose.yml outside root' },
+            }
+          : null,
+    });
+    t = s.t;
+    for (const op of ['start', 'update']) {
+      const res = await post(s, `/api/servers/${s.serverId}/stacks/nc/${op}`);
+      expect(res.statusCode, op).toBe(409);
+      expect(res.json(), op).toEqual({
+        ok: false,
+        error: 'conflict',
+        message: 'Compose-Dateien des Projekts nicht zulässig',
+      });
+      expect(res.body).not.toContain('/srv/private');
+    }
+    for (const a of auditRows(s, 'docker.stack.')) expect(a.d).not.toContain('/srv/private');
   });
 
   it('no alert for containers of a stack stopped through the core', async () => {

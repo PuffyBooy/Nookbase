@@ -113,6 +113,30 @@ function reasonOfEnd(info: StreamEndInfo): { reason: ConsoleCloseReason; exitCod
   }
 }
 
+/**
+ * M23: the agent refused pty.open for a container. An agent from before M23
+ * rejects the unknown `container` field (invalid_params) or the whole action
+ * (not_allowed "action not allowed"): agent_outdated. Otherwise not_allowed
+ * stays not_allowed, busy (container not running) busy, anything else error.
+ * The agent message is only compared, never shown.
+ */
+function reasonOfContainerOpenEnd(info: StreamEndInfo): ConsoleCloseReason {
+  switch (info.error) {
+    case 'invalid_params':
+      return 'agent_outdated';
+    case 'not_allowed':
+      return info.detail === 'action not allowed' ? 'agent_outdated' : 'not_allowed';
+    case 'busy':
+      return 'busy';
+    case 'terminal_disabled':
+      return 'terminal_disabled';
+    case 'disconnected':
+      return 'agent_offline';
+    default:
+      return 'error';
+  }
+}
+
 function reasonOfRpcError(err: unknown): ConsoleCloseReason {
   if (err instanceof RpcError) {
     if (err.code === 'terminal_disabled') return 'terminal_disabled';
@@ -333,6 +357,9 @@ export class ConsoleService {
 
     stream.on('data', (chunk: { chunk: string }) => this.output(c, chunk.chunk));
     stream.on('end', (info: StreamEndInfo) => {
+      if (target && c.state === 'opening' && info.error !== undefined) {
+        return this.finish(c, reasonOfContainerOpenEnd(info), null, false);
+      }
       const r = reasonOfEnd(info);
       this.finish(c, r.reason, r.exitCode, false);
     });

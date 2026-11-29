@@ -7,7 +7,8 @@ import { z } from 'zod';
  * agent-ops.ts; this file must not import agent-protocol.ts (it is spread into
  * rpcParamsByAction at module load).
  *
- * Rules every handler enforces on the agent (defense in depth, the core checks too):
+ * Rules every handler enforces on the agent (the core checks containers and stacks
+ * too; images, volumes and networks only the agent):
  * - Containers with label hz.role (agent, core, updater) and the agent's own
  *   container are never removed, never exec'd into, never part of a stack op
  *   (`not_allowed`). Images, volumes and networks that such a container uses

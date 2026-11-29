@@ -65,6 +65,7 @@ export const DOCKER_TEXTS = {
   gameContainer: 'Gameserver über die Gameserver-Seite löschen',
   gameStack: 'Gameserver über die Gameserver-Seite steuern',
   running: 'Container zuerst stoppen',
+  stackFiles: 'Compose-Dateien des Projekts nicht zulässig',
 } as const;
 
 /** Docker states in which `docker rm` (without force) refuses. */
@@ -73,7 +74,9 @@ const RUNNING_STATES = new Set(['running', 'restarting', 'paused', 'removing']);
 /**
  * Agent errors of the M23 actions. An agent older than M23 does not know the
  * action (parseRpc: not_allowed "action not allowed"): 409 with a hint to
- * update it. busy (in use, running) 409, not_found 404, else rpcHttpError.
+ * update it. busy (in use, running) 409, not_found 404, bad_path (compose
+ * files of a project the agent refuses) 409 with a fixed text, else
+ * rpcHttpError. Agent messages never reach the response.
  */
 export function dockerHttpError(err: unknown): HttpError {
   if (err instanceof HttpError) return err;
@@ -83,6 +86,9 @@ export function dockerHttpError(err: unknown): HttpError {
     }
     if (err.code === 'busy') return new HttpError(409, 'busy');
     if (err.code === 'not_found') return new HttpError(404, 'not_found');
+    if (err.code === 'bad_path') {
+      return new HttpError(409, 'conflict', undefined, DOCKER_TEXTS.stackFiles);
+    }
   }
   return rpcHttpError(err);
 }
@@ -310,8 +316,12 @@ export const dockerRoutes: FastifyPluginAsync<DockerRoutesOptions> = async (app,
 
     // Mark the downtime as intended before the agent acts (no alert, no self-heal).
     const restarting = op === 'restart' || op === 'update';
+    const stopping = op === 'stop' || op === 'down';
+    const markRestart = (ttlMs: number) => {
+      for (const r of rows) o.containers.setIntent(r.id, 'restart', ttlMs);
+    };
     for (const r of rows) {
-      if (op === 'stop' || op === 'down') o.containers.setIntent(r.id, 'stop');
+      if (stopping) o.containers.setIntent(r.id, 'stop');
       else if (restarting) o.containers.setIntent(r.id, 'restart', INTENT_TTL_MS);
       else o.containers.setIntent(r.id, null);
     }
@@ -325,13 +335,18 @@ export const dockerRoutes: FastifyPluginAsync<DockerRoutesOptions> = async (app,
         `docker.stack.${op}`,
         server.id,
         { serverId: server.id, project, containers: names },
-        () => runStack(op, stack),
+        // A long pull may use up INTENT_TTL_MS: renew it before `up` recreates.
+        () => runStack(op, stack, () => markRestart(INTENT_TTL_MS)),
       );
     } catch (err) {
-      if (op !== 'start') for (const r of rows) o.containers.setIntent(r.id, null);
+      // The agent works container by container and stops at the first error:
+      // some may already be down. A stop/down keeps the stop intent (the admin
+      // wanted them down, no alert or self-heal); a restart/update gets a short
+      // grace instead of none, then alerts work normally again.
+      if (restarting) markRestart(SETTLE_MS);
       throw err;
     }
-    if (restarting) for (const r of rows) o.containers.setIntent(r.id, 'restart', SETTLE_MS);
+    if (restarting) markRestart(SETTLE_MS);
     const containers = o.containers.list(server.id).filter((c) => c.composeProject === project);
     return stackActionResponseSchema.parse({ ok: true, containers });
   });
@@ -340,6 +355,7 @@ export const dockerRoutes: FastifyPluginAsync<DockerRoutesOptions> = async (app,
 async function runStack(
   op: StackAction,
   stack: (op: StackOp, timeoutMs: number) => Promise<unknown>,
+  beforeUp: () => void,
 ): Promise<void> {
   switch (op) {
     case 'start':
@@ -349,6 +365,7 @@ async function runStack(
       return;
     case 'update':
       await stack('pull', PULL_TIMEOUT_MS);
+      beforeUp();
       await stack('up', STACK_UP_TIMEOUT_MS);
       return;
     case 'down':

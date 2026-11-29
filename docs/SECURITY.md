@@ -46,6 +46,15 @@ Die Zentrale hat Root-ähnliche Macht über alle Server. Diese Regeln sind **nic
 - `system.upgrade` ruft nur `apt-get update` und `apt-get -y upgrade` mit festen Argumenten auf (kein `dist-upgrade`, keine Entfernungen).
 - Ergebnis-Events (`update_result`) zählen nur für einen bekannten, laufenden Lauf desselben Servers und Ziels.
 - Neustart-Automatik nach Updates einschalten braucht Step-up.
+## Docker komplett (M23)
+- Zentrale, Agent und Updater (`hz.role`) und der Agent selbst werden nie entfernt, gestoppt oder per Shell betreten; ihre Images (auch ältere desselben Repos), Volumes und Netzwerke werden nie entfernt. Geprüft im Agent, für Container und Stacks auch im Core.
+- Nichts wird erzwungen: kein `force`, kein `prune` (das bleibt bei „Aufräumen“, M16). Benutzt → `busy`.
+- Container und Volume entfernen: Step-up und eingetippter Name; Stack `down`: eingetippter Projektname, Volumes bleiben immer.
+- Env-Werte verlassen den Agent nie (nur Namen), auch nicht in Logs oder Audit.
+- Die Zentrale schickt für Stacks nur den Projektnamen. Ordner und Dateien liest der Agent aus den Container-Labels und prüft sie (absolut, normalisiert, kein führendes `-`, keine Steuerzeichen, nicht `/`, `/proc`, `/sys`, `/dev`, `/run`, jeder Pfadteil ohne Symlink, reguläre Datei). Außerhalb von `/opt/homelab/` läuft `docker compose` auf dem Host per nsenter mit fester Argumentliste und nur, wenn `HZ_AGENT_HOST_EXEC` nicht `none` ist.
+- Shell im Container nur mit `HZ_AGENT_ALLOW_TERMINAL=1`, Step-up und denselben Limits wie das Host-Terminal; `docker exec` mit fester Argumentliste und der vollen Container-ID aus `inspect`; der Container muss zum gewählten Server gehören.
+- Jede Änderung steht im `audit_log` (Namen und IDs, nie Werte).
+
 ## Game-Relay (M15)
 - Relay nur mit `HZ_AGENT_ALLOW_RELAY=1` am Eingang und Step-up für Eingänge und Relays. DNS-Namen setzt das Relay seit M20 über das Domains-Modul (Anbieter und Token dort, Step-up beim Einschalten); Relay-Einträge kann man in den Domains nicht bearbeiten oder löschen.
 - Ziele nur Tailscale-Adressen, Ports ab 1024 im Bereich des Eingangs, keine Überschneidungen; Grenzen für Verbindungen/Sessions (256 je Route) und Leerlauf (TCP 10 Min, UDP 2 Min). Keine Inhalte und keine Client-IPs im Log.

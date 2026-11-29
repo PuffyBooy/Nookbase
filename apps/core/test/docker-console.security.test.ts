@@ -158,6 +158,63 @@ describe('console into a container', () => {
     ).toBe(400);
   });
 
+  // Agent answers to pty.open with a container target -> close reason.
+  const REFUSALS: [string, { code: string; message: string }, string][] = [
+    // An agent from before M23: strict params reject `container`.
+    [
+      'pre-M23 agent (invalid_params)',
+      { code: 'invalid_params', message: 'bad params' },
+      'agent_outdated',
+    ],
+    [
+      'agent without the action',
+      { code: 'not_allowed', message: 'action not allowed' },
+      'agent_outdated',
+    ],
+    [
+      'agent refuses the container',
+      { code: 'not_allowed', message: 'protected container' },
+      'not_allowed',
+    ],
+    ['container not running', { code: 'busy', message: 'container not running' }, 'busy'],
+    ['container gone', { code: 'not_found', message: 'no such container' }, 'error'],
+    ['other failure', { code: 'failed', message: 'exec failed' }, 'error'],
+  ];
+  for (const [label, error, reason] of REFUSALS) {
+    it(`pty.open refused: ${label} closes with ${reason}`, async () => {
+      const e = await setup();
+      const b = await browser(e, idOf(e, 'nextcloud'));
+      b.send({ type: 'open', cols: 100, rows: 30 });
+      const rpc = await e.agent.next((m) => m.type === 'rpc' && m.action === 'pty.open');
+      e.agent.send({ type: 'rpc.result', id: rpc.id, ok: false, error });
+      const closed = await closedOf(b);
+      expect(closed.reason).toBe(reason);
+      expect(JSON.stringify(closed)).not.toContain(error.message);
+      await until(() =>
+        e.t.db.sqlite
+          .prepare('SELECT reason FROM console_sessions WHERE ended_at IS NOT NULL')
+          .all()
+          .some((r) => (r as { reason: string }).reason === reason),
+      );
+    });
+  }
+
+  it('a host console refused with invalid_params stays error (not agent_outdated)', async () => {
+    const e = await setup();
+    const b = await track(
+      WsClient.connect(`${e.url}/console?serverId=${e.serverId}`, authHeaders(e.cookie)),
+    );
+    b.send({ type: 'open', cols: 100, rows: 30 });
+    const rpc = await e.agent.next((m) => m.type === 'rpc' && m.action === 'pty.open');
+    e.agent.send({
+      type: 'rpc.result',
+      id: rpc.id,
+      ok: false,
+      error: { code: 'invalid_params', message: 'bad params' },
+    });
+    expect((await closedOf(b)).reason).toBe('error');
+  });
+
   it('step-up is still required', async () => {
     const e = await setup({ stepUp: false });
     const b = await browser(e, idOf(e, 'nextcloud'));

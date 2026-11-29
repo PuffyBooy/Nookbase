@@ -176,7 +176,13 @@ Die erste Nachricht muss innerhalb von 10 s ein gültiges `hello` sein. Danach a
 | `logs.search` | `{query, caseSensitive, sinceMinutes, containers?, maxMatches}` → Treffer neueste zuerst: reiner Teilstring (nie RegExp), höchstens `LOG_SEARCH_TAIL` Zeilen pro Container, 4 Container gleichzeitig, nach 25 s `truncated` |
 | `image.scan` | `{id}` → der Agent ermittelt den Registry-Digest selbst und startet das gepinnte Trivy-Image (`HZ_AGENT_TRIVY_IMAGE`) mit `--image-src remote`, ohne Docker-Socket und Host-Pfade, Cache im Volume `hz-trivy-cache`; lokal gebaute Images → `local_image`; ein Scan gleichzeitig (sonst `busy`) |
 | `fail2ban.status` / `fail2ban.unban` | `{}` / `{jail, ip}`: `fail2ban-client status [jail]` bzw. `fail2ban-client set <jail> unbanip <ip>` auf dem Host; der Jail muss in der Jail-Liste stehen |
-| `pty.open` / `pty.input` / `pty.resize` / `pty.close` | nur wenn `HZ_AGENT_ALLOW_TERMINAL=1` |
+| `pty.open` / `pty.input` / `pty.resize` / `pty.close` | nur wenn `HZ_AGENT_ALLOW_TERMINAL=1`; `pty.open` mit `container` öffnet eine Shell im laufenden Container (`docker exec`, feste Argumente, M23) |
+| `container.remove` | `{id, removeVolumes}` → `docker rm` eines gestoppten Containers, nie `force`; `removeVolumes` nur anonyme Volumes (M23) |
+| `container.inspect` | `{id}` → Details, Env nur als Namen, eine Statistik-Messung (M23) |
+| `docker.images` / `docker.volumes` / `docker.networks` | `{}` → Listen mit Nutzern und Schutz-Flag (M23) |
+| `image.pull` / `image.remove` | `{ref}` / `{id}`; Entfernen nie `force`, nie Images geschützter Container (M23) |
+| `volume.remove` / `network.remove` | `{name}` / `{id}`; nie `force`, nie benutzt, nie geschützt, keine eingebauten Netzwerke (M23) |
+| `stack.op` | `{project, op}` start/stop/restart (API), pull/up/down (Compose aus den Labels; unter `/opt/homelab/` im Agent, sonst Host-Compose per nsenter), down nie `--volumes` (M23) |
 | `task.exec` | `{taskId, command, timeoutSec}` → `{exitCode, timedOut, durationMs, output, truncated}`: eine Zeile `/bin/sh -c` auf dem Host, nur wenn `HZ_AGENT_ALLOW_TASKS=1` (M20), feste Umgebung, Prozessgruppe nach dem Zeitlimit beendet, Befehl nie im Log |
 | `speedtest.run` | `{maxSeconds, maxBytes}` → Download, Upload, Ping, Jitter; nur gegen `speed.cloudflare.com` (M20) |
 | `cert.write` / `cert.remove` | `{name, fullchainPem, privkeyPem}` / `{name}`: nur `/opt/homelab/certs/<name>/`, Schlüssel 0600, keine Symlinks (M20) |

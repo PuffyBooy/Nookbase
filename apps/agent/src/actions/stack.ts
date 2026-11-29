@@ -2,7 +2,6 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { stackOpDataSchema, type RpcParams, type StackOp, type StackOpData } from '@hz/shared';
 import { isMissingProgram, type RunResult } from '../exec.js';
-import { hostPath } from '../host.js';
 import { resolveHomelabPath } from '../paths.js';
 import { assertNoPlantedSymlinks, isStackFolder } from './compose-guard.js';
 import {
@@ -41,8 +40,10 @@ import { ActionError, type ActionContext } from './types.js';
  *     (compose.ts: same guards, file checks and dir lock as compose.*).
  *   - elsewhere ('host'): the host's docker compose through the host exec (nsenter)
  *     with a fixed argument list. Dir and files are validated (absolute, normalized,
- *     not '/', not below /proc /sys /dev /run, no control characters), every file
- *     must be a regular file on the host.
+ *     not '/', not below /proc /sys /dev /run, no control characters); every
+ *     segment is checked with lstat below the host root and no symlink is followed:
+ *     the dir must be a directory and every file a regular file on the host.
+ *     Only with host exec 'nsenter' or 'direct' (unset counts as disabled).
  * - down never removes volumes (no --volumes).
  */
 
@@ -192,6 +193,28 @@ async function insideOp(
   });
 }
 
+type HostPathKind = 'dir' | 'file' | 'symlink' | 'missing' | 'other';
+
+/**
+ * lstat of every segment of an absolute host path below the host root. Any symlink
+ * on the way (or at the end) is reported as 'symlink'; every segment but the last
+ * must be a directory. The kind of the last segment is returned otherwise.
+ */
+export async function walkHostPath(hostRoot: string, p: string): Promise<HostPathKind> {
+  const segments = p.split('/').filter((seg) => seg.length > 0);
+  let cur = hostRoot;
+  for (const [i, seg] of segments.entries()) {
+    cur = path.join(cur, seg);
+    const st = await lstat(cur).catch(() => null);
+    if (!st) return 'missing';
+    if (st.isSymbolicLink()) return 'symlink';
+    const last = i === segments.length - 1;
+    if (!last && !st.isDirectory()) return 'other';
+    if (last) return st.isDirectory() ? 'dir' : st.isFile() ? 'file' : 'other';
+  }
+  return 'other';
+}
+
 const NOT_A_COMMAND = /is not a docker command|unknown command|unknown shorthand flag/i;
 
 async function hostOp(
@@ -202,20 +225,28 @@ async function hostOp(
   count: number,
   ctx: ActionContext,
 ): Promise<StackOpData> {
-  if (ctx.hostExec === 'none') throw new ActionError('failed', 'host commands are disabled', false);
+  if (ctx.hostExec !== 'nsenter' && ctx.hostExec !== 'direct') {
+    throw new ActionError('failed', 'host commands are disabled', false);
+  }
   for (const p of [dir, ...files]) {
     const problem = hostPathProblem(p);
     if (problem) throw new ActionError('bad_path', `compose label: ${problem}`);
   }
-  const dirSt = await lstat(hostPath(ctx.host, dir)).catch(() => null);
-  if (!dirSt?.isDirectory())
+  const dirKind = await walkHostPath(ctx.host.hostRoot, dir);
+  if (dirKind === 'symlink')
+    throw new ActionError('bad_path', 'project directory path has a symlink');
+  if (dirKind !== 'dir') {
     throw new ActionError('not_found', 'project directory not found on the host', false);
+  }
   for (const f of files) {
-    const st = await lstat(hostPath(ctx.host, f)).catch(() => null);
-    if (!st?.isFile()) {
+    const kind = await walkHostPath(ctx.host.hostRoot, f);
+    if (kind !== 'file') {
+      const name = path.basename(f).slice(0, 80);
       throw new ActionError(
         'bad_path',
-        `${path.basename(f).slice(0, 80)} is not a regular file on the host`,
+        kind === 'symlink'
+          ? `${name}: the host path has a symlink`
+          : `${name} is not a regular file on the host`,
       );
     }
   }

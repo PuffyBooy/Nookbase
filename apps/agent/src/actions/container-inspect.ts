@@ -250,9 +250,10 @@ export async function containerInspect(
   opts: { statsTimeoutMs?: number } = {},
 ): Promise<ContainerDetailsData> {
   const docker = dockerOf<InspectDocker>(ctx);
-  const c = docker.getContainer(params.id);
+  let c: ReturnType<InspectDocker['getContainer']>;
   let info: InspectRaw;
   try {
+    c = docker.getContainer(params.id);
     info = (await c.inspect()) as InspectRaw;
   } catch (err) {
     if (statusOf(err) === 404) throw new ActionError('not_found', 'container not found', false);
@@ -270,5 +271,12 @@ export async function containerInspect(
       stats = null;
     }
   }
-  return mapInspect(info, stats);
+  // The inspect carries env values: an unexpected error here must never reach the
+  // dispatcher's error log with its message.
+  try {
+    return mapInspect(info, stats);
+  } catch (err) {
+    if (err instanceof ActionError) throw err;
+    throw new ActionError('failed', 'unexpected inspect data', false);
+  }
 }

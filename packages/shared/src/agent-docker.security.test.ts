@@ -83,9 +83,9 @@ describe('M23 docker schemas (security)', () => {
   });
 
   it('API inputs are strict', () => {
-    expect(consoleQuerySchema.safeParse({ serverId: 's1', container: 'ctr_abcdefgh' }).success).toBe(
-      true,
-    );
+    expect(
+      consoleQuerySchema.safeParse({ serverId: 's1', container: 'ctr_abcdefgh' }).success,
+    ).toBe(true);
     expect(consoleQuerySchema.safeParse({ serverId: 's1', container: 'a b' }).success).toBe(false);
     expect(containerRemoveRequestSchema.safeParse({ confirmName: 'x', force: true }).success).toBe(
       false,

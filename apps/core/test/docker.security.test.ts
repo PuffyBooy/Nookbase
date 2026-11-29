@@ -358,4 +358,84 @@ describe('docker routes: no env values anywhere', () => {
       expect(Object.keys(JSON.parse(r.d) as object)).not.toContain('env');
     }
   });
+
+  it('a secret from the agent never reaches a log line, audit row or response', async () => {
+    const SECRET = 'hunter2';
+    const ISO = '2026-11-01T10:00:00.000Z';
+    const details = {
+      id: 'a'.repeat(64),
+      name: 'web',
+      image: 'nginx:1.27',
+      imageId: `sha256:${'b'.repeat(64)}`,
+      createdAt: ISO,
+      startedAt: ISO,
+      finishedAt: null,
+      state: 'running',
+      health: 'none',
+      exitCode: null,
+      restartCount: 0,
+      restartPolicy: 'unless-stopped',
+      envKeys: ['DB_PASSWORD', 'TZ'],
+      mounts: [],
+      networks: [],
+      ports: [],
+      composeProject: 'site',
+      composeService: 'web',
+      protected: false,
+      stats: null,
+    };
+    let inspects = 0;
+    const s = await withAgent(clients, {
+      containers: CONTAINERS,
+      captureLogs: true,
+      reply: (m) => {
+        const fail = { code: 'failed', message: `DB_PASSWORD=${SECRET}` };
+        switch (m.action) {
+          case 'container.inspect':
+            inspects += 1;
+            return {
+              type: 'rpc.result',
+              id: m.id,
+              ok: true,
+              // First a valid answer (envKeys only), then one with values in an
+              // extra field the strict schema rejects.
+              data: inspects === 1 ? details : { ...details, env: [`DB_PASSWORD=${SECRET}`] },
+            };
+          case 'stack.op':
+          case 'container.remove':
+          case 'image.pull':
+            return { type: 'rpc.result', id: m.id, ok: false, error: fail };
+          default:
+            return null;
+        }
+      },
+    });
+    t = s.t;
+    await stepUp(s.t, s.secret, s.cookie);
+    const url = `/api/containers/${idOf(s, 'web')}/details`;
+    const valid = await s.t.app.inject({ url, headers: authHeaders(s.cookie) });
+    expect(valid.statusCode).toBe(200);
+    expect(valid.json()).toMatchObject({ details: { envKeys: ['DB_PASSWORD', 'TZ'] } });
+    const rejected = await s.t.app.inject({ url, headers: authHeaders(s.cookie) });
+    expect(rejected.statusCode).toBe(502);
+    expect(rejected.json()).toEqual({ ok: false, error: 'agent_error' });
+    const responses = [
+      valid,
+      rejected,
+      await post(s, `/api/containers/${idOf(s, 'old')}/remove`, { confirmName: 'old' }),
+      await post(s, `/api/servers/${s.serverId}/stacks/site/restart`),
+      await post(s, `/api/servers/${s.serverId}/docker/images/pull`, { ref: 'nginx:1.27' }),
+    ];
+    await settle();
+    for (const r of responses) expect(r.body).not.toContain(SECRET);
+    // The capture works: the requests were logged.
+    expect(s.t.logs.length).toBeGreaterThan(0);
+    expect(s.t.logs.some((l) => l.includes('/details'))).toBe(true);
+    for (const line of s.t.logs) expect(line).not.toContain(SECRET);
+    const audit = s.t.db.sqlite.prepare('SELECT details_json AS d FROM audit_log').all() as {
+      d: string | null;
+    }[];
+    expect(audit.length).toBeGreaterThanOrEqual(3);
+    for (const a of audit) expect(a.d ?? '').not.toContain(SECRET);
+  });
 });

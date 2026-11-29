@@ -40,6 +40,9 @@ import { ActionError, type ActionContext } from './types.js';
  *   network that is still in use, which becomes `busy`.
  * - Whatever a protected container (hz.role agent/core/updater, the agent itself)
  *   uses, in any state, is refused with `not_allowed` before Docker is asked.
+ *   image.remove also refuses every image whose RepoTags/RepoDigests share the
+ *   repository of a protected container's image, so older agent/core images stay
+ *   (rollback).
  * - image.pull sends no registry credentials.
  */
 
@@ -48,6 +51,7 @@ import { ActionError, type ActionContext } from './types.js';
 interface ImageListEntry {
   Id: string;
   RepoTags?: string[] | null;
+  RepoDigests?: string[] | null;
   Size?: number;
   Created?: number;
 }
@@ -77,6 +81,51 @@ const realTags = (tags: readonly unknown[] | null | undefined): string[] =>
 const nonNeg = (v: unknown): number =>
   typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 
+const NOT_ALLOWED_PROTECTED_REPO =
+  'an image of the agent or the core (same repository), cannot be removed';
+
+/**
+ * Repository of an image reference: without digest and tag, Docker Hub prefixes
+ * (docker.io/, library/) dropped. null for ids and empty values.
+ */
+export function imageRepository(ref: unknown): string | null {
+  if (typeof ref !== 'string' || ref.length === 0 || ref.length > 512) return null;
+  if (ref === NONE_TAG || ref.startsWith('<none>') || /^(sha256:)?[0-9a-f]{12,64}$/.test(ref)) {
+    return null;
+  }
+  let name = ref.split('@')[0] ?? '';
+  const colon = name.lastIndexOf(':');
+  if (colon > name.lastIndexOf('/')) name = name.slice(0, colon);
+  name = name.toLowerCase();
+  for (const prefix of ['docker.io/', 'index.docker.io/', 'registry-1.docker.io/']) {
+    if (name.startsWith(prefix)) name = name.slice(prefix.length);
+  }
+  if (name.startsWith('library/')) name = name.slice('library/'.length);
+  return name.length > 0 ? name : null;
+}
+
+/** Repositories of the images of protected containers (as referenced and as tagged). */
+function protectedRepositories(
+  prot: readonly ListedContainer[],
+  images: readonly ImageListEntry[],
+): Set<string> {
+  const out = new Set<string>();
+  for (const c of prot) {
+    const own = imageRepository(c.Image);
+    if (own) out.add(own);
+    const img = images.find((i) => i?.Id === c.ImageID);
+    for (const r of imageRepositories(img)) out.add(r);
+  }
+  return out;
+}
+
+/** Repositories named by an image's RepoTags and RepoDigests (old pulls keep only digests). */
+function imageRepositories(img: ImageListEntry | undefined): string[] {
+  if (!img) return [];
+  const refs = [...(img.RepoTags ?? []), ...(img.RepoDigests ?? [])];
+  return refs.map(imageRepository).filter((r): r is string => r !== null);
+}
+
 export function buildImages(images: unknown[], containers: ListedContainer[]): DockerImagesData {
   const users = new Map<string, number>();
   const protectedIds = new Set<string>();
@@ -85,8 +134,10 @@ export function buildImages(images: unknown[], containers: ListedContainer[]): D
     users.set(c.ImageID, (users.get(c.ImageID) ?? 0) + 1);
     if (isProtectedListed(c)) protectedIds.add(c.ImageID);
   }
+  const entries = (Array.isArray(images) ? images : []) as ImageListEntry[];
+  const repos = protectedRepositories(containers.filter(isProtectedListed), entries);
   const out: DockerImage[] = [];
-  for (const raw of images as ImageListEntry[]) {
+  for (const raw of entries) {
     if (!imageIdSchema.safeParse(raw?.Id).success) continue;
     const tags = realTags(raw.RepoTags);
     out.push({
@@ -96,7 +147,7 @@ export function buildImages(images: unknown[], containers: ListedContainer[]): D
       createdAt: isoFromUnix(raw.Created),
       containers: users.get(raw.Id) ?? 0,
       dangling: tags.length === 0,
-      protected: protectedIds.has(raw.Id),
+      protected: protectedIds.has(raw.Id) || imageRepositories(raw).some((r) => repos.has(r)),
     });
     if (out.length >= 2000) break;
   }
@@ -196,8 +247,24 @@ export async function imageRemove(
   ctx: ActionContext,
 ): Promise<null> {
   const docker = dockerOf<ImagesDocker>(ctx);
-  const users = (await allContainers(docker)).filter((c) => c.ImageID === params.id);
-  if (users.some(isProtectedListed)) throw new ActionError('not_allowed', NOT_ALLOWED_PROTECTED);
+  const containers = await allContainers(docker);
+  const prot = containers.filter(isProtectedListed);
+  if (prot.some((c) => c.ImageID === params.id)) {
+    throw new ActionError('not_allowed', NOT_ALLOWED_PROTECTED);
+  }
+  if (prot.length > 0) {
+    let images: ImageListEntry[];
+    try {
+      images = (await docker.listImages({ all: false })) as ImageListEntry[];
+    } catch {
+      throw new ActionError('failed', 'listing images failed', false);
+    }
+    const protectedRepos = protectedRepositories(prot, images);
+    const target = images.find((i) => i?.Id === params.id);
+    if (imageRepositories(target).some((r) => protectedRepos.has(r))) {
+      throw new ActionError('not_allowed', NOT_ALLOWED_PROTECTED_REPO);
+    }
+  }
   try {
     await docker.getImage(params.id).remove({ force: false, noprune: false });
   } catch (err) {

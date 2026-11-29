@@ -10,6 +10,7 @@ import { useLiveTopic } from '../../lib/live.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { useNow } from '../../lib/useNow.js';
 import { NoServers } from '../servers/ServerListTile.js';
+import { ContainerDialogsHost } from './ContainerDialogs.js';
 import { ContainerRow } from './ContainerRow.js';
 import { ContainersNav } from './ContainersNav.js';
 import { StackActions } from './StackActions.js';
@@ -84,7 +85,7 @@ export function ContainerGroups({
   const now = useNow(30_000);
   const groups = useMemo(() => groupContainers(containers), [containers]);
   return (
-    <>
+    <ContainerDialogsHost>
       {groups.map((g) => {
         const server = servers.find((s) => s.id === g.serverId);
         const offline = server ? !server.connected : false;
@@ -117,7 +118,7 @@ export function ContainerGroups({
           </Tile>
         );
       })}
-    </>
+    </ContainerDialogsHost>
   );
 }
 
