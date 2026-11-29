@@ -36,6 +36,7 @@ export function settings(over: Partial<IntegrationSettings> = {}): IntegrationSe
     username: 'hz@pve!zentrale',
     secretSet: true,
     caSet: false,
+    certPin: null,
     variant: null,
     status: 'ok',
     error: null,

@@ -128,6 +128,7 @@ export class ProxmoxService extends IntegrationService<ProxmoxData> {
         path: '/api2/json/cluster/resources',
         headers: this.headers(cfg),
         ca: cfg.caCert,
+        pin: cfg.certPin,
       }),
     );
     return parseResources(jsonBody(res));
@@ -173,6 +174,7 @@ export class ProxmoxService extends IntegrationService<ProxmoxData> {
           method: 'POST',
           headers: this.headers(cfg),
           ca: cfg.caCert,
+          pin: cfg.certPin,
         }),
       );
       const body = z.object({ data: z.unknown() }).safeParse(jsonBody(res));

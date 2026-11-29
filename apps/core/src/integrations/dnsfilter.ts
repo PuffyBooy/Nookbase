@@ -73,7 +73,8 @@ const agFilteringSchema = z.object({
  */
 export class DnsFilterService extends IntegrationService<DnsData> {
   /** Pi-hole session id (memory only, never logged) and the host it belongs to. */
-  private sid: { sid: string; url: string; caCert: string | null } | null = null;
+  private sid: { sid: string; url: string; caCert: string | null; certPin: string | null } | null =
+    null;
   /** Running best-effort logouts (awaited by idle()). */
   private readonly logouts = new Set<Promise<void>>();
 
@@ -104,7 +105,12 @@ export class DnsFilterService extends IntegrationService<DnsData> {
   // ---- Pi-hole ---------------------------------------------------------------------
 
   /** Best-effort `DELETE /api/auth` on the host the session came from; errors are ignored. */
-  private piLogout(old: { sid: string; url: string; caCert: string | null }): Promise<void> {
+  private piLogout(old: {
+    sid: string;
+    url: string;
+    caCert: string | null;
+    certPin: string | null;
+  }): Promise<void> {
     const p = this.deps.http
       .request({
         base: old.url,
@@ -112,6 +118,7 @@ export class DnsFilterService extends IntegrationService<DnsData> {
         method: 'DELETE',
         headers: { accept: 'application/json', 'x-ftl-sid': old.sid },
         ca: old.caCert,
+        pin: old.certPin,
       })
       .then(
         () => undefined,
@@ -130,6 +137,7 @@ export class DnsFilterService extends IntegrationService<DnsData> {
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ password: cfg.secret }),
       ca: cfg.caCert,
+      pin: cfg.certPin,
     });
     // Pi-hole answers 429 when all API seats are taken (or too many attempts).
     if (res.status === 429) throw new IntegrationError('Zu viele Anmeldungen am Pi-hole');
@@ -143,11 +151,11 @@ export class DnsFilterService extends IntegrationService<DnsData> {
     const sid = await this.piAuth(cfg);
     if (sid === null) return null;
     if (gen === this.generation && this.sid === null) {
-      this.sid = { sid, url: cfg.url, caCert: cfg.caCert };
+      this.sid = { sid, url: cfg.url, caCert: cfg.caCert, certPin: cfg.certPin };
       return sid;
     }
     // Obtained for an old configuration, or a parallel call logged in first: give it back.
-    void this.piLogout({ sid, url: cfg.url, caCert: cfg.caCert });
+    void this.piLogout({ sid, url: cfg.url, caCert: cfg.caCert, certPin: cfg.certPin });
     return gen === this.generation && this.sid !== null ? this.sid.sid : sid;
   }
 
@@ -161,6 +169,7 @@ export class DnsFilterService extends IntegrationService<DnsData> {
         ...req,
         base: cfg.url,
         ca: cfg.caCert,
+        pin: cfg.certPin,
         headers: {
           accept: 'application/json',
           ...req.headers,
@@ -173,7 +182,7 @@ export class DnsFilterService extends IntegrationService<DnsData> {
     if (res.status === 401) {
       if (sid !== null) {
         if (this.sid?.sid === sid) this.sid = null;
-        await this.piLogout({ sid, url: cfg.url, caCert: cfg.caCert });
+        await this.piLogout({ sid, url: cfg.url, caCert: cfg.caCert, certPin: cfg.certPin });
       }
       res = await send(await this.piLogin(cfg, gen));
     }
@@ -211,6 +220,7 @@ export class DnsFilterService extends IntegrationService<DnsData> {
       ...req,
       base: cfg.url,
       ca: cfg.caCert,
+      pin: cfg.certPin,
       headers: { accept: 'application/json', ...req.headers, authorization: `Basic ${basic}` },
     });
   }
