@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import {
   appInstallRequestSchema,
+  appParamsUpdateRequestSchema,
   appPreviewResponseSchema,
   appRemoveRequestSchema,
   appSecretsResponseSchema,
@@ -76,6 +77,13 @@ export function appRoutes(svc: AppService, now: Clock): FastifyPluginAsync {
     app.post('/apps/:id/:action', async (request, reply) => {
       const { id, action } = actionParamsSchema.parse(request.params);
       const res = svc.action(id, action satisfies AppAction);
+      return reply.code(202).send(installedAppSchema.parse(res));
+    });
+
+    app.put('/apps/:id/params', { preHandler: stepUp }, async (request, reply) => {
+      const { id } = installedAppIdParamsSchema.parse(request.params);
+      const body = appParamsUpdateRequestSchema.parse(request.body);
+      const res = svc.updateParams(id, body.params);
       return reply.code(202).send(installedAppSchema.parse(res));
     });
 

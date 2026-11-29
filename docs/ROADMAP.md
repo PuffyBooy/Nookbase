@@ -317,6 +317,18 @@ Wunsch des Admins: eine Live-Karte aller Geräte und Verbindungen, ein Klick auf
 
 ---
 
+## M43: Finanzen (Firefly III, Enable Banking, Ghostfolio, Sparziele)
+Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.md`. Modul `finance` (Standard aus, Einschalten mit Step-up), Schemas in `packages/shared/src/api/finance.ts`. Keine Migration: Ziele und Zugänge in `settings`, Bilder unter `<HZ_DATA_DIR>/finance/`.
+
+- **WP Schema** (`packages/shared`): Zugänge Firefly/Ghostfolio, Übersicht (Monat, 12 Monate, Kategorien, Konten, Depot, Hinweise), Ziele mit Quelle, Motiv, Frist, Prognose, Bild-Typen per Magic Bytes.
+- **WP Vorlagen ∥** (`templates/apps`): `firefly-iii` (Firefly III, Data Importer mit Enable Banking, MariaDB, täglicher Auto-Import) und `ghostfolio` (Ghostfolio, PostgreSQL, Redis).
+- **WP Core ∥** (`apps/core/src/finance`): Clients über `integrations/http.ts`, Abfrage alle 15 Min mit Cache, Ziele, Einzahlungen, Bild-Upload, Hinweise nach Regeln, Alarme `finance:sync`, `finance:stale:<konto>`, `finance:goal:<id>`, Demo nur mit `HZ_DEMO=1`.
+- **WP Web ∥** (`apps/web`, `packages/ui`): Seite „Finanzen" mit Kennzahlen, Sparzielen als Bild, das sich von unten füllt, 12-Monats-Balken, Kategorien, Konten, Depot, Einrichtung mit Anleitung.
+
+**Abnahme:** Gegen eine Firefly- und Ghostfolio-Attrappe zeigt die Seite Einnahmen, Ausgaben, Sparquote, 12 Monate und Kategorien richtig gerechnet (Cent-genau); ein Ziel „Motorrad" mit Firefly-Sparschwein füllt sich mit dem Stand; ein manuelles Ziel nimmt Einzahlungen; ein eigenes Foto wird hochgeladen und gefüllt dargestellt; ein Konto ohne neue Buchung seit 10 Tagen meldet sich. Sicherheitstests: Modul aus = 404, Zugänge nur mit Step-up, Token nie in Antwort/Log/Fehler, Token verworfen bei Origin-Wechsel, keine Weiterleitungen, link-lokale URLs abgelehnt, Bild nur PNG/JPEG/WebP per Magic Bytes (kein SVG/HTML), Größenlimit, Bild mit `nosniff` und CSP `sandbox`, Ziel-IDs ohne Pfadteile, Vorlagen bestehen die Compose-Prüfung.
+
+---
+
 ## Definition of Done (für jeden PR)
 - Code, Tests und Doku sind aktuell (`docs/` mitpflegen, wenn sich etwas ändert)
 - Keine `any`, keine auskommentierten Blöcke, keine TODOs ohne Issue

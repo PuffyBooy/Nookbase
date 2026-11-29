@@ -1,6 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
-import { appIdSchema, type AppParam, type AppTemplateMeta } from '@hz/shared';
+import {
+  appIdSchema,
+  PEM_KEY_BEGIN,
+  PEM_KEY_END,
+  type AppParam,
+  type AppTemplateMeta,
+} from '@hz/shared';
 
 /**
  * Rendering of a stack template: parameter values are checked per type and go
@@ -18,8 +24,10 @@ export const PGID = 1000;
 export const PASSWORD_MASK = '••••••';
 
 /** 24 random URL-safe characters (crypto.randomBytes, base64url). */
-export function generatePassword(): string {
-  return randomBytes(18).toString('base64url').slice(0, GENERATED_PASSWORD_LENGTH);
+export function generatePassword(length: number = GENERATED_PASSWORD_LENGTH): string {
+  return randomBytes(Math.ceil((length * 3) / 4) + 3)
+    .toString('base64url')
+    .slice(0, length);
 }
 
 /**
@@ -28,12 +36,55 @@ export function generatePassword(): string {
  * as an escaped quote), no `$`, no control or format characters (newlines,
  * NUL, bidi marks).
  */
-export function valueProblem(v: string): string | null {
-  if (v.length > 200) return 'ist zu lang';
+export function valueProblem(v: string, maxLength = 200): string | null {
+  if (v.length > maxLength) return 'ist zu lang';
   if (/[\p{Cc}\p{Cf}]/u.test(v)) return 'enthält Steuerzeichen oder Zeilenumbrüche';
   if (v.includes('$')) return 'darf kein $ enthalten';
   if (v.includes("'") || v.includes('\\')) return "darf kein ' und keinen Backslash enthalten";
   return null;
+}
+
+/** Pasted multi-line secret: CRLF -> LF, trimmed, no empty lines at the ends. */
+export function normalizeMultiline(v: string): string {
+  return v.replace(/\r\n?/g, '\n').trim();
+}
+
+const PEM_RE = new RegExp(
+  `^${PEM_KEY_BEGIN}\\n((?:[A-Za-z0-9+/]{1,76}\\n){1,150}?[A-Za-z0-9+/]{0,76}={0,2})\\n?${PEM_KEY_END}$`,
+);
+
+/**
+ * Body of a PKCS#8 PEM key (`multiline` password) as one base64 line, or null.
+ * Only base64 characters ever reach .env; the app rebuilds the PEM from it
+ * (Firefly Data Importer: a base64 key is wrapped as BEGIN PRIVATE KEY).
+ */
+export function pemBody(v: string): string | null {
+  const m = PEM_RE.exec(normalizeMultiline(v).replace(/\n+/g, '\n'));
+  if (!m) return null;
+  const body = (m[1] ?? '').replace(/\n/g, '');
+  return body.length >= 64 && /^[A-Za-z0-9+/]+={0,2}$/.test(body) ? body : null;
+}
+
+/** valueProblem for a password value (longer limit, charset, PEM for multiline). */
+export function secretProblem(
+  v: string,
+  p: {
+    maxLength?: number | undefined;
+    multiline?: boolean | undefined;
+    charset?: 'base64url' | undefined;
+  },
+): string | null {
+  const max = p.maxLength ?? 200;
+  if (v.length > max) return 'ist zu lang';
+  if (p.multiline === true) {
+    return pemBody(v) === null
+      ? 'muss ein privater Schlüssel im PEM-Format sein (BEGIN PRIVATE KEY)'
+      : null;
+  }
+  if (p.charset === 'base64url' && !/^[A-Za-z0-9_-]*$/.test(v)) {
+    return 'darf nur Buchstaben, Ziffern, - und _ enthalten';
+  }
+  return valueProblem(v, max);
 }
 
 export interface ResolvedPort {
@@ -62,7 +113,7 @@ function resolveOne(
   has: boolean,
   input: ParamValue | undefined,
   prev: ParamValue | undefined,
-  generate: () => string,
+  generate: (length?: number) => string,
 ): { value?: ParamValue; problem?: string } {
   const label = `„${p.label}“`;
   switch (p.type) {
@@ -84,17 +135,23 @@ function resolveOne(
       return { value: v };
     }
     case 'password': {
-      let v = has ? input : prev;
+      // An empty input keeps the stored secret (PUT .../params).
+      let v = has && input !== '' ? input : prev;
       if (v === undefined || v === '') {
-        if (!p.generate) return { problem: `${label}: Pflichtfeld` };
-        v = generate();
+        if (p.optional === true && (!p.generate || p.multiline === true)) return { value: '' };
+        if (!p.generate || p.multiline === true) return { problem: `${label}: Pflichtfeld` };
+        v = generate(p.length ?? Math.max(GENERATED_PASSWORD_LENGTH, p.minLength));
       }
       if (typeof v !== 'string') return { problem: `${label}: muss Text sein` };
-      const prob = valueProblem(v);
+      if (p.multiline === true) v = normalizeMultiline(v);
+      const prob = secretProblem(v, p);
       if (prob) return { problem: `${label} ${prob}` };
-      if (/\s/u.test(v)) return { problem: `${label} darf keine Leerzeichen enthalten` };
+      if (p.multiline !== true && /\s/u.test(v))
+        return { problem: `${label} darf keine Leerzeichen enthalten` };
       if ([...v].length < p.minLength)
         return { problem: `${label}: mindestens ${p.minLength} Zeichen` };
+      if (p.length !== undefined && [...v].length !== p.length)
+        return { problem: `${label}: genau ${p.length} Zeichen` };
       return { value: v };
     }
     case 'port': {
@@ -137,7 +194,7 @@ export function resolveValues(
     values: {},
     secrets: {},
   },
-  generate: () => string = generatePassword,
+  generate: (length?: number) => string = generatePassword,
 ): ResolveResult {
   const problems: string[] = [];
   const known = new Set(meta.params.map((p) => p.key));
@@ -205,11 +262,23 @@ export function renderEnv(
   mask = false,
 ): string {
   const lines = ['# Written by homelab-zentrale. Contains secrets; do not edit or share.'];
-  const add = (k: string, v: ParamValue): void => {
+  const add = (
+    k: string,
+    v: ParamValue,
+    secret?: {
+      maxLength?: number | undefined;
+      multiline?: boolean | undefined;
+      charset?: 'base64url' | undefined;
+    },
+  ): void => {
     const text = String(v);
     // Defense in depth: values were validated, but never write anything unsafe.
-    if (valueProblem(text) !== null) throw new RenderError(k);
-    lines.push(`${k}='${text}'`);
+    if (secret ? secretProblem(text, secret) !== null : valueProblem(text) !== null) {
+      throw new RenderError(k);
+    }
+    const out = secret?.multiline === true && text !== '' ? pemBody(text) : text;
+    if (out === null) throw new RenderError(k);
+    lines.push(`${k}='${out}'`);
   };
   if (!appIdSchema.safeParse(ctx.appId).success) throw new RenderError('APP_ID');
   add('APP_ID', ctx.appId);
@@ -221,7 +290,13 @@ export function renderEnv(
   for (const p of meta.params) {
     if (p.type === 'password') {
       const v = r.secrets[p.key];
-      if (v !== undefined) add(p.key, mask ? PASSWORD_MASK : v);
+      if (v !== undefined) {
+        add(p.key, mask ? PASSWORD_MASK : v, {
+          maxLength: p.maxLength,
+          multiline: mask ? undefined : p.multiline,
+          charset: mask ? undefined : p.charset,
+        });
+      }
     } else {
       const v = r.values[p.key];
       if (v !== undefined) add(p.key, v);
