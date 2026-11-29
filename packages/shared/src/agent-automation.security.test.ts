@@ -4,6 +4,9 @@ import {
   automationRpcParams,
   certNameSchema,
   fqdnSchema,
+  OOKLA_DOWNLOAD_HOST,
+  OOKLA_LICENSE_URLS,
+  ooklaInstallDataSchema,
   speedtestDataSchema,
   SPEEDTEST_MAX_BYTES,
   SPEEDTEST_MAX_SECONDS,
@@ -208,4 +211,95 @@ describe('agent-automation: fqdnSchema', () => {
     `${'a'.repeat(64)}.com`,
     'example.123',
   ])('rejects %s', (n) => expect(fqdnSchema.safeParse(n).success).toBe(false));
+});
+
+describe('agent-automation: Ookla engine', () => {
+  it('speedtest.run takes only an engine and a numeric Ookla server id, no free-form args', () => {
+    const r = rpc('speedtest.run', { engine: 'ookla', ooklaServerId: 12345 });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.request.params).toEqual({
+        engine: 'ookla',
+        ooklaServerId: 12345,
+        maxSeconds: 10,
+        maxBytes: 100 * 1024 * 1024,
+      });
+    }
+    for (const bad of [
+      { engine: 'speedtest' },
+      { engine: 'ookla', ooklaServerId: '12345' },
+      { engine: 'ookla', ooklaServerId: '--server-id=1; rm -rf /' },
+      { engine: 'ookla', ooklaServerId: 0 },
+      { engine: 'ookla', ooklaServerId: -1 },
+      { engine: 'ookla', ooklaServerId: 1.5 },
+      { engine: 'ookla', ooklaServerId: 2 ** 31 },
+      { engine: 'ookla', args: ['--server-id=1'] },
+      { engine: 'ookla', argv: '--help' },
+      { engine: 'ookla', binary: '/bin/sh' },
+      { engine: 'ookla', url: 'https://evil.example/speedtest.tgz' },
+    ]) {
+      expect(rpc('speedtest.run', bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('speedtest.install needs both acceptances literally true and takes nothing else', () => {
+    expect(rpc('speedtest.install', { acceptLicense: true, acceptGdpr: true }).ok).toBe(true);
+    for (const bad of [
+      {},
+      { acceptLicense: true },
+      { acceptGdpr: true },
+      { acceptLicense: true, acceptGdpr: false },
+      { acceptLicense: 'true', acceptGdpr: 'true' },
+      { acceptLicense: 1, acceptGdpr: 1 },
+      { acceptLicense: true, acceptGdpr: true, url: 'https://evil.example/x.tgz' },
+      { acceptLicense: true, acceptGdpr: true, host: 'evil.example' },
+      { acceptLicense: true, acceptGdpr: true, sha256: 'a'.repeat(64) },
+      { acceptLicense: true, acceptGdpr: true, version: '9.9.9' },
+      { acceptLicense: true, acceptGdpr: true, arch: 'x86_64' },
+    ]) {
+      expect(rpc('speedtest.install', bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('downloads only from install.speedtest.net, links point at speedtest.net', () => {
+    expect(OOKLA_DOWNLOAD_HOST).toBe('install.speedtest.net');
+    for (const u of Object.values(OOKLA_LICENSE_URLS)) {
+      const url = new URL(u);
+      expect(url.protocol).toBe('https:');
+      expect(url.hostname).toBe('www.speedtest.net');
+    }
+  });
+
+  it('speedtestDataSchema: engine defaults to cloudflare, Ookla server is bounded', () => {
+    const base = {
+      downloadMbps: 1,
+      uploadMbps: 1,
+      latencyMs: 1,
+      jitterMs: 0,
+      downloadBytes: 1,
+      uploadBytes: 1,
+      durationMs: 1,
+      colo: null,
+    };
+    expect(speedtestDataSchema.parse(base).engine).toBe('cloudflare');
+    const ookla = {
+      ...base,
+      engine: 'ookla',
+      ooklaServer: { id: 1, name: 'Magenta', location: 'Wien' },
+    };
+    expect(speedtestDataSchema.safeParse(ookla).success).toBe(true);
+    for (const bad of [
+      { ...ookla, engine: 'other' },
+      { ...ookla, ooklaServer: { id: 1, name: 'x'.repeat(81), location: 'Wien' } },
+      { ...ookla, ooklaServer: { id: 1, name: 'M', location: 'W', host: 'x' } },
+    ]) {
+      expect(speedtestDataSchema.safeParse(bad).success).toBe(false);
+    }
+    expect(ooklaInstallDataSchema.safeParse({ version: '1.2.0', arch: 'x86_64' }).success).toBe(
+      true,
+    );
+    expect(ooklaInstallDataSchema.safeParse({ version: '1.2.0', arch: 'i386' }).success).toBe(
+      false,
+    );
+  });
 });

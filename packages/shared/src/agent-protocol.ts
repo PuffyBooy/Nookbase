@@ -1204,7 +1204,7 @@ export const rpcParamsByAction = {
   'pty.input': z.strictObject({ streamId: streamIdSchema, data: z.string().max(16 * 1024) }),
   'pty.resize': z.strictObject({ streamId: streamIdSchema, ...ptySize }),
   'pty.close': z.strictObject({ streamId: streamIdSchema }),
-  /** M20/M21: task.exec, speedtest.run, cert.write, cert.remove, app.remove. */
+  /** M20/M21: task.exec, speedtest.run, speedtest.install, cert.write, cert.remove, app.remove. */
   ...automationRpcParams,
 
   // M16 Server-Verwaltung ----------------------------------------------------

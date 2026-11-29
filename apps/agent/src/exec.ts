@@ -204,6 +204,46 @@ function runChecked(
   });
 }
 
+/**
+ * The Ookla Speedtest CLI (actions/ookla.ts). Not in PROGRAMS: it is not part of the image
+ * but downloaded at install time into <HZ_AGENT_DATA>/speedtest-cli/<version>/speedtest.
+ * Only that exact layout is accepted as program, and only the fixed flags below
+ * (plus an optional numeric --server-id), so no free-form argument ever reaches it.
+ */
+export const OOKLA_DIR_NAME = 'speedtest-cli';
+export const OOKLA_BIN_NAME = 'speedtest';
+export const OOKLA_FIXED_ARGS = ['--accept-license', '--accept-gdpr', '--format=json'] as const;
+const OOKLA_SERVER_ARG = /^--server-id=[1-9][0-9]{0,9}$/;
+
+export function isOoklaCall(
+  file: string,
+  args: readonly string[],
+  dataDir: string,
+  version: string,
+): boolean {
+  const expected = path.join(path.resolve(dataDir), OOKLA_DIR_NAME, version, OOKLA_BIN_NAME);
+  if (file !== expected || file.includes('\0')) return false;
+  if (args.length < OOKLA_FIXED_ARGS.length || args.length > OOKLA_FIXED_ARGS.length + 1) {
+    return false;
+  }
+  if (!OOKLA_FIXED_ARGS.every((a, i) => args[i] === a)) return false;
+  const extra = args[OOKLA_FIXED_ARGS.length];
+  return extra === undefined || (typeof extra === 'string' && OOKLA_SERVER_ARG.test(extra));
+}
+
+/** Runs the Ookla CLI; throws ExecPolicyError for anything but isOoklaCall. */
+export function runOoklaCli(
+  file: string,
+  args: readonly string[],
+  ctx: { dataDir: string; version: string },
+  opts: RunOptions = {},
+): Promise<RunResult> {
+  if (!isOoklaCall(file, args, ctx.dataDir, ctx.version)) {
+    throw new ExecPolicyError('ookla call not allowed');
+  }
+  return runChecked(new Set([file]), file, args, opts);
+}
+
 export type HostExecMode = 'nsenter' | 'direct' | 'none';
 
 /**

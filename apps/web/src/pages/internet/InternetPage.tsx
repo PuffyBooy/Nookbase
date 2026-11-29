@@ -10,6 +10,7 @@ import { ModuleOff } from '../../routes/ModuleGate.js';
 import { CertificatesTile } from './CertTiles.js';
 import { ProvidersTile, RecordsTile } from './DnsTiles.js';
 import {
+  SpeedtestOoklaTile,
   SpeedtestSettingsTile,
   SpeedtestSummaryTile,
   SpeedtestTableTile,
@@ -48,6 +49,7 @@ function SpeedtestSection({ now }: { now: Date }): ReactElement | null {
     <>
       <SpeedtestSummaryTile data={q.data} days={days} onDays={setDays} now={now} />
       <SpeedtestSettingsTile data={q.data} servers={servers.data ?? []} />
+      <SpeedtestOoklaTile data={q.data} servers={servers.data ?? []} now={now} />
       <SpeedtestTableTile data={q.data} now={now} />
     </>
   );

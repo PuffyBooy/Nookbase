@@ -1,13 +1,20 @@
 import { asc, desc, eq, gte, lt } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   defaultSpeedtestSettings,
+  effectiveSpeedtestEngine,
+  ooklaInstallDataSchema,
+  OOKLA_RUN_TIMEOUT_SEC,
   speedtestDataSchema,
+  speedtestEngineSchema,
   speedtestResultSchema,
   speedtestSettingsSchema,
   SPEEDTEST_KEEP_DAYS,
   SPEEDTEST_MANUAL_GAP_MS,
   SPEEDTEST_SLOW_ALERT_KEY,
   SPEEDTEST_SLOW_STREAK,
+  type SpeedtestData,
+  type SpeedtestEngine,
   type SpeedtestResponse,
   type SpeedtestResult,
   type SpeedtestSettings,
@@ -24,6 +31,9 @@ export const SPEEDTEST_SETTING = 'speedtest';
 export const SPEEDTEST_TICK_MS = 60_000;
 export const MSG_NO_SERVER = 'Kein Server für den Speedtest gewählt';
 export const MSG_SERVER_OFFLINE = 'Der Speedtest-Server ist offline';
+export const MSG_OOKLA_INSTALL_FAILED = 'Ookla-CLI konnte nicht installiert werden';
+/** Install: download (~1 MB) + checksum + unpack in the agent. */
+const OOKLA_INSTALL_TIMEOUT_MS = 120_000;
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -47,10 +57,65 @@ const errorText = (err: unknown): string => {
       return 'Messung läuft bereits';
     case 'not_allowed':
       return 'Vom Agent abgelehnt';
+    case 'not_found':
+      return 'Ookla-CLI nicht installiert';
     default:
       return 'Messung fehlgeschlagen';
   }
 };
+
+/**
+ * Engine, fallback and location of a result live in the `colo` column (no migration):
+ * a plain Cloudflare result keeps the old format ("VIE" or null), everything else is a
+ * small JSON object {e, f, c, l}. Unreadable values count as Cloudflare without colo.
+ */
+export interface ResultSource {
+  engine: SpeedtestEngine;
+  fallback: boolean;
+  colo: string | null;
+  location: string | null;
+}
+const sourceJsonSchema = z.strictObject({
+  e: speedtestEngineSchema,
+  f: z.boolean().optional(),
+  c: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .optional(),
+  l: z.string().max(170).optional(),
+});
+
+export function encodeSource(src: ResultSource): string | null {
+  if (src.engine === 'cloudflare' && !src.fallback) return src.colo;
+  return JSON.stringify({
+    e: src.engine,
+    ...(src.fallback ? { f: true } : {}),
+    ...(src.colo !== null ? { c: src.colo } : {}),
+    ...(src.location !== null ? { l: src.location.slice(0, 170) } : {}),
+  });
+}
+
+export function decodeSource(raw: string | null): ResultSource {
+  const plain: ResultSource = { engine: 'cloudflare', fallback: false, colo: null, location: null };
+  if (raw === null) return plain;
+  if (/^[A-Z]{3}$/.test(raw)) return { ...plain, colo: raw };
+  if (!raw.startsWith('{')) return plain;
+  try {
+    const j = sourceJsonSchema.safeParse(JSON.parse(raw));
+    if (!j.success) return plain;
+    return {
+      engine: j.data.e,
+      fallback: j.data.f === true,
+      colo: j.data.c ?? null,
+      location: j.data.l ?? null,
+    };
+  } catch {
+    return plain;
+  }
+}
+
+type AgentRun =
+  { ok: true; data: SpeedtestData } | { ok: false; error: string; notInstalled: boolean };
 
 const avg = (xs: readonly number[]): number | null =>
   xs.length === 0 ? null : Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100;
@@ -59,10 +124,14 @@ const avg = (xs: readonly number[]): number | null =>
  * Speed test history (api/speedtest.ts). Job `speedtest.tick` (every minute)
  * starts a test when intervalHours have passed since the last start; "Jetzt
  * messen" starts one at once (409 busy, 429 within 5 min, 409 without server).
- * The agent only talks to speed.cloudflare.com (fixed in the agent).
+ * Engine: Ookla CLI when wanted, accepted and installed on the chosen server
+ * (effectiveSpeedtestEngine), else Cloudflare; a failed Ookla run falls back to
+ * Cloudflare in the same run. The agent fixes every host (install.speedtest.net,
+ * speed.cloudflare.com); the core sends no URL.
  */
 export class SpeedtestService {
   private running: Promise<void> | null = null;
+  private installing = false;
   private lastStart: number | null = null;
   /** Base of the first scheduled test when there is no result yet. */
   private armedAt: number;
@@ -104,17 +173,22 @@ export class SpeedtestService {
 
   // ---- settings ---------------------------------------------------------------------
 
+  /** Stored settings; documents from before the Ookla engine get its defaults. */
   settings(): SpeedtestSettings {
     const p = speedtestSettingsSchema.safeParse(readSetting(this.ctx.db, SPEEDTEST_SETTING));
     return p.success ? p.data : { ...defaultSpeedtestSettings };
   }
 
-  /** Merges a validated patch; the server must exist. */
-  update(patch: { [K in keyof SpeedtestSettings]?: SpeedtestSettings[K] | undefined }): void {
+  /** Merges a validated patch; the server must exist. The ookla state is never patched. */
+  update(patch: {
+    [K in Exclude<keyof SpeedtestSettings, 'ookla'>]?: SpeedtestSettings[K] | undefined;
+  }): void {
     const now = this.ctx.now();
     const prev = this.settings();
-    const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-    const next = speedtestSettingsSchema.parse({ ...prev, ...defined });
+    const defined = Object.fromEntries(
+      Object.entries(patch).filter(([k, v]) => v !== undefined && k !== 'ookla'),
+    );
+    const next = speedtestSettingsSchema.parse({ ...prev, ...defined, ookla: prev.ookla });
     if (next.serverId !== null && !this.serverExists(next.serverId)) {
       throw new HttpError(404, 'not_found');
     }
@@ -123,8 +197,22 @@ export class SpeedtestService {
     writeAudit(this.ctx.db, now, {
       actor: 'admin',
       action: 'speedtest.settings',
-      details: { ...next },
+      details: {
+        serverId: next.serverId,
+        intervalHours: next.intervalHours,
+        maxMb: next.maxMb,
+        maxSeconds: next.maxSeconds,
+        minDownMbps: next.minDownMbps,
+        minUpMbps: next.minUpMbps,
+        engine: next.engine,
+        ooklaServerId: next.ooklaServerId,
+      },
     });
+  }
+
+  private writeOokla(ookla: SpeedtestSettings['ookla']): void {
+    const next = speedtestSettingsSchema.parse({ ...this.settings(), ookla });
+    writeSetting(this.ctx.db, SPEEDTEST_SETTING, next, this.ctx.now());
   }
 
   private serverExists(id: string): boolean {
@@ -132,6 +220,89 @@ export class SpeedtestService {
       this.ctx.db.select({ id: servers.id }).from(servers).where(eq(servers.id, id)).get() !==
       undefined
     );
+  }
+
+  // ---- Ookla ------------------------------------------------------------------------
+
+  isInstalling(): boolean {
+    return this.installing;
+  }
+
+  /**
+   * The admin accepted the Ookla license + GDPR terms (the route checks step-up and the
+   * literal-true flags). Stores the acceptance time, then the chosen server downloads
+   * and verifies the CLI (speedtest.install). The acceptance stays when that fails.
+   */
+  async acceptAndInstallOokla(): Promise<void> {
+    const s = this.settings();
+    if (s.serverId === null) throw new HttpError(409, 'conflict', undefined, MSG_NO_SERVER);
+    if (!this.ctx.hub.isConnected(s.serverId)) {
+      throw new HttpError(409, 'agent_offline', undefined, MSG_SERVER_OFFLINE);
+    }
+    if (this.installing || this.running) throw new HttpError(409, 'busy');
+    const serverId = s.serverId;
+    const acceptedAt = this.ctx.now();
+    this.writeOokla({ acceptedAt, installed: s.ookla.installed });
+    writeAudit(this.ctx.db, acceptedAt, {
+      actor: 'admin',
+      action: 'speedtest.ookla.accept',
+      target: serverId,
+    });
+    this.installing = true;
+    let data: unknown;
+    try {
+      data = await this.ctx.hub.call(
+        serverId,
+        'speedtest.install',
+        { acceptLicense: true, acceptGdpr: true },
+        { timeoutMs: OOKLA_INSTALL_TIMEOUT_MS },
+      );
+    } catch (err) {
+      writeAudit(this.ctx.db, this.ctx.now(), {
+        actor: 'admin',
+        action: 'speedtest.ookla.install',
+        target: serverId,
+        details: { ok: false },
+      });
+      const timeout = err instanceof RpcError && err.code === 'timeout';
+      throw new HttpError(
+        timeout ? 504 : 502,
+        timeout ? 'agent_timeout' : 'agent_error',
+        undefined,
+        `${MSG_OOKLA_INSTALL_FAILED}: ${errorText(err)}`,
+      );
+    } finally {
+      this.installing = false;
+    }
+    const parsed = ooklaInstallDataSchema.safeParse(data);
+    if (!parsed.success) {
+      throw new HttpError(502, 'agent_error', undefined, MSG_OOKLA_INSTALL_FAILED);
+    }
+    const at = this.ctx.now();
+    this.writeOokla({ acceptedAt, installed: { serverId, version: parsed.data.version, at } });
+    writeAudit(this.ctx.db, at, {
+      actor: 'admin',
+      action: 'speedtest.ookla.install',
+      target: serverId,
+      details: { version: parsed.data.version, arch: parsed.data.arch },
+    });
+  }
+
+  /** Withdraws the acceptance: no Ookla run any more (Cloudflare measures). */
+  withdrawOokla(): void {
+    this.writeOokla({ acceptedAt: null, installed: null });
+    writeAudit(this.ctx.db, this.ctx.now(), {
+      actor: 'admin',
+      action: 'speedtest.ookla.withdraw',
+    });
+  }
+
+  /** The agent reports the CLI missing (new volume, other server): install again. */
+  private forgetInstall(serverId: string): void {
+    const s = this.settings();
+    if (s.ookla.installed?.serverId === serverId) {
+      this.writeOokla({ acceptedAt: s.ookla.acceptedAt, installed: null });
+    }
   }
 
   // ---- reads ------------------------------------------------------------------------
@@ -148,7 +319,7 @@ export class SpeedtestService {
       latencyMs: r.latencyMs,
       jitterMs: r.jitterMs,
       bytes: r.bytes,
-      colo: r.colo,
+      ...decodeSource(r.colo),
       error: r.error,
     });
   }
@@ -211,6 +382,8 @@ export class SpeedtestService {
       },
       running: this.isRunning(),
       nextRunAt: this.nextRunAt(s),
+      engine: effectiveSpeedtestEngine(s),
+      installing: this.installing,
     };
   }
 
@@ -225,7 +398,7 @@ export class SpeedtestService {
     }
     const s = this.settings();
     const next = this.nextRunAt(s);
-    if (next === null || next > now || this.running) return;
+    if (next === null || next > now || this.running || this.installing) return;
     this.begin(s, 'schedule');
   }
 
@@ -237,7 +410,7 @@ export class SpeedtestService {
   /** "Jetzt messen". Returns the start time. */
   runNow(): number {
     const s = this.settings();
-    if (this.running) throw new HttpError(409, 'busy');
+    if (this.running || this.installing) throw new HttpError(409, 'busy');
     if (s.serverId === null) throw new HttpError(409, 'conflict', undefined, MSG_NO_SERVER);
     if (!this.ctx.hub.isConnected(s.serverId)) {
       throw new HttpError(409, 'agent_offline', undefined, MSG_SERVER_OFFLINE);
@@ -280,46 +453,93 @@ export class SpeedtestService {
     trigger: Trigger,
     at: number,
   ): Promise<void> {
-    const store = (v: Partial<typeof speedtestResults.$inferInsert>): void => {
+    const store = (src: ResultSource, v: Partial<typeof speedtestResults.$inferInsert>): void => {
       this.ctx.db
         .insert(speedtestResults)
-        .values({ at, serverId, trigger, ok: false, bytes: 0, ...v })
+        .values({ at, serverId, trigger, ok: false, bytes: 0, ...v, colo: encodeSource(src) })
         .run();
     };
+    const wanted = effectiveSpeedtestEngine(s);
     if (!this.ctx.hub.isConnected(serverId)) {
-      store({ error: 'Server offline' });
+      store(
+        { engine: wanted, fallback: false, colo: null, location: null },
+        { error: 'Server offline' },
+      );
       return;
     }
+    let fallback = false;
+    let result: AgentRun | null = null;
+    if (wanted === 'ookla') {
+      result = await this.callAgent(serverId, s, 'ookla');
+      if (!result.ok) {
+        // Ookla failed: Cloudflare measures in the same run.
+        fallback = true;
+        if (result.notInstalled) this.forgetInstall(serverId);
+        this.ctx.log.warn({ error: result.error }, 'ookla speed test failed, using cloudflare');
+      }
+    }
+    if (result === null || !result.ok) result = await this.callAgent(serverId, s, 'cloudflare');
+    if (!result.ok) {
+      store(
+        { engine: 'cloudflare', fallback, colo: null, location: null },
+        { error: result.error },
+      );
+      return;
+    }
+    const d = result.data;
+    store(
+      {
+        engine: d.engine,
+        fallback,
+        colo: d.engine === 'cloudflare' ? d.colo : null,
+        location: d.ooklaServer ? `${d.ooklaServer.name} · ${d.ooklaServer.location}` : null,
+      },
+      {
+        ok: true,
+        downloadMbps: Math.round(d.downloadMbps * 100) / 100,
+        uploadMbps: Math.round(d.uploadMbps * 100) / 100,
+        latencyMs: Math.round(d.latencyMs * 100) / 100,
+        jitterMs: Math.round(d.jitterMs * 100) / 100,
+        bytes: d.downloadBytes + d.uploadBytes,
+        error: null,
+      },
+    );
+    if (this.enabled) this.evaluateSlow(serverId);
+  }
+
+  private async callAgent(
+    serverId: string,
+    s: SpeedtestSettings,
+    engine: SpeedtestEngine,
+  ): Promise<AgentRun> {
+    // Cloudflare sends no engine key, so agents before the Ookla engine still accept it.
+    const caps = { maxSeconds: s.maxSeconds, maxBytes: s.maxMb * MIB };
+    const params =
+      engine === 'ookla'
+        ? {
+            engine,
+            ...(s.ooklaServerId !== null ? { ooklaServerId: s.ooklaServerId } : {}),
+            ...caps,
+          }
+        : caps;
+    // Cloudflare: latency + download + upload + trace, each bounded by the agent.
+    const timeoutMs =
+      engine === 'ookla' ? (OOKLA_RUN_TIMEOUT_SEC + 30) * 1000 : (2 * s.maxSeconds + 30) * 1000;
     let data: unknown;
     try {
-      data = await this.ctx.hub.call(
-        serverId,
-        'speedtest.run',
-        { maxSeconds: s.maxSeconds, maxBytes: s.maxMb * MIB },
-        // Latency + download + upload + trace, each bounded by the agent.
-        { timeoutMs: (2 * s.maxSeconds + 30) * 1000 },
-      );
+      data = await this.ctx.hub.call(serverId, 'speedtest.run', params, { timeoutMs });
     } catch (err) {
-      store({ error: errorText(err) });
-      return;
+      return {
+        ok: false,
+        error: errorText(err),
+        notInstalled: err instanceof RpcError && err.code === 'not_found',
+      };
     }
     const parsed = speedtestDataSchema.safeParse(data);
-    if (!parsed.success) {
-      store({ error: 'Ungültige Antwort des Agents' });
-      return;
+    if (!parsed.success || parsed.data.engine !== engine) {
+      return { ok: false, error: 'Ungültige Antwort des Agents', notInstalled: false };
     }
-    const d = parsed.data;
-    store({
-      ok: true,
-      downloadMbps: Math.round(d.downloadMbps * 100) / 100,
-      uploadMbps: Math.round(d.uploadMbps * 100) / 100,
-      latencyMs: Math.round(d.latencyMs * 100) / 100,
-      jitterMs: Math.round(d.jitterMs * 100) / 100,
-      bytes: d.downloadBytes + d.uploadBytes,
-      colo: d.colo,
-      error: null,
-    });
-    if (this.enabled) this.evaluateSlow(serverId);
+    return { ok: true, data: parsed.data };
   }
 
   private isSlow(r: Pick<SpeedtestResult, 'downloadMbps' | 'uploadMbps'>, s: SpeedtestSettings) {

@@ -85,6 +85,7 @@ describe('agent protocol allowlist', () => {
         // M20/M21 (agent-automation.ts)
         'task.exec',
         'speedtest.run',
+        'speedtest.install',
         'cert.write',
         'cert.remove',
         'app.remove',

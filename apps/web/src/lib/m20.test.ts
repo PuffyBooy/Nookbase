@@ -36,7 +36,10 @@ import {
   formatMs,
   isSlow,
   mbpsParts,
+  ooklaStatus,
+  parseOoklaServerId,
   parseThreshold,
+  resultSource,
   speedtestSentence,
   trafficText,
 } from './speedtest.js';
@@ -79,9 +82,42 @@ describe('speedtest', () => {
     latencyMs: 12,
     jitterMs: 1.2,
     bytes: 150 * 1024 * 1024,
+    engine: 'cloudflare',
+    fallback: false,
     colo: 'VIE',
+    location: null,
     error: null,
     ...over,
+  });
+
+  it('Ookla: source text, status and server id parsing', () => {
+    expect(resultSource(result(1))).toBe('Zeitplan · Cloudflare · VIE');
+    expect(
+      resultSource(
+        result(1, { engine: 'ookla', colo: null, location: 'A1 · Graz', trigger: 'manual' }),
+      ),
+    ).toBe('von Hand · Ookla Speedtest · A1 · Graz');
+    expect(resultSource(result(1, { fallback: true }))).toBe(
+      'Zeitplan · Cloudflare (Ookla fehlgeschlagen) · VIE',
+    );
+    const s = { ...defaultSpeedtestSettings, serverId: 'srv-home0001' };
+    const servers = [{ id: 'srv-home0001', name: 'heimserver' }];
+    expect(ooklaStatus(s, servers, NOW).tone).toBe('info');
+    const accepted = { ...s, ookla: { acceptedAt: NOW.getTime(), installed: null } };
+    expect(ooklaStatus(accepted, servers, NOW).tone).toBe('warn');
+    const other = {
+      ...s,
+      ookla: {
+        acceptedAt: NOW.getTime(),
+        installed: { serverId: 'srv-other001', version: '1.2.0', at: 1 },
+      },
+    };
+    expect(ooklaStatus(other, servers, NOW).text).toContain('nicht auf dem gewählten Server');
+    expect(parseOoklaServerId('')).toEqual({ ok: true, value: null });
+    expect(parseOoklaServerId(' 12345 ')).toEqual({ ok: true, value: 12345 });
+    for (const bad of ['0', '-1', '1.5', '12a', '--server-id=1', '99999999999']) {
+      expect(parseOoklaServerId(bad).ok, bad).toBe(false);
+    }
   });
 
   it('builds at most N bars, failed results left out', () => {
@@ -108,6 +144,8 @@ describe('speedtest', () => {
       },
       running: false,
       nextRunAt: null,
+      engine: 'cloudflare',
+      installing: false,
     };
     expect(speedtestSentence(base)).toEqual({
       em: null,

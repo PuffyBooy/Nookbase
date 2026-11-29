@@ -18,10 +18,12 @@ async function setup(opts: Parameters<typeof withAutomation>[1] = {}): Promise<A
   return s;
 }
 
-const ROUTES: { method: 'GET' | 'POST' | 'PUT'; url: string }[] = [
+const ROUTES: { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; url: string }[] = [
   { method: 'GET', url: '/api/speedtest' },
   { method: 'PUT', url: '/api/speedtest/settings' },
   { method: 'POST', url: '/api/speedtest/run' },
+  { method: 'POST', url: '/api/speedtest/ookla/install' },
+  { method: 'DELETE', url: '/api/speedtest/ookla' },
 ];
 
 describe('speedtest security', () => {

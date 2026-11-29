@@ -1,9 +1,13 @@
 import {
+  OOKLA_CLI_VERSION,
+  OOKLA_LICENSE_URLS,
   SPEEDTEST_INTERVALS,
   SPEEDTEST_KEEP_DAYS,
   SPEEDTEST_SLOW_STREAK,
   speedtestResponseSchema,
   speedtestSettingsSchema,
+  type ServerSummary,
+  type SpeedtestEngine,
   type SpeedtestResponse,
   type SpeedtestResult,
   type SpeedtestSettings,
@@ -14,8 +18,14 @@ import { formatBytes, formatNumber, formatWhen } from './format.js';
 
 /** M20 "Speedtest-Verlauf" (packages/shared/src/api/speedtest.ts). */
 
-export { SPEEDTEST_INTERVALS, SPEEDTEST_KEEP_DAYS, SPEEDTEST_SLOW_STREAK };
-export type { SpeedtestResponse, SpeedtestResult, SpeedtestSettings };
+export {
+  OOKLA_CLI_VERSION,
+  OOKLA_LICENSE_URLS,
+  SPEEDTEST_INTERVALS,
+  SPEEDTEST_KEEP_DAYS,
+  SPEEDTEST_SLOW_STREAK,
+};
+export type { SpeedtestEngine, SpeedtestResponse, SpeedtestResult, SpeedtestSettings };
 
 export type SpeedtestDays = 7 | 30 | 90;
 export const SPEEDTEST_RANGES: readonly SpeedtestDays[] = [7, 30, 90];
@@ -51,8 +61,96 @@ export async function runSpeedtest(): Promise<void> {
   });
 }
 
+/**
+ * Accepts the Ookla license + GDPR terms and installs the CLI on the chosen server.
+ * Step-up (TOTP) is asked by api() on `step_up_required`.
+ */
+export function installOokla(): Promise<SpeedtestSettings> {
+  return api('/api/speedtest/ookla/install', {
+    method: 'POST',
+    body: { acceptLicense: true, acceptGdpr: true },
+    schema: speedtestSettingsSchema,
+  });
+}
+
+/** Withdraws the acceptance; Cloudflare measures again. */
+export function withdrawOokla(): Promise<SpeedtestSettings> {
+  return api('/api/speedtest/ookla', { method: 'DELETE', schema: speedtestSettingsSchema });
+}
+
 // ---------------------------------------------------------------------------
 // Texts (pure, unit tested)
+
+export function engineName(e: SpeedtestEngine): string {
+  return e === 'ookla' ? 'Ookla Speedtest' : 'Cloudflare';
+}
+
+/** Second line of a table row: "Zeitplan · Ookla · Magenta · Wien", "von Hand · Cloudflare · VIE". */
+export function resultSource(r: SpeedtestResult): string {
+  const parts = [r.trigger === 'manual' ? 'von Hand' : 'Zeitplan'];
+  parts.push(r.fallback ? `${engineName(r.engine)} (Ookla fehlgeschlagen)` : engineName(r.engine));
+  const where = r.engine === 'ookla' ? r.location : r.colo;
+  if (where) parts.push(where);
+  return parts.join(' · ');
+}
+
+/** Footer of the summary tile. */
+export function engineFooter(r: Pick<SpeedtestResponse, 'engine'>): string {
+  return r.engine === 'ookla'
+    ? 'mit Ookla Speedtest (speedtest.net)'
+    : 'gegen speed.cloudflare.com';
+}
+
+/** State of the Ookla engine in one sentence. */
+export function ooklaStatus(
+  s: SpeedtestSettings,
+  servers: readonly Pick<ServerSummary, 'id' | 'name'>[],
+  now: Date,
+): { tone: 'ok' | 'info' | 'warn'; text: string } {
+  const name = (id: string) => servers.find((x) => x.id === id)?.name ?? 'unbekannter Server';
+  const { acceptedAt, installed } = s.ookla;
+  if (acceptedAt === null) {
+    return { tone: 'info', text: 'Nicht aktiviert. Bis dahin misst Cloudflare.' };
+  }
+  const accepted = `Bedingungen akzeptiert ${formatWhen(new Date(acceptedAt), now)}`;
+  if (installed === null) {
+    return {
+      tone: 'warn',
+      text: `${accepted}, aber nicht installiert. Bis dahin misst Cloudflare.`,
+    };
+  }
+  if (installed.version !== OOKLA_CLI_VERSION) {
+    return {
+      tone: 'warn',
+      text: `${accepted}. Version ${installed.version} veraltet, bitte neu installieren.`,
+    };
+  }
+  if (s.serverId !== null && installed.serverId !== s.serverId) {
+    return {
+      tone: 'warn',
+      text: `${accepted}. Installiert auf ${name(installed.serverId)}, nicht auf dem gewählten Server. Bis zur Installation misst Cloudflare.`,
+    };
+  }
+  if (s.engine !== 'ookla') {
+    return { tone: 'info', text: `${accepted}. Installiert, aber Cloudflare ist gewählt.` };
+  }
+  return {
+    tone: 'ok',
+    text: `${accepted}. Version ${installed.version} auf ${name(installed.serverId)} installiert.`,
+  };
+}
+
+/** Parses the optional Ookla server id: empty = nearest server. */
+export function parseOoklaServerId(
+  raw: string,
+): { ok: true; value: number | null } | { ok: false } {
+  const t = raw.trim();
+  if (!t) return { ok: true, value: null };
+  if (!/^[1-9][0-9]{0,9}$/.test(t)) return { ok: false };
+  const n = Number(t);
+  if (n > 2_147_483_647) return { ok: false };
+  return { ok: true, value: n };
+}
 
 /** "93,4 Mbit/s", "312 Mbit/s", "1,25 Gbit/s", "—". */
 export function formatMbps(v: number | null | undefined): string {

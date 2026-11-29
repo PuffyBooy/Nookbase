@@ -1,7 +1,7 @@
 import type { ServerSummary, SpeedtestResponse, SpeedtestSettings } from '@hz/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
-import { Alert, Button, Metric, Sparkline, StatusDot, Tile } from '@hz/ui';
+import { Alert, Button, Metric, Sparkline, StatusDot, Tile, Toggle } from '@hz/ui';
 import { shownError } from '../../components/ConfirmDialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
@@ -10,18 +10,26 @@ import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import { formatBytes, formatPercent, formatWhen, plural } from '../../lib/format.js';
 import {
+  OOKLA_LICENSE_URLS,
   SPEEDTEST_INTERVALS,
   SPEEDTEST_RANGES,
   SPEEDTEST_SLOW_STREAK,
   downloadBars,
+  engineFooter,
+  engineName,
   formatMbps,
   formatMs,
   intervalLabel,
   isSlow,
+  installOokla,
   mbpsParts,
+  ooklaStatus,
+  parseOoklaServerId,
   parseThreshold,
+  resultSource,
   runSpeedtest,
   saveSpeedtestSettings,
+  withdrawOokla,
   speedtestAllKey,
   trafficText,
   type SpeedtestDays,
@@ -88,7 +96,7 @@ export function SpeedtestSummaryTile({
       }
       footer={
         <span className="app-foot-text">
-          gegen speed.cloudflare.com ·{' '}
+          {engineFooter(data)} ·{' '}
           {data.nextRunAt
             ? `nächste Messung ${formatWhen(new Date(data.nextRunAt), now)}`
             : 'keine Messung geplant'}
@@ -150,6 +158,8 @@ interface Draft {
   maxMb: string;
   minDown: string;
   minUp: string;
+  engine: string;
+  ooklaServerId: string;
 }
 
 function toDraft(s: SpeedtestSettings): Draft {
@@ -159,6 +169,8 @@ function toDraft(s: SpeedtestSettings): Draft {
     maxMb: String(s.maxMb),
     minDown: s.minDownMbps == null ? '' : String(s.minDownMbps).replace('.', ','),
     minUp: s.minUpMbps == null ? '' : String(s.minUpMbps).replace('.', ','),
+    engine: s.engine,
+    ooklaServerId: s.ooklaServerId == null ? '' : String(s.ooklaServerId),
   };
 }
 
@@ -203,7 +215,9 @@ export function SpeedtestSettingsTile({
     const up = parseThreshold(d.minUp);
     if (!down.ok) errs.minDown = 'Zahl in Mbit/s oder leer';
     if (!up.ok) errs.minUp = 'Zahl in Mbit/s oder leer';
-    if (Object.keys(errs).length || !down.ok || !up.ok) {
+    const ooklaId = parseOoklaServerId(d.ooklaServerId);
+    if (!ooklaId.ok) errs.ooklaServerId = 'Ganze Zahl (Ookla-Server-ID) oder leer';
+    if (Object.keys(errs).length || !down.ok || !up.ok || !ooklaId.ok) {
       setErrors(errs);
       return;
     }
@@ -213,6 +227,8 @@ export function SpeedtestSettingsTile({
       maxMb: mb,
       minDownMbps: down.value,
       minUpMbps: up.value,
+      engine: d.engine === 'cloudflare' ? 'cloudflare' : 'ookla',
+      ooklaServerId: ooklaId.value,
     });
   }
 
@@ -220,6 +236,10 @@ export function SpeedtestSettingsTile({
     { value: '', label: 'kein Server (Speedtest aus)' },
     ...servers.map((s) => ({ value: s.id, label: s.connected ? s.name : `${s.name} · offline` })),
   ];
+  const engineOptions: SelectOption[] = (['ookla', 'cloudflare'] as const).map((e) => ({
+    value: e,
+    label: e === 'ookla' ? `${engineName(e)} (speedtest.net)` : `${engineName(e)} (eingebaut)`,
+  }));
   const intervalOptions: SelectOption[] = SPEEDTEST_INTERVALS.map((h) => ({
     value: String(h),
     label: intervalLabel(h),
@@ -241,6 +261,22 @@ export function SpeedtestSettingsTile({
             value={d.intervalHours}
             options={intervalOptions}
             onChange={(e) => set('intervalHours', e.target.value)}
+          />
+          <SelectField
+            label="Messung mit"
+            value={d.engine}
+            options={engineOptions}
+            onChange={(e) => set('engine', e.target.value)}
+            hint="Ookla misst erst, wenn es unten aktiviert ist. Bis dahin und wenn Ookla fehlschlägt, misst Cloudflare."
+          />
+          <Field
+            label="Ookla-Server-ID (optional)"
+            mono
+            inputMode="numeric"
+            value={d.ooklaServerId}
+            onChange={(e) => set('ooklaServerId', e.target.value)}
+            placeholder="leer = nächster Server"
+            error={errors.ooklaServerId}
           />
           <Field
             label="Datenmenge pro Richtung in MB"
@@ -273,7 +309,8 @@ export function SpeedtestSettingsTile({
         </div>
         {traffic ? (
           <Alert tone="info" title="Verbraucht Datenvolumen.">
-            {traffic}. Bei Volumentarif oder LTE-Router lieber selten und mit wenig Daten messen.
+            {traffic} (Cloudflare). Ookla hat kein Datenlimit und braucht je nach Leitung mehr. Bei
+            Volumentarif oder LTE-Router lieber selten und mit wenig Daten messen.
           </Alert>
         ) : null}
         <p className="app-text">
@@ -288,6 +325,99 @@ export function SpeedtestSettingsTile({
           </Button>
         </div>
       </form>
+    </Tile>
+  );
+}
+
+/**
+ * Ookla Speedtest CLI: license links, acceptance (both terms, step-up) and install on
+ * the chosen server. The CLI is never part of the image; the server downloads it from
+ * install.speedtest.net and checks it against a pinned SHA-256.
+ */
+export function SpeedtestOoklaTile({
+  data,
+  servers,
+  now,
+}: {
+  data: SpeedtestResponse;
+  servers: readonly ServerSummary[];
+  now: Date;
+}): ReactElement {
+  const qc = useQueryClient();
+  const [license, setLicense] = useState(false);
+  const [gdpr, setGdpr] = useState(false);
+  const done = (): void => void qc.invalidateQueries({ queryKey: speedtestAllKey });
+  const install = useMutation({ mutationFn: installOokla, onSettled: done });
+  const withdraw = useMutation({ mutationFn: withdrawOokla, onSettled: done });
+  const s = data.settings;
+  const status = ooklaStatus(s, servers, now);
+  const noServer = !s.serverId;
+  const installing = install.isPending || data.installing;
+  const busy = installing || data.running;
+  const err = shownError(install.error) ?? shownError(withdraw.error);
+  const accepted = s.ookla.acceptedAt !== null;
+  const label = installing
+    ? 'Installiert …'
+    : accepted
+      ? 'Neu installieren'
+      : 'Akzeptieren und installieren';
+
+  return (
+    <Tile title="Ookla Speedtest" icon="lock" span={2}>
+      <div className="hz-form">
+        <Alert tone={status.tone} title={status.text} />
+        <p className="app-text">
+          Die offizielle Speedtest-CLI von Ookla (speedtest.net) ist nicht in der Zentrale
+          enthalten. Der gewählte Server lädt sie erst nach deiner Zustimmung von
+          install.speedtest.net und prüft die Prüfsumme. Bei jeder Messung erhält Ookla deine
+          IP-Adresse und die Messwerte.
+        </p>
+        <ul className="app-text">
+          <li>
+            <a href={OOKLA_LICENSE_URLS.eula} target="_blank" rel="noopener noreferrer">
+              Ookla-Lizenz (EULA)
+            </a>
+          </li>
+          <li>
+            <a href={OOKLA_LICENSE_URLS.terms} target="_blank" rel="noopener noreferrer">
+              Nutzungsbedingungen
+            </a>
+          </li>
+          <li>
+            <a href={OOKLA_LICENSE_URLS.privacy} target="_blank" rel="noopener noreferrer">
+              Datenschutz (DSGVO)
+            </a>
+          </li>
+        </ul>
+        <div className="app-rows">
+          <Toggle
+            label="Ookla-Lizenz und Nutzungsbedingungen akzeptieren"
+            checked={license}
+            onChange={setLicense}
+          />
+          <Toggle
+            label="Datenschutzbedingungen (DSGVO) akzeptieren"
+            checked={gdpr}
+            onChange={setGdpr}
+          />
+        </div>
+        {noServer ? <p className="app-text">Zuerst den Server wählen, der misst.</p> : null}
+        {err ? <FormError title={err} /> : null}
+        <div className="hz-form-actions">
+          <Button disabled={!license || !gdpr || busy || noServer} onClick={() => install.mutate()}>
+            {label}
+          </Button>
+          {accepted ? (
+            <Button
+              variant="ghost"
+              disabled={withdraw.isPending || busy}
+              onClick={() => withdraw.mutate()}
+            >
+              Zustimmung zurückziehen
+            </Button>
+          ) : null}
+        </div>
+      </div>
     </Tile>
   );
 }
@@ -326,10 +456,7 @@ export function SpeedtestTableTile({
                   <tr key={r.id} data-testid="speedtest-row">
                     <th scope="row">
                       {formatWhen(new Date(r.at), now)}
-                      <small>
-                        {r.trigger === 'manual' ? 'von Hand' : 'Zeitplan'}
-                        {r.colo ? ` · ${r.colo}` : ''}
-                      </small>
+                      <small>{resultSource(r)}</small>
                     </th>
                     <td>
                       <StatusDot

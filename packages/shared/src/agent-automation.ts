@@ -47,8 +47,37 @@ const pemKey = z
 /** Speed test limits per direction. */
 export const SPEEDTEST_MAX_SECONDS = 20;
 export const SPEEDTEST_MAX_BYTES = 500 * 1024 * 1024;
-/** The only host the agent's speed test talks to. */
+/** The only host the agent's Cloudflare speed test talks to. */
 export const SPEEDTEST_HOST = 'speed.cloudflare.com';
+
+/**
+ * Speed test engines: the official Ookla Speedtest CLI (speedtest.net) and the
+ * built-in Cloudflare measurement (fallback, needs no download).
+ */
+export const SPEEDTEST_ENGINES = ['ookla', 'cloudflare'] as const;
+export const speedtestEngineSchema = z.enum(SPEEDTEST_ENGINES);
+export type SpeedtestEngine = z.infer<typeof speedtestEngineSchema>;
+
+/**
+ * Ookla Speedtest CLI. It is NOT part of any image (license): the agent downloads
+ * the official tarball from OOKLA_DOWNLOAD_HOST only after the admin accepted the
+ * Ookla terms in the UI (speedtest.install). Version and SHA-256 per arch are
+ * pinned in the agent (actions/ookla.ts).
+ */
+export const OOKLA_CLI_VERSION = '1.2.0';
+export const OOKLA_DOWNLOAD_HOST = 'install.speedtest.net';
+export const OOKLA_ARCHES = ['x86_64', 'aarch64', 'armhf'] as const;
+export const ooklaArchSchema = z.enum(OOKLA_ARCHES);
+/** Links the UI shows before the admin accepts (EULA, terms, privacy/GDPR). */
+export const OOKLA_LICENSE_URLS = {
+  eula: 'https://www.speedtest.net/about/eula',
+  terms: 'https://www.speedtest.net/about/terms',
+  privacy: 'https://www.speedtest.net/about/privacy',
+} as const;
+/** Upper bound of one Ookla run in the agent (the CLI has no duration setting). */
+export const OOKLA_RUN_TIMEOUT_SEC = 120;
+/** Ookla server id (`--server-id=<n>`), a plain positive integer. */
+export const ooklaServerIdSchema = z.number().int().positive().max(2_147_483_647);
 
 /** Longest scheduled command (30 min); the agent kills the process group after it. */
 export const TASK_MAX_TIMEOUT_SEC = 1800;
@@ -84,6 +113,16 @@ export const automationRpcParams = {
    * Result: speedtestDataSchema.
    */
   'speedtest.run': z.strictObject({
+    /**
+     * Missing = cloudflare (agents before the Ookla engine). `ookla` runs the
+     * installed CLI with a fixed argv: `--accept-license --accept-gdpr
+     * --format=json [--server-id=<n>]`, at most OOKLA_RUN_TIMEOUT_SEC, stdout
+     * capped, parsed with zod. Not installed = `not_found` (the core then falls
+     * back to cloudflare). maxSeconds/maxBytes only apply to cloudflare.
+     */
+    engine: speedtestEngineSchema.optional(),
+    /** Only with engine ookla. */
+    ooklaServerId: ooklaServerIdSchema.optional(),
     maxSeconds: z.number().int().min(3).max(SPEEDTEST_MAX_SECONDS).default(10),
     maxBytes: z
       .number()
@@ -91,6 +130,19 @@ export const automationRpcParams = {
       .min(1024 * 1024)
       .max(SPEEDTEST_MAX_BYTES)
       .default(100 * 1024 * 1024),
+  }),
+  /**
+   * Installs the Ookla Speedtest CLI into <HZ_AGENT_DATA>/speedtest-cli/<version>/.
+   * Only `https://install.speedtest.net/app/cli/ookla-speedtest-<version>-linux-<arch>.tgz`
+   * for the agent's own arch (fixed in the agent, no URL from the wire, no redirects,
+   * size limit), SHA-256 checked against the pin before anything is written; only the
+   * `speedtest` file is taken from the tarball (parsed in the agent, no tar/shell).
+   * The core sends it only after the admin accepted the Ookla license and GDPR terms
+   * with step-up; both flags must be literally true. Result: ooklaInstallDataSchema.
+   */
+  'speedtest.install': z.strictObject({
+    acceptLicense: z.literal(true),
+    acceptGdpr: z.literal(true),
   }),
   /**
    * M20 certificate deploy. Writes /opt/homelab/certs/<name>/fullchain.pem (0644)
@@ -123,7 +175,17 @@ export const taskExecDataSchema = z.strictObject({
 });
 export type TaskExecData = z.infer<typeof taskExecDataSchema>;
 
+/** Ookla server of a result (from the CLI's JSON, trimmed). */
+export const ooklaServerSchema = z.strictObject({
+  id: ooklaServerIdSchema,
+  name: z.string().max(80),
+  location: z.string().max(80),
+});
+export type OoklaServer = z.infer<typeof ooklaServerSchema>;
+
 export const speedtestDataSchema = z.strictObject({
+  /** Missing = cloudflare (agents before the Ookla engine). */
+  engine: speedtestEngineSchema.default('cloudflare'),
   downloadMbps: z.number().finite().nonnegative(),
   uploadMbps: z.number().finite().nonnegative(),
   latencyMs: z.number().finite().nonnegative(),
@@ -136,8 +198,16 @@ export const speedtestDataSchema = z.strictObject({
     .string()
     .regex(/^[A-Z]{3}$/)
     .nullable(),
+  /** Ookla only: the server that measured. */
+  ooklaServer: ooklaServerSchema.nullable().optional(),
 });
 export type SpeedtestData = z.infer<typeof speedtestDataSchema>;
+
+export const ooklaInstallDataSchema = z.strictObject({
+  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  arch: ooklaArchSchema,
+});
+export type OoklaInstallData = z.infer<typeof ooklaInstallDataSchema>;
 
 export const certWriteDataSchema = z.strictObject({
   path: z.string().max(200),
