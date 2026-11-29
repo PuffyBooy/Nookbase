@@ -79,6 +79,8 @@ describe('Einstellungen → Tailscale (M11b)', () => {
     expect(tagOwnersSnippet('tag:homelab-server')).toBe(
       '"tagOwners": {\n  "tag:homelab-server": ["autogroup:admin"]\n}',
     );
-    expect(html(<TailscaleBody state={base} />)).toContain('tag:homelab-server');
+    const h = html(<TailscaleBody state={base} />);
+    expect(h).toContain('tag:homelab-server');
+    expect(h).toContain('auf die Zentrale auf Port 443');
   });
 });

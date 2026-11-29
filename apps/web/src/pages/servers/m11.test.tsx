@@ -67,7 +67,10 @@ describe('Server hinzufügen: code step', () => {
     expect(out).toContain('hz-status-busy');
     expect(out).toContain('>ABCD-EFGH<');
     expect(out).toContain('noch 14:32 · gilt einmal, bis 23:19');
-    expect(out).toContain(' sudo sh -c &#x27;command -v tailscale');
+    expect(out).toContain(' $(command -v sudo) sh -c &#x27;[ &quot;$(id -u)&quot; -eq 0 ]');
+    expect(out).toContain('command -v tailscale');
+    expect(out).toContain('Server ist schon im Tailnet und hat Docker');
+    expect(out).toContain('install.sh | sudo sh -s -- ABCD-EFGH');
     expect(out).toContain('sh &quot;$f&quot; ABCD-EFGH');
     expect(out).toContain('Kopieren');
     expect(out).toContain('zeigt dabei einen Login-Link');

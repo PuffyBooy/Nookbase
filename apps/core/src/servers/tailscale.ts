@@ -337,9 +337,9 @@ export class TailscaleJoin {
 
   /** Best effort: revokes an unused key (cancelled onboarding, test). */
   async revoke(id: string): Promise<void> {
-    const creds = this.credentials();
-    if (creds.kind !== 'ok') return;
     try {
+      const creds = this.credentials();
+      if (creds.kind !== 'ok') return;
       const token = await this.client.accessToken(creds.value);
       await this.client.deleteKey(token, id);
     } catch {

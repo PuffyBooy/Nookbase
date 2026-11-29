@@ -98,6 +98,13 @@ export function buildOneLiner(hubOrigin: string, code: string): string {
   return `curl -fsSL ${hubOrigin.replace(/\/$/, '')}${INSTALL_SCRIPT_PATH} | sudo sh -s -- ${code}`;
 }
 
+/**
+ * Start of the bootstrap command: `sudo` when it exists, otherwise plain `sh` (root on
+ * minimal images without sudo; the script itself refuses a non-root user). The
+ * leading space keeps it out of the shell history.
+ */
+export const BOOTSTRAP_PREFIX = ' $(command -v sudo) sh -c ';
+
 /** Official Tailscale installer for Linux (public, works before the tailnet). */
 export const TAILSCALE_INSTALL_URL = 'https://tailscale.com/install.sh';
 
@@ -115,7 +122,7 @@ export interface BootstrapInput {
 }
 
 /**
- * The command for a fresh server (M11b). One `sudo sh -c '...'`:
+ * The command for a fresh server (M11b). One `[sudo] sh -c '...'` (BOOTSTRAP_PREFIX):
  *  1. installs Tailscale with the official script if `tailscale` is missing,
  *  2. joins the tailnet unless already connected: with the single-use auth key, or
  *     interactively (tailscale prints a login link and waits),
@@ -147,7 +154,8 @@ export function buildBootstrapCommand(input: BootstrapInput): string {
     ? `ip=$(tailscale ip -4 ${short} 2>/dev/null | head -n 1); curl -fsS --proto =https \${ip:+--resolve ${host}:${port ?? '443'}:$ip} -o "$f" ${origin}${INSTALL_SCRIPT_PATH}`
     : `curl -fsS -o "$f" ${origin}${INSTALL_SCRIPT_PATH}`;
   const script = [
-    `command -v tailscale >/dev/null 2>&1 || curl -fsSL ${TAILSCALE_INSTALL_URL} | sh`,
+    `[ "$(id -u)" -eq 0 ] || { echo "Fehler: bitte als root ausführen (sudo fehlt)." >&2; exit 1; }`,
+    `command -v tailscale >/dev/null 2>&1 || curl -fsSL --proto =https ${TAILSCALE_INSTALL_URL} | sh`,
     `command -v tailscale >/dev/null 2>&1 || { echo "Fehler: Tailscale ließ sich nicht installieren." >&2; exit 1; }`,
     `tailscale status >/dev/null 2>&1 || ${up} || { echo "Fehler: Anmeldung bei Tailscale fehlgeschlagen. Bitte in der Zentrale einen neuen Code erzeugen." >&2; exit 1; }`,
     `f=$(mktemp)`,
@@ -157,7 +165,7 @@ export function buildBootstrapCommand(input: BootstrapInput): string {
     `rm -f "$f"`,
     `exit $r`,
   ].join('; ');
-  return ` sudo sh -c '${script}'`;
+  return `${BOOTSTRAP_PREFIX}'${script}'`;
 }
 
 export const onboardingIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);

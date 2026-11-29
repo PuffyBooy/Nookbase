@@ -79,7 +79,8 @@ export const AGENT_HOMELAB_DIR = '/opt/homelab';
  * install.sh for this hub. The same for every server: only the hub origin,
  * the code pattern and the exchange path are filled in. No secret, no code.
  * The install paths are fixed; only `testPaths` (set by the core solely with
- * NODE_ENV=test) makes them overridable via HZ_TEST_CONF_DIR/HZ_TEST_HOMELAB_DIR.
+ * NODE_ENV=test) makes them overridable via HZ_TEST_CONF_DIR/HZ_TEST_HOMELAB_DIR
+ * (and the hosts file via HZ_TEST_HOSTS_FILE).
  */
 export function renderInstallScript(
   hub: OnboardingHub,
@@ -95,6 +96,7 @@ export function renderInstallScript(
     HZ_HOMELAB_DIR: opts.testPaths
       ? `\${HZ_TEST_HOMELAB_DIR:-${AGENT_HOMELAB_DIR}}`
       : AGENT_HOMELAB_DIR,
+    HZ_HOSTS_FILE: opts.testPaths ? '${HZ_TEST_HOSTS_FILE:-/etc/hosts}' : '/etc/hosts',
   };
   return templateCache.replace(/@@([A-Z_]+)@@/g, (_m, key: string) => {
     const v = values[key];

@@ -163,9 +163,13 @@ describe('bootstrap command (M11b)', () => {
   };
   const KEY = ['tskey', 'auth', 'kAbC123CNTRL' + '-' + 'x'.repeat(16)].join('-');
 
-  it('has the documented shape: one sudo sh -c, history-safe leading space', () => {
+  it('has the documented shape: one [sudo] sh -c, history-safe leading space', () => {
     const cmd = buildBootstrapCommand({ ...base, authKey: KEY });
-    expect(cmd.startsWith(" sudo sh -c '")).toBe(true);
+    // sudo only where it exists (root on images without sudo runs plain sh).
+    expect(cmd.startsWith(" $(command -v sudo) sh -c '")).toBe(true);
+    expect(cmd).toContain(
+      `sh -c '[ "$(id -u)" -eq 0 ] || { echo "Fehler: bitte als root ausführen (sudo fehlt)." >&2; exit 1; };`,
+    );
     expect(cmd.endsWith("'")).toBe(true);
     // Only the two wrapping single quotes: nothing can close them early.
     expect(cmd.split("'").length).toBe(3);
@@ -173,7 +177,7 @@ describe('bootstrap command (M11b)', () => {
     expect(cmd.split(KEY).length).toBe(2);
     // Tailscale only when missing, join only when not connected.
     expect(cmd).toContain(
-      'command -v tailscale >/dev/null 2>&1 || curl -fsSL https://tailscale.com/install.sh | sh;',
+      'command -v tailscale >/dev/null 2>&1 || curl -fsSL --proto =https https://tailscale.com/install.sh | sh;',
     );
     expect(cmd).toContain('tailscale status >/dev/null 2>&1 || tailscale up');
     // *.ts.net hub: address from the netmap, https only, so DNS is not needed yet.

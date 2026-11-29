@@ -321,6 +321,10 @@ export function CodeStepView({
               ) : null}
             </>
           )}
+          <CopyBlock
+            label="Server ist schon im Tailnet und hat Docker (kurzer Befehl)"
+            text={res.plainOneLiner}
+          />
         </>
       ) : state === 'installing' ? (
         <p className="hz-dialog-text">

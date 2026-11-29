@@ -123,6 +123,11 @@ export function TailscaleBody({ state }: { state: TailscaleSettings }): ReactEle
         </li>
         <li>Client-ID und Secret hier eintragen. Die Zentrale prüft sie sofort.</li>
       </ol>
+      <p className="app-text">
+        Eigene ACLs statt der Standardregel? Dann zusätzlich eine Regel (grants oder acls), die{' '}
+        {tag.trim() || TAILSCALE_DEFAULT_TAG} den Zugriff auf die Zentrale auf Port 443 erlaubt,
+        sonst erreichen neue Server sie nicht.
+      </p>
       <CopyBlock
         label="Snippet für Access controls"
         text={tagOwnersSnippet(tag.trim() || TAILSCALE_DEFAULT_TAG)}

@@ -139,8 +139,9 @@ function run(cmd: string[], env: Record<string, string>): Promise<Run> {
 function runOneLiner(oneLiner: string, sb: Sandbox): Promise<Run> {
   const cmd = oneLiner
     .replace('| sudo sh -s --', '| sh -s --')
-    .replace(/^ sudo sh -c '/, "sh -c '");
-  expect(cmd).not.toContain('sudo');
+    .replace(/^ \$\(command -v sudo\) sh -c '/, "sh -c '");
+  // The runner's PATH may have a real sudo: it must never be called.
+  expect(cmd).not.toMatch(/sudo sh|command -v sudo/);
   return run(['sh', '-c', cmd], sb.env);
 }
 
@@ -378,7 +379,15 @@ const TOOLS = [
   'printf',
 ];
 
-function freshSandbox(opts: { docker: boolean; snap?: boolean }): Sandbox {
+/**
+ * tailscale: 'missing' (default, a fresh server: its installer puts the stub on PATH),
+ * 'installed' (on PATH, not connected) or 'connected'.
+ */
+function freshSandbox(opts: {
+  docker: boolean;
+  snap?: boolean;
+  tailscale?: 'missing' | 'installed' | 'connected';
+}): Sandbox {
   const sb = sandbox();
   const bin = join(sb.dir, 'fresh-bin');
   mkdirSync(bin);
@@ -402,26 +411,41 @@ function freshSandbox(opts: { docker: boolean; snap?: boolean }): Sandbox {
   const stubs = join(sb.dir, 'bin');
   stub('id', 'echo 0');
   stub('chmod', 'exec /bin/chmod "$@"');
-  // Tailscale is "installed" by its installer and connected only after `up`.
+  // Tailscale is put on PATH by its installer and connected only after `up`.
+  // `tailscale ip` answers HZ_TEST_TS_IP (the hub's address in the netmap).
   const tsState = join(sb.dir, 'ts-up');
-  stub(
-    'tailscale',
+  const tsStub = join(sb.dir, 'tailscale-stub');
+  writeFileSync(
+    tsStub,
     [
+      '#!/bin/sh',
       'printf "tailscale %s\\n" "$*" >>"$HZ_STUB_LOG"',
       'case "$1" in',
       `  status) [ -f ${tsState} ] ;;`,
       `  up) touch ${tsState} ;;`,
+      '  ip) [ -n "${HZ_TEST_TS_IP:-}" ] && printf "%s\\n" "$HZ_TEST_TS_IP" ;;',
       '  *) exit 0 ;;',
       'esac',
+      '',
     ].join('\n'),
   );
-  // curl: the two public installers are fakes, everything else is the real curl.
-  const tsInstaller = '# fake tailscale installer\necho "tailscale installed"';
+  chmodSync(tsStub, 0o755);
+  const tsMode = opts.tailscale ?? 'missing';
+  if (tsMode !== 'missing') stub('tailscale', `exec ${tsStub} "$@"`);
+  if (tsMode === 'connected') writeFileSync(tsState, '');
+  // curl: the two public installers are fakes, every *.ts.net address is unreachable
+  // (no tailnet in tests), everything else is the real curl.
+  const tsInstaller = [
+    '# fake tailscale installer',
+    'echo "tailscale installed" >>"$HZ_STUB_LOG"',
+    `cp ${tsStub} ${join(bin, 'tailscale')}`,
+  ].join('\n');
   stub(
     'curl',
     [
       'case "$*" in',
       `  *tailscale.com/install.sh*) printf '%s\\n' '${tsInstaller}'; exit 0 ;;`,
+      '  *.ts.net*) exit 7 ;;',
       '  *get.docker.com*)',
       '    out=""; prev=""',
       '    for a in "$@"; do [ "$prev" = "-o" ] && out=$a; prev=$a; done',
@@ -438,6 +462,13 @@ function freshSandbox(opts: { docker: boolean; snap?: boolean }): Sandbox {
   return { ...sb, env: { ...sb.env, PATH: bin } };
 }
 
+/** The bootstrap command exactly as shown: the fresh PATH has no sudo, the id stub says root. */
+function runBootstrap(cmd: string, sb: Sandbox): Promise<Run> {
+  expect(cmd.startsWith(" $(command -v sudo) sh -c '")).toBe(true);
+  expect(existsSync(join(sb.env.PATH ?? '', 'sudo'))).toBe(false);
+  return run(['sh', '-c', cmd], sb.env);
+}
+
 describe('the full command on a fresh server (M11b)', () => {
   it(
     'joins Tailscale with the key, installs Docker, starts the agent',
@@ -450,11 +481,15 @@ describe('the full command on a fresh server (M11b)', () => {
       const { withAuthKey } = await import('../src/servers/onboarding.js');
       const cmd = withAuthKey(o, live.origin, key).oneLiner;
       const sb = freshSandbox({ docker: false });
-      const r = await runOneLiner(cmd, sb);
+      expect(existsSync(join(sb.env.PATH ?? '', 'tailscale'))).toBe(false);
+      const r = await runBootstrap(cmd, sb);
       expect(r.code, r.stderr).toBe(0);
       expect(r.stdout).toContain('Docker fehlt, wird installiert');
       expect(r.stdout).toContain('Agent "oracle" läuft.');
       const log = readFileSync(sb.log, 'utf8');
+      // The install branch ran first, then the join.
+      expect(log).toContain('tailscale installed\n');
+      expect(log.indexOf('tailscale installed')).toBeLessThan(log.indexOf('tailscale up'));
       expect(log).toContain(`tailscale up --auth-key=${key} --hostname=oracle\n`);
       expect(log).toContain('docker installed');
       expect(log).toContain(`${sb.conf}|compose up -d --no-build --force-recreate agent`);
@@ -468,10 +503,38 @@ describe('the full command on a fresh server (M11b)', () => {
     const live = await liveApp();
     t = live.t;
     const o = await createOnboarding(t, live.cookie, 'pi');
-    const sb = freshSandbox({ docker: true });
-    const r = await runOneLiner(o.oneLiner, sb);
+    const sb = freshSandbox({ docker: true, tailscale: 'installed' });
+    const r = await runBootstrap(o.oneLiner, sb);
     expect(r.code, r.stderr).toBe(0);
-    expect(readFileSync(sb.log, 'utf8')).toContain('tailscale up --hostname=pi\n');
+    const log = readFileSync(sb.log, 'utf8');
+    expect(log).toContain('tailscale up --hostname=pi\n');
+    expect(log).not.toContain('tailscale installed');
+  });
+
+  it('already in the tailnet: no install, no new login', async () => {
+    const live = await liveApp();
+    t = live.t;
+    const o = await createOnboarding(t, live.cookie, 'nas');
+    const sb = freshSandbox({ docker: true, tailscale: 'connected' });
+    const r = await runBootstrap(o.oneLiner, sb);
+    expect(r.code, r.stderr).toBe(0);
+    const log = readFileSync(sb.log, 'utf8');
+    expect(log).not.toContain('tailscale installed');
+    expect(log).not.toContain('tailscale up');
+    expect(r.stdout).toContain('Agent "nas" läuft.');
+  });
+
+  it('not root and no sudo: German error before anything is installed', async () => {
+    const live = await liveApp();
+    t = live.t;
+    const o = await createOnboarding(t, live.cookie, 'pi');
+    const sb = freshSandbox({ docker: false });
+    writeFileSync(join(sb.env.PATH ?? '', 'id'), '#!/bin/sh\necho 1000\n');
+    const r = await runBootstrap(o.oneLiner, sb);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('Fehler: bitte als root ausführen (sudo fehlt).');
+    expect(readFileSync(sb.log, 'utf8')).toBe('');
+    expect(await onboardingState(t, live.cookie, o.id)).toMatchObject({ state: 'waiting' });
   });
 
   it('docker snap without a terminal: refused before the code is used', async () => {
@@ -479,7 +542,7 @@ describe('the full command on a fresh server (M11b)', () => {
     t = live.t;
     const o = await createOnboarding(t, live.cookie, 'pi');
     const sb = freshSandbox({ docker: true, snap: true });
-    const r = await runOneLiner(o.oneLiner, sb);
+    const r = await runBootstrap(o.oneLiner, sb);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('Docker ist als Snap installiert');
     expect(r.stderr).toContain('Docker-Snap bleibt.');
@@ -492,9 +555,69 @@ describe('the full command on a fresh server (M11b)', () => {
     const o = await createOnboarding(t, live.cookie, 'pi');
     const sb = freshSandbox({ docker: true });
     writeFileSync(join(sb.env.PATH ?? '', 'uname'), '#!/bin/sh\necho armv7l\n');
-    const r = await runOneLiner(o.oneLiner, sb);
+    const r = await runBootstrap(o.oneLiner, sb);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('Diese CPU (armv7l) wird nicht unterstützt.');
     expect(await onboardingState(t, live.cookie, o.id)).toMatchObject({ state: 'waiting' });
+  });
+});
+
+describe('install.sh with a *.ts.net hub and no MagicDNS here (M11b)', () => {
+  const HUB = 'https://zentrale.tail1234.ts.net';
+  const hub = { origin: HUB, coreUrl: 'wss://zentrale.tail1234.ts.net/agent' };
+
+  /** install.sh for the ts.net hub; getent finds nothing unless `resolves`. */
+  async function runTsNet(opts: { ip: string; resolves?: boolean; hostsFile?: string }) {
+    const sb = freshSandbox({ docker: true, tailscale: 'connected' });
+    const bin = sb.env.PATH ?? '';
+    writeFileSync(
+      join(bin, 'getent'),
+      `#!/bin/sh\n${opts.resolves ? 'echo "100.64.0.1 x"' : 'exit 2'}\n`,
+    );
+    const hosts = opts.hostsFile ?? join(sb.dir, 'hosts');
+    if (!opts.hostsFile) writeFileSync(hosts, '127.0.0.1 localhost\n');
+    const script = join(sb.dir, 'install.sh');
+    writeFileSync(script, renderInstallScript(hub, { testPaths: true }));
+    const r = await run(['sh', script, 'ABCD-EFGH'], {
+      ...sb.env,
+      HZ_TEST_TS_IP: opts.ip,
+      HZ_TEST_HOSTS_FILE: hosts,
+    });
+    return { r, hosts, sb };
+  }
+
+  it('a 100.x address of the hub is pinned in the hosts file', async () => {
+    const { r, hosts } = await runTsNet({ ip: '100.64.0.1' });
+    expect(readFileSync(hosts, 'utf8')).toBe(
+      '127.0.0.1 localhost\n100.64.0.1 zentrale.tail1234.ts.net # homelab-zentrale (MagicDNS fehlt hier)\n',
+    );
+    expect(r.stdout).toContain('MagicDNS fehlt hier: zentrale.tail1234.ts.net -> 100.64.0.1');
+    // No tailnet in the test: the health check fails next, with a German message.
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('Die Zentrale ist nicht erreichbar');
+  });
+
+  for (const ip of ['', '10.0.0.5', '100.64.0.1;id']) {
+    it(`no usable hub address (${JSON.stringify(ip)}): German error, hosts file untouched`, async () => {
+      const { r, hosts } = await runTsNet({ ip });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(
+        /Fehler: (zentrale\.tail1234\.ts\.net lässt sich nicht auflösen|Unerwartete Tailscale-Adresse)/,
+      );
+      expect(readFileSync(hosts, 'utf8')).toBe('127.0.0.1 localhost\n');
+    });
+  }
+
+  it('the name resolves already: nothing is written', async () => {
+    const { r, hosts } = await runTsNet({ ip: '100.64.0.1', resolves: true });
+    expect(readFileSync(hosts, 'utf8')).toBe('127.0.0.1 localhost\n');
+    expect(r.stdout).not.toContain('MagicDNS fehlt hier');
+  });
+
+  it('a hosts file that cannot be written: German error with the manual line', async () => {
+    const { r } = await runTsNet({ ip: '100.64.0.1', hostsFile: '/nonexistent-dir/hosts' });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('/nonexistent-dir/hosts ist nicht beschreibbar.');
+    expect(r.stderr).toContain('100.64.0.1 zentrale.tail1234.ts.net');
   });
 });

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onboardingCreateResponseSchema, tailscaleSettingsSchema } from '@hz/shared';
-import { tailscaleApiBase, TAILSCALE_API } from '../src/servers/tailscale.js';
+import { TAILSCALE_TEST_LIMIT } from '../src/servers/onboarding-routes.js';
+import { tailscaleApiBase, TAILSCALE_API, TailscaleJoin } from '../src/servers/tailscale.js';
 import { withStepUp } from './agent-helpers.js';
 import { authHeaders, type TestApp } from './helpers.js';
 import { createOnboardingRaw, onboardingApp } from './onboarding-helpers.js';
@@ -269,5 +270,60 @@ describe('onboarding with a Tailscale client', () => {
     );
     expect(o.oneLiner).toContain('tailscale up --hostname=pi ||');
     expect(o.oneLiner).not.toContain('--auth-key');
+  });
+});
+
+describe('Tailscale abuse limits', () => {
+  it('the settings check (mints a real key) is rate limited, no step-up needed', async () => {
+    const s = await setup();
+    await put(s.t, s.cookie, { clientId: CLIENT_ID, clientSecret: SECRET });
+    const check = () =>
+      s.t.app.inject({
+        method: 'POST',
+        url: '/api/tailscale/test',
+        headers: authHeaders(s.cookie),
+        payload: {},
+      });
+    for (let i = 0; i < TAILSCALE_TEST_LIMIT; i++) expect((await check()).statusCode).toBe(200);
+    s.fake.calls.length = 0;
+    const res = await check();
+    expect(res.statusCode).toBe(429);
+    expect(res.json()).toMatchObject({ error: 'rate_limited' });
+    // Refused before any call to Tailscale.
+    expect(s.fake.calls).toEqual([]);
+  });
+
+  it('an unexpected error while minting leaves no open code behind', async () => {
+    const s = await setup();
+    await put(s.t, s.cookie, { clientId: CLIENT_ID, clientSecret: SECRET });
+    const spy = vi.spyOn(TailscaleJoin.prototype, 'mint').mockRejectedValueOnce(new Error('boom'));
+    try {
+      const res = await createOnboardingRaw(s.t, s.cookie, { name: 'oracle', location: 'Cloud' });
+      expect(res.statusCode).toBe(500);
+      expect(res.body).not.toContain('boom');
+    } finally {
+      spy.mockRestore();
+    }
+    const open = s.t.db.sqlite
+      .prepare('SELECT count(*) n FROM onboarding_codes WHERE cancelled_at IS NULL')
+      .get() as { n: number };
+    expect(open.n).toBe(0);
+  });
+
+  it('revoking never rejects, even when reading the stored secret throws', async () => {
+    const s = await setup();
+    await put(s.t, s.cookie, { clientId: CLIENT_ID, clientSecret: SECRET });
+    const join = new TailscaleJoin({
+      db: s.t.db.db,
+      box: {
+        decrypt: () => {
+          throw new Error('db broken');
+        },
+      } as never,
+      now: () => Date.now(),
+      base: TAILSCALE_API,
+      fetch: s.fake.fetch,
+    });
+    await expect(join.revoke('kMinted1CNTRL')).resolves.toBeUndefined();
   });
 });

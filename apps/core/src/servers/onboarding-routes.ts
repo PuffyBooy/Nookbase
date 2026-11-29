@@ -21,6 +21,7 @@ import type { Clock } from '../clock.js';
 import { writeAudit } from '../db/audit.js';
 import type { Db } from '../db/index.js';
 import { HttpError, sendError } from '../http/errors.js';
+import { WindowLimiter } from '../share/limits.js';
 import {
   ExchangeLimiter,
   OnboardingError,
@@ -36,6 +37,9 @@ export interface OnboardingRoutesOptions {
   tailscale: TailscaleJoin;
 }
 
+/** POST /api/tailscale/test per minute. */
+export const TAILSCALE_TEST_LIMIT = 5;
+
 const NOT_CONFIGURED_MESSAGE =
   'HZ_BASE_URL fehlt: die https-Adresse der Zentrale im Tailnet setzen.';
 const TOO_MANY_MESSAGE = 'Zu viele offene Codes. Einen davon abbrechen oder ablaufen lassen.';
@@ -47,12 +51,21 @@ const TOO_MANY_MESSAGE = 'Zu viele offene Codes. Einen davon abbrechen oder abla
 export const onboardingRoutes: FastifyPluginAsync<OnboardingRoutesOptions> = async (app, o) => {
   const stepUp = requireStepUp(o.now);
   const limiter = new ExchangeLimiter(o.now);
-  /** Onboarding id -> id of its unused Tailscale key (revoked on cancel; in memory). */
-  const pendingKeys = new Map<string, string>();
+  /**
+   * Onboarding id -> its unused Tailscale key (revoked on cancel; in memory). An
+   * entry is useless once the code (and with it the key) has expired.
+   */
+  const pendingKeys = new Map<string, { keyId: string; expiresAt: number }>();
+  const prunePendingKeys = (): void => {
+    const now = o.now();
+    for (const [id, p] of pendingKeys) if (p.expiresAt <= now) pendingKeys.delete(id);
+  };
+  /** The settings check mints a real key: a few per minute are plenty. */
+  const testLimit = new WindowLimiter(TAILSCALE_TEST_LIMIT, 60_000, o.now);
 
   app.post('/servers/onboarding', { preHandler: stepUp }, async (request, reply) => {
     const body = onboardingCreateRequestSchema.parse(request.body);
-    if (pendingKeys.size > 100) pendingKeys.clear();
+    prunePendingKeys();
     let created: OnboardingCreateResponse;
     try {
       created = o.onboarding.create(body.name, body.location);
@@ -70,10 +83,17 @@ export const onboardingRoutes: FastifyPluginAsync<OnboardingRoutesOptions> = asy
         const key = await o.tailscale.mint(body.name, ONBOARDING_TTL_MINUTES * 60);
         if (key) {
           created = withAuthKey(created, hub.origin, key.key);
-          pendingKeys.set(created.id, key.id);
+          pendingKeys.set(created.id, {
+            keyId: key.id,
+            expiresAt: Date.parse(created.expiresAt),
+          });
         }
       } catch (err) {
-        if (!(err instanceof TailscaleError)) throw err;
+        if (!(err instanceof TailscaleError)) {
+          // Never leave a code behind that the admin was not shown.
+          o.onboarding.cancel(created.id);
+          throw err;
+        }
         created = { ...created, tailscaleNote: `Tailscale-Schlüssel ging nicht: ${err.text}` };
       }
     }
@@ -100,7 +120,12 @@ export const onboardingRoutes: FastifyPluginAsync<OnboardingRoutesOptions> = asy
     return tailscaleSettingsSchema.parse(await o.tailscale.test());
   });
 
-  app.post('/tailscale/test', async () => tailscaleSettingsSchema.parse(await o.tailscale.test()));
+  app.post('/tailscale/test', async () => {
+    // One admin: a single budget.
+    const wait = testLimit.hit('admin');
+    if (wait !== null) throw new HttpError(429, 'rate_limited', wait);
+    return tailscaleSettingsSchema.parse(await o.tailscale.test());
+  });
 
   app.delete('/tailscale', { preHandler: stepUp }, async () => {
     o.tailscale.clear();
@@ -120,9 +145,10 @@ export const onboardingRoutes: FastifyPluginAsync<OnboardingRoutesOptions> = asy
     const r = o.onboarding.cancel(id);
     if (r === null) throw new HttpError(404, 'not_found');
     if (r === 'connected') throw new HttpError(409, 'conflict');
-    const keyId = pendingKeys.get(id);
+    const pending = pendingKeys.get(id);
     pendingKeys.delete(id);
-    if (keyId && r === 'waiting') void o.tailscale.revoke(keyId);
+    // Best effort; revoke() never rejects.
+    if (pending && r === 'waiting') void o.tailscale.revoke(pending.keyId);
     if (r === 'waiting' || r === 'installing') {
       writeAudit(o.db, o.now(), {
         actor: 'admin',

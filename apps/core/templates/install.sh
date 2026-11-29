@@ -36,6 +36,7 @@ EXCHANGE_PATH='@@HZ_EXCHANGE_PATH@@'
 # (HZ_TEST_CONF_DIR / HZ_TEST_HOMELAB_DIR) for its integration test.
 CONF_DIR=@@HZ_CONF_DIR@@
 HOMELAB_DIR=@@HZ_HOMELAB_DIR@@
+HOSTS_FILE=@@HZ_HOSTS_FILE@@
 CONTAINER=homelab-agent
 
 die() {
@@ -103,11 +104,13 @@ case "$HUB" in
     if ! getent hosts "$hub_host" >/dev/null 2>&1; then
       hub_ip=$(tailscale ip -4 "${hub_host%%.*}" 2>/dev/null | head -n 1 || true)
       case "$hub_ip" in
+        100.*[!0-9.]*) die "Unerwartete Tailscale-Adresse der Zentrale ($hub_ip)." ;;
         100.*) ;;
         *) die "$hub_host lässt sich nicht auflösen. Ist dieser Server im selben Tailnet wie die Zentrale? (tailscale status)" ;;
       esac
-      printf '%s %s # homelab-zentrale (MagicDNS fehlt hier)\n' "$hub_ip" "$hub_host" >>/etc/hosts
-      info "MagicDNS fehlt hier: $hub_host -> $hub_ip in /etc/hosts eingetragen."
+      printf '%s %s # homelab-zentrale (MagicDNS fehlt hier)\n' "$hub_ip" "$hub_host" 2>/dev/null >>"$HOSTS_FILE" \
+        || die "$HOSTS_FILE ist nicht beschreibbar. Bitte MagicDNS einschalten (tailscale set --accept-dns=true) oder von Hand eintragen: $hub_ip $hub_host"
+      info "MagicDNS fehlt hier: $hub_host -> $hub_ip in $HOSTS_FILE eingetragen."
     fi
     ;;
 esac
