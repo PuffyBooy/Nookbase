@@ -11,10 +11,15 @@ import {
 } from '@hz/shared';
 import { checkDispatchInputs, dispatchInputs, logTail, nextReleaseTag } from '../src/github/ext.js';
 import { parseTokenExpiry } from '../src/github/client.js';
-import { stepUp, type WsClient } from './agent-helpers.js';
+import { stepUp, until, type WsClient } from './agent-helpers.js';
 import { deployDone, OTHER_TOKEN, pollOnce, setToken, target, TOKEN } from './github-helpers.js';
-import { withM25, writes, type M25Setup } from './github-m25-helpers.js';
+import { setContainer, withM25, writes, type M25Setup } from './github-m25-helpers.js';
 import type { TestApp } from './helpers.js';
+
+/** Waits until a deploy row left running. */
+async function finished(s: M25Setup, id: string): Promise<void> {
+  await until(() => s.t.app.hzCore.github.deployer.row(id)?.status !== 'running');
+}
 
 let t: TestApp | undefined;
 const clients: WsClient[] = [];
@@ -317,8 +322,29 @@ describe('M25 releases', () => {
     // Rollback to the previous release.
     const back = await post(s, `/api/github/targets/${s.targetId}/release-deploy`, { tag: r1.tag });
     expect(back.statusCode).toBe(202);
-    expect(deployResponseSchema.parse(back.json()).deploy.trigger).toBe('release');
+    const backDeploy = deployResponseSchema.parse(back.json()).deploy;
+    expect(backDeploy.trigger).toBe('release');
+    await finished(s, backDeploy.id);
+    // Health gate: the target stays locked until the containers are healthy.
+    expect(s.t.app.hzCore.github.deployer.isBusy(s.targetId)).toBe(true);
+    setContainer(s, 'running', 'starting');
+    s.t.app.hzCore.githubExt.gate.tick();
+    expect(s.t.app.hzCore.github.deployer.isBusy(s.targetId)).toBe(true);
+    setContainer(s, 'running', 'healthy');
+    s.t.app.hzCore.githubExt.gate.tick();
     await deployDone(s, s.targetId);
+    expect(target(s, s.repoId, s.targetId).liveSha).toBe(s.sha);
+
+    // Release deploy ok, but the container turns unhealthy: gate fails, way back to LIVE.
+    const sick = await post(s, `/api/github/targets/${s.targetId}/release-deploy`, { tag: r2.tag });
+    const sickDeploy = deployResponseSchema.parse(sick.json()).deploy;
+    await finished(s, sickDeploy.id);
+    s.t.clock.advance(5_000);
+    setContainer(s, 'running', 'unhealthy');
+    s.t.app.hzCore.githubExt.gate.tick();
+    await deployDone(s, s.targetId);
+    expect(s.t.app.hzCore.github.deployer.row(sickDeploy.id)?.status).toBe('failed');
+    expect(s.t.app.hzCore.github.deployer.row(sickDeploy.id)?.summary).toMatch(/^Health-Gate/);
     expect(target(s, s.repoId, s.targetId).liveSha).toBe(s.sha);
 
     // A broken release: the deploy fails, the previous LIVE commit comes back on its own.
@@ -338,8 +364,10 @@ describe('M25 releases', () => {
     await deployDone(s, s.targetId);
     await s.t.app.hzCore.githubExt.idle();
     await deployDone(s, s.targetId);
-    const deploys = s.t.app.hzCore.github.deployList({ targetId: s.targetId, limit: 3 });
+    const deploys = s.t.app.hzCore.github.deployList({ targetId: s.targetId, limit: 5 });
     expect(deploys.map((d) => [d.trigger, d.status])).toEqual([
+      ['rollback', 'ok'],
+      ['release', 'failed'],
       ['rollback', 'ok'],
       ['release', 'failed'],
       ['release', 'ok'],

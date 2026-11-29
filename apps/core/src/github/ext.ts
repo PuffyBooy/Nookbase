@@ -23,12 +23,18 @@ import { writeAudit } from '../db/audit.js';
 import type { Db } from '../db/index.js';
 import type { GithubRepoRow } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
-import { clockTime } from '../format.js';
 import { HttpError } from '../http/errors.js';
 import type { Scheduler } from '../scheduler.js';
 import { zonedFormat } from '../timezone.js';
 import { ciOf, GithubError, repoPath, type WorkflowRun } from './client.js';
-import { shortSha, type DeployFinished } from './deploys.js';
+import { shortSha } from './deploys.js';
+import type { AgentHub } from '../agents/hub.js';
+import type { SecretBox } from '../crypto.js';
+import { dropRepoOptions, GithubAutomation } from './automation.js';
+import { ReleaseGate } from './gate.js';
+import { GithubNotify } from './notify.js';
+import { PreviewService } from './previews.js';
+import { ImageUpdater } from './updates.js';
 import type { GithubService } from './service.js';
 
 /**
@@ -484,14 +490,37 @@ export interface GithubExtDeps {
   alerts: AlertService;
   scheduler: Scheduler;
   log: FastifyBaseLogger;
+  box: SecretBox;
+  hub: Pick<AgentHub, 'call' | 'stream' | 'isConnected'>;
 }
 
 export class GithubExt {
   private readonly background = new Set<Promise<void>>();
+  readonly gate: ReleaseGate;
+  readonly automation: GithubAutomation;
+  readonly updater: ImageUpdater;
+  readonly notify: GithubNotify;
+  readonly previews: PreviewService;
 
   constructor(private readonly deps: GithubExtDeps) {
     deps.github.forbiddenListeners.add((callId, accepted) => this.learnForbidden(callId, accepted));
-    deps.github.deployer.finishListeners.add((f) => this.afterDeploy(f));
+    this.gate = new ReleaseGate({
+      db: deps.db,
+      now: deps.now,
+      github: deps.github,
+      scheduler: deps.scheduler,
+      log: deps.log,
+      track: (p) => this.track(p),
+    });
+    const track = (p: Promise<unknown>): void => this.track(p);
+    this.automation = new GithubAutomation({ ...deps, track });
+    this.gate.outcomeListeners.add((o) => this.automation.outcome(o));
+    this.updater = new ImageUpdater(deps);
+    this.notify = new GithubNotify(deps);
+    this.previews = new PreviewService({ ...deps, track });
+    deps.github.onChange((id, deleted) => {
+      if (deleted && !deps.github.repoRow(id)) dropRepoOptions(deps.db, id, deps.now());
+    });
   }
 
   private get client() {
@@ -499,6 +528,12 @@ export class GithubExt {
   }
 
   start(): void {
+    this.gate.start();
+    this.previews.start();
+    this.deps.scheduler.every('github.updates', DAY_MS, () => {
+      if (this.deps.github.isEnabled() && this.deps.github.hasToken())
+        this.track(this.updater.daily());
+    });
     this.deps.scheduler.every('github.permissions', DAY_MS, () => {
       if (this.deps.github.isEnabled() && this.deps.github.hasToken()) this.track(this.check());
     });
@@ -776,17 +811,19 @@ export class GithubExt {
         ? 'PR ist nicht mehr offen'
         : draft
           ? 'Entwurf'
-          : ci !== 'ok'
+          : ci === 'crit'
             ? 'CI ist nicht grün'
-            : conflict
-              ? 'Konflikt mit dem Ziel-Branch'
-              : mergeable === null
-                ? 'GitHub prüft noch, ob das Mergen geht'
-                : mergeable === false
-                  ? 'GitHub erlaubt das Mergen nicht'
-                  : d.mergeable_state === 'blocked'
-                    ? 'Branch-Schutz verlangt noch etwas (z. B. ein Review)'
-                    : null;
+            : ci === 'busy'
+              ? 'CI läuft noch'
+              : conflict
+                ? 'Konflikt mit dem Ziel-Branch'
+                : mergeable === null
+                  ? 'GitHub prüft noch, ob das Mergen geht'
+                  : mergeable === false
+                    ? 'GitHub erlaubt das Mergen nicht'
+                    : d.mergeable_state === 'blocked'
+                      ? 'Branch-Schutz verlangt noch etwas (z. B. ein Review)'
+                      : null;
     return {
       repoId: repo.id,
       repoFullName: repo.fullName,
@@ -1221,41 +1258,6 @@ export class GithubExt {
       this.deps.github.deployer.release(target.id);
       throw err;
     }
-  }
-
-  /** A failed release deploy goes back to the previous LIVE commit (once, no loop). */
-  private afterDeploy(f: DeployFinished): void {
-    if (f.trigger !== 'release' || f.status !== 'failed') return;
-    if (f.previousLive === null || f.previousLive === f.sha) return;
-    const target = this.deps.github.targetRow(f.targetId);
-    const repo = this.deps.github.repoRow(f.repoId);
-    if (!target || !repo) return;
-    const back = f.previousLive;
-    // The finish handler runs inside the deployer; start the way back on the next tick.
-    this.track(
-      Promise.resolve().then(() => {
-        if (!this.deps.github.deployer.reserve(target.id)) return;
-        try {
-          this.deps.github.deployer.start({
-            target,
-            repo,
-            sha: back,
-            trigger: 'rollback',
-            actor: 'system',
-            message: `Automatisch zurück auf ${shortSha(back)}`,
-          });
-        } catch (err) {
-          this.deps.github.deployer.release(target.id);
-          throw err;
-        }
-        writeAudit(this.deps.db, this.deps.now(), {
-          actor: 'system',
-          action: 'github.release_fallback',
-          target: f.deployId,
-          details: { targetId: target.id, from: f.sha, to: back, at: clockTime(this.deps.now()) },
-        });
-      }),
-    );
   }
 }
 

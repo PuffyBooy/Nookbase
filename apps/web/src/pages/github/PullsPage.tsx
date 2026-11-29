@@ -100,7 +100,7 @@ export function PullsPage(): ReactElement {
           onClose={() => setAct(null)}
         >
           {act.kind === 'merge'
-            ? `${act.pull.repoFullName}: ${act.pull.headRef} → ${act.pull.baseRef}, Stand ${shortSha(act.pull.headSha)}. Merge-Methode wie im Repo eingestellt.`
+            ? `${act.pull.repoFullName}: ${act.pull.headRef} → ${act.pull.baseRef}, Stand ${shortSha(act.pull.headSha)}. Merge-Methode wie im Repo eingestellt.${act.pull.ci === 'off' ? ' Achtung: keine CI für diesen Stand, nichts wurde automatisch geprüft.' : ''}`
             : act.kind === 'update'
               ? `GitHub holt ${act.pull.baseRef} in ${act.pull.headRef}.`
               : 'Der PR wird ohne Merge geschlossen. Der Branch bleibt.'}

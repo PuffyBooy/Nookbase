@@ -116,6 +116,48 @@ export const GITHUB_CALLS = [
   },
   /** Branches of the core: body.ref must be refs/heads/hz/…; never force. */
   { id: 'ref.create', method: 'POST', path: '/repos/{owner}/{repo}/git/refs', write: true },
+  {
+    id: 'ref.get',
+    method: 'GET',
+    path: '/repos/{owner}/{repo}/git/ref/heads/{branch}',
+    write: false,
+  },
+  {
+    id: 'compose.file',
+    method: 'GET',
+    path: '/repos/{owner}/{repo}/contents/{cfile}',
+    write: false,
+  },
+  /** Body guard: only on a branch below hz/. */
+  {
+    id: 'compose.update',
+    method: 'PUT',
+    path: '/repos/{owner}/{repo}/contents/{cfile}',
+    write: true,
+  },
+  /** Body guard: head below hz/. */
+  { id: 'pull.create', method: 'POST', path: '/repos/{owner}/{repo}/pulls', write: true },
+  {
+    id: 'deployment.create',
+    method: 'POST',
+    path: '/repos/{owner}/{repo}/deployments',
+    write: true,
+  },
+  {
+    id: 'deployment.status',
+    method: 'POST',
+    path: '/repos/{owner}/{repo}/deployments/{n}/statuses',
+    write: true,
+  },
+  { id: 'issue.create', method: 'POST', path: '/repos/{owner}/{repo}/issues', write: true },
+  {
+    id: 'issue.comment',
+    method: 'POST',
+    path: '/repos/{owner}/{repo}/issues/{n}/comments',
+    write: true,
+  },
+  /** Body guard: only { state: 'closed' }. */
+  { id: 'issue.close', method: 'PATCH', path: '/repos/{owner}/{repo}/issues/{n}', write: true },
 ] as const satisfies readonly GithubCallDef[];
 
 export type GithubCallId = (typeof GITHUB_CALLS)[number]['id'];
@@ -126,6 +168,8 @@ const PLACEHOLDER: Record<string, string> = {
   n: '[1-9][0-9]{0,15}',
   sha: '[0-9a-f]{40}',
   wfile: '\\.github/workflows/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\\.ya?ml',
+  cfile: '(?:docker-)?compose\\.ya?ml',
+  branch: '[A-Za-z0-9][A-Za-z0-9._/-]{0,199}',
 };
 
 const MATCHERS: { def: GithubCallDef; re: RegExp }[] = GITHUB_CALLS.map((def) => ({
@@ -155,6 +199,42 @@ export function isHzBranchRef(ref: string): boolean {
     !ref.endsWith('/') &&
     !ref.endsWith('.lock')
   );
+}
+
+/** Branch name the core may write to: below hz/. */
+export function isHzBranch(branch: string): boolean {
+  return isHzBranchRef(`refs/heads/${branch}`);
+}
+
+/**
+ * Body rules of writing calls that could otherwise do more than intended.
+ * Returns false when the body is not allowed (the client refuses locally).
+ */
+export function githubBodyAllowed(id: string, body: Record<string, unknown> | undefined): boolean {
+  const b = body ?? {};
+  const keysIn = (allowed: readonly string[]): boolean =>
+    Object.keys(b).every((k) => allowed.includes(k));
+  switch (id) {
+    case 'ref.create':
+      return typeof b.ref === 'string' && isHzBranchRef(b.ref) && keysIn(['ref', 'sha']);
+    case 'compose.update':
+      return (
+        typeof b.branch === 'string' &&
+        isHzBranch(b.branch) &&
+        keysIn(['message', 'content', 'sha', 'branch'])
+      );
+    case 'pull.create':
+      return (
+        typeof b.head === 'string' &&
+        isHzBranch(b.head) &&
+        keysIn(['title', 'head', 'base', 'body', 'maintainer_can_modify', 'draft'])
+      );
+    case 'pull.close':
+    case 'issue.close':
+      return b.state === 'closed' && keysIn(['state', 'state_reason']);
+    default:
+      return true;
+  }
 }
 
 // ---- params ------------------------------------------------------------------------
@@ -393,3 +473,108 @@ export const releaseResponseSchema = z.strictObject({ release: releaseSummarySch
 // POST /api/github/targets/:id/release-deploy { tag } (step-up) -> 202 { deploy }
 // A failed release deploy goes back to the commit that was LIVE before.
 export const releaseDeployRequestSchema = z.strictObject({ tag: releaseTagSchema });
+
+// ---- per-repo options (M25: deploy status, issues, update PRs, previews) -------------
+
+export const updateLevelSchema = z.enum(['off', 'patch', 'minor', 'major']);
+export type UpdateLevel = z.infer<typeof updateLevelSchema>;
+
+export const repoOptionsSchema = z.strictObject({
+  /** Commit status homelab/<server> and a GitHub deployment per deploy (needs write access). */
+  deployStatus: z.boolean().default(true),
+  /** "Meldung als Issue": failed deploy or CRIT of a deployed container opens an issue. */
+  issues: z.boolean().default(false),
+  /** Without server names in issues ("Ziel 1" instead). */
+  pseudonymize: z.boolean().default(true),
+  /** Update PRs for newer image versions in compose.yml (Renovate light). */
+  updates: updateLevelSchema.default('off'),
+  /** Server for preview deploys of PRs (null: no previews). */
+  previewServerId: z.string().min(1).max(64).nullable().default(null),
+  /** Post the preview link as PR comment. */
+  previewComment: z.boolean().default(false),
+});
+export type RepoOptions = z.infer<typeof repoOptionsSchema>;
+
+// GET /api/github/repos/:id/options -> RepoOptions; PUT (same body) -> RepoOptions
+export const repoOptionsRequestSchema = repoOptionsSchema;
+
+// ---- update PRs ------------------------------------------------------------------------
+
+export const imageUpdateSchema = z.strictObject({
+  image: z.string().max(200),
+  from: z.string().max(128),
+  to: z.string().max(128),
+  kind: z.enum(['patch', 'minor', 'major']),
+  /** Open PR for this update (null: not opened, e.g. the limit of 5 is reached). */
+  pull: z.number().int().positive().nullable(),
+  branch: z.string().max(200).nullable(),
+});
+export type ImageUpdate = z.infer<typeof imageUpdateSchema>;
+
+// GET /api/github/repos/:id/updates -> last scan; POST /api/github/repos/:id/updates/scan
+export const updateScanResponseSchema = z.strictObject({
+  scannedAt: z.iso.datetime().nullable(),
+  file: z.string().max(40).nullable(),
+  updates: z.array(imageUpdateSchema).max(50),
+  /** Short German note, e.g. "Kein compose.yml im Repo". */
+  note: z.string().max(200).nullable(),
+});
+export type UpdateScan = z.infer<typeof updateScanResponseSchema>;
+
+/** At most this many open update PRs per repo. */
+export const MAX_UPDATE_PRS = 5;
+
+// ---- previews ----------------------------------------------------------------------------
+
+export const previewStatusSchema = z.enum(['deploying', 'running', 'failed', 'removing']);
+export const previewSchema = z.strictObject({
+  id: idSchema,
+  repoId: idSchema,
+  pull: z.number().int().positive(),
+  branch: z.string().max(255),
+  sha: shaSchema,
+  serverId: z.string().max(64),
+  serverName: z.string().max(100),
+  project: z.string().max(40),
+  port: z.number().int(),
+  /** http://<tailnet ip>:<port>, null while the server has no tailnet address. */
+  url: z.string().max(200).nullable(),
+  status: previewStatusSchema,
+  summary: z.string().max(200).nullable(),
+  createdAt: z.iso.datetime(),
+  /** Removed automatically at the latest then (7 days). */
+  expiresAt: z.iso.datetime(),
+});
+export type Preview = z.infer<typeof previewSchema>;
+
+/** A preview lives at most this long. */
+export const PREVIEW_TTL_MS = 7 * 24 * 60 * 60_000;
+
+// GET /api/github/previews -> { previews }
+export const previewListResponseSchema = z.strictObject({ previews: z.array(previewSchema) });
+// POST /api/github/repos/:id/pulls/:number/preview -> { preview }; DELETE /api/github/previews/:id
+export const previewResponseSchema = z.strictObject({ preview: previewSchema });
+
+// ---- "Push aus dem CI" (/api/github/notify) ---------------------------------------------
+
+// GET /api/github/notify/settings; PUT { enabled } (step-up)
+export const githubNotifySettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+  secretSet: z.boolean(),
+});
+export const githubNotifySettingsRequestSchema = z.strictObject({ enabled: z.boolean() });
+// POST /api/github/notify/secret (step-up) -> the new secret, shown once
+export const githubNotifySecretResponseSchema = z.strictObject({
+  secret: z.string().min(32).max(128),
+});
+
+/**
+ * POST /api/github/notify (no session; tailnet only; HMAC):
+ *   header x-hz-timestamp: unix seconds (within 300 s)
+ *   header x-hz-signature: sha256=<hex HMAC-SHA256(secret, "<timestamp>.<repo>")>
+ *   body { repo: "owner/name" }
+ * Only a hint "poll this repo now"; nothing from the request is trusted.
+ * -> 202 { ok: true }; 401 on a bad signature; 404 module off or notify off.
+ */
+export const githubNotifyRequestSchema = z.strictObject({ repo: repoFullNameSchema });
+export const NOTIFY_MAX_SKEW_S = 300;

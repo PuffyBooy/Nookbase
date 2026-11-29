@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   branchSchema,
-  isHzBranchRef,
+  githubBodyAllowed,
   matchGithubCall,
   repoFullNameSchema,
   shaSchema,
@@ -307,7 +307,7 @@ export function repoApiPrefix(fullName: string): string {
 
 export class GithubClient {
   private readonly base: string;
-  private readonly fetchImpl: FetchLike;
+  readonly fetchImpl: FetchLike;
   readonly rate: RateInfo = { remaining: null, resetAt: null, blockedUntil: null };
   /** From the last GET /user. */
   tokenInfo: TokenInfo = { scopes: null, expiresAt: null };
@@ -451,11 +451,8 @@ export class GithubClient {
       const repo = repoOfPath(pathname);
       if (repo === null || this.deps.writeAllowed?.(repo) !== true)
         throw new GithubError('write_disabled', 'Schreibzugriff für dieses Repo ist aus');
-      if (def.id === 'ref.create') {
-        const ref = opts.body?.ref;
-        if (typeof ref !== 'string' || !isHzBranchRef(ref) || 'force' in (opts.body ?? {}))
-          throw new GithubError('not_allowed', 'Nur Branches unter hz/ erlaubt');
-      }
+      if (!githubBodyAllowed(def.id, opts.body))
+        throw new GithubError('not_allowed', 'Aufruf nicht erlaubt (nur Branches unter hz/)');
     }
     const token = opts.token ?? this.deps.token();
     if (!token) throw new GithubError('no_token', 'Kein Token gesetzt');

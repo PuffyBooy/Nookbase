@@ -1,8 +1,13 @@
+import { eq } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import {
   deployResponseSchema,
   githubIdParamsSchema,
   githubJobParamsSchema,
+  githubNotifyRequestSchema,
+  githubNotifySecretResponseSchema,
+  githubNotifySettingsRequestSchema,
+  githubNotifySettingsSchema,
   githubPermissionReportSchema,
   githubRepoNumberParamsSchema,
   githubRunParamsSchema,
@@ -11,14 +16,19 @@ import {
   jobLogResponseSchema,
   okResponseSchema,
   pullListResponseSchema,
+  previewListResponseSchema,
+  previewResponseSchema,
   pullMergeResponseSchema,
   releaseCreateRequestSchema,
   releaseDeployRequestSchema,
   releaseListResponseSchema,
   releaseResponseSchema,
+  repoOptionsRequestSchema,
+  repoOptionsSchema,
   repoWriteRequestSchema,
   repoWriteResponseSchema,
   runListResponseSchema,
+  updateScanResponseSchema,
   workflowDispatchRequestSchema,
   workflowListResponseSchema,
 } from '@hz/shared';
@@ -26,8 +36,11 @@ import { hasStepUp, requireStepUp } from '../auth/index.js';
 import type { Clock } from '../clock.js';
 import { writeAudit } from '../db/audit.js';
 import type { Db } from '../db/index.js';
+import { servers } from '../db/schema.js';
 import { HttpError, sendError } from '../http/errors.js';
+import { readRepoOptions, writeRepoOptions } from './automation.js';
 import type { GithubExt } from './ext.js';
+import { isTailnetOrLoopback } from './notify.js';
 import type { GithubService } from './service.js';
 
 export interface GithubExtRoutesOptions {
@@ -152,5 +165,123 @@ export const githubExtRoutes: FastifyPluginAsync<GithubExtRoutesOptions> = async
     const deploy = await ext.releaseDeploy(id, tag);
     audit('github.release_deploy', id, { tag, sha: deploy.sha, deployId: deploy.id });
     return reply.code(202).send(deployResponseSchema.parse({ deploy }));
+  });
+
+  // ---- per-repo options ------------------------------------------------------------------
+
+  app.get('/github/repos/:id/options', async (request) => {
+    const { id } = githubIdParamsSchema.parse(request.params);
+    if (!g.repoRow(id)) throw new HttpError(404, 'not_found');
+    return repoOptionsSchema.parse(readRepoOptions(o.db, id));
+  });
+
+  app.put('/github/repos/:id/options', async (request, reply) => {
+    const { id } = githubIdParamsSchema.parse(request.params);
+    const next = repoOptionsRequestSchema.parse(request.body);
+    const row = g.repoRow(id);
+    if (!row) throw new HttpError(404, 'not_found');
+    const cur = readRepoOptions(o.db, id);
+    // Previews run PR code on a server: choosing (or changing) the server needs step-up.
+    if (
+      next.previewServerId !== null &&
+      next.previewServerId !== cur.previewServerId &&
+      !hasStepUp(request, o.now)
+    )
+      return sendError(reply, 403, 'step_up_required');
+    if (
+      next.previewServerId !== null &&
+      !o.db
+        .select({ id: servers.id })
+        .from(servers)
+        .where(eq(servers.id, next.previewServerId))
+        .get()
+    )
+      throw new HttpError(404, 'not_found');
+    writeRepoOptions(o.db, id, next, o.now());
+    audit('github.repo_options', id, { fullName: row.fullName, ...next });
+    return repoOptionsSchema.parse(readRepoOptions(o.db, id));
+  });
+
+  // ---- update PRs --------------------------------------------------------------------------
+
+  app.get('/github/repos/:id/updates', async (request) => {
+    const { id } = githubIdParamsSchema.parse(request.params);
+    if (!g.repoRow(id)) throw new HttpError(404, 'not_found');
+    return updateScanResponseSchema.parse(ext.updater.last(id));
+  });
+
+  app.post('/github/repos/:id/updates/scan', async (request) => {
+    const { id } = githubIdParamsSchema.parse(request.params);
+    return updateScanResponseSchema.parse(await ext.updater.scan(id));
+  });
+
+  // ---- previews ----------------------------------------------------------------------------
+
+  app.get('/github/previews', async () =>
+    previewListResponseSchema.parse({ previews: ext.previews.list() }),
+  );
+
+  app.post(
+    '/github/repos/:id/pulls/:number/preview',
+    { preHandler: stepUp },
+    async (request, reply) => {
+      const { id, number } = githubRepoNumberParamsSchema.parse(request.params);
+      const preview = await ext.previews.create(id, number);
+      return reply.code(202).send(previewResponseSchema.parse({ preview }));
+    },
+  );
+
+  app.delete('/github/previews/:id', async (request) => {
+    const { id } = githubIdParamsSchema.parse(request.params);
+    await ext.previews.remove(id, 'admin', 'manual');
+    return okResponseSchema.parse({ ok: true });
+  });
+
+  // ---- "Push aus dem CI" ---------------------------------------------------------------------
+
+  app.get('/github/notify/settings', async () =>
+    githubNotifySettingsSchema.parse(ext.notify.settings()),
+  );
+
+  app.put('/github/notify/settings', { preHandler: stepUp }, async (request) => {
+    const { enabled } = githubNotifySettingsRequestSchema.parse(request.body);
+    ext.notify.setEnabled(enabled);
+    audit(enabled ? 'github.notify_enabled' : 'github.notify_disabled', null);
+    return githubNotifySettingsSchema.parse(ext.notify.settings());
+  });
+
+  app.post('/github/notify/secret', { preHandler: stepUp }, async () => {
+    const secret = ext.notify.rotateSecret();
+    audit('github.notify_secret', null);
+    return githubNotifySecretResponseSchema.parse({ secret });
+  });
+
+  /**
+   * Public (no session) but tailnet only and HMAC-signed. Only a hint to poll;
+   * the answer never says whether the repo is tracked.
+   */
+  app.post('/github/notify', async (request, reply) => {
+    if (
+      request.headers['tailscale-funnel-request'] !== undefined ||
+      !isTailnetOrLoopback(request.ip)
+    )
+      return sendError(reply, 403, 'forbidden');
+    if (!ext.notify.settings().enabled) throw new HttpError(404, 'not_found');
+    const parsed = githubNotifyRequestSchema.safeParse(request.body);
+    if (!parsed.success) return sendError(reply, 401, 'unauthorized');
+    const verdict = ext.notify.verify(
+      request.headers['x-hz-timestamp'],
+      request.headers['x-hz-signature'],
+      parsed.data.repo,
+    );
+    if (verdict === 'off') throw new HttpError(404, 'not_found');
+    if (verdict !== 'ok') return sendError(reply, 401, 'unauthorized');
+    const repo = g
+      .repoList()
+      .find((r) => r.fullName.toLowerCase() === parsed.data.repo.toLowerCase());
+    if (repo && g.hasToken() && ext.notify.mayPoll(repo.id)) {
+      g.poll().catch(() => undefined);
+    }
+    return reply.code(202).send(okResponseSchema.parse({ ok: true }));
   });
 };

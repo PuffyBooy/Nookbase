@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GITHUB_CALLS, isHzBranchRef, matchGithubCall } from './github-ext.js';
+import { GITHUB_CALLS, githubBodyAllowed, isHzBranchRef, matchGithubCall } from './github-ext.js';
 
 describe('GITHUB_CALLS allowlist', () => {
   it('never deletes and never touches secrets, rights, hooks, protection or keys', () => {
@@ -54,5 +54,30 @@ describe('GITHUB_CALLS allowlist', () => {
     ]) {
       expect(isHzBranchRef(r), r).toBe(false);
     }
+  });
+
+  it('writing bodies: branches only under hz/, no force, closing only closes', () => {
+    const sha = 'a'.repeat(40);
+    expect(githubBodyAllowed('ref.create', { ref: 'refs/heads/hz/update-x-1', sha })).toBe(true);
+    expect(githubBodyAllowed('ref.create', { ref: 'refs/heads/main', sha })).toBe(false);
+    expect(githubBodyAllowed('ref.create', { ref: 'refs/heads/hz/x', sha, force: true })).toBe(
+      false,
+    );
+    const file = { message: 'm', content: 'eA==', sha, branch: 'hz/update-x-1' };
+    expect(githubBodyAllowed('compose.update', file)).toBe(true);
+    expect(githubBodyAllowed('compose.update', { ...file, branch: 'main' })).toBe(false);
+    expect(githubBodyAllowed('compose.update', { message: 'm', content: 'eA==', sha })).toBe(false);
+    expect(
+      githubBodyAllowed('pull.create', { title: 't', head: 'hz/update-x-1', base: 'main' }),
+    ).toBe(true);
+    expect(githubBodyAllowed('pull.create', { title: 't', head: 'feature', base: 'main' })).toBe(
+      false,
+    );
+    expect(githubBodyAllowed('pull.close', { state: 'closed' })).toBe(true);
+    expect(githubBodyAllowed('pull.close', { state: 'closed', base: 'other' })).toBe(false);
+    expect(githubBodyAllowed('issue.close', { state: 'open' })).toBe(false);
+    expect(githubBodyAllowed('issue.close', { state: 'closed', state_reason: 'completed' })).toBe(
+      true,
+    );
   });
 });

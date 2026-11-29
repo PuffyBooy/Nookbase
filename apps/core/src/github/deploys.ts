@@ -248,6 +248,38 @@ export class Deployer {
     }
   }
 
+  /**
+   * M25 health gate: a deploy ended ok, but its containers did not become
+   * healthy. The deploy counts as failed and LIVE goes back to the previous
+   * commit (the caller deploys that one again).
+   */
+  failAfterGate(deployId: string, summary: string, previousLive: string | null): void {
+    const row = this.row(deployId);
+    if (!row) return;
+    const now = this.deps.now();
+    this.deps.db
+      .update(deploys)
+      .set({ status: 'failed', summary })
+      .where(eq(deploys.id, deployId))
+      .run();
+    this.deps.db
+      .update(deployTargets)
+      .set({ liveSha: previousLive, updatedAt: now })
+      .where(eq(deployTargets.id, row.targetId))
+      .run();
+    writeAudit(this.deps.db, now, {
+      actor: 'system',
+      action: 'deploy.health_gate_failed',
+      target: deployId,
+      details: { targetId: row.targetId, sha: row.sha, summary },
+    });
+    const ctx = this.context(row.targetId);
+    if (ctx) {
+      this.failureAlert(ctx.target, ctx.repo, ctx.serverName, row.sha, summary);
+      this.deps.onTargetChange(ctx.repo.id);
+    }
+  }
+
   // ---- read side -------------------------------------------------------------
 
   row(id: string): DeployRow | undefined {

@@ -90,6 +90,8 @@ export class FakeGithub {
   userHeaders: Record<string, string> = {};
   /** Answer of the log download host (signed URL, no token). */
   logHost: ((u: URL, headers: Record<string, string>) => Response) | null = null;
+  /** M25: container registries (auth.docker.io, registry-1.docker.io, ghcr.io). */
+  registryHost: ((u: URL, headers: Record<string, string>) => Response) | null = null;
 
   constructor(private readonly now: () => number) {
     this.resetAt = Math.floor(now() / 1000) + 3600;
@@ -173,6 +175,14 @@ export class FakeGithub {
     }
     if (this.logHost && u.hostname.endsWith('.actions.githubusercontent.com')) {
       const res = this.logHost(u, headers);
+      record(res.status);
+      return res;
+    }
+    if (
+      this.registryHost &&
+      ['auth.docker.io', 'registry-1.docker.io', 'ghcr.io'].includes(u.hostname)
+    ) {
+      const res = this.registryHost(u, headers);
       record(res.status);
       return res;
     }

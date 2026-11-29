@@ -38,7 +38,25 @@ const ROUTES = [
   ['GET', '/api/github/repos/:id/releases'],
   ['POST', '/api/github/repos/:id/releases'],
   ['POST', '/api/github/targets/:id/release-deploy'],
+  ['GET', '/api/github/repos/:id/options'],
+  ['PUT', '/api/github/repos/:id/options'],
+  ['GET', '/api/github/repos/:id/updates'],
+  ['POST', '/api/github/repos/:id/updates/scan'],
+  ['GET', '/api/github/previews'],
+  ['POST', '/api/github/repos/:id/pulls/:number/preview'],
+  ['DELETE', '/api/github/previews/:id'],
+  ['GET', '/api/github/notify/settings'],
+  ['PUT', '/api/github/notify/settings'],
+  ['POST', '/api/github/notify/secret'],
 ] as const;
+
+/** Routes that write to GitHub only with write access, or not at all (no 403 without it). */
+const NOT_WRITE_GATED = [
+  '/api/github/permissions/check',
+  '/api/github/repos/:id/updates/scan',
+  '/api/github/repos/:id/pulls/:number/preview',
+  '/api/github/notify/secret',
+];
 
 function concrete(url: string, s: M25Setup): string {
   return url
@@ -51,7 +69,16 @@ function concrete(url: string, s: M25Setup): string {
 }
 
 function payload(url: string, s: M25Setup): Record<string, unknown> {
-  if (url.endsWith('/write')) return { enabled: true };
+  if (url.endsWith('/write') || url.endsWith('/notify/settings')) return { enabled: true };
+  if (url.endsWith('/options'))
+    return {
+      deployStatus: true,
+      issues: true,
+      pseudonymize: true,
+      updates: 'patch',
+      previewServerId: null,
+      previewComment: false,
+    };
   if (url.endsWith('/dispatch')) return { ref: 'main', inputs: {} };
   if (url.endsWith('/releases')) return { targetId: s.targetId };
   if (url.endsWith('/release-deploy')) return { tag: 'v2026.11.29-1' };
@@ -60,8 +87,7 @@ function payload(url: string, s: M25Setup): Record<string, unknown> {
 
 /** Writing routes (each needs write access of the repo). */
 const WRITING = ROUTES.filter(
-  ([m, u]) =>
-    m === 'POST' && u !== '/api/github/permissions/check' && !u.includes('release-deploy'),
+  ([m, u]) => m === 'POST' && !NOT_WRITE_GATED.includes(u) && !u.includes('release-deploy'),
 );
 
 describe('M25 routes: auth and module gate', () => {
@@ -182,6 +208,8 @@ describe('M25 write access', () => {
       `/api/github/repos/${s.repoId}/pulls/7/merge`,
       `/api/github/repos/${s.repoId}/releases`,
       `/api/github/targets/${s.targetId}/release-deploy`,
+      `/api/github/repos/${s.repoId}/pulls/7/preview`,
+      '/api/github/notify/secret',
     ]) {
       const res = await s.t.app.inject({
         method: 'POST',
@@ -192,7 +220,67 @@ describe('M25 write access', () => {
       expect(res.statusCode, url).toBe(403);
       expect(res.json()).toMatchObject({ error: 'step_up_required' });
     }
+    for (const [method, url, body] of [
+      ['PUT', '/api/github/notify/settings', { enabled: true }],
+      [
+        'PUT',
+        `/api/github/repos/${s.repoId}/options`,
+        {
+          deployStatus: true,
+          issues: false,
+          pseudonymize: true,
+          updates: 'off',
+          previewServerId: s.serverId,
+          previewComment: false,
+        },
+      ],
+    ] as const) {
+      const res = await s.t.app.inject({ method, url, headers: s.headers, payload: body });
+      expect(res.statusCode, url).toBe(403);
+      expect(res.json()).toMatchObject({ error: 'step_up_required' });
+    }
+    expect(s.t.app.hzCore.githubExt.notify.settings().enabled).toBe(false);
     expect(writes(s.gh)).toEqual([]);
+  });
+
+  it('/api/github/notify: public but 404 with the module off, never with an Origin of another site', async () => {
+    const s = await setup();
+    await stepUp(s.t, s.secret, s.cookie);
+    await s.t.app.inject({
+      method: 'PUT',
+      url: '/api/github/notify/settings',
+      headers: s.headers,
+      payload: { enabled: true },
+    });
+    await s.t.app.inject({ method: 'POST', url: '/api/github/notify/secret', headers: s.headers });
+    expect(PUBLIC_API_ROUTES).toContain('/api/github/notify');
+    const foreign = await s.t.app.inject({
+      method: 'POST',
+      url: '/api/github/notify',
+      headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
+      payload: JSON.stringify({ repo: 'admin/blog' }),
+    });
+    expect(foreign.statusCode).toBe(403);
+    const unsigned = await s.t.app.inject({
+      method: 'POST',
+      url: '/api/github/notify',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ repo: 'admin/blog' }),
+    });
+    expect(unsigned.statusCode).toBe(401);
+    await s.t.app.inject({
+      method: 'PUT',
+      url: '/api/settings/modules',
+      headers: s.headers,
+      payload: { github: false },
+    });
+    const off = await s.t.app.inject({
+      method: 'POST',
+      url: '/api/github/notify',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ repo: 'admin/blog' }),
+    });
+    expect(off.statusCode).toBe(404);
   });
 });
 

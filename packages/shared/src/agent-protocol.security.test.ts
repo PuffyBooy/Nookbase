@@ -54,6 +54,7 @@ describe('agent protocol allowlist', () => {
         'stack.op',
         'deploy.run',
         'deploy.key',
+        'deploy.remove',
         'game.status',
         'game.remove',
         'game.backup',

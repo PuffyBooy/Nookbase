@@ -529,6 +529,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     alerts,
     scheduler,
     log: app.log.child({ mod: 'github' }),
+    box,
+    hub,
   });
   github.onChange((id, deleted) => live.mark('github', id, deleted ? 'remove' : 'upsert'));
   // Targets of a deleted server are gone (cascade); the repo summaries change.

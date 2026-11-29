@@ -1,3 +1,4 @@
+import { containers } from '../src/db/schema.js';
 import type { WsClient } from './agent-helpers.js';
 import { stepUp } from './agent-helpers.js';
 import {
@@ -23,6 +24,8 @@ export interface FakePull {
   state: 'open' | 'closed';
   reviews: { user: string; state: string }[];
   merged: boolean;
+  /** Head repo of a fork PR (default: the repo itself). */
+  fork?: string;
 }
 
 export interface FakeJob {
@@ -66,6 +69,23 @@ export class M25Fake {
   readonly probe = new Map<string, number>();
   readonly dispatches: { workflowId: number; body: unknown }[] = [];
   readonly reruns: number[] = [];
+  /** compose.yml per repo (default branch) and files written to hz/ branches. */
+  readonly compose = new Map<string, { name: string; text: string }>();
+  readonly branches = new Map<string, string>();
+  readonly written: { branch: string; path: string; text: string }[] = [];
+  readonly issues: {
+    number: number;
+    title: string;
+    body: string;
+    state: string;
+    comments: string[];
+  }[] = [];
+  readonly deployments: { id: number; ref: string; environment: string; statuses: string[] }[] = [];
+  readonly statuses: { sha: string; state: string; context: string; description: string }[] = [];
+  /** Image tags at the fake registries by repository path (library/nginx, owner/app). */
+  readonly registry = new Map<string, string[]>();
+  readonly prComments: { number: number; body: string }[] = [];
+  private nextId = 500;
   /** Where the log redirect points (tests change it to a foreign host). */
   logLocation = (jobId: number): string =>
     `https://pipelines.actions.githubusercontent.com/logs/${jobId}?sig=abc`;
@@ -79,6 +99,21 @@ export class M25Fake {
       return job
         ? new Response(job.log, { status: 200, headers: { 'content-type': 'text/plain' } })
         : new Response('gone', { status: 404 });
+    };
+    gh.registryHost = (u, headers) => {
+      const j = (status: number, b: unknown): Response =>
+        new Response(JSON.stringify(b), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        });
+      if (u.pathname === '/token') {
+        if (headers.authorization) return j(400, { message: 'no credentials expected' });
+        return j(200, { token: 'registry-token' });
+      }
+      const m = /^\/v2\/(.+)\/tags\/list$/.exec(u.pathname);
+      const tags = m ? this.registry.get(m[1] ?? '') : undefined;
+      if (headers.authorization !== 'Bearer registry-token' || !tags) return j(404, {});
+      return j(200, { name: m?.[1], tags });
     };
   }
 
@@ -143,7 +178,7 @@ export class M25Fake {
       number: p.number,
       title: p.title,
       user: { login: 'friend' },
-      head: { ref: p.headRef, sha: p.headSha },
+      head: { ref: p.headRef, sha: p.headSha, repo: { full_name: p.fork ?? repo } },
       base: { ref: p.baseRef },
       draft: p.draft,
       created_at: '2026-11-28T10:00:00Z',
@@ -227,6 +262,106 @@ export class M25Fake {
           workflows: wfs.map((w) => ({ id: w.id, name: w.name, path: w.path, state: 'active' })),
         },
       };
+    const cf = this.compose.get(repo);
+    const cm = /^\/contents\/((?:docker-)?compose\.ya?ml)$/.exec(rest.split('?')[0] ?? '');
+    if (cm && method === 'GET') {
+      if (!cf || cf.name !== cm[1]) return { status: 404, body: { message: 'Not Found' } };
+      return {
+        status: 200,
+        body: {
+          content: Buffer.from(cf.text).toString('base64'),
+          encoding: 'base64',
+          sha: nextSha(cf.text),
+        },
+      };
+    }
+    if (cm && method === 'PUT') {
+      if (this.writeDenied.has('contents')) return this.denied('contents');
+      const b = body as { content: string; branch: string };
+      this.written.push({
+        branch: b.branch,
+        path: cm[1] ?? '',
+        text: Buffer.from(b.content, 'base64').toString('utf8'),
+      });
+      return { status: 200, body: { content: {} } };
+    }
+    if (method === 'GET' && rest.startsWith('/git/ref/heads/'))
+      return {
+        status: 200,
+        body: { ref: 'refs/heads/main', object: { sha: nextSha('main-head') } },
+      };
+    if (rest === '/git/refs' && method === 'POST') {
+      if (this.writeDenied.has('contents')) return this.denied('contents');
+      const b = body as { ref: string; sha: string };
+      if (this.branches.has(b.ref))
+        return { status: 422, body: { message: 'Reference already exists' } };
+      this.branches.set(b.ref, b.sha);
+      return { status: 201, body: { ref: b.ref } };
+    }
+    if (rest === '/pulls' && method === 'POST') {
+      if (this.writeDenied.has('pull_requests')) return this.denied('pull_requests');
+      const b = body as { title: string; head: string };
+      const p = this.addPull(repo, { number: (this.nextId += 1), title: b.title, headRef: b.head });
+      return {
+        status: 201,
+        body: { number: p.number, html_url: `https://github.com/${repo}/pull/${p.number}` },
+      };
+    }
+    pm = /^\/statuses\/([0-9a-f]{40})$/.exec(rest);
+    if (pm && method === 'POST') {
+      if (this.writeDenied.has('statuses')) return this.denied('statuses');
+      const b = body as { state: string; context: string; description: string };
+      this.statuses.push({ sha: pm[1] ?? '', ...b });
+      return { status: 201, body: {} };
+    }
+    if (rest === '/deployments' && method === 'POST') {
+      if (this.writeDenied.has('deployments')) return this.denied('deployments');
+      const b = body as { ref: string; environment: string };
+      const d = {
+        id: (this.nextId += 1),
+        ref: b.ref,
+        environment: b.environment,
+        statuses: [] as string[],
+      };
+      this.deployments.push(d);
+      return { status: 201, body: { id: d.id } };
+    }
+    pm = /^\/deployments\/(\d+)\/statuses$/.exec(rest);
+    if (pm && method === 'POST') {
+      const d = this.deployments.find((x) => x.id === Number(pm?.[1]));
+      if (!d) return { status: 404, body: { message: 'Not Found' } };
+      d.statuses.push((body as { state: string }).state);
+      return { status: 201, body: {} };
+    }
+    if (rest === '/issues' && method === 'POST') {
+      if (this.writeDenied.has('issues')) return this.denied('issues');
+      const b = body as { title: string; body: string };
+      const i = {
+        number: (this.nextId += 1),
+        title: b.title,
+        body: b.body,
+        state: 'open',
+        comments: [] as string[],
+      };
+      this.issues.push(i);
+      return { status: 201, body: { number: i.number } };
+    }
+    pm = /^\/issues\/(\d+)(\/comments)?$/.exec(rest);
+    if (pm && method !== 'GET') {
+      const n = Number(pm[1]);
+      const i = this.issues.find((x) => x.number === n);
+      if (pm[2] && method === 'POST') {
+        const text = (body as { body: string }).body;
+        if (i) i.comments.push(text);
+        else this.prComments.push({ number: n, body: text });
+        return { status: 201, body: {} };
+      }
+      if (!pm[2] && method === 'PATCH' && i) {
+        i.state = 'closed';
+        return { status: 200, body: {} };
+      }
+      return { status: 404, body: { message: 'Not Found' } };
+    }
     if (method === 'GET' && rest.startsWith('/contents/')) {
       const w = wfs.find((x) => `/contents/${x.path}` === rest);
       if (!w) return { status: 404, body: { message: 'Not Found' } };
@@ -278,8 +413,6 @@ export class M25Fake {
           commit: { sha },
         })),
       };
-    if (rest === '/git/refs' && method === 'POST') return { status: 201, body: { ref: 'x' } };
-    if (rest.startsWith('/statuses/') && method === 'POST') return { status: 201, body: {} };
     return null;
   }
 }
@@ -332,4 +465,32 @@ export function writes(gh: FakeGithub): { method: string; path: string }[] {
   return gh.requests
     .filter((r) => r.method !== 'GET')
     .map((r) => ({ method: r.method, path: r.path }));
+}
+
+/** Puts (or updates) the container of the target dir as a fresh inventory would. */
+export function setContainer(
+  s: GithubSetup,
+  state: 'running' | 'exited',
+  health: 'healthy' | 'unhealthy' | 'starting' | 'none',
+  dir = '/opt/homelab/apps/blog',
+): void {
+  const values = {
+    id: `c-${s.serverId}-blog`,
+    serverId: s.serverId,
+    name: 'blog-web-1',
+    dockerId: 'a'.repeat(12),
+    image: 'blog:latest',
+    composeProject: 'blog',
+    composeService: 'web',
+    composeDir: dir,
+    state,
+    health,
+    infoJson: '{}',
+    updatedAt: s.t.clock.t,
+  };
+  s.t.db.db
+    .insert(containers)
+    .values(values)
+    .onConflictDoUpdate({ target: containers.id, set: values })
+    .run();
 }
