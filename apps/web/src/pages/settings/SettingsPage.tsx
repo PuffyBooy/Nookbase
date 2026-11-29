@@ -30,6 +30,7 @@ import { WallDevicesTile } from './WallDevicesTile.js';
 import { GithubTile } from './GithubTiles.js';
 import { HaEntitiesTile, HaSettingsTile } from './HaTiles.js';
 import { NotifyTile, PushTile } from './PushTiles.js';
+import { FriendAccessTile } from './FriendAccessTile.js';
 import { ShareGatewayTile } from './ShareGatewayTile.js';
 import { IngressTile } from './RelayTiles.js';
 import { ModulesTile } from './ModulesTile.js';
@@ -171,6 +172,7 @@ export function SettingsPage(): ReactElement {
         </Anchor>
         {modules.games ? (
           <>
+            <FriendAccessTile />
             <ShareGatewayTile />
             {/* Wide: each server row has a status, a firewall line and an action. */}
             <IngressTile />
