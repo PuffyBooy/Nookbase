@@ -159,7 +159,7 @@ describe('installed apps', () => {
     expect(out).toContain('aria-label="Vaultwarden aktualisieren"');
     expect(out).toContain('aria-label="Passwörter von Vaultwarden anzeigen (mit Code)"');
     expect(out).toContain('aria-label="Vaultwarden entfernen"');
-    expect(out).toContain('aria-label="Werte von Vaultwarden ändern (mit Code)"');
+    expect(out).toContain('aria-label="Werte ändern: Vaultwarden (mit Code)"');
     const stopped = html(<AppRow app={app({ status: 'stopped', url: null, hasSecrets: false })} />);
     expect(stopped).toContain('hz-status-off');
     expect(stopped).toContain('aria-label="Vaultwarden starten"');

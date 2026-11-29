@@ -166,7 +166,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`Werte von ${a.name} ändern (mit Code)`}
+              aria-label={`Werte ändern: ${a.name} (mit Code)`}
               disabled={busy}
               onClick={() => setEditing(true)}
             >
