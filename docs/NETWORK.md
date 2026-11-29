@@ -55,6 +55,8 @@ Statt Caddy und DDNS kann die Zentrale das Gateway selbst einrichten (Einstellun
 - Auf einem Server, dessen Agent mit `install-agent.sh --share` (`HZ_AGENT_ALLOW_SHARE=1`) installiert ist, startet der Agent eine feste Compose-Datei: einen eigenen Tailscale-Knoten `hz-share` (Tag `tag:homelab-share`) und das Gateway im selben Netz-Namespace.
 - Funnel gibt **nur** den Pfad `/s/` dieses Knotens frei. Der Host selbst, die Zentrale und alle Agents bleiben ohne Funnel; hat der Host Funnel an, bricht die Einrichtung ab.
 - Die Tailnet-ACL erlaubt `tag:homelab-share` nur `hz-core:443` und gibt nur diesem Tag das Funnel-Attribut. Die Zentrale trägt das automatisch ein (OAuth-Recht `policy_file`) oder zeigt den Ausschnitt zum Kopieren.
+- Erlaubt die Policy allen Geräten Zugriff (`src: ["*"]` in `acls` oder `grants`, so die Standard-Policy eines neuen Tailnets) oder Funnel für andere Geräte, bricht der ACL-Schritt ab, automatisch wie von Hand (dann beim „Weiter“, sofern die Zentrale die Policy lesen darf). Erst `"*"` durch `autogroup:member` ersetzen und Funnel auf `tag:homelab-share` beschränken.
+- Die Tailnet-IPs des Knotens sperrt der Core ab der Installation, in jedem Zustand, bis der Agent den Knoten entfernt hat.
 - Anfragen von den Tailnet-IPs des Knotens bekommen im Core 404 für alles außer `/api/share-gateway/*`, noch vor der Anmeldung.
 - Der Auth-Key (einmalig, mit Tag) und das Gateway-Token liegen nur im Arbeitsspeicher und in den Env-Dateien des Agents (0600); der Auth-Key wird nach dem Start gelöscht.
 
