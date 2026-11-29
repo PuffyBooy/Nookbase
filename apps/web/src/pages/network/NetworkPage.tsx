@@ -21,6 +21,7 @@ import {
 import { useModules } from '../../lib/useModules.js';
 import { useNow } from '../../lib/useNow.js';
 import { DevicesTile, DnsFilterTile, InternetTile } from './NetworkTiles.js';
+import { PortForwardSection } from './PortForwardTile.js';
 
 const shown = (err: unknown): string | null =>
   err && !isApiError(err, 'step_up_required') ? errorText(err) : null;
@@ -112,6 +113,7 @@ export function NetworkPage(): ReactElement {
           />
         ) : null}
         {f ? <DevicesTile fritz={f} filter={filter} onFilter={setFilter} /> : null}
+        {modules.fritzbox && net.fritzSettings.configured === true ? <PortForwardSection /> : null}
       </div>
       {rebootOpen ? (
         <Dialog
