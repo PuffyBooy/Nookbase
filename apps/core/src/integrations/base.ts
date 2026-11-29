@@ -151,8 +151,32 @@ export abstract class IntegrationService<TData> {
     return this.store.view(status, status === 'error' ? this.currentError() : null);
   }
 
+  private changeGuard: (() => string | null) | null = null;
+
+  /**
+   * A feature that holds state on the remote system (M32 port mappings on the
+   * FRITZ!Box) may refuse a change of address/credentials or clearing (fixed German
+   * reason, or null): afterwards it could no longer reach what it has to close.
+   */
+  setChangeGuard(fn: () => string | null): void {
+    this.changeGuard = fn;
+  }
+
+  private guardChange(): void {
+    const why = this.changeGuard?.() ?? null;
+    if (why !== null) throw new HttpError(409, 'conflict', undefined, why);
+  }
+
   /** Stores the settings; a change of anything a request uses runs one fetch now. */
   async updateSettings(body: IntegrationSettingsRequest): Promise<UpdateResult> {
+    const cur = this.store.config();
+    if (
+      (body.url !== undefined && body.url !== cur.url) ||
+      (body.username !== undefined && body.username !== cur.username) ||
+      body.secret !== undefined
+    ) {
+      this.guardChange();
+    }
     const r = this.store.update(body);
     if (
       r.urlChanged ||
@@ -169,6 +193,7 @@ export abstract class IntegrationService<TData> {
   }
 
   clear(): void {
+    this.guardChange();
     this.store.clear();
     this.reset();
   }
