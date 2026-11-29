@@ -164,8 +164,8 @@ describe('M24 Einstellungen → KI', () => {
       provider: 'openai',
     });
     expect(
-      settingsPatch(s, { ...form, provider: 'ollama', ollamaUrl: 'http://192.168.1.20:11434' }),
-    ).toEqual({ provider: 'ollama', ollamaUrl: 'http://192.168.1.20:11434' });
+      settingsPatch(s, { ...form, provider: 'ollama', ollamaUrl: 'http://100.64.0.9:11434' }),
+    ).toEqual({ provider: 'ollama', ollamaUrl: 'http://100.64.0.9:11434' });
   });
 
   it('usage line in euro', () => {

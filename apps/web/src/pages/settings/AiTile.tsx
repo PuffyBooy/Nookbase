@@ -157,7 +157,7 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
     if (!aiTimeSchema.safeParse(autoTime.trim()).success)
       next.time = 'Uhrzeit wie 03:30 eintragen.';
     if (provider === 'ollama' && !ollamaUrl.trim())
-      next.ollama = 'Adresse eintragen, z. B. http://192.168.1.20:11434.';
+      next.ollama = 'Adresse eintragen, z. B. http://100.64.0.9:11434.';
     setErrors(next);
     if (Object.keys(next).length || budgetEur === null) return;
     const patch = settingsPatch(s, {
@@ -232,8 +232,8 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
                   setOllamaUrl(e.target.value);
                   setSaved(false);
                 }}
-                placeholder="http://192.168.1.20:11434"
-                hint="Nur im Heimnetz oder Tailnet."
+                placeholder="http://100.64.0.9:11434"
+                hint="Nur 127.0.0.1 oder im Tailnet (100.64.0.0/10, *.ts.net)."
                 error={errors.ollama}
               />
             ) : null}
