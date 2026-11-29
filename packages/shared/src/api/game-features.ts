@@ -53,7 +53,8 @@ export const discordWebhookUrlSchema = z
     /^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{1,20}\/[A-Za-z0-9_-]{1,100}$/,
   );
 
-export const gameNotifyEventSchema = z.enum(['online', 'offline', 'sleep', 'wake']);
+/** M24 `wish`: a friend added a wish (the message never carries the wish text). */
+export const gameNotifyEventSchema = z.enum(['online', 'offline', 'sleep', 'wake', 'wish']);
 
 // GET /api/games/:id/notify -> GameNotify (never the URL)
 export const gameNotifySchema = z.strictObject({
@@ -130,7 +131,7 @@ export const gameModsResponseSchema = z.strictObject({
   restartNeeded: z.boolean(),
 });
 
-const modrinthIdSchema = z.string().regex(/^[A-Za-z0-9]{8}$/);
+export const modrinthIdSchema = z.string().regex(/^[A-Za-z0-9]{8}$/);
 /**
  * M24: a Modrinth project id or slug (`lithium`, `ferrite-core`); the core resolves
  * a slug to the project id before anything is installed.

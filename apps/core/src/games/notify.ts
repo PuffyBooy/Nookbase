@@ -29,6 +29,7 @@ const EVENT_TEXT: Record<GameNotifyEvent | 'test', string> = {
   offline: 'ist offline',
   sleep: 'schläft (der erste Login weckt ihn)',
   wake: 'wurde aufgeweckt und startet',
+  wish: 'hat einen neuen Wunsch von Freunden (Details in der Zentrale)',
   test: 'Testnachricht der Homelab-Zentrale',
 };
 
@@ -138,7 +139,12 @@ export class GameNotifier {
     return discordWebhookUrlSchema.safeParse(url).success ? url : null;
   }
 
-  private onLifecycle(id: string, event: GameLifecycleEvent): void {
+  /** M24: a new wish, when the admin chose the event `wish`. Never the wish text. */
+  notifyWish(gameId: string): void {
+    this.onLifecycle(gameId, 'wish');
+  }
+
+  private onLifecycle(id: string, event: GameLifecycleEvent | 'wish'): void {
     const r = this.row(id);
     if (!r?.webhookEnc || !eventsOf(r.eventsJson).includes(event)) return;
     const p = this.send(id, event).catch(() => false);
