@@ -8,6 +8,8 @@ import {
   appParamKeySchema,
   appTemplateMetaSchema,
   APP_RESERVED_KEYS,
+  PEM_KEY_BEGIN,
+  PEM_KEY_END,
   type AppTemplateMeta,
 } from '@hz/shared';
 import { checkCompose } from '../src/appstore/compose-check.js';
@@ -43,7 +45,11 @@ const ctx = {
 };
 
 describe('parameter values', () => {
-  it.each(['a$b', '${X}', 'a\nb', 'a\rb', 'a\0b'])('the request schema refuses %j', (v) => {
+  it.each(['a\nb', 'a\rb', 'x'.repeat(201)])('the core refuses %j for a text parameter', (v) => {
+    expect(resolveValues(meta(), { DOMAIN: v }).problems.length).toBe(1);
+  });
+
+  it.each(['a$b', '${X}', 'a\0b'])('the request schema refuses %j', (v) => {
     const r = appInstallRequestSchema.safeParse({
       templateId: 'vaultwarden',
       serverId: 'AAAAAAAAAAAAAAAAAAAAAA',
@@ -252,5 +258,96 @@ describe('template loading', () => {
       'xxxx',
     );
     expect(REPO_APP_TEMPLATES_DIR.endsWith('/templates/apps')).toBe(true);
+  });
+});
+
+describe('M43: exact length, long and multi-line secrets', () => {
+  const base = (extra: Record<string, unknown>): AppTemplateMeta =>
+    appTemplateMetaSchema.parse({
+      ...JSON.parse(readFileSync(join(APP_FIXTURES, 'vaultwarden', 'template.json'), 'utf8')),
+      params: [
+        { type: 'port', key: 'WEB_PORT', label: 'Web', default: 8222, web: true },
+        { type: 'password', key: 'APP_KEY', label: 'Key', minLength: 32, length: 32 },
+        {
+          type: 'password',
+          key: 'PEM',
+          label: 'PEM',
+          generate: false,
+          optional: true,
+          multiline: true,
+          maxLength: 8192,
+        },
+        {
+          type: 'password',
+          key: 'TOKEN',
+          label: 'Token',
+          generate: false,
+          optional: true,
+          maxLength: 4096,
+        },
+        extra,
+      ].filter((p) => Object.keys(p).length > 0),
+    });
+
+  it('generates exactly `length` characters and refuses other lengths', () => {
+    const m = base({});
+    const r = resolveValues(m, {});
+    expect(r.problems).toEqual([]);
+    expect(r.resolved.secrets.APP_KEY).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(resolveValues(m, { APP_KEY: 'a'.repeat(33) }).problems).toEqual([
+      '„Key“: genau 32 Zeichen',
+    ]);
+    for (const n of [8, 24, 32, 64]) expect(generatePassword(n)).toHaveLength(n);
+  });
+
+  it('optional secrets may stay empty; long tokens fit', () => {
+    const r = resolveValues(base({}), { TOKEN: `eyJ${'a'.repeat(1200)}` });
+    expect(r.problems).toEqual([]);
+    expect(r.resolved.secrets.PEM).toBe('');
+    expect(resolveValues(base({}), { TOKEN: 'a'.repeat(4097) }).problems.length).toBe(1);
+    expect(resolveValues(base({}), { TOKEN: 'a\nb' }).problems.length).toBe(1);
+  });
+
+  it('writes only the base64 body of a PKCS#8 PEM key and refuses anything else', () => {
+    const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(4);
+    const pem = `${PEM_KEY_BEGIN}\r\n${body.slice(0, 64)}\r\n${body.slice(64)}==\r\n${PEM_KEY_END}\r\n`;
+    const m = base({});
+    const r = resolveValues(m, { PEM: pem });
+    expect(r.problems).toEqual([]);
+    const env = renderEnv(m, ctx, r.resolved);
+    expect(env).toContain(`PEM='${body}=='`);
+    expect(env.split('\n').filter((l) => l.startsWith('PEM=')).length).toBe(1);
+    const wrap = (b: string) => `${PEM_KEY_BEGIN}\n${b}\n${PEM_KEY_END}`;
+    for (const evil of [
+      `${pem}\nX='1'`,
+      wrap(`${body}'`),
+      wrap(`${body}$X`),
+      wrap(`${body}\u0007`),
+      wrap(`${body} `),
+      wrap('AAAA'),
+      pem.replace(/PRIVATE KEY/g, 'RSA PRIVATE KEY'),
+      'just text',
+    ]) {
+      expect(resolveValues(m, { PEM: evil }).problems.length, JSON.stringify(evil)).toBe(1);
+    }
+  });
+
+  it('charset base64url refuses shell and URL characters', () => {
+    const m = base({
+      type: 'password',
+      key: 'SECRET',
+      label: 'Secret',
+      minLength: 16,
+      charset: 'base64url',
+    });
+    expect(resolveValues(m, {}).resolved.secrets.SECRET).toMatch(/^[A-Za-z0-9_-]{24}$/);
+    for (const v of [
+      'abcdefghijklmnop"&&id',
+      'abcdefghijklmnop;id',
+      'abcdefghijklmnop&x=1',
+      'abcdefghijklmnop`id`',
+    ]) {
+      expect(resolveValues(m, { SECRET: v }).problems.length, v).toBe(1);
+    }
   });
 });

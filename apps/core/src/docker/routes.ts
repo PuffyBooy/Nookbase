@@ -349,7 +349,18 @@ export const dockerRoutes: FastifyPluginAsync<DockerRoutesOptions> = async (app,
       // some may already be down. A stop/down keeps the stop intent (the admin
       // wanted them down, no alert or self-heal); a restart/update gets a short
       // grace instead of none, then alerts work normally again.
+      // Members the core still sees running may simply not be reported yet, so they
+      // keep the stop intent, but only for INTENT_TTL_MS: one that really kept
+      // running alerts normally again when it crashes later.
       if (restarting) markRestart(SETTLE_MS);
+      if (stopping) {
+        for (const r of rows) {
+          const now = o.containers.row(r.id);
+          if (now && RUNNING_STATES.has(now.state)) {
+            o.containers.setIntent(r.id, 'stop', INTENT_TTL_MS);
+          }
+        }
+      }
       throw err;
     }
     if (restarting) markRestart(SETTLE_MS);

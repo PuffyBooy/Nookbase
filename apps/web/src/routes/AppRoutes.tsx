@@ -103,6 +103,10 @@ const AskPage = page(
   () => import('../pages/suggestions/AskPage.js'),
   (m) => m.AskPage,
 );
+const FinancePage = page(
+  () => import('../pages/finance/FinancePage.js'),
+  (m) => m.FinancePage,
+);
 
 const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
@@ -169,6 +173,7 @@ const BUILT = new Set([
   '/security',
   '/cloud',
   '/suggestions',
+  '/finance',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -251,6 +256,7 @@ export function AppRoutes(): ReactElement {
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
         <Route path="suggestions" element={<L c={SuggestionsPage} />} />
         <Route path="suggestions/ask" element={<G m="ai" c={AskPage} />} />
+        <Route path="finance" element={<G m="finance" c={FinancePage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

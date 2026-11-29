@@ -43,6 +43,7 @@ describe('navigation', () => {
       'Sicherheit',
       'Cloud',
       'Vorschläge',
+      'Finanzen',
     ]);
   });
 
@@ -95,6 +96,7 @@ describe('shortcuts', () => {
       's',
       'c',
       'v',
+      'f',
     ]);
     expect(shortcutLabel({ id: 'x', label: 'X', icon: 'bell' }, 9)).toBe('');
     // Same targets with the keyed items as NavRail shows them.
@@ -111,6 +113,8 @@ describe('shortcuts', () => {
     expect(activeNavId('/logs')).toBe('logs');
     expect(activeNavId('/security')).toBe('security');
     expect(activeNavId('/cloud')).toBe('cloud');
+    expect(shortcutTarget('f')).toBe('/finance');
+    expect(activeNavId('/finance')).toBe('finance');
   });
 
   it('ignores plain keys while typing', () => {
@@ -152,6 +156,7 @@ describe('shortcuts', () => {
       apps: false,
       cloud: false,
       ai: false,
+      finance: false,
     });
     expect(items.map((i) => i.id)).toEqual([
       'overview',
@@ -188,6 +193,7 @@ describe('shortcuts', () => {
       apps: false,
       cloud: false,
       ai: false,
+      finance: false,
     });
     expect(shortcutTarget('9', items)).toBe('/console');
   });
