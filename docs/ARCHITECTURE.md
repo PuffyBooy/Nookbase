@@ -178,7 +178,9 @@ Die erste Nachricht muss innerhalb von 10 s ein gültiges `hello` sein. Danach a
 | `fail2ban.status` / `fail2ban.unban` | `{}` / `{jail, ip}`: `fail2ban-client status [jail]` bzw. `fail2ban-client set <jail> unbanip <ip>` auf dem Host; der Jail muss in der Jail-Liste stehen |
 | `pty.open` / `pty.input` / `pty.resize` / `pty.close` | nur wenn `HZ_AGENT_ALLOW_TERMINAL=1` |
 | `task.exec` | `{taskId, command, timeoutSec}` → `{exitCode, timedOut, durationMs, output, truncated}`: eine Zeile `/bin/sh -c` auf dem Host, nur wenn `HZ_AGENT_ALLOW_TASKS=1` (M20), feste Umgebung, Prozessgruppe nach dem Zeitlimit beendet, Befehl nie im Log |
-| `speedtest.run` | `{maxSeconds, maxBytes}` → Download, Upload, Ping, Jitter; nur gegen `speed.cloudflare.com` (M20) |
+| `speedtest.run` | `{engine?, ooklaServerId?, maxSeconds, maxBytes}` → Download, Upload, Ping, Jitter; `cloudflare` (Standard ohne `engine`) nur gegen `speed.cloudflare.com`, `ookla` startet die installierte Ookla-CLI mit festen Argumenten (M20) |
+| `speedtest.install` | `{acceptLicense: true, acceptGdpr: true}` → lädt die Ookla-CLI für die eigene CPU nur von `install.speedtest.net`, prüft die festgelegte SHA-256, legt sie unter `<HZ_AGENT_DATA>/speedtest-cli/<Version>/` ab, läuft später als `nobody` (M20) |
+| `speedtest.uninstall` | `{}` → löscht `<HZ_AGENT_DATA>/speedtest-cli/` (Zustimmung zurückgezogen) (M20) |
 | `cert.write` / `cert.remove` | `{name, fullchainPem, privkeyPem}` / `{name}`: nur `/opt/homelab/certs/<name>/`, Schlüssel 0600, keine Symlinks (M20) |
 | `app.remove` | `{appId, deleteData}`: `compose down` in `/opt/homelab/apps/<appId>/`, mit `deleteData` Ordner löschen (M21) |
 

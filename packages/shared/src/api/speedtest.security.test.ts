@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SPEEDTEST_MAX_BYTES, SPEEDTEST_MAX_SECONDS } from '../agent-automation.js';
 import {
   defaultSpeedtestSettings,
+  effectiveSpeedtestEngine,
+  ooklaInstallRequestSchema,
   speedtestQuerySchema,
   speedtestResponseSchema,
   speedtestResultSchema,
@@ -80,7 +82,10 @@ describe('speedtest schema: query and responses', () => {
       latencyMs: 1,
       jitterMs: 1,
       bytes: 1,
+      engine: 'cloudflare',
+      fallback: false,
       colo: 'VIE',
+      location: null,
       error: null,
     };
     expect(speedtestResultSchema.safeParse(r).success).toBe(true);
@@ -102,7 +107,88 @@ describe('speedtest schema: query and responses', () => {
         },
         running: false,
         nextRunAt: null,
+        engine: 'cloudflare',
+        installing: false,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('speedtest schema: Ookla', () => {
+  it('settings from before the Ookla engine still parse (defaults)', () => {
+    const old = {
+      serverId: null,
+      intervalHours: 6,
+      maxMb: 100,
+      maxSeconds: 10,
+      minDownMbps: null,
+      minUpMbps: null,
+    };
+    const s = speedtestSettingsSchema.parse(old);
+    expect(s.engine).toBe('ookla');
+    expect(s.ooklaServerId).toBeNull();
+    expect(s.ookla).toEqual({ acceptedAt: null, installed: null });
+  });
+
+  it('the request can not set the acceptance or install state, and fills no defaults', () => {
+    expect(speedtestSettingsRequestSchema.parse({ minDownMbps: 5 })).toEqual({ minDownMbps: 5 });
+    for (const bad of [
+      { ookla: { acceptedAt: 1, installed: null } },
+      { acceptedAt: 1 },
+      { engine: 'speedtest' },
+      { ooklaServerId: '1' },
+      { ooklaServerId: 0 },
+      { ooklaServerId: '--server-id=1' },
+    ]) {
+      expect(speedtestSettingsRequestSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+    }
+    expect(speedtestSettingsRequestSchema.safeParse({ engine: 'cloudflare' }).success).toBe(true);
+    expect(speedtestSettingsRequestSchema.safeParse({ ooklaServerId: null }).success).toBe(true);
+  });
+
+  it('install request needs both terms accepted', () => {
+    expect(
+      ooklaInstallRequestSchema.safeParse({ acceptLicense: true, acceptGdpr: true }).success,
+    ).toBe(true);
+    for (const bad of [{}, { acceptLicense: true }, { acceptLicense: true, acceptGdpr: false }]) {
+      expect(ooklaInstallRequestSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it('Ookla only runs when wanted, accepted and installed on the chosen server', () => {
+    const base = { ...defaultSpeedtestSettings, serverId: 'srv-home0001' };
+    const installed = { serverId: 'srv-home0001', version: '1.2.0', at: 1 };
+    expect(effectiveSpeedtestEngine(base)).toBe('cloudflare');
+    expect(effectiveSpeedtestEngine({ ...base, ookla: { acceptedAt: 1, installed: null } })).toBe(
+      'cloudflare',
+    );
+    expect(effectiveSpeedtestEngine({ ...base, ookla: { acceptedAt: null, installed } })).toBe(
+      'cloudflare',
+    );
+    expect(effectiveSpeedtestEngine({ ...base, ookla: { acceptedAt: 1, installed } })).toBe(
+      'ookla',
+    );
+    expect(
+      effectiveSpeedtestEngine({
+        ...base,
+        engine: 'cloudflare',
+        ookla: { acceptedAt: 1, installed },
+      }),
+    ).toBe('cloudflare');
+    expect(
+      effectiveSpeedtestEngine({
+        ...base,
+        serverId: 'srv-other001',
+        ookla: { acceptedAt: 1, installed },
+      }),
+    ).toBe('cloudflare');
+    expect(
+      effectiveSpeedtestEngine({
+        ...base,
+        ookla: { acceptedAt: 1, installed: { ...installed, version: '1.0.0' } },
+      }),
+    ).toBe('cloudflare');
   });
 });

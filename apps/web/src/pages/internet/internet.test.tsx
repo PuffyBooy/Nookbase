@@ -15,6 +15,7 @@ import { server } from '../../test-fixtures.js';
 import { CertForm, CertRow } from './CertTiles.js';
 import { ProviderForm, ProviderRow, RecordForm, RecordRow } from './DnsTiles.js';
 import {
+  SpeedtestOoklaTile,
   SpeedtestSettingsTile,
   SpeedtestSummaryTile,
   SpeedtestTableTile,
@@ -50,7 +51,10 @@ const speed: SpeedtestResponse = {
       latencyMs: 12.4,
       jitterMs: 1.8,
       bytes: 180 * 1024 * 1024,
+      engine: 'cloudflare',
+      fallback: false,
       colo: 'VIE',
+      location: null,
       error: null,
     },
     {
@@ -64,7 +68,10 @@ const speed: SpeedtestResponse = {
       latencyMs: 40,
       jitterMs: 9,
       bytes: 100 * 1024 * 1024,
+      engine: 'cloudflare',
+      fallback: false,
       colo: 'VIE',
+      location: null,
       error: null,
     },
     {
@@ -78,7 +85,10 @@ const speed: SpeedtestResponse = {
       latencyMs: null,
       jitterMs: null,
       bytes: 0,
+      engine: 'cloudflare',
+      fallback: true,
       colo: null,
+      location: null,
       error: 'Zeitüberschreitung',
     },
   ],
@@ -93,6 +103,8 @@ const speed: SpeedtestResponse = {
   },
   running: false,
   nextRunAt: NOW.getTime() + 5 * 3_600_000,
+  engine: 'cloudflare',
+  installing: false,
 };
 
 describe('speedtest', () => {
@@ -115,6 +127,60 @@ describe('speedtest', () => {
     expect(out).toContain('Verbraucht Datenvolumen.');
     expect(out).toContain('bis zu 200 MB pro Messung · alle 6 Std bis zu 23,4 GB im Monat');
     expect(out).toContain('value="50"');
+  });
+
+  it('table shows which engine measured, also the Cloudflare fallback', () => {
+    const ookla = {
+      ...speed,
+      results: [
+        {
+          ...(speed.results[0] as SpeedtestResponse['results'][number]),
+          id: 9,
+          engine: 'ookla' as const,
+          colo: null,
+          location: 'Magenta · Wien',
+        },
+        speed.results[2] as SpeedtestResponse['results'][number],
+      ],
+    };
+    const out = html(<SpeedtestTableTile data={ookla} now={NOW} />);
+    const rows = out.split('data-testid="speedtest-row"').slice(1);
+    expect(rows[0]).toContain('Zeitplan · Cloudflare (Ookla fehlgeschlagen)');
+    expect(rows[1]).toContain('Zeitplan · Ookla Speedtest · Magenta · Wien');
+  });
+
+  it('Ookla tile: license links, both terms, no install before consent', () => {
+    const out = html(<SpeedtestOoklaTile data={speed} servers={[home]} now={NOW} />);
+    expect(out).toContain('href="https://www.speedtest.net/about/eula"');
+    expect(out).toContain('href="https://www.speedtest.net/about/privacy"');
+    expect(out).toContain('rel="noopener noreferrer"');
+    expect(out).toContain('Ookla-Lizenz und Nutzungsbedingungen akzeptieren');
+    expect(out).toContain('Datenschutzbedingungen (DSGVO) akzeptieren');
+    expect(out.match(/type="checkbox"/g)).toHaveLength(2);
+    expect(out).not.toContain('hz-switch');
+    expect(out).toContain('Nicht aktiviert. Bis dahin misst Cloudflare.');
+    expect(out).toMatch(/<button disabled=""[^>]*><span>Akzeptieren und installieren/);
+    expect(out).not.toContain('Zustimmung zurückziehen');
+    expect(out).not.toContain('hz-btn-primary');
+  });
+
+  it('Ookla tile after install: status and withdraw', () => {
+    const data: SpeedtestResponse = {
+      ...speed,
+      engine: 'ookla',
+      settings: {
+        ...speed.settings,
+        ookla: {
+          acceptedAt: NOW.getTime() - 60_000,
+          installed: { serverId: home.id, version: '1.2.0', at: NOW.getTime() - 50_000 },
+        },
+      },
+    };
+    const out = html(<SpeedtestOoklaTile data={data} servers={[home]} now={NOW} />);
+    expect(out).toContain('Version 1.2.0 auf heimserver installiert.');
+    expect(out).toContain('Zustimmung zurückziehen');
+    const summary = html(<SpeedtestSummaryTile data={data} days={7} onDays={noop} now={NOW} />);
+    expect(summary).toContain('mit Ookla Speedtest (speedtest.net)');
   });
 
   it('table: newest first, slow and failed with shape and text', () => {

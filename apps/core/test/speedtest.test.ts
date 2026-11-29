@@ -95,7 +95,10 @@ describe('M20 acceptance: speed test', () => {
         latencyMs: 12.35,
         jitterMs: 1.5,
         bytes: 50 * MIB,
+        engine: 'cloudflare',
+        fallback: false,
         colo: 'VIE',
+        location: null,
         error: null,
       },
     ]);

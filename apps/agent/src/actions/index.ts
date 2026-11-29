@@ -36,7 +36,7 @@ import { gameRcon, gameStatus } from './games.js';
 import { relaySet } from './relay.js';
 import { ptyClose, ptyInput, ptyOpen, ptyResize } from './pty.js';
 import { cleanup, cleanupPreview } from './system-cleanup.js';
-import { speedtestRun } from './speedtest.js';
+import { speedtestInstall, speedtestRun, speedtestUninstall } from './speedtest.js';
 import { systemReboot } from './system-reboot.js';
 import { systemDockerDf } from './system-docker-df.js';
 import { systemDu } from './system-du.js';
@@ -113,6 +113,8 @@ export const handlers: ActionHandlers = {
   'fail2ban.unban': (p, ctx) => fail2banUnban(p, ctx),
   'task.exec': taskExec,
   'speedtest.run': speedtestRun,
+  'speedtest.install': speedtestInstall,
+  'speedtest.uninstall': speedtestUninstall,
   'cert.write': certWrite,
   'cert.remove': certRemove,
   'app.remove': appRemove,

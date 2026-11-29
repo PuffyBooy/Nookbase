@@ -156,11 +156,19 @@ export function makeRunner(programs: ReadonlySet<string>) {
     runChecked(frozen, file, args, opts);
 }
 
+/** Extra execFile options, only set by runOoklaCli. */
+export interface SpawnIds {
+  uid?: number;
+  gid?: number;
+  cwd?: string;
+}
+
 function runChecked(
   programs: ReadonlySet<string>,
   file: string,
   args: readonly string[],
   opts: RunOptions,
+  ids: SpawnIds = {},
 ): Promise<RunResult> {
   checkArgs(file, args, programs);
   const env = childEnv(opts.env);
@@ -173,6 +181,7 @@ function runChecked(
       file,
       [...args],
       {
+        ...ids,
         shell: false,
         timeout,
         maxBuffer,
@@ -202,6 +211,82 @@ function runChecked(
       },
     );
   });
+}
+
+/**
+ * The Ookla Speedtest CLI (actions/ookla.ts). Not in PROGRAMS: it is not part of the image
+ * but downloaded at install time into <HZ_AGENT_DATA>/speedtest-cli/<version>/speedtest.
+ * Only that exact layout is accepted as program, and only the fixed flags below
+ * (plus an optional numeric --server-id), so no free-form argument ever reaches it.
+ */
+export const OOKLA_DIR_NAME = 'speedtest-cli';
+export const OOKLA_BIN_NAME = 'speedtest';
+export const OOKLA_FIXED_ARGS = ['--accept-license', '--accept-gdpr', '--format=json'] as const;
+const OOKLA_SERVER_ARG = /^--server-id=[1-9][0-9]{0,9}$/;
+
+export function isOoklaCall(
+  file: string,
+  args: readonly string[],
+  dataDir: string,
+  version: string,
+): boolean {
+  const expected = path.join(path.resolve(dataDir), OOKLA_DIR_NAME, version, OOKLA_BIN_NAME);
+  if (file !== expected || file.includes('\0')) return false;
+  if (args.length < OOKLA_FIXED_ARGS.length || args.length > OOKLA_FIXED_ARGS.length + 1) {
+    return false;
+  }
+  if (!OOKLA_FIXED_ARGS.every((a, i) => args[i] === a)) return false;
+  const extra = args[OOKLA_FIXED_ARGS.length];
+  return extra === undefined || (typeof extra === 'string' && OOKLA_SERVER_ARG.test(extra));
+}
+
+/** The closed-source CLI runs as nobody, never as root. */
+export const OOKLA_RUN_UID = 65534;
+export const OOKLA_RUN_GID = 65534;
+export interface OoklaIdentity {
+  uid: number;
+  gid: number;
+}
+
+/** The run user when the agent is root; null when the agent is already unprivileged. */
+export function ooklaIdentity(
+  euid: number | undefined = process.geteuid?.(),
+): OoklaIdentity | null {
+  return euid === 0 ? { uid: OOKLA_RUN_UID, gid: OOKLA_RUN_GID } : null;
+}
+
+/** execFile options of an Ookla run: uid/gid drop and cwd = its own HOME. */
+export function ooklaSpawnOptions(
+  identity: OoklaIdentity | null,
+  cwd: string,
+  euid: number | undefined = process.geteuid?.(),
+): SpawnIds {
+  if (euid === 0 && (identity === null || identity.uid === 0 || identity.gid === 0)) {
+    throw new ExecPolicyError('the Ookla CLI must not run as root');
+  }
+  if (!path.isAbsolute(cwd) || cwd.includes('\0')) throw new ExecPolicyError('invalid cwd');
+  return identity === null ? { cwd } : { uid: identity.uid, gid: identity.gid, cwd };
+}
+
+/** Runs the Ookla CLI; throws ExecPolicyError for anything but isOoklaCall or as root. */
+export function runOoklaCli(
+  file: string,
+  args: readonly string[],
+  ctx: {
+    dataDir: string;
+    version: string;
+    identity: OoklaIdentity | null;
+    cwd: string;
+    /** Only tests. */
+    euid?: number;
+  },
+  opts: RunOptions = {},
+): Promise<RunResult> {
+  if (!isOoklaCall(file, args, ctx.dataDir, ctx.version)) {
+    throw new ExecPolicyError('ookla call not allowed');
+  }
+  const ids = ooklaSpawnOptions(ctx.identity, ctx.cwd, 'euid' in ctx ? ctx.euid : undefined);
+  return runChecked(new Set([file]), file, args, opts, ids);
 }
 
 export type HostExecMode = 'nsenter' | 'direct' | 'none';

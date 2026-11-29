@@ -23,7 +23,7 @@ export function setupSpeedtest(ctx: FeatureContext, deps: SpeedtestDeps = {}): S
   });
   return {
     service,
-    routes: speedtestRoutes(service),
+    routes: speedtestRoutes(service, ctx.now),
     idle: () => service.idle(),
     stop: () => {
       off();

@@ -1,4 +1,5 @@
 import { SPEEDTEST_HOST, type RpcParams, type SpeedtestData } from '@hz/shared';
+import { installOokla, runOokla, uninstallOokla } from './ookla.js';
 import { ActionError, type ActionContext } from './types.js';
 
 /**
@@ -13,7 +14,8 @@ import { ActionError, type ActionContext } from './types.js';
  *   requests aborted) or once maxBytes are used up: request sizes are reserved from
  *   the byte budget before a request starts, so a direction never transfers more.
  * - Colo from `GET /cdn-cgi/trace`, only the `colo=` line (^[A-Z]{3}$), else null.
- * - One test per agent at a time (`busy`).
+ * - One test per agent at a time (`busy`), whatever the engine.
+ * - engine `ookla` runs the installed Ookla CLI instead (actions/ookla.ts).
  *
  * The base URL and fetch can be replaced only by tests (NODE_ENV=test, loopback only).
  */
@@ -250,6 +252,7 @@ export async function runSpeedtest(
       throw new ActionError('failed', 'speed test transferred no data', false);
     }
     return {
+      engine: 'cloudflare',
       downloadMbps: mbps(down.bytes, down.ms),
       uploadMbps: mbps(up.bytes, up.ms),
       latencyMs: round(median(pings), 1),
@@ -264,16 +267,72 @@ export async function runSpeedtest(
   }
 }
 
-export async function speedtestRun(
+/** engine ookla: the Ookla CLI under the same one-test-at-a-time guard. */
+async function runOoklaGuarded(
   p: RpcParams<'speedtest.run'>,
   ctx: ActionContext,
 ): Promise<SpeedtestData> {
-  const r = await runSpeedtest(p);
+  if (running) throw new ActionError('busy', 'a speed test is already running', false);
+  running = true;
+  try {
+    return await runOokla(p, ctx);
+  } finally {
+    running = false;
+  }
+}
+
+/**
+ * Result of speedtest.run. Without `engine` in the request (a core before the Ookla
+ * engine, whose speedtestDataSchema is strict) the result carries no `engine` key.
+ */
+export async function speedtestRun(
+  p: RpcParams<'speedtest.run'>,
+  ctx: ActionContext,
+): Promise<SpeedtestData | Omit<SpeedtestData, 'engine'>> {
+  return forRequest(p, await speedtestMeasure(p, ctx));
+}
+
+/** Drops `engine` from the result when the request had none (old core, strict schema). */
+export function forRequest(
+  p: Pick<RpcParams<'speedtest.run'>, 'engine'>,
+  r: SpeedtestData,
+): SpeedtestData | Omit<SpeedtestData, 'engine'> {
+  if (p.engine !== undefined) return r;
+  const legacy: Partial<SpeedtestData> = { ...r };
+  delete legacy.engine;
+  return legacy as Omit<SpeedtestData, 'engine'>;
+}
+
+async function speedtestMeasure(
+  p: RpcParams<'speedtest.run'>,
+  ctx: ActionContext,
+): Promise<SpeedtestData> {
+  const r = p.engine === 'ookla' ? await runOoklaGuarded(p, ctx) : await runSpeedtest(p);
   ctx.log.info('speed test finished', {
+    engine: r.engine,
     downloadMbps: r.downloadMbps,
     uploadMbps: r.uploadMbps,
     latencyMs: r.latencyMs,
     durationMs: r.durationMs,
   });
+  return r;
+}
+
+export async function speedtestInstall(
+  p: RpcParams<'speedtest.install'>,
+  ctx: ActionContext,
+): Promise<Awaited<ReturnType<typeof installOokla>>> {
+  const r = await installOokla(p, ctx.dataDir);
+  ctx.log.info('ookla cli installed', { version: r.version, arch: r.arch });
+  return r;
+}
+
+export async function speedtestUninstall(
+  _p: RpcParams<'speedtest.uninstall'>,
+  ctx: ActionContext,
+): Promise<{ removed: boolean }> {
+  if (running) throw new ActionError('busy', 'a speed test is running', false);
+  const r = await uninstallOokla(ctx.dataDir);
+  ctx.log.info('ookla cli removed', { removed: r.removed });
   return r;
 }

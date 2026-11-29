@@ -1063,4 +1063,15 @@ CREATE INDEX apps_template ON apps(template_id);
 DELETE FROM settings WHERE key = 'relay.dns';
 `,
   },
+  {
+    version: 20,
+    name: 'speedtest_engine',
+    // M20 Ookla engine: which engine measured, whether Cloudflare stood in for a failed
+    // Ookla run, and the Ookla server ("Magenta · Wien"). Old rows were Cloudflare.
+    sql: `
+ALTER TABLE speedtest_results ADD COLUMN engine TEXT NOT NULL DEFAULT 'cloudflare';
+ALTER TABLE speedtest_results ADD COLUMN fallback INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE speedtest_results ADD COLUMN location TEXT;
+`,
+  },
 ];
