@@ -1,12 +1,22 @@
 import type { FastifyBaseLogger } from 'fastify';
-import type { IntegrationId, IntegrationSettings, IntegrationSettingsRequest } from '@hz/shared';
+import type {
+  IntegrationCertProbe,
+  IntegrationId,
+  IntegrationSettings,
+  IntegrationSettingsRequest,
+} from '@hz/shared';
 import type { AlertService } from '../alerts/service.js';
 import type { Clock } from '../clock.js';
 import type { SecretBox } from '../crypto.js';
 import type { Db } from '../db/index.js';
 import { clockTime } from '../format.js';
 import { HttpError } from '../http/errors.js';
-import { errorTextFor, IntegrationError, type IntegrationHttp } from './http.js';
+import {
+  errorTextFor,
+  IntegrationError,
+  type CertProbeResult,
+  type IntegrationHttp,
+} from './http.js';
 import {
   IntegrationStore,
   SECRET_UNREADABLE,
@@ -32,6 +42,7 @@ export interface ReadyConfig {
   username: string | null;
   secret: string;
   caCert: string | null;
+  certPin: string | null;
   variant: IntegrationConfig['variant'];
 }
 
@@ -110,6 +121,7 @@ export abstract class IntegrationService<TData> {
       username: c.username,
       secret: c.secret,
       caCert: c.caCert,
+      certPin: c.certPin,
       variant: c.variant,
     };
   }
@@ -158,6 +170,58 @@ export abstract class IntegrationService<TData> {
   clear(): void {
     this.store.clear();
     this.reset();
+  }
+
+  private async probe(url: string | undefined): Promise<CertProbeResult> {
+    const target = url ?? this.store.config().url;
+    if (target === null) {
+      throw new HttpError(400, 'invalid_input', undefined, 'Zuerst eine Adresse eintragen');
+    }
+    if (!target.startsWith('https:')) {
+      throw new HttpError(400, 'invalid_input', undefined, 'Zertifikate gibt es nur bei https');
+    }
+    try {
+      return await this.deps.http.probeCertificate(target);
+    } catch (err) {
+      throw new HttpError(502, 'internal', undefined, `${this.label}: ${errorTextFor(err)}`);
+    }
+  }
+
+  /** POST cert/probe: what the server presents now, nothing is stored. */
+  async probeCertificate(url?: string): Promise<IntegrationCertProbe> {
+    const r = await this.probe(url);
+    const pin = this.store.config().certPin;
+    return {
+      fingerprint: r.fingerprint,
+      subject: r.subject,
+      issuer: r.issuer,
+      altNames: r.altNames,
+      validFrom: r.validFrom,
+      validTo: r.validTo,
+      selfSigned: r.selfSigned,
+      trusted: r.trusted,
+      pinned: pin !== null && pin === r.fingerprint,
+    };
+  }
+
+  /**
+   * POST cert/trust: probes the stored URL again and pins it only if the
+   * server still presents the certificate the admin confirmed.
+   */
+  async trustCertificate(fingerprint: string): Promise<{ subject: string; fingerprint: string }> {
+    const r = await this.probe(undefined);
+    if (r.fingerprint !== fingerprint) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Das Zertifikat ist nicht mehr dasselbe, bitte neu anzeigen',
+      );
+    }
+    this.store.pinCertificate(r.chainPem, r.fingerprint);
+    this.reset();
+    if (this.active && this.ready() !== null) await this.refresh();
+    return { subject: r.subject, fingerprint: r.fingerprint };
   }
 
   /** POST /test: one request now. */

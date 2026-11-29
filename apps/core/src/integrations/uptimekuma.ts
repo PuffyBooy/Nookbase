@@ -162,6 +162,7 @@ export class KumaService extends IntegrationService<KumaData> {
         path: '/metrics',
         headers: { authorization: `Basic ${basic}`, accept: 'text/plain' },
         ca: cfg.caCert,
+        pin: cfg.certPin,
       }),
     );
     return parseKumaMetrics(res.body);

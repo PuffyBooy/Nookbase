@@ -43,6 +43,8 @@ const ROUTES = [
         ['PUT', `/api/${id}/settings`],
         ['DELETE', `/api/${id}/settings`],
         ['POST', `/api/${id}/test`],
+        ['POST', `/api/${id}/cert/probe`],
+        ['POST', `/api/${id}/cert/trust`],
       ] as const,
   ),
   ['GET', '/api/proxmox/guests'],

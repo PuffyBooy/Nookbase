@@ -17,6 +17,7 @@ import { TextareaField } from '../../components/TextareaField.js';
 import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import {
+  CERT_COMPARE_HINT,
   INTEGRATION_ICON,
   INTEGRATION_TITLE,
   SECRET_HINT,
@@ -24,21 +25,26 @@ import {
   URL_PLACEHOLDER,
   VARIANT_LABEL,
   buildIntegrationPatch,
+  certTrustOffered,
   deleteIntegrationSettings,
+  fingerprintLines,
   hasErrors,
   integrationSettingsKey,
   integrationStatusText,
   integrationTileStatus,
   integrationToForm,
   lastOkText,
+  probeIntegrationCert,
   saveIntegrationSettings,
   secretLabel,
   testIntegration,
+  trustIntegrationCert,
   useIntegrationSettings,
   usernameLabel,
   type IntegrationForm,
   type IntegrationFormErrors,
 } from '../../lib/integrations.js';
+import { formatWhen } from '../../lib/format.js';
 import { dnsFilterStatusKey, fritzStatusKey } from '../../lib/network.js';
 import { kumaMonitorsKey } from '../../lib/kuma.js';
 import { proxmoxGuestsKey } from '../../lib/proxmox.js';
@@ -177,6 +183,7 @@ export function IntegrationForm({
       statusLabel={integrationStatusText(s)}
     >
       <IntegrationStatus settings={s} />
+      {certTrustOffered(s) ? <CertTrust id={id} settings={s} onTrusted={apply} /> : null}
       <form className="hz-form" onSubmit={submit} noValidate>
         {id === 'dnsfilter' ? (
           <SelectField
@@ -350,8 +357,124 @@ export function IntegrationStatus({
       <dt>Zugangsdaten</dt>
       <dd>
         {s.secretSet ? 'gesetzt' : 'nicht gesetzt'}
-        {s.caSet ? ' · eigenes CA-Zertifikat' : ''}
+        {s.certPin !== null ? ' · Zertifikat bestätigt' : s.caSet ? ' · eigenes CA-Zertifikat' : ''}
       </dd>
     </dl>
+  );
+}
+
+/**
+ * Trust on first use for a self-signed certificate (FRITZ!Box, Proxmox …):
+ * shows what the server presents, the admin compares the fingerprint and pins
+ * it (step-up). Verification is never switched off.
+ */
+export function CertTrust({
+  id,
+  settings: s,
+  onTrusted,
+}: {
+  id: IntegrationId;
+  settings: IntegrationSettings;
+  onTrusted: (next: IntegrationSettings) => void;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const probe = useMutation({ mutationFn: () => probeIntegrationCert(id) });
+  const trust = useMutation({
+    mutationFn: (fingerprint: string) => trustIntegrationCert(id, fingerprint),
+    onSuccess: (next) => {
+      onTrusted(next);
+      setOpen(false);
+    },
+  });
+  const p = probe.data;
+  const changed = s.error === 'Zertifikat hat sich geändert, bitte neu bestätigen';
+  const pinned = s.certPin !== null && !changed;
+  return (
+    <>
+      {pinned ? null : (
+        <Alert
+          tone={changed ? 'crit' : 'warn'}
+          title={changed ? 'Zertifikat geändert' : 'Selbst signiertes Zertifikat?'}
+        >
+          {changed
+            ? 'Die Box zeigt ein anderes Zertifikat als bestätigt. Das passiert nach einem Zurücksetzen, kann aber auch ein Angriff sein. Prüfe den neuen Fingerabdruck.'
+            : 'Viele Geräte im Heimnetz haben ein eigenes Zertifikat. Lass es dir anzeigen, vergleiche den Fingerabdruck und bestätige es einmal.'}
+        </Alert>
+      )}
+      <div className="hz-form-actions">
+        <Button
+          icon="lock"
+          disabled={probe.isPending}
+          onClick={() => {
+            trust.reset();
+            setOpen(true);
+            probe.mutate();
+          }}
+        >
+          Zertifikat anzeigen
+        </Button>
+      </div>
+      {open ? (
+        <Dialog
+          open
+          onClose={() => setOpen(false)}
+          title={`Zertifikat von ${INTEGRATION_TITLE[id]}`}
+        >
+          <div className="hz-dialog-body">
+            {probe.isPending ? <p className="hz-dialog-text">Verbinde …</p> : null}
+            {shownError(probe.error) ? <FormError title={shownError(probe.error) ?? ''} /> : null}
+            {p ? (
+              <>
+                <dl className="app-kv">
+                  <dt>Ausgestellt für</dt>
+                  <dd className="hz-mono">{p.subject}</dd>
+                  {p.altNames.length ? (
+                    <>
+                      <dt>Namen</dt>
+                      <dd className="hz-mono">{p.altNames.join(', ')}</dd>
+                    </>
+                  ) : null}
+                  <dt>Aussteller</dt>
+                  <dd className="hz-mono">{p.selfSigned ? 'selbst signiert' : p.issuer}</dd>
+                  <dt>Gültig bis</dt>
+                  <dd>{formatWhen(new Date(p.validTo))}</dd>
+                  <dt>Fingerabdruck (SHA-256)</dt>
+                  <dd className="hz-mono">
+                    {fingerprintLines(p.fingerprint).map((l, i) => (
+                      <span key={l}>
+                        {i > 0 ? <br /> : null}
+                        {l}
+                      </span>
+                    ))}
+                  </dd>
+                </dl>
+                <p className="hz-dialog-text">
+                  {p.pinned
+                    ? 'Dieses Zertifikat ist bereits bestätigt.'
+                    : p.trusted
+                      ? 'Das Zertifikat ist schon gültig, bestätigen ist nicht nötig.'
+                      : CERT_COMPARE_HINT[id]}
+                </p>
+              </>
+            ) : null}
+            {shownError(trust.error) ? <FormError title={shownError(trust.error) ?? ''} /> : null}
+            <div className="hz-dialog-foot">
+              <Button onClick={() => setOpen(false)} data-autofocus="">
+                Abbrechen
+              </Button>
+              {p && !p.pinned ? (
+                <Button
+                  variant="primary"
+                  disabled={trust.isPending}
+                  onClick={() => trust.mutate(p.fingerprint)}
+                >
+                  Fingerabdruck stimmt, vertrauen
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
