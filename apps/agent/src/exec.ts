@@ -39,6 +39,11 @@ export const PROGRAMS = new Set([
   // smartctl in the agent image, only for SMART reads (collect/storage.ts, fixed arguments,
   // --nocheck=standby so sleeping disks stay asleep).
   'smartctl',
+  // M41 nas.mount / nas.unmount: host `mount -t cifs -o <fixed options> //<host>/<share>
+  // /opt/homelab/nas/<name>` and `umount /opt/homelab/nas/<name>` (actions/nas-mount.ts,
+  // argv only from buildMountArgs, never a password).
+  'mount',
+  'umount',
 ]);
 
 export const CHILD_ENV: Readonly<Record<string, string>> = Object.freeze({

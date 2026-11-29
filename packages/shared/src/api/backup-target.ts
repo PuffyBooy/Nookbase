@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { backupTargetStatusDataSchema, coreDbFileNameSchema } from '../agent-backup-target.js';
+import { nasMountNameSchema } from '../agent-nas.js';
 import { serverIdSchema } from './servers.js';
 
 /**
@@ -30,6 +31,11 @@ export const backupTargetSettingsSchema = z.strictObject({
   /** Copies kept per game and of the database on the target. */
   keep: z.number().int().min(1).max(100),
   time: hhmm,
+  /**
+   * M41: null: /opt/homelab/backup-target (mounted by hand, M13b). Set: the share
+   * the agent mounted at /opt/homelab/nas/<nasMount> (api/nas.ts).
+   */
+  nasMount: nasMountNameSchema.nullable().default(null),
 });
 export type BackupTargetSettings = z.infer<typeof backupTargetSettingsSchema>;
 
@@ -39,6 +45,7 @@ export const BACKUP_TARGET_DEFAULTS: BackupTargetSettings = {
   dbServerId: null,
   keep: 14,
   time: '05:00',
+  nasMount: null,
 };
 
 export const backupTargetErrorSchema = z.enum([

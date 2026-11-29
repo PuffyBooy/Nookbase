@@ -239,6 +239,12 @@ export class BackupTargetService {
     writeSetting(this.deps.db, STATE_KEY, st, this.deps.now());
   }
 
+  /** M41: the agent-mounted share chosen as target, if any. */
+  private nasParam(): { nas?: string } {
+    const nas = this.settings().nasMount;
+    return nas ? { nas } : {};
+  }
+
   private serverName(id: string): string {
     return (
       this.deps.db.select({ name: servers.name }).from(servers).where(eq(servers.id, id)).get()
@@ -281,7 +287,7 @@ export class BackupTargetService {
     const data = await this.deps.hub.call(
       id,
       'backup.target.status',
-      {},
+      { ...this.nasParam() },
       {
         timeoutMs: STATUS_TIMEOUT_MS,
       },
@@ -341,7 +347,7 @@ export class BackupTargetService {
       await this.deps.hub.call(
         id,
         'backup.target.sync',
-        { gameIds, keep },
+        { gameIds, keep, ...this.nasParam() },
         {
           timeoutMs: SYNC_TIMEOUT_MS,
         },
@@ -475,7 +481,7 @@ export class BackupTargetService {
       stream = this.deps.hub.stream(
         id,
         'backup.target.store',
-        { ...p, chunks },
+        { ...p, chunks, ...this.nasParam() },
         {
           timeoutMs: STORE_TIMEOUT_MS,
           onTransfer: (f: TransferFrame) => {

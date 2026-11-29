@@ -306,6 +306,17 @@ Wunsch des Admins vom 27.11.2026 (BTicino Classe 100X mit WLAN plus zweite Stati
 
 ---
 
+## M41: NAS-Integration tiefer
+Wunsch des Admins vom 29.11.2026 (UGREEN DH2300 im LAN des Heimservers, SMB und SSH). Teil des Moduls `storage`, keine Migration. Details: `docs/M41-NAS-PLAN.md`.
+- **WP Schema** (`packages/shared`): Agent-Aktionen `nas.mount`, `nas.unmount`, `nas.status` (`agent-nas.ts`), API `api/nas.ts`, optionales Ziel `nas` bei `backup.target.*`.
+- **WP Agent ∥** (`apps/agent`): CIFS-Mount über den Host nur nach `/opt/homelab/nas/<name>`, Zugangsdatei 0600, Zustand, Aushängen, Vergessen.
+- **WP Core ∥** (`apps/core/src/storage`): Freigaben (Passwort verschlüsselt), automatisches Neu-Einbinden mit Meldung, SSH-Status mit eigenem ed25519-Schlüssel, gepinntem Host-Schlüssel und fester Befehlsliste.
+- **WP Web ∥** (`apps/web`): Kachel „NAS“ unter Einstellungen → Backup mit Anleitung, Freigaben und SSH-Status; Auswahl des Ziels in „NAS als Backup-Ziel“.
+
+**Abnahme:** Gegen Attrappen (kein echtes SMB/SSH) wird eine Freigabe eingebunden, als Backup-Ziel gewählt, nach Verlust neu eingebunden (Meldung und OK) und ausgehängt; der SSH-Status zeigt Belegung, RAID, SMART und Freigaben. Sicherheitstests: keine öffentlichen oder Loopback-Hosts, keine Sonderzeichen in Freigabe, Benutzer, Domäne und Passwort (keine Injektion in Mount-Optionen oder die Zugangsdatei), Mountpunkt nur unter `/opt/homelab/nas/`, Zugangsdaten nie in Antwort, Log oder Argumenten, Zugangsdatei 0600 ohne Symlinks, nur Befehle aus der SSH-Allowlist (Plattenname geprüft), abweichender Host-Schlüssel wird abgelehnt, Routen nur mit Session, Ändern nur mit Step-up, Modul aus antwortet 404.
+
+---
+
 ## Definition of Done (für jeden PR)
 - Code, Tests und Doku sind aktuell (`docs/` mitpflegen, wenn sich etwas ändert)
 - Keine `any`, keine auskommentierten Blöcke, keine TODOs ohne Issue
