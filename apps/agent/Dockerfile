@@ -54,7 +54,10 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose \
   /usr/local/libexec/docker/cli-plugins/docker-compose
-ENV NODE_ENV=production \
+# Tag of this build (images.yml: v1.2.3 or sha-<short>); pins the share gateway image (M26).
+ARG HZ_IMAGE_VERSION=
+ENV HZ_AGENT_IMAGE_VERSION=$HZ_IMAGE_VERSION \
+    NODE_ENV=production \
     HZ_AGENT_DATA=/data \
     HZ_AGENT_HOST_EXEC=nsenter \
     HZ_AGENT_HOST_PROC=/host/proc \

@@ -54,6 +54,8 @@ const E = {
   funnel: 'Funnel ist für den Gateway-Knoten nicht an. Stimmt die ACL (nodeAttrs funnel)?',
   probe: 'Das Gateway antwortet nicht',
   interrupted: 'Unterbrochen (Neustart der Zentrale)',
+  aclOpen:
+    'Die Tailnet-Policy ist zu offen (src "*" oder Funnel für andere Geräte). Erst einschränken, dann weiter.',
 } as const satisfies Record<string, ShareSetupError>;
 
 const stepSchema = z.object({
@@ -67,8 +69,15 @@ const storedSchema = z.object({
   coreUrl: z.string().nullable(),
   coreIp: z.string().nullable(),
   publicUrl: z.string().nullable(),
-  /** Tailnet IPs of the gateway node (kept away from every route but the gateway API). */
-  nodeIps: z.array(z.string()).max(4),
+  /**
+   * Tailnet IPs of the gateway node (kept away from every route but the gateway API).
+   * Recorded as soon as the node exists and kept until the agent removed the stack.
+   */
+  nodeIps: z.array(z.string()).max(8),
+  /** Last share.status hostFunnel (null: unknown). */
+  hostFunnel: z.boolean().nullable().catch(null),
+  /** Manual ACL: the admin said it is entered (resume), the acl step then checks the policy. */
+  aclConfirmed: z.boolean().catch(false),
   steps: z.record(z.string(), stepSchema),
   updatedAt: z.number().nullable(),
 });
@@ -82,6 +91,8 @@ const fresh = (): Stored => ({
   coreIp: null,
   publicUrl: null,
   nodeIps: [],
+  hostFunnel: null,
+  aclConfirmed: false,
   steps: Object.fromEntries(STEPS.map((s) => [s, { status: 'todo', error: null }])),
   updatedAt: null,
 });
@@ -197,15 +208,26 @@ export class ShareSetupService {
       })),
       acl: s.acl,
       oauth: this.deps.tailscale.configured(),
+      hostFunnel: s.hostFunnel,
       candidates,
       updatedAt: s.updatedAt === null ? null : new Date(s.updatedAt).toISOString(),
     });
   }
 
-  /** Tailnet IPs of the active gateway node (empty while not set up). */
+  /**
+   * Tailnet IPs of the gateway node, in every state: from the first share.status after the
+   * install until the agent removed the stack. The fence (fence.ts) blocks them.
+   */
   gatewayNodeIps(): readonly string[] {
-    const s = this.stored();
-    return s.state === 'active' || s.state === 'failed' || s.state === 'removing' ? s.nodeIps : [];
+    return this.stored().nodeIps;
+  }
+
+  /** Remembers the node's IPs (added, never dropped while the node may exist) and hostFunnel. */
+  private recordNode(st: ShareStatusData): void {
+    const next = this.stored();
+    next.nodeIps = [...new Set([...next.nodeIps, ...st.ips])].slice(-8);
+    next.hostFunnel = st.hostFunnel;
+    this.write(next);
   }
 
   private async coreIp(coreUrl: string): Promise<string> {
@@ -255,6 +277,8 @@ export class ShareSetupService {
     }
     if (!this.deps.servers().some((s) => s.id === serverId)) throw new HttpError(404, 'not_found');
     const s = fresh();
+    // A node left over from an earlier run (agent was offline at removal) stays fenced.
+    s.nodeIps = cur.nodeIps;
     s.state = 'running';
     s.serverId = serverId;
     s.acl = acl;
@@ -272,8 +296,11 @@ export class ShareSetupService {
     if (s.state !== 'waiting' && s.state !== 'failed') throw new HttpError(409, 'conflict');
     for (const id of STEPS) {
       const st = s.steps[id];
-      if (st?.status === 'waiting') s.steps[id] = { status: 'done', error: null };
-      else if (st?.status === 'failed') s.steps[id] = { status: 'todo', error: null };
+      // Manual ACL: run the acl step again, now checking the policy (aclConfirmed).
+      if (st?.status === 'waiting') {
+        s.steps[id] = { status: 'todo', error: null };
+        s.aclConfirmed = true;
+      } else if (st?.status === 'failed') s.steps[id] = { status: 'todo', error: null };
     }
     s.state = 'running';
     this.write(s);
@@ -378,12 +405,31 @@ export class ShareSetupService {
         const next = this.stored();
         next.coreIp = ip;
         this.write(next);
-        if (s.acl === 'manual') throw new StepWaiting();
+        if (s.acl === 'manual') {
+          if (!s.aclConfirmed) throw new StepWaiting();
+          // Entered by hand: check what is there when the policy can be read.
+          let policy: unknown;
+          try {
+            policy = await this.deps.tailscale.readPolicy();
+          } catch {
+            policy = null;
+          }
+          if (policy !== null && aclWarnings(policy).length > 0) throw new StepFailed(E.aclOpen);
+          return;
+        }
         let r;
+        let open = false;
         try {
-          r = await this.deps.tailscale.changePolicy((p) => mergeShareAcl(p, ip));
+          r = await this.deps.tailscale.changePolicy((p) => {
+            // src "*" or funnel for others: the gateway node would reach more than the core.
+            if (aclWarnings(p).length > 0) {
+              open = true;
+              throw new Error('policy too open');
+            }
+            return mergeShareAcl(p, ip);
+          });
         } catch {
-          throw new StepFailed(E.acl);
+          throw new StepFailed(open ? E.aclOpen : E.acl);
         }
         if (r === 'missing') throw new StepFailed(E.oauth);
         if (r === 'no_access') throw new StepFailed(E.acl);
@@ -418,6 +464,12 @@ export class ShareSetupService {
           this.authKey = null;
         }
         this.audit('share_setup.installed', { serverId });
+        // Fence the node from now on, also when a later step fails.
+        try {
+          this.recordNode(await this.status(serverId));
+        } catch {
+          // verify polls again
+        }
         return;
       }
       case 'verify': {
@@ -427,6 +479,7 @@ export class ShareSetupService {
         let st: ShareStatusData | null = null;
         for (let i = 0; i < tries; i++) {
           st = await this.status(serverId);
+          this.recordNode(st);
           // Funnel on the server's own node would make it (maybe the core) public.
           if (st.hostFunnel === true) throw new StepFailed(E.hostFunnel);
           if (st.online && st.dnsName && st.funnel) break;
@@ -437,7 +490,6 @@ export class ShareSetupService {
         const publicUrl = `https://${st.dnsName}`;
         const next = this.stored();
         next.publicUrl = publicUrl;
-        next.nodeIps = st.ips;
         this.write(next);
         if (!(await (this.deps.probe ?? defaultProbe)(publicUrl))) throw new StepFailed(E.probe);
         return;
@@ -473,7 +525,13 @@ export class ShareSetupService {
         agentRemoved = false;
       }
     }
-    this.write(fresh());
+    const after = fresh();
+    if (!agentRemoved) {
+      // The node may still run: keep fencing it and remember where it is.
+      after.nodeIps = s.nodeIps;
+      after.serverId = serverId;
+    }
+    this.write(after);
     this.audit('share_setup.removed', { serverId, agentRemoved });
     return { view: this.view(), agentRemoved };
   }

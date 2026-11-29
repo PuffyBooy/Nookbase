@@ -132,6 +132,7 @@ describe('M26 share setup and agent share schemas', () => {
       steps: [{ id: 'install', status: 'failed', error: 'compose up failed: TS_AUTHKEY=x' }],
       acl: null,
       oauth: true,
+      hostFunnel: null,
       candidates: [],
       updatedAt: null,
     };

@@ -7,6 +7,7 @@ import {
   type RpcParams,
   type ShareStatusData,
 } from '@hz/shared';
+import { TAILSCALE_FUNNEL_STATUS } from '../exec.js';
 import { resolveHomelabPath } from '../paths.js';
 import { composeArgs, composeEnv, COMPOSE_TIMEOUTS, writeFileAtomic } from './compose.js';
 import { withDirLock } from './dir-lock.js';
@@ -34,10 +35,23 @@ export const SHARE_GATEWAY_ENV = 'gateway.env';
 export const SHARE_SERVE_FILE = 'serve.json';
 /** Pinned images. The gateway is our own image (multi-arch, .github/workflows/images.yml). */
 export const SHARE_TAILSCALE_IMAGE = 'tailscale/tailscale:v1.76.6';
-export const SHARE_GATEWAY_IMAGE = 'ghcr.io/puffybooy/homelab-share:latest';
+const SHARE_GATEWAY_REPO = 'ghcr.io/puffybooy/homelab-share';
+/** Tags the image workflow pushes: v1.2.3 (release) or sha-<short> (main). Bounded. */
+const IMAGE_TAG_RE = /^(?:v\d{1,4}\.\d{1,4}\.\d{1,4}(?:[.-][0-9A-Za-z.-]{1,32})?|sha-[0-9a-f]{7})$/;
+
+/**
+ * The gateway image of the same build as this agent (both come from one images.yml run,
+ * which bakes the tag into the agent image as HZ_AGENT_IMAGE_VERSION). A local build
+ * without a version falls back to :latest.
+ */
+export function shareGatewayImage(version: string | undefined): string {
+  return `${SHARE_GATEWAY_REPO}:${version !== undefined && IMAGE_TAG_RE.test(version) ? version : 'latest'}`;
+}
 
 /** The fixed compose file. Nothing in it comes from the core. */
-export const SHARE_COMPOSE = `# Written by the homelab agent (share.install, M26). Do not edit: a re-install overwrites it.
+export const shareCompose = (
+  gatewayImage: string,
+): string => `# Written by the homelab agent (share.install, M26). Do not edit: a re-install overwrites it.
 # Tailscale sidecar = own node "${SHARE_NODE_HOSTNAME}" (tag:homelab-share) with Funnel for /s/ only,
 # gateway (apps/share) in its network namespace on 127.0.0.1:8090.
 name: ${SHARE_PROJECT}
@@ -71,7 +85,7 @@ services:
       hz.share: 'tailscale'
 
   gateway:
-    image: ${SHARE_GATEWAY_IMAGE}
+    image: ${gatewayImage}
     restart: unless-stopped
     network_mode: service:tailscale
     depends_on:
@@ -185,7 +199,12 @@ export async function shareInstall(
   if (dir === null) throw new ActionError('failed', 'creating the share folder failed');
   return withDirLock(dir, async () => {
     try {
-      await writeFileAtomic(dir, SHARE_COMPOSE_FILE, SHARE_COMPOSE, 0o640);
+      await writeFileAtomic(
+        dir,
+        SHARE_COMPOSE_FILE,
+        shareCompose(shareGatewayImage(ctx.imageVersion)),
+        0o640,
+      );
       await writeFileAtomic(dir, SHARE_SERVE_FILE, SHARE_SERVE_CONFIG, 0o640);
       await writeFileAtomic(
         dir,
@@ -278,8 +297,15 @@ export function nodeOf(json: unknown): { online: boolean; dnsName: string | null
   };
 }
 
-async function sidecar(ctx: ActionContext, dir: string, args: readonly string[]) {
+/** The only commands run in the sidecar (read-only). */
+const SIDECAR_ARGS = {
+  status: ['status', '--json'],
+  funnel: ['funnel', 'status', '--json'],
+} as const;
+
+async function sidecar(ctx: ActionContext, dir: string, which: keyof typeof SIDECAR_ARGS) {
   // `docker compose exec` into the sidecar of our own project, fixed argv only.
+  const args = SIDECAR_ARGS[which];
   return ctx.run(
     'docker',
     [
@@ -310,7 +336,7 @@ export async function shareStatus(
   // Funnel on the host's own node would make the core or this agent public: report it.
   let hostFunnel: boolean | null = null;
   try {
-    const h = await ctx.host.exec('tailscale', ['funnel', 'status', '--json'], {
+    const h = await ctx.host.exec('tailscale', [...TAILSCALE_FUNNEL_STATUS], {
       timeoutMs: 10_000,
     });
     if (h.error === undefined && h.code === 0) hostFunnel = funnelOn(parseJson(h.stdout));
@@ -330,14 +356,14 @@ export async function shareStatus(
     hostFunnel,
   };
   if (!installed || dir === null) return shareStatusDataSchema.parse(out);
-  const st = await sidecar(ctx, dir, ['status', '--json']);
+  const st = await sidecar(ctx, dir, 'status');
   if (st.error !== undefined || st.code !== 0) return shareStatusDataSchema.parse(out);
   out.running = true;
   const node = nodeOf(parseJson(st.stdout));
   out.online = node.online;
   out.dnsName = node.dnsName;
   out.ips = node.ips;
-  const fs = await sidecar(ctx, dir, ['funnel', 'status', '--json']);
+  const fs = await sidecar(ctx, dir, 'funnel');
   if (fs.error === undefined && fs.code === 0) out.funnel = funnelOn(parseJson(fs.stdout));
   return shareStatusDataSchema.parse(out);
 }

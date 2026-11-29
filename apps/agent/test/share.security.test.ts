@@ -4,12 +4,13 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseRpc, rpcParamsByAction, shareStatusDataSchema } from '@hz/shared';
 import type { RunResult } from '../src/exec.js';
-import { PROGRAMS } from '../src/exec.js';
+import { makeHostExec, PROGRAMS } from '../src/exec.js';
 import { Dispatcher } from '../src/actions/index.js';
 import {
   funnelOn,
   nodeOf,
-  SHARE_COMPOSE,
+  shareCompose,
+  shareGatewayImage,
   SHARE_GATEWAY_ENV,
   SHARE_SERVE_CONFIG,
   SHARE_TS_ENV,
@@ -64,10 +65,12 @@ describe('share.* schemas', () => {
   });
 
   it('the fixed compose has Funnel only in the sidecar, no host network, no privileged', () => {
-    expect(SHARE_COMPOSE).not.toMatch(/privileged|network_mode: host|docker\.sock|\/:\/host/);
-    expect(SHARE_COMPOSE).toContain('network_mode: service:tailscale');
-    expect(SHARE_COMPOSE).toContain('HZ_SHARE_HOST: 127.0.0.1');
-    expect(SHARE_COMPOSE).not.toMatch(/ports:/);
+    expect(shareCompose(shareGatewayImage(undefined))).not.toMatch(
+      /privileged|network_mode: host|docker\.sock|\/:\/host/,
+    );
+    expect(shareCompose(shareGatewayImage(undefined))).toContain('network_mode: service:tailscale');
+    expect(shareCompose(shareGatewayImage(undefined))).toContain('HZ_SHARE_HOST: 127.0.0.1');
+    expect(shareCompose(shareGatewayImage(undefined))).not.toMatch(/ports:/);
     const serve = JSON.parse(SHARE_SERVE_CONFIG) as {
       TCP: Record<string, unknown>;
       Web: Record<string, { Handlers: Record<string, unknown> }>;
@@ -104,7 +107,9 @@ describe('share.install / share.remove', () => {
     expect((await readdir(dir)).sort()).toEqual(
       ['compose.yml', SHARE_GATEWAY_ENV, 'serve.json', SHARE_TS_ENV].sort(),
     );
-    expect(await readFile(path.join(dir, 'compose.yml'), 'utf8')).toBe(SHARE_COMPOSE);
+    expect(await readFile(path.join(dir, 'compose.yml'), 'utf8')).toBe(
+      shareCompose(shareGatewayImage(undefined)),
+    );
     const gw = await readFile(path.join(dir, SHARE_GATEWAY_ENV), 'utf8');
     expect(gw).toBe(`HZ_SHARE_CORE_URL=${CORE}\nHZ_SHARE_GATEWAY_TOKEN=${TOKEN}\n`);
     expect((await stat(path.join(dir, SHARE_GATEWAY_ENV))).mode & 0o777).toBe(0o600);
@@ -197,5 +202,38 @@ describe('share.status', () => {
     expect(funnelOn({ AllowFunnel: { x: 'yes' } })).toBe(false);
     expect(nodeOf({ Self: { DNSName: 'evil.example.com.' } }).dnsName).toBeNull();
     expect(nodeOf('x')).toEqual({ online: false, dnsName: null, ips: [] });
+  });
+
+  it('gateway image follows the agent build tag, junk falls back to :latest', () => {
+    const repo = 'ghcr.io/puffybooy/homelab-share';
+    expect(shareGatewayImage('v1.2.3')).toBe(`${repo}:v1.2.3`);
+    expect(shareGatewayImage('sha-abc1234')).toBe(`${repo}:sha-abc1234`);
+    for (const bad of [
+      undefined,
+      '',
+      'latest',
+      'v1.2.3\nx',
+      'sha-xyz',
+      '../x',
+      'v1.2.3@sha256:x',
+    ]) {
+      expect(shareGatewayImage(bad), String(bad)).toBe(`${repo}:latest`);
+    }
+    expect(shareCompose(shareGatewayImage('sha-abc1234'))).toContain(
+      `image: ${repo}:sha-abc1234\n`,
+    );
+  });
+
+  it('host tailscale runs only `funnel status --json`', () => {
+    const exec = makeHostExec('none');
+    expect(() => exec('tailscale', ['funnel', 'status', '--json'])).not.toThrow();
+    for (const args of [
+      ['funnel', '443', 'on'],
+      ['up'],
+      ['funnel', 'status'],
+      ['funnel', 'status', '--json', 'x'],
+    ]) {
+      expect(() => exec('tailscale', args), args.join(' ')).toThrow(/tailscale call not allowed/);
+    }
   });
 });

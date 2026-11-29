@@ -61,6 +61,8 @@ export interface ActionContext {
   relay?: RelayManager;
   /** M26: HZ_AGENT_ALLOW_SHARE=1, share.* may install the gateway node. Missing = off. */
   allowShare?: boolean;
+  /** M26: tag of this agent's image build (HZ_AGENT_IMAGE_VERSION), pins the gateway image. */
+  imageVersion?: string;
 }
 
 export type ActionHandler<A extends RpcAction> = (

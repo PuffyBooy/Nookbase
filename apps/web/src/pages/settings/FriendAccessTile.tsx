@@ -116,6 +116,13 @@ export function FriendAccessTile(): ReactElement {
                 ))}
               </div>
             ) : null}
+            {v.hostFunnel === null &&
+            v.steps.some((s) => s.id === 'install' && s.status === 'done') ? (
+              <Alert tone="warn" title="Funnel am Server selbst nicht prüfbar.">
+                Der Agent konnte „tailscale funnel status“ auf {v.serverName ?? 'dem Server'} nicht
+                lesen. Dort von Hand prüfen: Für den Server selbst darf nichts freigegeben sein.
+              </Alert>
+            ) : null}
             {v.state === 'off' ? (
               <>
                 {!v.oauth ? (

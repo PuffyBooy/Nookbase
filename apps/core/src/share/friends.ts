@@ -282,15 +282,20 @@ export class FriendService {
       seen.add(row.gameId);
       keep.push(key);
     }
-    // Validate the rights of kept grants before anything changes.
-    for (const key of keep) {
+    // 1. Check the rights of the kept grants (no write), 2. create the new grants (rolled
+    // back on any error), 3. only then change rights and revoke: no half update.
+    const kept = keep.flatMap((key) => {
       const row = this.deps.shares.row(key);
-      if (row) this.deps.shares.setPerms(key, byGame.get(row.gameId) ?? []);
-    }
+      if (!row) return [];
+      const perms = z.array(sharePermSchema).parse(byGame.get(row.gameId) ?? []);
+      this.deps.shares.checkPerms(row.gameId, perms);
+      return [{ key, perms }];
+    });
     const added = await this.createGrants(
       f.name,
       req.grants.filter((g) => !seen.has(g.gameId)),
     );
+    for (const k of kept) this.deps.shares.setPerms(k.key, k.perms);
     for (const key of drop) this.deps.shares.revoke(key);
     const next = this.change(id, (cur) => ({
       ...cur,

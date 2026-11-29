@@ -66,6 +66,7 @@ export const shareSetupErrorSchema = z.enum([
   'Funnel ist für den Gateway-Knoten nicht an. Stimmt die ACL (nodeAttrs funnel)?',
   'Das Gateway antwortet nicht',
   'Unterbrochen (Neustart der Zentrale)',
+  'Die Tailnet-Policy ist zu offen (src "*" oder Funnel für andere Geräte). Erst einschränken, dann weiter.',
 ]);
 export type ShareSetupError = z.infer<typeof shareSetupErrorSchema>;
 
@@ -96,6 +97,11 @@ export const shareSetupViewSchema = z.strictObject({
   acl: z.enum(['auto', 'manual']).nullable(),
   /** OAuth client of M11b is stored. */
   oauth: z.boolean(),
+  /**
+   * Funnel on the server's own node, from the last share.status: false (off), true (on,
+   * setup stops) or null (could not be read: the admin checks `tailscale funnel status`).
+   */
+  hostFunnel: z.boolean().nullable(),
   candidates: z.array(shareSetupCandidateSchema),
   updatedAt: z.iso.datetime().nullable(),
 });

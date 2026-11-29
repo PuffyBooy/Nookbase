@@ -60,7 +60,12 @@ function fakeTailscale(o: { policyStatus?: number; policy?: unknown } = {}) {
 }
 
 function fakeHub(
-  o: { share?: boolean; status?: Partial<ShareStatusData>; installFails?: string } = {},
+  o: {
+    share?: boolean;
+    status?: Partial<ShareStatusData>;
+    installFails?: string;
+    connected?: () => boolean;
+  } = {},
 ) {
   const calls: { action: string; params: Record<string, unknown> }[] = [];
   const status: ShareStatusData = {
@@ -75,7 +80,7 @@ function fakeHub(
   };
   return {
     calls,
-    isConnected: () => true,
+    isConnected: () => (o.connected ? o.connected() : true),
     capabilities: () => ({ terminal: false, docker: true, share: o.share ?? true }),
     call: async (_id: string, action: string, params: unknown) => {
       calls.push({ action, params: params as Record<string, unknown> });
@@ -93,6 +98,7 @@ async function build(
     ts?: ReturnType<typeof fakeTailscale>;
     hub?: ReturnType<typeof fakeHub>;
     probe?: boolean;
+    onProbe?: () => void;
     acl?: 'auto' | 'manual';
     oauth?: boolean;
   } = {},
@@ -131,6 +137,7 @@ async function build(
     resolveCoreIp: async () => CORE_IP,
     probe: async (url) => {
       probes.push(url);
+      o.onProbe?.();
       return o.probe ?? true;
     },
     sleep: async () => undefined,
@@ -340,5 +347,109 @@ describe('share setup routes', () => {
       headers: authHeaders(admin.cookie),
     });
     expect(shareSetupViewSchema.parse(view.json()).state).toBe('off');
+  });
+});
+
+/** Tailscale's default policies for a new tailnet (newer with grants, older with acls). */
+const DEFAULT_POLICIES = [
+  {
+    grants: [{ src: ['*'], dst: ['*'], ip: ['*'] }],
+    ssh: [
+      {
+        action: 'check',
+        src: ['autogroup:member'],
+        dst: ['autogroup:self'],
+        users: ['autogroup:nonroot', 'root'],
+      },
+    ],
+    nodeAttrs: [{ target: ['autogroup:member'], attr: ['funnel'] }],
+  },
+  { acls: [{ action: 'accept', src: ['*'], dst: ['*:*'] }] },
+];
+const ACL_OPEN =
+  'Die Tailnet-Policy ist zu offen (src "*" oder Funnel für andere Geräte). Erst einschränken, dann weiter.';
+
+describe('M26 review: fence and open policies', () => {
+  it('the node is fenced from the install on, while running and after a failed check', async () => {
+    let during: { state: string; ips: readonly string[] } | null = null;
+    const b = await build({
+      probe: false,
+      onProbe: () => {
+        during = { state: b.setup.view().state, ips: b.setup.gatewayNodeIps() };
+      },
+    });
+    b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
+    await b.setup.settled();
+    expect(during).toEqual({ state: 'running', ips: [NODE_IP] });
+    expect(b.setup.view().state).toBe('failed');
+    expect(b.setup.gatewayNodeIps()).toEqual([NODE_IP]);
+  });
+
+  it('host funnel on: the step fails, but the node IPs are recorded and fenced', async () => {
+    const b = await build({ hub: fakeHub({ status: { hostFunnel: true } }) });
+    b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
+    await b.setup.settled();
+    expect(b.setup.view()).toMatchObject({ state: 'failed', hostFunnel: true });
+    expect(b.setup.gatewayNodeIps()).toEqual([NODE_IP]);
+  });
+
+  it('host funnel unknown is shown in the view', async () => {
+    const b = await build({ hub: fakeHub({ status: { hostFunnel: null } }) });
+    expect(b.setup.view().hostFunnel).toBeNull();
+    b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
+    await b.setup.settled();
+    const v = shareSetupViewSchema.parse(b.setup.view());
+    expect(v.state).toBe('active');
+    expect(v.hostFunnel).toBeNull();
+  });
+
+  it('remove with the agent offline keeps the fence, also for a new setup', async () => {
+    let online = true;
+    const b = await build({ hub: fakeHub({ connected: () => online }) });
+    b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
+    await b.setup.settled();
+    online = false;
+    const r = await b.setup.remove();
+    expect(r.agentRemoved).toBe(false);
+    expect(r.view.state).toBe('off');
+    expect(b.gateway.enabled).toBe(false);
+    expect(b.setup.gatewayNodeIps()).toEqual([NODE_IP]);
+    online = true;
+    b.setup.start('srv-oracle-a1', 'manual', CORE_URL);
+    await b.setup.settled();
+    expect(b.setup.gatewayNodeIps()).toEqual([NODE_IP]);
+    const again = await b.setup.remove();
+    expect(again.agentRemoved).toBe(true);
+    expect(b.setup.gatewayNodeIps()).toEqual([]);
+  });
+
+  it.each(DEFAULT_POLICIES.map((p, i) => [i, p] as const))(
+    'auto ACL refuses the Tailscale default policy %i: nothing written, nothing installed',
+    async (_i, policy) => {
+      const b = await build({ ts: fakeTailscale({ policy }) });
+      b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
+      await b.setup.settled();
+      const v = b.setup.view();
+      expect(v.state).toBe('failed');
+      expect(v.steps.find((s) => s.id === 'acl')?.error).toBe(ACL_OPEN);
+      expect(b.ts.calls.some((c) => c.method === 'POST' && c.path.endsWith('/acl'))).toBe(false);
+      expect(b.ts.calls.some((c) => c.path.endsWith('/keys'))).toBe(false);
+      expect(b.hub.calls).toHaveLength(0);
+      expect(b.ts.policy()).toEqual(policy);
+    },
+  );
+
+  it('manual ACL: continuing with an open policy fails, nothing is minted or installed', async () => {
+    const b = await build({ ts: fakeTailscale({ policy: DEFAULT_POLICIES[0] }) });
+    b.setup.start('srv-oracle-a1', 'manual', CORE_URL);
+    await b.setup.settled();
+    expect(b.setup.view().state).toBe('waiting');
+    b.setup.resume();
+    await b.setup.settled();
+    const v = b.setup.view();
+    expect(v.state).toBe('failed');
+    expect(v.steps.find((s) => s.id === 'acl')?.error).toBe(ACL_OPEN);
+    expect(b.ts.calls.some((c) => c.path.endsWith('/keys'))).toBe(false);
+    expect(b.hub.calls).toHaveLength(0);
   });
 });

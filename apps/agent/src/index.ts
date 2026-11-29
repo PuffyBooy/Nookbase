@@ -172,6 +172,7 @@ async function main(): Promise<void> {
       ...(updates ? { updates } : {}),
       ...(relay ? { relay } : {}),
       allowShare: config.allowShare,
+      ...(config.imageVersion ? { imageVersion: config.imageVersion } : {}),
     },
     (event) => conn.send(event),
   );

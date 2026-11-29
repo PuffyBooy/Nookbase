@@ -291,7 +291,8 @@ export class ShareService {
   }
 
   /** 404 for an unknown game, 400 for rights the game cannot have. */
-  private checkPerms(gameId: string, perms: readonly SharePerm[]): void {
+  /** Throws when `perms` cannot be granted on `gameId` (no write). */
+  checkPerms(gameId: string, perms: readonly SharePerm[]): void {
     if (!this.deps.games.row(gameId)) throw new HttpError(404, 'not_found');
     // M12: a whitelist request needs a template with a whitelist command.
     if (perms.includes('whitelist_request') && !this.deps.whitelist?.supported(gameId)) {

@@ -233,6 +233,32 @@ describe('friend link', () => {
     expect((await friend(s, 'GET', 'friend', { token: fresh })).statusCode).toBe(200);
   });
 
+  it('update is all or nothing: a bad new grant leaves the kept rights unchanged', async () => {
+    const s = await setup();
+    const a = await readyGame(s, { name: 'survival' });
+    const vh = await gameRequest(s, 'POST', '/api/games', {
+      templateId: 'valheim',
+      serverId: s.serverId,
+      name: 'wikinger',
+      values: { SERVER_PASS: 'geheim123' },
+    });
+    const vId = vh.json<{ game: { id: string } }>().game.id;
+    const f = await createFriend(s, { grants: [{ gameId: a.id, perms: ['power'] }] });
+    await stepUp(s.t, s.secret, s.cookie);
+    const up = await gameRequest(s, 'PUT', `/api/friends/${f.id}`, {
+      autoWhitelist: false,
+      grants: [
+        { gameId: a.id, perms: ['power', 'restart'] },
+        // Valheim has no whitelist: refused.
+        { gameId: vId, perms: ['power', 'whitelist_request'] },
+      ],
+    });
+    expect(up.statusCode).toBe(400);
+    expect(s.t.app.hzCore.shares.list(vId)).toHaveLength(0);
+    const st = await game(s, 'GET', 'status', f.token, f.keys[a.id] ?? '');
+    expect(shareStatusResponseSchema.parse(st.json()).perms).toEqual(['power']);
+  });
+
   it('PIN: required, 5 wrong lock for 15 minutes', async () => {
     const s = await setup();
     const a = await readyGame(s);
