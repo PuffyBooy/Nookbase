@@ -70,6 +70,12 @@ Die Zentrale hat Root-ähnliche Macht über alle Server. Diese Regeln sind **nic
 - Die Share-Seite gibt keine internen Daten preis (keine Tailscale-IPs, keine anderen Server, keine Container-IDs).
 - Jede Aktion landet im `share_audit` und im `audit_log`.
 
+## Freunde und Freunde-Zugang (M26)
+- Ein Freund hat einen persönlichen Link für mehrere Gameserver. Jedes Spiel ist eine eigene Freigabe mit eigenen Rechten; der Spiel-Schlüssel kommt nur im Header `X-Share-Game` und wird bei jeder Aktion gegen die Freigaben dieses Freundes geprüft. Fremde oder erfundene Schlüssel: 403.
+- Freundes-Token ≥ 128 Bit, gespeichert nur als Hash mit eigenem Präfix; Widerruf wirkt sofort (410). Rechte `create` und Admin-Rechte gibt es für Freunde nicht.
+- Der Minecraft-Name ist nur `[A-Za-z0-9_]{3,16}`, höchstens 5 Änderungen pro Stunde, und landet als Whitelist-Anfrage beim Admin (außer bei ausdrücklich erlaubter Auto-Whitelist).
+- Einrichten, Fortsetzen und Abbauen des Funnel-Gateways brauchen Step-up. Der Gateway-Knoten erreicht nur `/api/share-gateway/*`; Fehlertexte der Einrichtung sind feste Texte ohne Secrets.
+
 ## Anbindungen und Meldungskanäle (M14)
 - Ausgehende Anfragen an Proxmox, Pi-hole/AdGuard, FRITZ!Box und Uptime Kuma laufen nur über `apps/core/src/integrations/http.ts`: http/https, keine Zugangsdaten, Query oder Anker in der URL, nie link-lokal (169.254.0.0/16, fe80::/10, auch IPv4-mapped), geprüft bei der Eingabe, vor jeder Anfrage und nach der DNS-Auflösung (verbunden wird nur mit der geprüften Adresse). Weiterleitungen werden nie gefolgt. 8 s Zeitlimit, 4 MB Obergrenze. Selbst signierte Zertifikate nur mit eingefügter CA oder mit einem bestätigten Zertifikat (Trust on first use: die Zentrale liest das Zertifikat ohne etwas zu senden, der Admin vergleicht den SHA-256-Fingerabdruck und bestätigt mit Step-up; danach muss genau dieses Blatt-Zertifikat kommen, der Pin ersetzt nur die Namensprüfung, nie die Kettenprüfung; neue CA oder neue Adresse verwerfen den Pin). Die Prüfung wird nie abgeschaltet.
 - Zugangsdaten sind verschlüsselt (AAD pro Anbindung bzw. Kanal-Feld). Ändern von URL, Benutzer, Secret oder CA verlangt Step-up. Wird die URL zum ersten Mal gesetzt oder ändert sich ihr Origin, muss das Secret in derselben Anfrage kommen, sonst wird das gespeicherte verworfen.
