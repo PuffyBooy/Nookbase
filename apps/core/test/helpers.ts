@@ -53,6 +53,7 @@ export async function makeApp(
     discordFetch?: AppDeps['discordFetch'];
     cloudFetch?: AppDeps['cloudFetch'];
     tailscaleFetch?: AppDeps['tailscaleFetch'];
+    registryFetch?: AppDeps['registryFetch'];
     haOptions?: AppDeps['haOptions'];
     consoleOptions?: AppDeps['consoleOptions'];
     /**
@@ -98,6 +99,7 @@ export async function makeApp(
     discordFetch: opts.discordFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     cloudFetch: opts.cloudFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     tailscaleFetch: opts.tailscaleFetch ?? (() => Promise.reject(new Error('no network in tests'))),
+    registryFetch: opts.registryFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     pushTransport: opts.pushTransport ?? {
       send: () => Promise.reject(new Error('no network in tests')),
     },

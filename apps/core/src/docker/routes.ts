@@ -101,6 +101,12 @@ export interface DockerRoutesOptions {
   hub: AgentHub;
   /** The game a container belongs to (M10), else null. */
   gameIdOf?: (row: ContainerRow) => string | null;
+  /**
+   * M24: after a successful `update` (compose up by the Zentrale) the stack's state
+   * is stored as a revision. Best effort: an agent without stack.snapshot or a
+   * failed snapshot never fails the update.
+   */
+  onStackUp?: (serverId: string, project: string) => Promise<unknown>;
 }
 
 export const dockerRoutes: FastifyPluginAsync<DockerRoutesOptions> = async (app, o) => {
@@ -347,6 +353,9 @@ export const dockerRoutes: FastifyPluginAsync<DockerRoutesOptions> = async (app,
       throw err;
     }
     if (restarting) markRestart(SETTLE_MS);
+    if (op === 'update' && o.onStackUp) {
+      await o.onStackUp(server.id, project).catch(() => undefined);
+    }
     const containers = o.containers.list(server.id).filter((c) => c.composeProject === project);
     return stackActionResponseSchema.parse({ ok: true, containers });
   });
