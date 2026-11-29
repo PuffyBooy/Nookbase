@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NameConfirmBody } from '../../components/NameConfirmDialog.js';
 import { api, ApiError, configureApi } from '../../lib/api.js';
-import { consoleUrl, containerTargets } from '../../lib/console.js';
+import { consoleUrl, containerCloseText, containerTargets } from '../../lib/console.js';
 import {
   dockerErrorText,
   removeBlocked,
@@ -346,6 +346,12 @@ describe('console target', () => {
       'wss://hz.tail.ts.net/console?serverId=srv-1&container=ctr%26x%3D1',
     );
     expect(shellHref({ serverId: 's/1', id: 'c 1' })).toBe('/console?server=s%2F1&container=c%201');
+  });
+
+  it('an old agent closes the container shell with "Agent zu alt"', () => {
+    expect(containerCloseText('agent_outdated', null, 'nextcloud')).toBe(
+      'Agent zu alt, bitte aktualisieren.',
+    );
   });
 
   it('offers only running, unprotected containers of the chosen server', () => {

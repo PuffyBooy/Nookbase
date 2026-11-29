@@ -427,6 +427,30 @@ describe('docker: compose stacks', () => {
     ]);
   });
 
+  it('a stop that fails part way keeps the intent of members already stopped', async () => {
+    const s = await withAgent(clients, {
+      containers: CONTAINERS,
+      reply: (m) =>
+        m.action === 'stack.op'
+          ? { type: 'rpc.result', id: m.id, ok: false, error: { code: 'failed', message: 'x' } }
+          : null,
+    });
+    t = s.t;
+    inventory(
+      s.t,
+      s.serverId,
+      CONTAINERS.map((c) =>
+        c.name === 'nc-db' ? { ...c, state: 'exited' as const, exitCode: 0 } : c,
+      ),
+    );
+    await until(() => containerByName(s.t, 'nc-db')?.state === 'exited');
+    const res = await post(s, `/api/servers/${s.serverId}/stacks/nc/stop`);
+    expect(res.statusCode).toBe(502);
+    const c = s.t.app.hzCore.containers;
+    expect(c.row(idOf(s, 'nc-db'))?.intent).toBe('stop');
+    expect(c.row(idOf(s, 'nextcloud'))?.intent).toBeNull();
+  });
+
   it('no alert for containers of a stack stopped through the core', async () => {
     const s = await setup();
     await post(s, `/api/servers/${s.serverId}/stacks/nc/stop`);

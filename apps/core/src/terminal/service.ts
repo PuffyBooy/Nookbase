@@ -113,6 +113,15 @@ function reasonOfEnd(info: StreamEndInfo): { reason: ConsoleCloseReason; exitCod
   }
 }
 
+/**
+ * M23: an agent older than the core rejects pty.open with `container` (strict
+ * params: invalid_params) or does not know an action at all. For a container
+ * console that means "update the agent", not a generic error.
+ */
+export function isOutdatedAgentError(code: string | undefined, detail?: string): boolean {
+  return code === 'invalid_params' || (code === 'not_allowed' && detail === 'action not allowed');
+}
+
 function reasonOfRpcError(err: unknown): ConsoleCloseReason {
   if (err instanceof RpcError) {
     if (err.code === 'terminal_disabled') return 'terminal_disabled';
@@ -303,7 +312,9 @@ export class ConsoleService {
         ...(target ? { container: target.dockerId } : {}),
       });
     } catch (err) {
-      return this.finish(c, reasonOfRpcError(err), null);
+      const outdated =
+        target && err instanceof RpcError && isOutdatedAgentError(err.code, err.detail);
+      return this.finish(c, outdated ? 'agent_outdated' : reasonOfRpcError(err), null);
     }
     const now = this.deps.now();
     c.state = 'opening';
@@ -333,6 +344,10 @@ export class ConsoleService {
 
     stream.on('data', (chunk: { chunk: string }) => this.output(c, chunk.chunk));
     stream.on('end', (info: StreamEndInfo) => {
+      if (target && c.state === 'opening' && isOutdatedAgentError(info.error, info.detail)) {
+        this.finish(c, 'agent_outdated', null, false);
+        return;
+      }
       const r = reasonOfEnd(info);
       this.finish(c, r.reason, r.exitCode, false);
     });

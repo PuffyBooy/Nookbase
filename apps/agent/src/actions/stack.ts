@@ -202,7 +202,9 @@ async function hostOp(
   count: number,
   ctx: ActionContext,
 ): Promise<StackOpData> {
-  if (ctx.hostExec === 'none') throw new ActionError('failed', 'host commands are disabled', false);
+  // Unset counts as off: host commands only when the agent was started with them.
+  if (ctx.hostExec === undefined || ctx.hostExec === 'none')
+    throw new ActionError('failed', 'host commands are disabled', false);
   for (const p of [dir, ...files]) {
     const problem = hostPathProblem(p);
     if (problem) throw new ActionError('bad_path', `compose label: ${problem}`);

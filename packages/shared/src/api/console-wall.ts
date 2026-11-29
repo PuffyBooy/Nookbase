@@ -60,6 +60,8 @@ export const consoleCloseReasonSchema = z.enum([
   'busy',
   /** Input flood (more than the input rate cap). */
   'rate_limited',
+  /** M23: the agent is older than the core and does not know the container shell. */
+  'agent_outdated',
   'error',
 ]);
 export type ConsoleCloseReason = z.infer<typeof consoleCloseReasonSchema>;

@@ -244,14 +244,17 @@ describe('stack.op: host compose', () => {
     }
   });
 
-  it('host exec disabled -> failed', async () => {
-    const { d, ctx, execCalls } = setup([webContainer(APP_ID, 'web')]);
-    ctx.hostExec = 'none';
-    expect(await d.handle(rpc('stack.op', { project: 'web', op: 'up' }))).toMatchObject({
-      ok: false,
-      error: { code: 'failed', message: 'host commands are disabled' },
-    });
-    expect(execCalls).toEqual([]);
+  it('host exec disabled or unset -> failed', async () => {
+    for (const mode of ['none', undefined] as const) {
+      const { d, ctx, execCalls } = setup([webContainer(APP_ID, 'web')]);
+      if (mode) ctx.hostExec = mode;
+      else delete ctx.hostExec;
+      expect(await d.handle(rpc('stack.op', { project: 'web', op: 'up' }))).toMatchObject({
+        ok: false,
+        error: { code: 'failed', message: 'host commands are disabled' },
+      });
+      expect(execCalls).toEqual([]);
+    }
   });
 
   it('missing compose plugin on the host -> failed with a clear message', async () => {

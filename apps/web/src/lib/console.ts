@@ -102,6 +102,8 @@ export function closeReasonText(reason: ConsoleCloseReason, exitCode: number | n
       return 'Bestätigung mit Code nötig.';
     case 'not_allowed':
       return 'Konsole für diesen Server nicht erlaubt (Einstellungen → Server).';
+    case 'agent_outdated':
+      return 'Agent zu alt, bitte aktualisieren.';
     default:
       return 'Fehler in der Verbindung. Erneut verbinden.';
   }

@@ -328,7 +328,14 @@ export const dockerRoutes: FastifyPluginAsync<DockerRoutesOptions> = async (app,
         () => runStack(op, stack),
       );
     } catch (err) {
-      if (op !== 'start') for (const r of rows) o.containers.setIntent(r.id, null);
+      const stopping = op === 'stop' || op === 'down';
+      for (const r of rows) {
+        if (op === 'start') continue;
+        // A stop that failed part way: members already down stay intended (no alert).
+        const now = o.containers.row(r.id);
+        if (stopping && (!now || !RUNNING_STATES.has(now.state))) continue;
+        o.containers.setIntent(r.id, null);
+      }
       throw err;
     }
     if (restarting) for (const r of rows) o.containers.setIntent(r.id, 'restart', SETTLE_MS);

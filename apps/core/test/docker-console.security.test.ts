@@ -158,6 +158,38 @@ describe('console into a container', () => {
     ).toBe(400);
   });
 
+  it('an agent older than M23 (rejects the container field) closes with agent_outdated', async () => {
+    for (const error of [
+      { code: 'invalid_params', message: 'invalid params' },
+      { code: 'not_allowed', message: 'action not allowed' },
+    ]) {
+      const e = await setup();
+      const b = await browser(e, idOf(e, 'nextcloud'));
+      b.send({ type: 'open', cols: 100, rows: 30 });
+      const rpc = await e.agent.next((m) => m.type === 'rpc' && m.action === 'pty.open');
+      e.agent.send({ type: 'rpc.result', id: rpc.id, ok: false, error });
+      expect((await closedOf(b)).reason).toBe('agent_outdated');
+      await e.t.app.close();
+      t = undefined;
+    }
+  });
+
+  it('the host console keeps the generic error for invalid_params', async () => {
+    const e = await setup();
+    const b = await track(
+      WsClient.connect(`${e.url}/console?serverId=${e.serverId}`, authHeaders(e.cookie)),
+    );
+    b.send({ type: 'open', cols: 100, rows: 30 });
+    const rpc = await e.agent.next((m) => m.type === 'rpc' && m.action === 'pty.open');
+    e.agent.send({
+      type: 'rpc.result',
+      id: rpc.id,
+      ok: false,
+      error: { code: 'invalid_params', message: 'invalid params' },
+    });
+    expect((await closedOf(b)).reason).toBe('error');
+  });
+
   it('step-up is still required', async () => {
     const e = await setup({ stepUp: false });
     const b = await browser(e, idOf(e, 'nextcloud'));
