@@ -4,6 +4,8 @@ import { configureApi } from './api.js';
 import { setDisplayTimeZone } from './format.js';
 import {
   buildIntegrationPatch,
+  certTrustOffered,
+  fingerprintLines,
   integrationStatusText,
   integrationTileStatus,
   integrationToForm,
@@ -140,6 +142,31 @@ describe('integration settings', () => {
     expect(
       buildIntegrationPatch('proxmox', s, { ...integrationToForm(s), removeCa: true }).patch,
     ).toEqual({ caCert: null });
+  });
+
+  it('offers the certificate dialog only for https with a TLS problem or a pin', () => {
+    const tls = 'TLS-Fehler (Zertifikat prüfen)';
+    expect(certTrustOffered(settings({ url: 'https://192.168.178.1', error: tls }))).toBe(true);
+    expect(
+      certTrustOffered(
+        settings({
+          url: 'https://192.168.178.1',
+          error: 'Zertifikat hat sich geändert, bitte neu bestätigen',
+        }),
+      ),
+    ).toBe(true);
+    expect(certTrustOffered(settings({ url: 'http://192.168.178.1:49000', error: tls }))).toBe(
+      false,
+    );
+    expect(certTrustOffered(settings({ url: 'https://pve.lan:8006', error: null }))).toBe(false);
+    const pin = `${'AB:'.repeat(31)}AB`;
+    expect(certTrustOffered(settings({ url: 'https://pve.lan:8006', certPin: pin }))).toBe(true);
+    expect(fingerprintLines(pin)).toEqual([
+      'AB:AB:AB:AB:AB:AB:AB:AB',
+      'AB:AB:AB:AB:AB:AB:AB:AB',
+      'AB:AB:AB:AB:AB:AB:AB:AB',
+      'AB:AB:AB:AB:AB:AB:AB:AB',
+    ]);
   });
 
   it('asks for the code on 403 step_up_required and retries the same body once', async () => {

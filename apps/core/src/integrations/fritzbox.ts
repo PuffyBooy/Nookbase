@@ -197,6 +197,7 @@ export class FritzService extends IntegrationService<FritzData> {
         },
         body: soapEnvelope(name),
         ca: cfg.caCert,
+        pin: cfg.certPin,
       });
     let res = await send();
     if (res.status === 401) {
@@ -232,6 +233,7 @@ export class FritzService extends IntegrationService<FritzData> {
         path,
         fromOrigin: true,
         ca: cfg.caCert,
+        pin: cfg.certPin,
       }),
     );
     return parseHostList(res.body);

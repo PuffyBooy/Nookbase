@@ -306,6 +306,7 @@ describe('proxmox routes', () => {
       username: null,
       secretSet: false,
       caSet: false,
+      certPin: null,
       variant: null,
       status: 'off',
       error: null,
