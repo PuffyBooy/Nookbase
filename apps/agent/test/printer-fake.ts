@@ -95,6 +95,11 @@ export class FakePrinter {
   mqttPort = 0;
   ftpsPort = 0;
   cameraPort = 0;
+  rtspsPort = 0;
+  /** RTSP request lines with valid credentials (X1/P2S/H2 camera). */
+  readonly rtspRequests: string[] = [];
+  /** RTSP requests seen at all (also without or with wrong credentials). */
+  rtspConnections = 0;
   readonly requests: Record<string, unknown>[] = [];
   readonly files = new Map<string, Buffer>();
   readonly logins: { user: string; password: string }[] = [];
@@ -150,11 +155,17 @@ export class FakePrinter {
     this.mqttPort = await listenTls(this.server((s) => this.mqtt(s)));
     this.ftpsPort = await listenTls(this.server((s) => this.ftps(s)));
     this.cameraPort = await listenTls(this.server((s) => this.camera(s)));
+    this.rtspsPort = await listenTls(this.server((s) => this.rtsps(s)));
     return this;
   }
 
-  ports(): { mqtt: number; ftps: number; camera: number } {
-    return { mqtt: this.mqttPort, ftps: this.ftpsPort, camera: this.cameraPort };
+  ports(): { mqtt: number; ftps: number; camera: number; rtsps: number } {
+    return {
+      mqtt: this.mqttPort,
+      ftps: this.ftpsPort,
+      camera: this.cameraPort,
+      rtsps: this.rtspsPort,
+    };
   }
 
   /** Changes fields and sends them as an incremental report (like P1/A1). */
@@ -385,6 +396,29 @@ export class FakePrinter {
       head.writeUInt32LE(FAKE_JPEG.length, 0);
       s.write(Buffer.concat([head, FAKE_JPEG]));
       buf = Buffer.alloc(0);
+    });
+  }
+
+  /** RTSP over TLS: one request with Basic auth, answered with the JPEG as body. */
+  private rtsps(s: tls.TLSSocket): void {
+    let buf = '';
+    s.setEncoding('latin1');
+    s.on('data', (c: string) => {
+      buf += c;
+      const end = buf.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      this.rtspConnections++;
+      const head = buf.slice(0, end).split('\r\n');
+      buf = '';
+      const auth = head.find((h) => /^authorization:/i.test(h)) ?? '';
+      const want = `Basic ${Buffer.from(`bblp:${this.code}`).toString('base64')}`;
+      if (auth.replace(/^authorization:\s*/i, '') !== want) {
+        s.end('RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\n\r\n');
+        return;
+      }
+      this.rtspRequests.push(head[0] ?? '');
+      s.write(`RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: ${FAKE_JPEG.length}\r\n\r\n`);
+      s.end(FAKE_JPEG);
     });
   }
 }

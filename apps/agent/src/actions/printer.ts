@@ -18,13 +18,16 @@ export const printerProbe: ActionHandler<'printer.probe'> = async (p, ctx) => {
     mqtt: PRINTER_PORTS.mqtt,
     ftps: PRINTER_PORTS.ftps,
     camera: PRINTER_PORTS.camera,
+    rtsps: PRINTER_PORTS.rtsps,
   };
   const one = (port: number) =>
     probeCertificate(p.host, port, PROBE_TIMEOUT_MS, policy).catch(() => null);
   const [mqtt, ftps, camera] = await Promise.all([
     one(ports.mqtt),
     one(ports.ftps),
-    one(ports.camera),
+    p.camera === 'none'
+      ? Promise.resolve(null)
+      : one(p.camera === 'rtsps' ? ports.rtsps : ports.camera),
   ]);
   const data: PrinterProbeData = { mqtt, ftps, camera };
   return data;

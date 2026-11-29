@@ -47,6 +47,15 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends util-linux iproute2 iputils-ping \
      git openssh-client ca-certificates tar zstd smartmontools \
   && rm -rf /var/lib/apt/lists/*
+# M30: ffmpeg for the RTSPS camera of Bambu X1/P2S/H2 printers (one frame per call, fixed
+# arguments, src/printer/rtsps.ts). Off by default because it adds a few hundred MB;
+# build with --build-arg HZ_AGENT_FFMPEG=1 on the server next to the printer.
+ARG HZ_AGENT_FFMPEG=0
+RUN if [ "$HZ_AGENT_FFMPEG" = "1" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends ffmpeg \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 # The runtime never needs npm, corepack or yarn; removing them drops their dependency CVEs.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* \

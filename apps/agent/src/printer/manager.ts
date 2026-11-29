@@ -7,6 +7,8 @@ import {
   PRINTER_UPLOAD_CHUNK_BYTES,
   PRINTER_UPLOAD_IDLE_MS,
   printerCommandPayload,
+  type PrinterCameraKind,
+  type PrinterCameraState,
   type PrinterCommand,
   type PrinterConnection,
   type PrinterFile,
@@ -16,6 +18,7 @@ import {
 import { ActionError } from '../actions/types.js';
 import type { Logger } from '../log.js';
 import { CameraError, grabFrame } from './camera.js';
+import { findFfmpeg, grabRtspsFrame, type FfmpegCmd } from './rtsps.js';
 import { FtpsClient, FtpsError, type FtpsUpload } from './ftps.js';
 import { MqttClient, MqttError } from './mqtt.js';
 import { mergeReport, normalize, type RawPrint } from './report.js';
@@ -38,6 +41,7 @@ export interface PrinterPorts {
   mqtt: number;
   ftps: number;
   camera: number;
+  rtsps: number;
 }
 
 export interface PrinterManagerDeps {
@@ -47,6 +51,8 @@ export interface PrinterManagerDeps {
   ports?: PrinterPorts;
   policy?: TargetPolicy;
   backoffMs?: readonly number[];
+  /** ffmpeg for rtsps cameras; undefined: look for it (findFfmpeg), null: none. */
+  ffmpeg?: FfmpegCmd | null;
 }
 
 function sameConfig(a: PrinterConfig, b: PrinterConfig): boolean {
@@ -65,10 +71,13 @@ class PrinterSession {
 
   constructor(
     readonly cfg: PrinterConfig,
-    private readonly deps: Required<Omit<PrinterManagerDeps, 'ports' | 'policy' | 'backoffMs'>> & {
+    private readonly deps: Required<
+      Omit<PrinterManagerDeps, 'ports' | 'policy' | 'backoffMs' | 'ffmpeg'>
+    > & {
       ports: PrinterPorts;
       policy: TargetPolicy;
       backoffMs: readonly number[];
+      ffmpeg: FfmpegCmd | null;
     },
   ) {}
 
@@ -170,7 +179,19 @@ class PrinterSession {
       this.connection,
       this.lastReportAt,
       PRINTER_MODELS[this.cfg.model].chamber,
+      this.cameraState(),
     );
+  }
+
+  cameraKind(): PrinterCameraKind {
+    return this.cfg.camera ?? PRINTER_MODELS[this.cfg.model].camera;
+  }
+
+  cameraState(): PrinterCameraState {
+    const kind = this.cameraKind();
+    if (kind === 'none' || !this.cfg.pins.camera) return 'none';
+    if (kind === 'rtsps' && !this.deps.ffmpeg) return 'no_ffmpeg';
+    return 'ready';
   }
 
   stop(): void {
@@ -226,9 +247,11 @@ export class PrinterManager {
         mqtt: PRINTER_PORTS.mqtt,
         ftps: PRINTER_PORTS.ftps,
         camera: PRINTER_PORTS.camera,
+        rtsps: PRINTER_PORTS.rtsps,
       },
       policy: deps.policy ?? DEFAULT_POLICY,
       backoffMs: deps.backoffMs ?? BACKOFF_MS,
+      ffmpeg: deps.ffmpeg === undefined ? findFfmpeg() : deps.ffmpeg,
     };
   }
 
@@ -423,8 +446,13 @@ export class PrinterManager {
   async camera(printerId: string): Promise<{ jpeg: string; at: string }> {
     const s = this.session(printerId);
     const pin = s.cfg.pins.camera;
-    if (!pin || PRINTER_MODELS[s.cfg.model].camera === 'none') {
+    const kind = s.cameraKind();
+    if (!pin || kind === 'none') {
       throw new ActionError('not_found', 'no camera', false);
+    }
+    const ffmpeg = this.deps.ffmpeg;
+    if (kind === 'rtsps' && !ffmpeg) {
+      throw new ActionError('not_found', 'camera needs ffmpeg in the agent', false);
     }
     const now = this.deps.now();
     const last = this.frames.get(printerId);
@@ -433,15 +461,18 @@ export class PrinterManager {
     }
     let jpeg: Buffer;
     try {
-      jpeg = await grabFrame({
+      const base = {
         host: s.cfg.host,
-        port: this.deps.ports.camera,
         pin,
         user: USER,
         code: s.cfg.accessCode,
         timeoutMs: CONNECT_TIMEOUT_MS,
         policy: this.deps.policy,
-      });
+      };
+      jpeg =
+        kind === 'rtsps' && ffmpeg
+          ? await grabRtspsFrame({ ...base, port: this.deps.ports.rtsps, ffmpeg })
+          : await grabFrame({ ...base, port: this.deps.ports.camera });
     } catch (err) {
       if (err instanceof CameraError && err.reason === 'pin_mismatch') {
         throw new ActionError('failed', 'certificate does not match the pinned one', false);

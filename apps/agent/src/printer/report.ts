@@ -2,6 +2,7 @@ import type {
   PrinterConnection,
   PrinterJobState,
   PrinterSpeed,
+  PrinterCameraState,
   PrinterStatusData,
 } from '@hz/shared';
 
@@ -170,6 +171,7 @@ export function normalize(
   connection: PrinterConnection,
   lastReportAt: number | null,
   chamber: boolean,
+  cameraState: PrinterCameraState = 'none',
 ): PrinterStatusData {
   const state =
     typeof raw.gcode_state === 'string' ? (STATES[raw.gcode_state] ?? 'unknown') : 'unknown';
@@ -192,5 +194,6 @@ export function normalize(
     ams: amsUnits(raw.ams),
     errorCode: err,
     hms: hmsCodes(raw.hms),
+    cameraState,
   };
 }
