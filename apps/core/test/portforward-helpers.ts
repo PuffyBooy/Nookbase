@@ -62,6 +62,8 @@ export class FakePortBox {
   /** UPnP error for every AddPortMapping (606: "Selbstständige Portfreigaben" off). */
   refuseAdd: number | null = null;
   permanentOnly = false;
+  /** GetGenericPortMappingEntry at this index answers with a fault (partial read). */
+  failIndex: number | null = null;
 
   constructor() {
     this.server.handler = (q, r) => this.handle(q, r);
@@ -149,7 +151,13 @@ export class FakePortBox {
         );
         return;
       case 'GetGenericPortMappingEntry': {
-        const m = this.table[Number(args.NewPortMappingIndex)];
+        const idx = Number(args.NewPortMappingIndex);
+        if (this.failIndex === idx) {
+          r.statusCode = 500;
+          r.end(fault(501));
+          return;
+        }
+        const m = this.table[idx];
         if (!m) {
           r.statusCode = 500;
           r.end(fault(713));

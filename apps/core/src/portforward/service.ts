@@ -75,19 +75,44 @@ const storedSchema = z.strictObject({
   ),
   mappings: z.array(storedMappingSchema).max(PORTFORWARD_MAX_ENTRIES),
   check: portForwardCheckSchema.nullable(),
+  /** Disabled test mapping of the check, written before AddPortMapping (a crash leaves none). */
+  checkPending: z
+    .strictObject({ proto: portForwardProtoSchema, port: z.number().int(), client: lanIpSchema })
+    .nullable()
+    .default(null),
 });
 type Stored = z.infer<typeof storedSchema>;
 
-const EMPTY: Stored = { enabled: false, servers: {}, games: {}, mappings: [], check: null };
+const EMPTY: Stored = {
+  enabled: false,
+  servers: {},
+  games: {},
+  mappings: [],
+  check: null,
+  checkPending: null,
+};
+
+/** Description prefix of every mapping the hub writes; ownership needs it too. */
+export const HZ_DESCRIPTION_PREFIX = 'HZ ';
+const CHECK_DESCRIPTION = 'HZ Pruefung';
+const isHz = (m: RawMapping): boolean => m.description.startsWith(HZ_DESCRIPTION_PREFIX);
+
+/** The box's table could not be read completely: nothing is written or deleted. */
+class PartialTableError extends Error {
+  constructor() {
+    super('partial table');
+    this.name = 'PartialTableError';
+  }
+}
 
 export interface PortForwardDeps {
   db: Db;
   now: Clock;
   log: FastifyBaseLogger;
   alerts: AlertService;
-  games: Pick<GameService, 'publicPortsOf' | 'onChange'>;
+  games: Pick<GameService, 'publicPortsOf' | 'onChange' | 'summary'>;
   fritz: Pick<FritzService, 'portAction' | 'isEnabled' | 'ready' | 'fritzStatus'>;
-  /** Further denied ports (the core's HZ_PORT). */
+  /** Further denied ports (the core's HZ_PORT, the share gateway's HZ_SHARE_PORT). */
   denyPorts: readonly number[];
 }
 
@@ -126,8 +151,25 @@ export class PortForwardService {
   private readonly results = new Map<string, GameResult>();
   private entries: { at: number; list: RawMapping[] } | null = null;
   private timer: (() => void) | null = null;
+  /**
+   * Something to do: the feature is on, or the hub still holds mappings (or a test
+   * mapping) on the box. Kept in memory so an install without the feature does
+   * no work on game changes and ticks.
+   */
+  private live: boolean;
 
-  constructor(private readonly deps: PortForwardDeps) {}
+  constructor(private readonly deps: PortForwardDeps) {
+    this.live = this.isLive(this.read());
+  }
+
+  private isLive(s: Stored): boolean {
+    return s.enabled || s.mappings.length > 0 || s.checkPending !== null;
+  }
+
+  /** Mappings the hub opened and still holds (module-off guard). */
+  hasOwnMappings(): boolean {
+    return this.read().mappings.length > 0;
+  }
 
   // ---- settings ------------------------------------------------------------------------
 
@@ -138,6 +180,7 @@ export class PortForwardService {
 
   private write(s: Stored): void {
     writeSetting(this.deps.db, PORTFORWARD_SETTING, s, this.deps.now());
+    this.live = this.isLive(s);
   }
 
   private audit(action: string, target: string | null, details?: Record<string, unknown>): void {
@@ -257,14 +300,26 @@ export class PortForwardService {
     if (server?.network !== 'home') {
       return 'Nur Gameserver auf einem Server im Heimnetz (Netzwerk „Zuhause“)';
     }
+    if (this.deps.games.summary(row.id)?.relay) {
+      return 'Läuft über ein Game-Relay, eine Portfreigabe ist nicht nötig';
+    }
     const ports = this.portsOf(row);
     if (ports.length === 0) return 'Der Gameserver hat keine öffentlichen Ports';
+    const deny = this.denyFor(row.serverId);
     for (const p of ports) {
-      const why = portForwardDenied(p.port, p.proto, this.deps.denyPorts);
+      const why = portForwardDenied(p.port, p.proto, deny);
       if (why !== null) return `Port ${p.port} ist gesperrt (${why})`;
     }
     if (!s.servers[row.serverId]) return `LAN-IP von ${server.name} fehlt`;
     return null;
+  }
+
+  /** Configured deny ports plus every RCON port of games on that server. */
+  private denyFor(serverId: string): number[] {
+    const rcon = this.gameRows()
+      .filter((g) => g.serverId === serverId && g.rconPort !== null)
+      .map((g) => g.rconPort as number);
+    return [...this.deps.denyPorts, ...rcon];
   }
 
   private active(row: GameServerRow): boolean {
@@ -334,6 +389,7 @@ export class PortForwardService {
 
   /** A reconcile soon (coalesces bursts of game changes). */
   queue(): void {
+    if (!this.live) return;
     if (this.pending) {
       this.again = true;
       return;
@@ -357,6 +413,7 @@ export class PortForwardService {
 
   /** Game changes: only when the wanted mappings changed (the tick covers the rest). */
   private onGameChange(): void {
+    if (!this.live) return;
     const key = JSON.stringify(this.desired(this.read()).list);
     if (key === this.lastDesired) return;
     this.queue();
@@ -394,11 +451,18 @@ export class PortForwardService {
     const n = Number(xmlValue(count.xml, 'NewPortMappingNumberOfEntries') ?? 'x');
     if (!Number.isInteger(n) || n < 0) throw new Error('count');
     const out: RawMapping[] = [];
-    for (let i = 0; i < Math.min(n, PORTFORWARD_MAX_ENTRIES); i++) {
+    // A table we cannot read completely could hide our own or a foreign entry.
+    if (n > PORTFORWARD_MAX_ENTRIES) throw new PartialTableError();
+    for (let i = 0; i < n; i++) {
       const r = await this.act({ action: 'GetGenericPortMappingEntry', index: i });
-      if (!r.ok) break;
+      if (!r.ok) {
+        // 713 SpecifiedArrayIndexInvalid: the table shrank meanwhile, the end is reached.
+        if (r.code === 713) break;
+        throw new PartialTableError();
+      }
       const m = parseMappingEntry((tag) => xmlValue(r.xml, tag));
-      if (m) out.push(m);
+      if (!m) throw new PartialTableError();
+      out.push(m);
     }
     this.entries = { at: this.deps.now(), list: out };
     return out;
@@ -406,10 +470,10 @@ export class PortForwardService {
 
   /** Last guard before the box: only ports of a game, never a denied one, LAN target. */
   private assertForwardable(d: Desired): void {
-    if (portForwardDenied(d.port, d.proto, this.deps.denyPorts) !== null) {
+    const row = this.gameRow(d.gameId);
+    if (portForwardDenied(d.port, d.proto, this.denyFor(row?.serverId ?? '')) !== null) {
       throw new Error('denied port');
     }
-    const row = this.gameRow(d.gameId);
     if (!row || !this.portsOf(row).some((p) => keyOf(p) === keyOf(d))) {
       throw new Error('not a game port');
     }
@@ -432,7 +496,10 @@ export class PortForwardService {
     try {
       entries = await this.listEntries();
     } catch (err) {
-      this.lastError = `FRITZ!Box: ${errorTextFor(err)}`;
+      this.lastError =
+        err instanceof PartialTableError
+          ? 'Die Freigaben der FRITZ!Box ließen sich nicht vollständig lesen'
+          : `FRITZ!Box: ${errorTextFor(err)}`;
       return;
     }
     this.lastError = null;
@@ -440,13 +507,25 @@ export class PortForwardService {
     const want = new Map(list.map((d) => [keyOf(d), d]));
     const results = new Map<string, GameResult>(blocked);
 
+    // 0. A test mapping of a check that did not finish.
+    const cp = s.checkPending;
+    if (cp) {
+      const box = onBox.get(keyOf(cp));
+      if (box && box.internalClient === cp.client && box.description === CHECK_DESCRIPTION) {
+        const r = await this.act({ action: 'DeletePortMapping', port: cp.port, proto: cp.proto });
+        if (r.ok || r.code === 714) onBox.delete(keyOf(cp));
+      }
+      s.checkPending = null;
+      this.write(s);
+    }
+
     // 1. Close what the hub opened and no longer wants (stop, delete, move, switched off).
     for (const m of [...s.mappings]) {
       const d = want.get(keyOf(m));
       if (d && d.client === m.client && d.gameId === m.gameId) continue;
       const box = onBox.get(keyOf(m));
       // Gone already, or the entry now belongs to someone else: just forget it.
-      if (box && box.internalClient === m.client) {
+      if (box && box.internalClient === m.client && isHz(box)) {
         const r = await this.act({ action: 'DeletePortMapping', port: m.port, proto: m.proto });
         if (!r.ok && r.code !== 714) {
           results.set(m.gameId, { state: 'error', reason: upnpErrorText(r.code) });
@@ -471,7 +550,7 @@ export class PortForwardService {
       if (results.get(d.gameId)?.state === 'conflict') continue;
       const box = onBox.get(keyOf(d));
       let ours = s.mappings.find((m) => keyOf(m) === keyOf(d));
-      if (box && !(ours && box.internalClient === ours.client)) {
+      if (box && !(ours && box.internalClient === ours.client && isHz(box))) {
         results.set(d.gameId, {
           state: 'conflict',
           reason: `Port ${d.port} (${d.proto.toUpperCase()}) ist in der FRITZ!Box schon anders freigegeben`,
@@ -638,7 +717,7 @@ export class PortForwardService {
             }))
         : entries.map((e) => {
             const m = ours.get(keyOf({ port: e.externalPort, proto: e.proto }));
-            const mine = m !== undefined && m.client === e.internalClient;
+            const mine = m !== undefined && m.client === e.internalClient && isHz(e);
             return {
               proto: e.proto,
               externalPort: e.externalPort,
@@ -749,7 +828,7 @@ export class PortForwardService {
       for (const g of candidates) {
         found =
           this.portsOf(g).find(
-            (p) => portForwardDenied(p.port, p.proto, this.deps.denyPorts) === null,
+            (p) => portForwardDenied(p.port, p.proto, this.denyFor(srv.id)) === null,
           ) ?? null;
         if (found) break;
       }
@@ -765,9 +844,9 @@ export class PortForwardService {
       }
       const box = entries.find((e) => e.proto === port.proto && e.externalPort === port.port);
       if (box) {
-        const mine = s.mappings.some(
-          (m) => keyOf(m) === keyOf(port) && m.client === box.internalClient,
-        );
+        const mine =
+          s.mappings.some((m) => keyOf(m) === keyOf(port) && m.client === box.internalClient) &&
+          isHz(box);
         out.push({
           serverId: srv.id,
           name: srv.name,
@@ -779,33 +858,43 @@ export class PortForwardService {
         });
         continue;
       }
-      let r: PortActionResult;
+      const row = (result: PortForwardCheck['servers'][number]['result'], text: string) =>
+        out.push({ serverId: srv.id, name: srv.name, result, text });
+      // Remembered before the add, so a crash in between leaves no test mapping behind.
+      const pending = this.read();
+      pending.checkPending = { proto: port.proto, port: port.port, client: lanIp };
+      this.write(pending);
+      let added: PortActionResult;
+      let removed: PortActionResult | null = null;
       try {
-        r = await this.act({
+        added = await this.act({
           action: 'AddPortMapping',
           port: port.port,
           proto: port.proto,
           client: lanIp,
           enabled: false,
-          description: 'HZ Pruefung',
+          description: CHECK_DESCRIPTION,
           leaseS: CHECK_LEASE_S,
         });
-        if (r.ok) await this.act({ action: 'DeletePortMapping', ...port });
+        if (added.ok) removed = await this.act({ action: 'DeletePortMapping', ...port });
       } catch (err) {
-        out.push({
-          serverId: srv.id,
-          name: srv.name,
-          result: 'error',
-          text: `FRITZ!Box: ${errorTextFor(err)}`,
-        });
+        // checkPending stays: the next reconcile removes a leftover test mapping.
+        row('error', `FRITZ!Box: ${errorTextFor(err)}`);
         continue;
       }
-      out.push({
-        serverId: srv.id,
-        name: srv.name,
-        result: r.ok ? 'ok' : r.code === 718 ? 'conflict' : 'refused',
-        text: r.ok ? 'Funktioniert' : upnpErrorText(r.code),
-      });
+      if (!added.ok || (removed !== null && (removed.ok || removed.code === 714))) {
+        const after = this.read();
+        after.checkPending = null;
+        this.write(after);
+      }
+      if (added.ok) {
+        if (removed !== null && !removed.ok && removed.code !== 714) {
+          row('error', 'Test-Freigabe ließ sich nicht löschen, die Zentrale versucht es weiter');
+        } else row('ok', 'Funktioniert');
+      } else if (added.code === 725) {
+        // Accepted in principle; the box only takes permanent leases (handled when opening).
+        row('ok', 'Funktioniert (die FRITZ!Box kennt nur dauerhafte Freigaben)');
+      } else row(added.code === 718 ? 'conflict' : 'refused', upnpErrorText(added.code));
     }
     this.entries = null;
     const bad = out.some((o) => o.result === 'refused' || o.result === 'error');

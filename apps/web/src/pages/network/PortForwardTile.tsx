@@ -7,6 +7,7 @@ import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import {
   CHECK_RESULT_STATUS,
+  CHECK_RESULT_TEXT,
   GAME_STATE_TEXT,
   closeMapping,
   gameStateStatus,
@@ -38,6 +39,7 @@ export interface PortForwardTileProps {
 
 function tileStatus(v: PortForwardView): { status: 'ok' | 'crit' | 'warn' | 'off'; label: string } {
   if (!v.enabled) return { status: 'off', label: 'AUS' };
+  if (!v.fritzReady) return { status: 'off', label: 'FRITZ!Box nicht eingerichtet' };
   if (v.error) return { status: 'crit', label: 'FRITZ!Box nicht erreichbar' };
   if (v.games.some((g) => g.state === 'error' || g.state === 'conflict')) {
     return { status: 'crit', label: 'Freigabe fehlgeschlagen' };
@@ -66,7 +68,6 @@ function LanIpRow({
       <StatusDot
         status={server.lanIp ? 'ok' : 'warn'}
         label={server.lanIp ? 'LAN-IP gesetzt' : 'LAN-IP fehlt'}
-        hideLabel
       />
       <div className="hz-row-main">
         <span className="hz-row-name">{server.name}</span>
@@ -141,7 +142,13 @@ export function PortForwardTile({
         disabled={busy}
         onChange={onEnabled}
       />
-      {v.error && v.enabled ? <FormError title={v.error} /> : null}
+      {!v.fritzReady ? (
+        <Alert tone="info" title="FRITZ!Box ist nicht eingerichtet">
+          Portfreigaben brauchen die FRITZ!Box-Anbindung unter Einstellungen → Anbindungen.
+        </Alert>
+      ) : v.error && v.enabled ? (
+        <FormError title={v.error} />
+      ) : null}
       {error ? <FormError title={error} /> : null}
 
       <Alert
@@ -161,7 +168,10 @@ export function PortForwardTile({
         <ul className="app-devices" aria-label="Ergebnis der Prüfung">
           {v.check.servers.map((c) => (
             <li key={c.serverId} className="hz-row">
-              <StatusDot status={CHECK_RESULT_STATUS[c.result]} label={c.text} hideLabel />
+              <StatusDot
+                status={CHECK_RESULT_STATUS[c.result]}
+                label={CHECK_RESULT_TEXT[c.result]}
+              />
               <div className="hz-row-main">
                 <span className="hz-row-name">{c.name}</span>
                 <span className="hz-row-sub">{c.text}</span>
@@ -239,7 +249,6 @@ export function PortForwardTile({
               <StatusDot
                 status={m.enabled ? 'ok' : 'off'}
                 label={m.enabled ? 'aktiv' : 'inaktiv'}
-                hideLabel
               />
               <div className="hz-row-main">
                 <span className="hz-row-name">

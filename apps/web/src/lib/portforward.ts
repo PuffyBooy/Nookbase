@@ -104,6 +104,15 @@ export const CHECK_RESULT_STATUS: Record<PortForwardCheck['servers'][number]['re
   error: 'crit',
 };
 
+export const CHECK_RESULT_TEXT: Record<PortForwardCheck['servers'][number]['result'], string> = {
+  ok: 'geht',
+  refused: 'abgelehnt',
+  conflict: 'Port belegt',
+  no_ip: 'LAN-IP fehlt',
+  no_game: 'nicht prüfbar',
+  error: 'Fehler',
+};
+
 /** "25565/TCP, 25566/UDP". */
 export function portsText(ports: PortForwardGame['ports']): string {
   return ports.map((p) => `${p.port}/${p.proto.toUpperCase()}`).join(', ') || '—';

@@ -339,18 +339,17 @@ export class FritzService extends IntegrationService<FritzData> {
   private async wanKind(cfg: ReadyConfig): Promise<WanKind> {
     if (this.wan !== null) return this.wan;
     const gen = this.generation;
-    let kind: WanKind = 'ip';
     for (const k of ['ip', 'ppp'] as const) {
       const r = await this.queued(cfg, this.portSpec(k, { action: 'GetStatusInfo' }), true).catch(
         () => null,
       );
       if (r?.ok && xmlValue(r.xml, 'NewConnectionStatus') === 'Connected') {
-        kind = k;
-        break;
+        if (gen === this.generation) this.wan = k;
+        return k;
       }
     }
-    if (gen === this.generation) this.wan = kind;
-    return kind;
+    // Neither reports Connected (line down, box starting): try IP, detect again next time.
+    return 'ip';
   }
 
   private portSpec(kind: WanKind, a: PortAction): SoapSpec {

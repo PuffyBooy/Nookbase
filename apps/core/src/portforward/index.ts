@@ -2,6 +2,12 @@ import type { FeatureContext, FeatureHandle } from '../features.js';
 import { portForwardRoutes } from './routes.js';
 import { PortForwardService, PORTFORWARD_TICK_MS } from './service.js';
 
+/** The share gateway's port (its own container reads HZ_SHARE_PORT, default 8090). */
+function sharePort(): number[] {
+  const n = Number(process.env.HZ_SHARE_PORT ?? '8090');
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? [n] : [];
+}
+
 /** Test hooks (see FeatureDeps in ../features.ts). */
 export interface PortForwardDeps {
   /** Scheduler tick of `portforward.tick` (default 1 min). */
@@ -28,8 +34,15 @@ export function setupPortForward(
     alerts: ctx.alerts,
     games: ctx.games,
     fritz: ctx.integrations.fritzbox,
-    denyPorts: [ctx.config.port],
+    denyPorts: [ctx.config.port, ...sharePort()],
   });
+  // Off or reconfigured, the hub could no longer close what it opened on the box.
+  const ownOpen = (): string | null =>
+    service.hasOwnMappings()
+      ? 'Zuerst die offenen Portfreigaben schließen (Netzwerk → Offene Ports → Automatische Portfreigabe aus)'
+      : null;
+  ctx.modules.setOffGuard('fritzbox', ownOpen);
+  ctx.integrations.fritzbox.setChangeGuard(ownOpen);
   service.start();
   const offTick = ctx.scheduler.every(
     'portforward.tick',

@@ -286,3 +286,110 @@ describe('credentials', () => {
     expect(all).not.toContain('f00dcafe');
   });
 });
+
+describe('review fixes', () => {
+  it('a table that cannot be read completely changes nothing on the box', async () => {
+    p = await withPortForward(clients);
+    const id = await approvedGame(p);
+    const foreign = {
+      proto: 'UDP' as const,
+      port: 30000,
+      internalPort: 30000,
+      client: '192.168.178.50',
+      enabled: true,
+      description: 'Konsole',
+      lease: 0,
+    };
+    p.box.table.unshift(foreign);
+    p.box.failIndex = 0;
+    await gameRequest(p.s, 'POST', `/api/games/${id}/stop`);
+    await p.settle();
+    // Our mapping is not forgotten and nothing was deleted.
+    expect(p.box.table).toHaveLength(2);
+    expect(p.box.calls.filter((c) => c.action === 'DeletePortMapping')).toEqual([]);
+    const st = readSetting(p.s.t.app.hzCore.db.db, PORTFORWARD_SETTING) as { mappings: unknown[] };
+    expect(st.mappings).toHaveLength(1);
+    p.box.failIndex = null;
+    p.s.t.app.hzCore.features.portforward.service.tick();
+    await p.settle();
+    expect(p.box.table).toEqual([foreign]);
+  });
+
+  it('an entry on our port and IP without the "HZ " description is foreign', async () => {
+    p = await withPortForward(clients);
+    const id = await approvedGame(p);
+    const entry = p.box.table[0];
+    if (!entry) throw new Error('no mapping');
+    entry.description = 'Von Hand';
+    await gameRequest(p.s, 'POST', `/api/games/${id}/stop`);
+    await p.settle();
+    expect(p.box.table).toEqual([expect.objectContaining({ description: 'Von Hand' })]);
+    const v = await p.view();
+    expect(v.mappings[0]?.owner).toBe('unknown');
+  });
+
+  it('module off and FRITZ!Box changes are refused while own mappings are open', async () => {
+    p = await withPortForward(clients);
+    await approvedGame(p);
+    await p.stepUp();
+    const off = await gameRequest(p.s, 'PUT', '/api/settings/modules', { fritzbox: false });
+    expect(off.statusCode).toBe(409);
+    const url = await gameRequest(p.s, 'PUT', '/api/fritzbox/settings', {
+      url: 'http://127.0.0.1:1',
+    });
+    expect(url.statusCode).toBe(409);
+    expect((await gameRequest(p.s, 'DELETE', '/api/fritzbox/settings')).statusCode).toBe(409);
+    await gameRequest(p.s, 'PUT', '/api/portforward/settings', { enabled: false });
+    expect(p.box.table).toEqual([]);
+    const again = await gameRequest(p.s, 'PUT', '/api/settings/modules', { fritzbox: false });
+    expect(again.statusCode).toBe(200);
+  });
+
+  it('nothing is sent while the feature is off and the hub holds no mapping', async () => {
+    p = await withPortForward(clients, { enabled: false });
+    const calls = p.box.calls.length;
+    const g = await readyGame(p.s);
+    await gameRequest(p.s, 'POST', `/api/games/${g.id}/stop`);
+    p.s.t.app.hzCore.features.portforward.service.tick();
+    await p.settle();
+    expect(p.box.calls.length).toBe(calls);
+  });
+
+  it('RCON ports of games on the server are denied', async () => {
+    p = await withPortForward(clients);
+    const a = await readyGame(p.s, { name: 'alpha' });
+    const rcon = p.s.t.app.hzCore.games.row(a.id)?.rconPort;
+    expect(rcon).toBeTypeOf('number');
+    const b = await readyGame(p.s, { name: 'beta', ports: { game: rcon } }).catch(() => null);
+    // The game service already refuses a taken port; if not, forwarding must refuse it.
+    if (b) {
+      await p.stepUp();
+      const r = await gameRequest(p.s, 'PUT', `/api/portforward/games/${b.id}`, { enabled: true });
+      expect(r.statusCode).toBe(409);
+    }
+    expect(p.box.added()).toEqual([]);
+  });
+
+  it('check with permanent-only boxes reports ok and leaves no test mapping', async () => {
+    p = await withPortForward(clients);
+    await readyGame(p.s);
+    p.box.permanentOnly = true;
+    await p.stepUp();
+    const r = await gameRequest(p.s, 'POST', '/api/portforward/check', {});
+    expect(r.json()).toMatchObject({
+      servers: [{ result: 'ok', text: expect.stringContaining('dauerhafte') }],
+    });
+    expect(p.box.table).toEqual([]);
+    const st = readSetting(p.s.t.app.hzCore.db.db, PORTFORWARD_SETTING) as {
+      checkPending: unknown;
+    };
+    expect(st.checkPending).toBeNull();
+  });
+
+  it('no AI suggestion action targets the port forwarding routes (M24 hook)', async () => {
+    const shared: Record<string, unknown> = await import('@hz/shared');
+    const list = shared.SUGGESTION_ACTIONS;
+    if (list === undefined) return;
+    expect(JSON.stringify(list)).not.toContain('portforward');
+  });
+});
