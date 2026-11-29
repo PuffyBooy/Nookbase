@@ -102,26 +102,33 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
 export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void }): ReactElement {
   const qc = useQueryClient();
   const preview = useQuery({
-    queryKey: ['suggestions', 'preview', s.id],
+    // Not under ['suggestions']: refreshing the list after "Anwenden" must not refetch
+    // the preview (the cause may be gone already, the dialog keeps showing the diff).
+    queryKey: ['suggestion-preview', s.id],
     queryFn: ({ signal }) => fetchSuggestionPreview(s.id, signal),
     staleTime: 0,
   });
   const apply = useMutation({
     mutationFn: (confirmName?: string) => applySuggestion(s.id, confirmName),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['suggestions'] }),
   });
+  // The list is refreshed when the dialog closes: the row (and this dialog) goes away
+  // as soon as the cause is gone, which may be right after "Anwenden".
+  const close = (): void => {
+    if (apply.isSuccess) void qc.invalidateQueries({ queryKey: ['suggestions'] });
+    onClose();
+  };
   const done = apply.isSuccess
     ? 'Angewendet. Der Vorschlag verschwindet, sobald der Server den neuen Stand meldet.'
     : null;
   const p = preview.data;
 
   return (
-    <Dialog open onClose={onClose} title={p ? p.label : 'Vorschau'} dismissable={false}>
+    <Dialog open onClose={close} title={p ? p.label : 'Vorschau'} dismissable={false}>
       {preview.isError ? (
         <div className="hz-dialog-body">
           <FormError title={errorText(preview.error)} />
           <div className="hz-dialog-foot">
-            <Button onClick={onClose} data-autofocus="">
+            <Button onClick={close} data-autofocus="">
               Schließen
             </Button>
           </div>
@@ -175,7 +182,7 @@ export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void
               error={apply.error}
               done={done}
               onConfirm={() => apply.mutate(p.confirmName ?? undefined)}
-              onClose={onClose}
+              onClose={close}
             >
               Zum Bestätigen den Namen des Servers eintippen.
             </NameConfirmBody>
@@ -183,7 +190,7 @@ export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void
             <div className="hz-dialog-body">
               <Alert tone="ok" title={done} />
               <div className="hz-dialog-foot">
-                <Button variant="primary" onClick={onClose} data-autofocus="">
+                <Button variant="primary" onClick={close} data-autofocus="">
                   Fertig
                 </Button>
               </div>
@@ -192,7 +199,7 @@ export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void
             <div className="hz-dialog-body">
               {shownError(apply.error) ? <FormError title={shownError(apply.error) ?? ''} /> : null}
               <div className="hz-dialog-foot">
-                <Button onClick={onClose} disabled={apply.isPending} data-autofocus="">
+                <Button onClick={close} disabled={apply.isPending} data-autofocus="">
                   Abbrechen
                 </Button>
                 <Button
