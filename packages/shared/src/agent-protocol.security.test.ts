@@ -52,6 +52,8 @@ describe('agent protocol allowlist', () => {
         'volume.remove',
         'network.remove',
         'stack.op',
+        'stack.snapshot',
+        'stack.apply',
         'deploy.run',
         'deploy.key',
         'game.status',
