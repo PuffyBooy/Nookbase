@@ -1,82 +1,32 @@
 import type { GameSummary } from '@hz/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactElement } from 'react';
-import { Alert, Button, Tile } from '@hz/ui';
-import { ConfirmDialog } from '../../components/ConfirmDialog.js';
+import { useQuery } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
+import { Link } from 'react-router';
+import { Tile } from '@hz/ui';
 import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
-import { installMod, modsKey } from '../../lib/gameFeatures.js';
+import { formatNumber } from '../../lib/format.js';
 import {
-  actionConfirmText,
-  actionLabel,
   fetchGameSuggestions,
-  gameSettingsKey,
   gameSuggestionsKey,
-  patchGame,
-  saveGameSettings,
   SKIPPED_RULE_TEXT,
-  type GameSuggestion,
 } from '../../lib/gameSettings.js';
-import { gamesKey } from '../../lib/games.js';
-import { mergeById } from '../../lib/live.js';
-import { gameErrorText } from './useGameAction.js';
-
-type Action = NonNullable<GameSuggestion['action']>;
-
-const ORDER: Record<GameSuggestion['severity'], number> = { crit: 0, warn: 1, info: 2 };
+import { SuggestionRow } from '../suggestions/SuggestionRow.js';
 
 /**
- * M24 tab "Vorschläge": stage-1 rules (no AI). Each suggestion shows why and the
- * numbers behind it; "Anwenden" asks first and then calls the same route as by
- * hand (RAM, sleep, mod install, setting). A move opens the migration dialog.
+ * M24 tab "Vorschläge": the open suggestions of this game (stage-1 rules, and the
+ * AI's when the module is on). They are the same suggestions as on /suggestions:
+ * "Anwenden" shows the diff first and runs the same route as by hand (step-up
+ * for a move or the whitelist), "Später" and "Ausblenden" work everywhere.
  */
-export function GameSuggestionsTab({
-  game,
-  onMove,
-}: {
-  game: GameSummary;
-  onMove: () => void;
-}): ReactElement {
-  const qc = useQueryClient();
+export function GameSuggestionsTab({ game }: { game: GameSummary }): ReactElement {
   const q = useQuery({
     queryKey: gameSuggestionsKey(game.id),
     queryFn: ({ signal }) => fetchGameSuggestions(game.id, signal),
   });
-  const [pending, setPending] = useState<GameSuggestion | null>(null);
-  const apply = useMutation({
-    mutationFn: async (a: Action): Promise<void> => {
-      switch (a.kind) {
-        case 'game.setRam': {
-          const g = await patchGame(a.gameId, { values: { MEMORY: a.memory } });
-          qc.setQueryData<GameSummary[]>(gamesKey, (old) => (old ? mergeById(old, [g]) : old));
-          return;
-        }
-        case 'game.setSleep': {
-          const g = await patchGame(a.gameId, { autoStopMinutes: a.autoStopMinutes });
-          qc.setQueryData<GameSummary[]>(gamesKey, (old) => (old ? mergeById(old, [g]) : old));
-          return;
-        }
-        case 'game.installMod':
-          await installMod(a.gameId, a.projectId);
-          await qc.invalidateQueries({ queryKey: modsKey(a.gameId) });
-          return;
-        case 'game.setSetting':
-          await saveGameSettings(a.gameId, { [a.key]: a.value });
-          await qc.invalidateQueries({ queryKey: gameSettingsKey(a.gameId) });
-          return;
-        case 'game.move':
-          return;
-      }
-    },
-    onSuccess: () => {
-      setPending(null);
-      void qc.invalidateQueries({ queryKey: gameSuggestionsKey(game.id) });
-    },
-  });
-
-  const list = [...(q.data?.suggestions ?? [])].sort(
-    (a, b) => ORDER[a.severity] - ORDER[b.severity],
-  );
+  const all = q.data?.suggestions ?? [];
+  const list = all.filter((s) => s.state === 'open');
+  const hidden = all.length - list.length;
   const skipped = q.data?.skipped ?? [];
 
   return (
@@ -89,41 +39,17 @@ export function GameSuggestionsTab({
           </p>
         ) : null}
         {list.length > 0 ? (
-          <ul className="app-alert-list">
+          <div className="app-stack">
             {list.map((s) => (
-              <li key={s.id}>
-                <Alert
-                  tone={s.severity}
-                  title={s.title}
-                  action={
-                    s.action ? (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={apply.isPending || game.status === 'busy'}
-                        onClick={() => {
-                          apply.reset();
-                          if (s.action?.kind === 'game.move') onMove();
-                          else setPending(s);
-                        }}
-                      >
-                        Anwenden
-                      </Button>
-                    ) : undefined
-                  }
-                >
-                  <p className="app-text">{s.why}</p>
-                  {s.evidence.length > 0 ? (
-                    <ul className="app-evidence">
-                      {s.evidence.map((e) => (
-                        <li key={e}>{e}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </Alert>
-              </li>
+              <SuggestionRow key={s.id} s={s} />
             ))}
-          </ul>
+          </div>
+        ) : null}
+        {hidden > 0 ? (
+          <p className="app-steps">
+            {formatNumber(hidden, 0)} ausgeblendet oder später, alle unter{' '}
+            <Link to="/suggestions">Vorschläge</Link>.
+          </p>
         ) : null}
         {skipped.length > 0 ? (
           <p className="app-text app-suggest-skipped">
@@ -132,19 +58,6 @@ export function GameSuggestionsTab({
           </p>
         ) : null}
       </Tile>
-      {pending?.action ? (
-        <ConfirmDialog
-          title={`${actionLabel(pending.action)}?`}
-          action="Anwenden"
-          busy={apply.isPending}
-          error={apply.error}
-          errorTextOf={gameErrorText}
-          onConfirm={() => pending.action && apply.mutate(pending.action)}
-          onClose={() => setPending(null)}
-        >
-          {actionConfirmText(pending.action)}
-        </ConfirmDialog>
-      ) : null}
     </div>
   );
 }

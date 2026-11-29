@@ -16,7 +16,14 @@ const nf = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 2 });
 export interface ActionLookups {
   container(id: string): { name: string; serverId: string; cpuLimit: number | null } | null;
   server(id: string): { name: string; updates: number | null; rebootRequired: boolean } | null;
-  game(id: string): { name: string; memory: string | null; autoStopMinutes: number } | null;
+  game(id: string): {
+    name: string;
+    serverName: string;
+    memory: string | null;
+    autoStopMinutes: number;
+  } | null;
+  /** A setting of the game's template; null when the template has no such setting. */
+  gameSetting(gameId: string, key: string): { label: string; stepUp: boolean } | null;
 }
 
 interface Built {
@@ -61,6 +68,7 @@ export function previewOf(s: Suggestion, look: ActionLookups): SuggestionPreview
   const p = s.action.params;
   const changes: SuggestionPreview['changes'] = [];
   let confirmName: string | null = null;
+  let stepUp = b.stepUp;
   switch (b.type) {
     case 'container.setCpuLimit': {
       const c = look.container(str(p.containerId));
@@ -138,6 +146,42 @@ export function previewOf(s: Suggestion, look: ActionLookups): SuggestionPreview
       changes.push({ field: g.name, before: 'kein aktuelles Backup', after: 'Backup jetzt' });
       break;
     }
+    case 'game.installMod': {
+      const g = look.game(str(p.gameId));
+      if (!g) throw new HttpError(404, 'not_found');
+      changes.push({
+        field: `${g.name}: Mods`,
+        before: 'nicht installiert',
+        after: `${str(p.title)} (wirkt nach dem nächsten Neustart)`,
+      });
+      break;
+    }
+    case 'game.setSetting': {
+      const g = look.game(str(p.gameId));
+      if (!g) throw new HttpError(404, 'not_found');
+      const def = look.gameSetting(str(p.gameId), str(p.key));
+      if (!def) throw new HttpError(409, 'conflict', undefined, 'Diese Einstellung gibt es nicht.');
+      const v = p.value;
+      changes.push({
+        field: `${g.name}: ${def.label}`,
+        before: 'jetziger Wert',
+        after: typeof v === 'boolean' ? (v ? 'an' : 'aus') : str(v),
+      });
+      // Same rule as by hand: settings marked stepUp (whitelist) need the code.
+      stepUp = def.stepUp;
+      break;
+    }
+    case 'game.move': {
+      const g = look.game(str(p.gameId));
+      const target = look.server(str(p.serverId));
+      if (!g || !target) throw new HttpError(404, 'not_found');
+      changes.push({
+        field: `${g.name}: Server`,
+        before: g.serverName,
+        after: `${target.name} (Welt und Einstellungen ziehen mit)`,
+      });
+      break;
+    }
     case 'app.install': {
       const inst = (p.install ?? {}) as {
         templateId?: unknown;
@@ -160,7 +204,7 @@ export function previewOf(s: Suggestion, look: ActionLookups): SuggestionPreview
     method: b.method,
     path: b.path,
     changes,
-    stepUp: b.stepUp,
+    stepUp,
     confirmName,
   };
 }

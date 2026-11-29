@@ -812,7 +812,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
 
   // ---- M24: Vorschläge (rules) and the optional AI module --------------------------
-  const { advisor, ai } = await setupAdvisor(app, {
+  const { advisor, ai, gameCache } = await setupAdvisor(app, {
     db: db.db,
     sqlite: db.sqlite,
     box,
@@ -821,6 +821,12 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     servers,
     containers,
     games,
+    gameSuggestions,
+    gameSetting: (gameId, key) => {
+      const row = games.row(gameId);
+      const def = row ? gameSettings.settingsOf(row).find((x) => x.key === key) : undefined;
+      return def ? { label: def.label, stepUp: def.stepUp === true } : null;
+    },
     modules,
     ops,
     scheduler,
@@ -1148,7 +1154,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     now,
     games,
     settings: gameSettings,
-    suggestions: gameSuggestions,
+    advisor,
+    ...(gameCache ? { gameCache } : {}),
   });
   await app.register(migrateRoutes, {
     prefix: '/api',

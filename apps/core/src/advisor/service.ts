@@ -88,6 +88,8 @@ export class AdvisorService {
   private evaluatedAt: number | null = null;
   private timer: NodeJS.Timeout | null = null;
   private readonly extra = new Set<() => Suggestion[]>();
+  private readonly findingSources = new Set<() => Finding[]>();
+  private readonly refreshers = new Set<() => Promise<void>>();
   private readonly rules: readonly AdvisorRule[];
 
   constructor(private readonly deps: AdvisorDeps) {
@@ -98,6 +100,28 @@ export class AdvisorService {
   addSource(fn: () => Suggestion[]): () => void {
     this.extra.add(fn);
     return () => this.extra.delete(fn);
+  }
+
+  /**
+   * Findings computed elsewhere (game rules need Modrinth and statistics, so they
+   * are cached by their module). They get the same state as rule findings:
+   * first seen, dismissed, snoozed, forgotten after 30 days.
+   */
+  addFindingSource(fn: () => Finding[]): () => void {
+    this.findingSources.add(fn);
+    return () => this.findingSources.delete(fn);
+  }
+
+  /** Async work that updates a finding source; awaited by refresh(). */
+  addRefresher(fn: () => Promise<void>): () => void {
+    this.refreshers.add(fn);
+    return () => this.refreshers.delete(fn);
+  }
+
+  /** "Neu prüfen": updates the finding sources (errors are skipped), then evaluates. */
+  async refresh(): Promise<Finding[]> {
+    await Promise.all([...this.refreshers].map((fn) => fn().catch(() => undefined)));
+    return this.evaluate();
   }
 
   /** Called after an inventory was stored. */
@@ -212,6 +236,22 @@ export class AdvisorService {
   evaluate(): Finding[] {
     const now = this.deps.now();
     const found = runRules(this.input(), this.rules, this.deps.onRuleError);
+    const seen = new Set(found.map((f) => `${f.ruleId}\u0000${f.key}`));
+    for (const src of this.findingSources) {
+      let more: Finding[];
+      try {
+        more = src();
+      } catch (err) {
+        this.deps.onRuleError?.('source', err);
+        continue;
+      }
+      for (const f of more) {
+        const k = `${f.ruleId}\u0000${f.key}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        found.push(f);
+      }
+    }
     const state = this.readState();
     for (const f of found) {
       const id = suggestionId(f.ruleId, f.key);

@@ -174,7 +174,7 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
         {tab === 'einstellungen' ? (
           <GameSettingsTab game={game} tpl={tpl} />
         ) : (
-          <GameSuggestionsTab game={game} onMove={() => setMoving(true)} />
+          <GameSuggestionsTab game={game} />
         )}
         {dialogs}
       </>

@@ -4,7 +4,7 @@ import { z } from 'zod';
  * M24 "Gameserver interaktiv": settings as a form (template.json `settings[]`),
  * live changes over RCON with fixed per-template commands, config files written
  * by the agent through the allowlisted action game.config.set, and stage-1 game
- * suggestions (fixed rules, no AI).
+ * suggestions (fixed rules, no AI; schemas in api/ai.ts).
  *
  * Nothing in here lets a value reach RCON or a config file unchecked: every
  * setting has a type, a range or option list, and text values have a strict
@@ -256,78 +256,6 @@ export const gameSettingsUpdateResponseSchema = z.strictObject({
   view: gameSettingsResponseSchema,
 });
 export type GameSettingsUpdateResponse = z.infer<typeof gameSettingsUpdateResponseSchema>;
-
-// ---- suggestions (stage 1) --------------------------------------------------------------
-
-export const suggestionSeveritySchema = z.enum(['info', 'warn', 'crit']);
-
-/**
- * What "Anwenden" calls. Each kind points to an existing route with its own
- * schema and confirmation (same names as SUGGESTION_ACTIONS of the AI slice).
- */
-export const gameSuggestionActionSchema = z.discriminatedUnion('kind', [
-  /** PUT /api/games/:id { values: { MEMORY } } (recreates a running game). */
-  z.strictObject({
-    kind: z.literal('game.setRam'),
-    gameId: z.string().max(64),
-    memory: z.string().regex(/^\d{1,3}G$/),
-  }),
-  /** PUT /api/games/:id { autoStopMinutes }. */
-  z.strictObject({
-    kind: z.literal('game.setSleep'),
-    gameId: z.string().max(64),
-    autoStopMinutes: z.number().int().min(0).max(1440),
-  }),
-  /** POST /api/games/:id/mods { projectId }. */
-  z.strictObject({
-    kind: z.literal('game.installMod'),
-    gameId: z.string().max(64),
-    /** Modrinth project id or slug. */
-    projectId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/),
-    title: z.string().max(80),
-  }),
-  /** PUT /api/games/:id/settings { values: { [key]: value } }. */
-  z.strictObject({
-    kind: z.literal('game.setSetting'),
-    gameId: z.string().max(64),
-    key: settingKeySchema,
-    value: settingValueSchema,
-  }),
-  /** POST /api/games/:id/migrate (step-up, confirmation in the dialog). */
-  z.strictObject({
-    kind: z.literal('game.move'),
-    gameId: z.string().max(64),
-    serverId: z.string().max(64),
-  }),
-]);
-export type GameSuggestionAction = z.infer<typeof gameSuggestionActionSchema>;
-
-export const gameSuggestionSchema = z.strictObject({
-  /** Stable per cause, e.g. `game.ram.down:<gameId>`. */
-  id: z.string().max(120),
-  area: z.literal('game'),
-  severity: suggestionSeveritySchema,
-  /** German, e.g. "6 GB reichen, 10 GB belegt". */
-  title: z.string().max(120),
-  why: z.string().max(600),
-  /** Facts with numbers, e.g. "Spitze 7 Tage: 4 Spieler". */
-  evidence: z.array(z.string().max(200)).max(10),
-  action: gameSuggestionActionSchema.optional(),
-});
-export type GameSuggestion = z.infer<typeof gameSuggestionSchema>;
-
-/** Rules that could not run, with the German reason ("Zu wenig Statistik (2 von 7 Tagen)"). */
-export const gameSuggestionSkippedSchema = z.strictObject({
-  rule: z.enum(['ram', 'sleep', 'schedule', 'version', 'mods', 'host']),
-  reason: z.string().max(200),
-});
-
-// GET /api/games/:id/suggestions
-export const gameSuggestionsResponseSchema = z.strictObject({
-  suggestions: z.array(gameSuggestionSchema).max(30),
-  skipped: z.array(gameSuggestionSkippedSchema).max(10),
-});
-export type GameSuggestionsResponse = z.infer<typeof gameSuggestionsResponseSchema>;
 
 /**
  * Consistency of a template's settings[] (the loader skips a template with

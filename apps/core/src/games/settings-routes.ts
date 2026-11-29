@@ -14,14 +14,17 @@ import { HttpError } from '../http/errors.js';
 import { rpcHttpError } from '../servers/routes.js';
 import type { GameService } from './service.js';
 import type { GameSettingsService } from './settings.js';
-import type { GameSuggestionService } from './suggestions.js';
+import type { GameFindingCache } from '../advisor/index.js';
+import type { AdvisorService } from '../advisor/service.js';
 
 export interface GameSettingsRoutesOptions {
   db: Db;
   now: Clock;
   games: GameService;
   settings: GameSettingsService;
-  suggestions: GameSuggestionService;
+  /** The suggestions of a game are the advisor's (same ids, state and "Anwenden"). */
+  advisor: AdvisorService;
+  gameCache?: GameFindingCache;
 }
 
 function asHttp(err: unknown): HttpError {
@@ -91,6 +94,16 @@ export const gameSettingsRoutes: FastifyPluginAsync<GameSettingsRoutesOptions> =
 
   app.get('/games/:id/suggestions', async (request) => {
     const row = rowOf(request.params);
-    return gameSuggestionsResponseSchema.parse(await o.suggestions.list(row.id));
+    if (o.gameCache) {
+      await o.gameCache.refreshGame(row.id);
+      o.advisor.evaluate();
+    }
+    const suggestions = o.advisor
+      .list({ all: true })
+      .suggestions.filter((s) => s.target?.kind === 'game' && s.target.id === row.id);
+    return gameSuggestionsResponseSchema.parse({
+      suggestions: suggestions.slice(0, 50),
+      skipped: o.gameCache?.skipped(row.id) ?? [],
+    });
   });
 };

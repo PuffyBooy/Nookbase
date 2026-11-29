@@ -3,6 +3,8 @@ import { cleanupKindSchema, cpusSchema } from '../agent-protocol.js';
 import { containerIdSchema } from './containers.js';
 import { serverIdSchema } from './servers.js';
 import { appInstallRequestSchema } from './apps.js';
+import { modrinthRefSchema } from './game-features.js';
+import { configValueSchema, settingKeySchema } from './game-settings.js';
 
 /**
  * M24: Vorschläge (stage 1, fixed rules, no AI) and the optional AI module `ai`
@@ -39,10 +41,10 @@ export const gameRamValueSchema = z.string().regex(/^\d{1,3}G$/);
  * `stepUp` and `confirmName` say what the manual action needs (the route itself
  * enforces it; the flags only drive the UI).
  *
- * Extension point: other M24 slices add entries here (e.g. `game.setSetting`
- * once the game settings route exists, `stack.switchRevision` / `stack.pinImage`
- * once stack revisions exist). A new entry needs an existing route, a strict
- * params schema and a test in ai.security.test.ts.
+ * A new entry needs an existing route, a strict params schema and a test in
+ * ai.security.test.ts. `stepUp` is the static need; `game.setSetting` needs it
+ * only for settings marked `stepUp` (whitelist): the preview says so per key and
+ * the route asks for it exactly as by hand.
  */
 export const SUGGESTION_ACTIONS = {
   'container.setCpuLimit': {
@@ -135,6 +137,46 @@ export const SUGGESTION_ACTIONS = {
     path: (p: { gameId: string }) => `/api/games/${p.gameId}/backup`,
     body: () => ({}),
     stepUp: false,
+    confirmName: false,
+  },
+  'game.installMod': {
+    label: 'Mod installieren',
+    method: 'POST',
+    params: z.strictObject({
+      gameId: gameIdSchema,
+      /** Modrinth project id or slug. */
+      projectId: modrinthRefSchema,
+      /** Shown in the preview only. */
+      title: z.string().min(1).max(80),
+    }),
+    path: (p: { gameId: string }) => `/api/games/${p.gameId}/mods`,
+    body: (p: { projectId: string }) => ({ projectId: p.projectId }),
+    stepUp: false,
+    confirmName: false,
+  },
+  'game.setSetting': {
+    label: 'Einstellung ändern',
+    method: 'PUT',
+    params: z.strictObject({
+      gameId: gameIdSchema,
+      key: settingKeySchema,
+      value: z.union([configValueSchema, z.number().finite(), z.boolean()]),
+    }),
+    path: (p: { gameId: string }) => `/api/games/${p.gameId}/settings`,
+    body: (p: { key: string; value: string | number | boolean }) => ({
+      values: { [p.key]: p.value },
+    }),
+    // Per key (whitelist needs step-up): see previewOf and PUT /games/:id/settings.
+    stepUp: false,
+    confirmName: false,
+  },
+  'game.move': {
+    label: 'Auf anderen Server umziehen',
+    method: 'POST',
+    params: z.strictObject({ gameId: gameIdSchema, serverId: serverIdSchema }),
+    path: (p: { gameId: string }) => `/api/games/${p.gameId}/migrate`,
+    body: (p: { serverId: string }) => ({ targetServerId: p.serverId }),
+    stepUp: true,
     confirmName: false,
   },
   'app.install': {
@@ -274,6 +316,25 @@ export const suggestionApplyResponseSchema = z.strictObject({
   ok: z.literal(true),
   actionType: suggestionActionTypeSchema,
 });
+
+// ---------------------------------------------------------------------------
+// Game suggestions (games module, same suggestions as /api/suggestions)
+
+/** Game rules that could not run, with the German reason ("Zu wenig Statistik (2 von 7 Tagen)"). */
+export const gameSuggestionSkippedSchema = z.strictObject({
+  rule: z.enum(['ram', 'sleep', 'schedule', 'version', 'mods', 'host']),
+  reason: z.string().max(200),
+});
+export type GameSuggestionSkipped = z.infer<typeof gameSuggestionSkippedSchema>;
+
+// GET /api/games/:id/suggestions -> the suggestions of this game (all states, the
+// tab shows the open ones) and the rules that could not run yet. "Anwenden",
+// "Später" and "Ausblenden" go through /api/suggestions/:id/... like everywhere.
+export const gameSuggestionsResponseSchema = z.strictObject({
+  suggestions: z.array(suggestionSchema).max(50),
+  skipped: z.array(gameSuggestionSkippedSchema).max(10),
+});
+export type GameSuggestionsResponse = z.infer<typeof gameSuggestionsResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // AI settings (module `ai`, routes under /api/ai)

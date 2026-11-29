@@ -47,7 +47,7 @@ export const advisorRoutes: FastifyPluginAsync<AdvisorRoutesOptions> = async (ap
   });
 
   app.post('/suggestions/refresh', async () => {
-    a.evaluate();
+    await a.refresh();
     return suggestionListResponseSchema.parse(a.list());
   });
 
@@ -86,8 +86,9 @@ export const advisorRoutes: FastifyPluginAsync<AdvisorRoutesOptions> = async (ap
       status: res.status,
     });
     if (res.error !== null) return reply.code(res.status).send(res.error);
-    // The cause may be gone now.
+    // The cause may be gone now (game findings are recomputed in the background).
     a.schedule();
+    void a.refresh().catch(() => undefined);
     return suggestionApplyResponseSchema.parse({ ok: true, actionType: res.type });
   });
 };

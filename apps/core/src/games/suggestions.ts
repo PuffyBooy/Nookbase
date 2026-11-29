@@ -3,9 +3,9 @@ import {
   estimateAzureCost,
   recommendAzureSize,
   type GameStatusData,
-  type GameSuggestion,
-  type GameSuggestionsResponse,
+  type GameSuggestionSkipped,
 } from '@hz/shared';
+import type { Finding } from '../advisor/rules.js';
 import { localTime } from '../calendar.js';
 import type { Clock } from '../clock.js';
 import type { Db } from '../db/index.js';
@@ -61,7 +61,13 @@ const money = new Intl.NumberFormat('de-AT', {
 const eur = (n: number): string => `${money.format(n)} €`;
 const hh = (h: number): string => `${String(h).padStart(2, '0')}:00`;
 
-type Skipped = GameSuggestionsResponse['skipped'][number];
+type Skipped = GameSuggestionSkipped;
+
+/** Findings of one game for the advisor, plus the rules that could not run. */
+export interface GameFindings {
+  findings: Finding[];
+  skipped: Skipped[];
+}
 
 function parse<T>(json: string | null): T | null {
   if (json === null) return null;
@@ -146,10 +152,22 @@ export class GameSuggestionService {
     };
   }
 
-  async list(gameId: string): Promise<GameSuggestionsResponse> {
+  /** Common fields of a finding of this game (cause = rule + key). */
+  private base(row: GameServerRow, ruleId: string, key: string) {
+    return {
+      ruleId,
+      key,
+      serverId: row.serverId,
+      serverName: this.deps.games.summary(row.id)?.serverName ?? null,
+      target: { kind: 'game' as const, id: row.id, name: row.name },
+      action: null,
+    };
+  }
+
+  async list(gameId: string): Promise<GameFindings> {
     const row = this.deps.games.row(gameId);
     if (!row) throw new HttpError(404, 'not_found');
-    const out: GameSuggestion[] = [];
+    const out: Finding[] = [];
     const skipped: Skipped[] = [];
     const stats = this.hourStats(gameId);
     const ram = this.ramRule(row, stats, out, skipped);
@@ -158,7 +176,7 @@ export class GameSuggestionService {
     await this.versionRule(row, out, skipped);
     this.modsRule(row, stats, out, skipped);
     this.hostRule(row, stats, ram.blocked, out, skipped);
-    return { suggestions: out.slice(0, 30), skipped: skipped.slice(0, 10) };
+    return { findings: out.slice(0, 30), skipped: skipped.slice(0, 10) };
   }
 
   // ---- RAM -------------------------------------------------------------------------------
@@ -166,7 +184,7 @@ export class GameSuggestionService {
   private ramRule(
     row: GameServerRow,
     stats: HourStats,
-    out: GameSuggestion[],
+    out: Finding[],
     skipped: Skipped[],
   ): { blocked: boolean } {
     const t = this.deps.games.templates.get(row.templateId)?.template;
@@ -216,7 +234,7 @@ export class GameSuggestionService {
       if (fits.kind === 'insufficient') {
         const left = Math.max(0, fits.details.freeBytes - fits.details.reserveBytes);
         out.push({
-          id: `game.ram.up:${row.id}`,
+          ...this.base(row, 'game.ram.up', row.id),
           area: 'game',
           severity: 'warn',
           title: `Mehr RAM nötig, aber auf dem Server ist kein Platz`,
@@ -226,7 +244,7 @@ export class GameSuggestionService {
         return { blocked: true };
       }
       out.push({
-        id: `game.ram.up:${row.id}`,
+        ...this.base(row, 'game.ram.up', row.id),
         area: 'game',
         severity: 'warn',
         title: lowTps
@@ -234,7 +252,7 @@ export class GameSuggestionService {
           : `Auf ${next.g} GB RAM erhöhen`,
         why: `${full ? 'Der Container nutzt über 90 % seiner Grenze. ' : ''}${lowTps ? `Bei weniger als ${TPS_LOW} TPS ruckelt das Spiel. ` : ''}Für bis zu ${stats.peak} Spieler rechnet die Zentrale mit ${need} GB. Die RAM-Reserve für wichtige Container bleibt frei. Der Server startet dafür neu.`,
         evidence,
-        action: { kind: 'game.setRam', gameId: row.id, memory: next.o },
+        action: { type: 'game.setRam' as const, params: { gameId: row.id, memory: next.o } },
       });
       return { blocked: false };
     }
@@ -243,13 +261,13 @@ export class GameSuggestionService {
     const lowUse = usedGb === null || usedGb < curGb * 0.6;
     if (target && curGb - target.g >= 2 && tpsOk && lowUse) {
       out.push({
-        id: `game.ram.down:${row.id}`,
+        ...this.base(row, 'game.ram.down', row.id),
         area: 'game',
         severity: 'info',
         title: `${target.g} GB reichen, ${decimal.format(curGb)} GB belegt`,
         why: `In 7 Tagen waren höchstens ${stats.peak} Spieler gleichzeitig online. Dafür rechnet die Zentrale mit ${need} GB. Weniger RAM gibt ${decimal.format(curGb - target.g)} GB für andere Dienste frei. Der Server startet dafür neu.`,
         evidence,
-        action: { kind: 'game.setRam', gameId: row.id, memory: target.o },
+        action: { type: 'game.setRam' as const, params: { gameId: row.id, memory: target.o } },
       });
     }
     return { blocked: false };
@@ -278,7 +296,7 @@ export class GameSuggestionService {
   private sleepRule(
     row: GameServerRow,
     stats: HourStats,
-    out: GameSuggestion[],
+    out: Finding[],
     skipped: Skipped[],
   ): void {
     if (!this.enoughHistory(row, stats)) {
@@ -295,23 +313,23 @@ export class GameSuggestionService {
     ];
     if (row.autoStopMinutes === 0) {
       out.push({
-        id: `game.sleep.on:${row.id}`,
+        ...this.base(row, 'game.sleep.on', row.id),
         area: 'game',
         severity: 'info',
         title: 'Schlafmodus einschalten',
         why: `Zwischen ${range} war in 7 Tagen nie jemand online. Mit Schlafmodus stoppt der Server nach 15 Minuten ohne Spieler und gibt RAM und CPU frei. Der erste Spieler weckt ihn wieder.`,
         evidence,
-        action: { kind: 'game.setSleep', gameId: row.id, autoStopMinutes: 15 },
+        action: { type: 'game.setSleep' as const, params: { gameId: row.id, autoStopMinutes: 15 } },
       });
     } else if (row.autoStopMinutes > 5) {
       out.push({
-        id: `game.sleep.shorter:${row.id}`,
+        ...this.base(row, 'game.sleep.shorter', row.id),
         area: 'game',
         severity: 'info',
         title: `Schlaf nach 5 statt ${row.autoStopMinutes} Min`,
         why: `Zwischen ${range} war in 7 Tagen nie jemand online. Der Server kann früher schlafen gehen, der erste Spieler weckt ihn wieder.`,
         evidence,
-        action: { kind: 'game.setSleep', gameId: row.id, autoStopMinutes: 5 },
+        action: { type: 'game.setSleep' as const, params: { gameId: row.id, autoStopMinutes: 5 } },
       });
     }
   }
@@ -319,7 +337,7 @@ export class GameSuggestionService {
   private scheduleRule(
     row: GameServerRow,
     stats: HourStats,
-    out: GameSuggestion[],
+    out: Finding[],
     skipped: Skipped[],
   ): void {
     if (!this.enoughHistory(row, stats)) {
@@ -345,7 +363,7 @@ export class GameSuggestionService {
       if (a < b || (a === b && dist(h) < dist(best))) best = h;
     }
     out.push({
-      id: `game.schedule:${row.id}`,
+      ...this.base(row, 'game.schedule', row.id),
       area: 'game',
       severity: 'info',
       title: `Neustart und Backup um ${hh(best)} planen`,
@@ -359,11 +377,7 @@ export class GameSuggestionService {
 
   // ---- version and mods ------------------------------------------------------------------
 
-  private async versionRule(
-    row: GameServerRow,
-    out: GameSuggestion[],
-    skipped: Skipped[],
-  ): Promise<void> {
+  private async versionRule(row: GameServerRow, out: Finding[], skipped: Skipped[]): Promise<void> {
     const t = this.deps.games.templates.get(row.templateId)?.template;
     if (!t?.mods) return;
     const target = this.deps.mods.targetOf(row);
@@ -399,7 +413,7 @@ export class GameSuggestionService {
     ];
     if (missing.length > 0) {
       out.push({
-        id: `game.mods.outdated:${row.id}`,
+        ...this.base(row, 'game.mods.outdated', row.id),
         area: 'game',
         severity: 'info',
         title: `${missing.length} Mods noch ohne Version für ${latest}`,
@@ -409,7 +423,7 @@ export class GameSuggestionService {
       return;
     }
     out.push({
-      id: `game.version:${row.id}`,
+      ...this.base(row, 'game.version', row.id),
       area: 'game',
       severity: 'info',
       title: `Minecraft ${latest} ist verfügbar`,
@@ -418,12 +432,7 @@ export class GameSuggestionService {
     });
   }
 
-  private modsRule(
-    row: GameServerRow,
-    stats: HourStats,
-    out: GameSuggestion[],
-    skipped: Skipped[],
-  ): void {
+  private modsRule(row: GameServerRow, stats: HourStats, out: Finding[], skipped: Skipped[]): void {
     const t = this.deps.games.templates.get(row.templateId)?.template;
     if (!t?.mods) return;
     const target = this.deps.mods.targetOf(row);
@@ -431,7 +440,7 @@ export class GameSuggestionService {
       const type = this.deps.games.fieldValuesOf(row)[t.mods.typeField];
       if (type === 'VANILLA' && stats.peak >= 4) {
         out.push({
-          id: `game.loader.paper:${row.id}`,
+          ...this.base(row, 'game.loader.paper', row.id),
           area: 'game',
           severity: 'info',
           title: 'Paper statt Vanilla für mehr Leistung',
@@ -454,13 +463,16 @@ export class GameSuggestionService {
     for (const m of PERFORMANCE_MODS) {
       if (have.has(m.title.toLowerCase())) continue;
       out.push({
-        id: `game.mods.perf:${row.id}:${m.projectId}`,
+        ...this.base(row, 'game.mods.perf', `${row.id}:${m.projectId}`),
         area: 'game',
         severity: 'info',
         title: `${m.title} installieren`,
         why: `${m.title} ist ein Leistungs-Mod für Fabric (${m.what}) und ändert das Spiel nicht. Wirkt nach dem nächsten Neustart.`,
         evidence: [`Loader: Fabric ${target.version}`, `${m.title} ist nicht installiert`],
-        action: { kind: 'game.installMod', gameId: row.id, projectId: m.projectId, title: m.title },
+        action: {
+          type: 'game.installMod' as const,
+          params: { gameId: row.id, projectId: m.projectId, title: m.title },
+        },
       });
     }
   }
@@ -483,7 +495,7 @@ export class GameSuggestionService {
     row: GameServerRow,
     stats: HourStats,
     ramBlocked: boolean,
-    out: GameSuggestion[],
+    out: Finding[],
     skipped: Skipped[],
   ): void {
     if (stats.playedHours.length === 0) {
@@ -557,14 +569,14 @@ export class GameSuggestionService {
       ? 'Auf dem jetzigen Server ist nach der Reserve kein RAM für mehr Leistung frei.'
       : `Zur Spielzeit ist die CPU im Schnitt zu ${Math.round(cpu ?? 0)} % ausgelastet.`;
     out.push({
-      id: `game.host:${row.id}`,
+      ...this.base(row, 'game.host', row.id),
       area: 'game',
       severity: 'warn',
       title: best ? `Auf ${best.name} umziehen` : 'Anderen Server für das Spiel suchen',
       why: `${reason} ${best ? `${best.name} hat genug RAM frei und ist zur Spielzeit ruhiger. Der Umzug nimmt Welt und Einstellungen mit.` : 'Kein eigener Server hat gerade genug RAM frei.'}`,
       evidence,
       ...(best
-        ? { action: { kind: 'game.move' as const, gameId: row.id, serverId: best.id } }
+        ? { action: { type: 'game.move' as const, params: { gameId: row.id, serverId: best.id } } }
         : {}),
     });
   }

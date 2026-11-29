@@ -1,15 +1,12 @@
 import {
   checkSettingValue,
-  gameResponseSchema,
   gameSettingsResponseSchema,
   gameSettingsUpdateResponseSchema,
   gameSuggestionsResponseSchema,
   type GameSetting,
   type GameSettingsResponse,
   type GameSettingsUpdateResponse,
-  type GameSuggestion,
   type GameSuggestionsResponse,
-  type GameSummary,
   type SettingValue,
 } from '@hz/shared';
 import { api } from './api.js';
@@ -22,9 +19,10 @@ import { api } from './api.js';
 const enc = encodeURIComponent;
 
 export const gameSettingsKey = (id: string) => ['games', 'settings', id] as const;
-export const gameSuggestionsKey = (id: string) => ['games', 'suggestions', id] as const;
+/** Under 'suggestions': applying or hiding a suggestion anywhere refetches it. */
+export const gameSuggestionsKey = (id: string) => ['suggestions', 'game', id] as const;
 
-export type { GameSettingsResponse, GameSuggestion, GameSuggestionsResponse };
+export type { GameSettingsResponse, GameSuggestionsResponse };
 
 export function fetchGameSettings(id: string, signal?: AbortSignal): Promise<GameSettingsResponse> {
   return api(`/api/games/${enc(id)}/settings`, { schema: gameSettingsResponseSchema, signal });
@@ -50,19 +48,6 @@ export function fetchGameSuggestions(
     schema: gameSuggestionsResponseSchema,
     signal,
   });
-}
-
-/** A suggestion's RAM or sleep change: PUT /api/games/:id with only that key. */
-export async function patchGame(
-  id: string,
-  body: { values: { MEMORY: string } } | { autoStopMinutes: number },
-): Promise<GameSummary> {
-  const res = await api(`/api/games/${enc(id)}`, {
-    method: 'PUT',
-    body,
-    schema: gameResponseSchema,
-  });
-  return res.game;
 }
 
 /** Draft value of an input: text as typed, booleans as is. */
@@ -116,38 +101,6 @@ export function optionLabel(s: GameSetting, option: string): string {
   if (s.type !== 'select') return option;
   const i = s.options.indexOf(option);
   return s.optionLabels?.[i] ?? option;
-}
-
-/** Button text of a suggestion action. */
-export function actionLabel(a: NonNullable<GameSuggestion['action']>): string {
-  switch (a.kind) {
-    case 'game.setRam':
-      return `RAM auf ${a.memory.replace('G', ' GB')} setzen`;
-    case 'game.setSleep':
-      return `Schlaf nach ${a.autoStopMinutes} Min`;
-    case 'game.installMod':
-      return `${a.title} installieren`;
-    case 'game.setSetting':
-      return 'Einstellung übernehmen';
-    case 'game.move':
-      return 'Umziehen …';
-  }
-}
-
-/** What happens when the admin confirms (shown in the dialog before anything runs). */
-export function actionConfirmText(a: NonNullable<GameSuggestion['action']>): string {
-  switch (a.kind) {
-    case 'game.setRam':
-      return `Die RAM-Grenze wird ${a.memory.replace('G', ' GB')}. Ein laufender Server startet dafür neu.`;
-    case 'game.setSleep':
-      return `Der Server schläft nach ${a.autoStopMinutes} Minuten ohne Spieler.`;
-    case 'game.installMod':
-      return `${a.title} wird von Modrinth installiert und wirkt nach dem nächsten Neustart.`;
-    case 'game.setSetting':
-      return `${a.key} wird auf ${String(a.value)} gesetzt.`;
-    case 'game.move':
-      return 'Öffnet den Umzug mit Welt und Einstellungen.';
-  }
 }
 
 export const SKIPPED_RULE_TEXT: Record<GameSuggestionsResponse['skipped'][number]['rule'], string> =

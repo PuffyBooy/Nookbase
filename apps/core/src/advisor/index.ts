@@ -18,13 +18,88 @@ import type { SecretBox } from '../crypto.js';
 import type { Db } from '../db/index.js';
 import { containers as containersTable } from '../db/schema.js';
 import type { GameService } from '../games/service.js';
+import type { GameFindings, GameSuggestionService } from '../games/suggestions.js';
 import type { ModuleService } from '../modules/service.js';
 import type { OpsServices } from '../ops/index.js';
 import type { Scheduler } from '../scheduler.js';
 import type { ServerService } from '../servers/service.js';
 import type { ActionLookups } from './actions.js';
+import type { Finding } from './rules.js';
 import { advisorRoutes } from './routes.js';
 import { AdvisorService } from './service.js';
+
+/** Automatic recomputation of the game rules after inventories at most this often. */
+const GAME_REFRESH_MS = 15 * 60_000;
+
+/**
+ * Game findings per game, recomputed in the background (the rules are async:
+ * Modrinth, statistics). The advisor reads the cache synchronously.
+ */
+export class GameFindingCache {
+  private readonly byGame = new Map<string, GameFindings>();
+  private lastAll = 0;
+  private running: Promise<void> | null = null;
+
+  constructor(
+    private readonly deps: {
+      service: GameSuggestionService;
+      games: GameService;
+      enabled: () => boolean;
+      now: Clock;
+      log: FastifyBaseLogger;
+    },
+  ) {}
+
+  findings(): Finding[] {
+    if (!this.deps.enabled()) return [];
+    return [...this.byGame.values()].flatMap((g) => g.findings);
+  }
+
+  skipped(gameId: string): GameFindings['skipped'] {
+    return this.byGame.get(gameId)?.skipped ?? [];
+  }
+
+  /** Recomputes one game (the game tab). A game that is gone is dropped. */
+  async refreshGame(gameId: string): Promise<void> {
+    if (!this.deps.games.row(gameId)) {
+      this.byGame.delete(gameId);
+      return;
+    }
+    this.byGame.set(gameId, await this.deps.service.list(gameId));
+  }
+
+  /** Recomputes all games; one at a time, a failing game keeps its last result. */
+  refreshAll(): Promise<void> {
+    if (this.running) return this.running;
+    this.running = (async () => {
+      this.lastAll = this.deps.now();
+      if (!this.deps.enabled()) {
+        this.byGame.clear();
+        return;
+      }
+      const ids = new Set(this.deps.games.list().map((g) => g.id));
+      for (const id of this.byGame.keys()) if (!ids.has(id)) this.byGame.delete(id);
+      for (const id of ids) {
+        try {
+          await this.refreshGame(id);
+        } catch (err) {
+          this.deps.log.warn(
+            { gameId: id, err: err instanceof Error ? err.name : 'error' },
+            'game suggestions failed',
+          );
+        }
+      }
+    })().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  /** After an inventory: at most every 15 minutes. */
+  due(): boolean {
+    return this.deps.now() - this.lastAll >= GAME_REFRESH_MS;
+  }
+}
 
 export interface AdvisorSetupDeps {
   db: Db;
@@ -35,6 +110,10 @@ export interface AdvisorSetupDeps {
   servers: ServerService;
   containers: ContainerService;
   games: GameService;
+  /** M24 game rules (statistics, Modrinth): cached here, shown with all suggestions. */
+  gameSuggestions?: GameSuggestionService;
+  /** Settings of a game marked stepUp (whitelist), for the preview of game.setSetting. */
+  gameSetting?: (gameId: string, key: string) => { label: string; stepUp: boolean } | null;
   modules: ModuleService;
   ops: OpsServices;
   scheduler: Scheduler;
@@ -62,7 +141,7 @@ function parse<T>(json: string | null): T | null {
 export async function setupAdvisor(
   app: FastifyInstance,
   d: AdvisorSetupDeps,
-): Promise<{ advisor: AdvisorService; ai: AiService }> {
+): Promise<{ advisor: AdvisorService; ai: AiService; gameCache: GameFindingCache | null }> {
   const rowsOf = (serverId: string) =>
     d.db.select().from(containersTable).where(eq(containersTable.serverId, serverId)).all();
   const cpuLimitOf = (infoJson: string): number | null =>
@@ -91,7 +170,28 @@ export async function setupAdvisor(
         'advisor rule failed',
       ),
   });
-  d.servers.onInventoryStored(() => advisor.schedule());
+  let gameCache: GameFindingCache | null = null;
+  if (d.gameSuggestions) {
+    const cache = new GameFindingCache({
+      service: d.gameSuggestions,
+      games: d.games,
+      enabled: () => d.modules.enabled('games'),
+      now: d.now,
+      log: d.log,
+    });
+    gameCache = cache;
+    advisor.addFindingSource(() => cache.findings());
+    advisor.addRefresher(() => cache.refreshAll());
+  }
+  d.servers.onInventoryStored(() => {
+    advisor.schedule();
+    if (gameCache?.due()) {
+      void gameCache
+        .refreshAll()
+        .then(() => advisor.schedule())
+        .catch(() => undefined);
+    }
+  });
 
   const ai = new AiService({
     db: d.db,
@@ -168,10 +268,12 @@ export async function setupAdvisor(
       const mem = g.values.MEMORY;
       return {
         name: g.name,
+        serverName: g.serverName,
         memory: typeof mem === 'string' ? mem : null,
         autoStopMinutes: g.autoStopMinutes,
       };
     },
+    gameSetting: (gameId, key) => d.gameSetting?.(gameId, key) ?? null,
   };
 
   app.addHook('onClose', async () => advisor.stop());
@@ -184,5 +286,5 @@ export async function setupAdvisor(
     root: app,
   });
   await app.register(aiRoutes, { prefix: '/api', db: d.db, now: d.now, ai });
-  return { advisor, ai };
+  return { advisor, ai, gameCache };
 }
