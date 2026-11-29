@@ -7,6 +7,7 @@ export const GITHUB_AREAS: readonly { to: string; label: string }[] = [
   { to: '/github/pulls', label: 'Pull Requests' },
   { to: '/github/actions', label: 'Actions' },
   { to: '/github/releases', label: 'Releases' },
+  { to: '/github/automation', label: 'Automatik' },
 ];
 
 /** Same look as the container areas; the current area is marked with aria-current. */

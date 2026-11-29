@@ -1,20 +1,30 @@
 import {
   deployResponseSchema,
+  githubNotifySecretResponseSchema,
+  githubNotifySettingsSchema,
   githubPermissionReportSchema,
   jobListResponseSchema,
   jobLogResponseSchema,
   okResponseSchema,
+  previewListResponseSchema,
+  previewResponseSchema,
   pullListResponseSchema,
   pullMergeResponseSchema,
   releaseListResponseSchema,
   releaseResponseSchema,
+  repoOptionsSchema,
   repoWriteResponseSchema,
   runListResponseSchema,
+  updateScanResponseSchema,
   workflowListResponseSchema,
   type Deploy,
   type GithubPermissionReport,
   type JobSummary,
   type PermissionRow,
+  type Preview,
+  type RepoOptions,
+  type UpdateLevel,
+  type UpdateScan,
   type PullSummary,
   type ReleaseSummary,
   type WorkflowInput,
@@ -261,4 +271,110 @@ export function dispatchValues(
 /** Failed jobs first (their log is what one wants to see). */
 export function failedJobs(jobs: readonly JobSummary[]): JobSummary[] {
   return jobs.filter((j) => j.ci === 'crit');
+}
+
+// ---- automation (deploy status, issues, update PRs, previews, CI notify) -------------
+
+export const repoOptionsKey = (repoId: string) => ['github', 'options', repoId] as const;
+export const updatesKey = (repoId: string) => ['github', 'updates', repoId] as const;
+export const previewsKey = ['github', 'previews'] as const;
+export const notifyKey = ['github', 'notify'] as const;
+
+export function fetchRepoOptions(repoId: string, signal?: AbortSignal): Promise<RepoOptions> {
+  return api(`/api/github/repos/${enc(repoId)}/options`, { schema: repoOptionsSchema, signal });
+}
+
+/** Choosing a preview server is a step-up change (api() asks for the code). */
+export function saveRepoOptions(repoId: string, o: RepoOptions): Promise<RepoOptions> {
+  return api(`/api/github/repos/${enc(repoId)}/options`, {
+    method: 'PUT',
+    body: o,
+    schema: repoOptionsSchema,
+  });
+}
+
+export function fetchUpdates(repoId: string, signal?: AbortSignal): Promise<UpdateScan> {
+  return api(`/api/github/repos/${enc(repoId)}/updates`, {
+    schema: updateScanResponseSchema,
+    signal,
+  });
+}
+
+export function scanUpdates(repoId: string): Promise<UpdateScan> {
+  return api(`/api/github/repos/${enc(repoId)}/updates/scan`, {
+    method: 'POST',
+    body: {},
+    schema: updateScanResponseSchema,
+  });
+}
+
+export async function fetchPreviews(signal?: AbortSignal): Promise<Preview[]> {
+  return (await api('/api/github/previews', { schema: previewListResponseSchema, signal }))
+    .previews;
+}
+
+export async function createPreview(repoId: string, n: number): Promise<Preview> {
+  return (
+    await api(`/api/github/repos/${enc(repoId)}/pulls/${n}/preview`, {
+      method: 'POST',
+      body: {},
+      schema: previewResponseSchema,
+    })
+  ).preview;
+}
+
+export async function removePreview(id: string): Promise<void> {
+  await api(`/api/github/previews/${enc(id)}`, { method: 'DELETE', schema: okResponseSchema });
+}
+
+export function fetchNotifySettings(signal?: AbortSignal) {
+  return api('/api/github/notify/settings', { schema: githubNotifySettingsSchema, signal });
+}
+
+export function setNotifyEnabled(enabled: boolean) {
+  return api('/api/github/notify/settings', {
+    method: 'PUT',
+    body: { enabled },
+    schema: githubNotifySettingsSchema,
+  });
+}
+
+export async function rotateNotifySecret(): Promise<string> {
+  return (
+    await api('/api/github/notify/secret', {
+      method: 'POST',
+      body: {},
+      schema: githubNotifySecretResponseSchema,
+    })
+  ).secret;
+}
+
+export const UPDATE_LEVEL_TEXT: Record<UpdateLevel, string> = {
+  off: 'aus',
+  patch: 'nur Patches (1.2.3 → 1.2.4)',
+  minor: 'Patches und Minor (→ 1.3.0)',
+  major: 'alle, auch Major (→ 2.0.0)',
+};
+
+export const PREVIEW_STATUS: Record<Preview['status'], { status: Status; label: string }> = {
+  deploying: { status: 'warn', label: 'wird deployt' },
+  running: { status: 'ok', label: 'läuft' },
+  failed: { status: 'crit', label: 'fehlgeschlagen' },
+  removing: { status: 'off', label: 'wird entfernt' },
+};
+
+/** Workflow step for "Push aus dem CI" (runner must be in the tailnet). */
+export function notifySnippet(coreUrl: string, repo: string): string {
+  return [
+    '- name: Homelab-Zentrale benachrichtigen',
+    '  env:',
+    '    HZ_NOTIFY_SECRET: ${{ secrets.HZ_NOTIFY_SECRET }}',
+    '  run: |',
+    '    ts=$(date +%s)',
+    `    sig=$(printf '%s.%s' "$ts" "${repo}" | openssl dgst -sha256 -hmac "$HZ_NOTIFY_SECRET" | sed 's/^.* //')`,
+    `    curl -fsS -X POST "${coreUrl}/api/github/notify" \\`,
+    '      -H "content-type: application/json" \\',
+    '      -H "x-hz-timestamp: $ts" -H "x-hz-signature: sha256=$sig" \\',
+    `      -d '{"repo":"${repo}"}'`,
+  ].join('\n');
 }

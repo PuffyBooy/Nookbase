@@ -61,6 +61,10 @@ const ReleasesPage = page(
   () => import('../pages/github/ReleasesPage.js'),
   (m) => m.ReleasesPage,
 );
+const GithubAutomationPage = page(
+  () => import('../pages/github/GithubAutomationPage.js'),
+  (m) => m.GithubAutomationPage,
+);
 const GamesPage = page(
   () => import('../pages/games/GamesPage.js'),
   (m) => m.GamesPage,
@@ -228,6 +232,7 @@ export function AppRoutes(): ReactElement {
         <Route path="github/pulls" element={<G m="github" c={PullsPage} />} />
         <Route path="github/actions" element={<G m="github" c={ActionsPage} />} />
         <Route path="github/releases" element={<G m="github" c={ReleasesPage} />} />
+        <Route path="github/automation" element={<G m="github" c={GithubAutomationPage} />} />
         <Route path="github/:id" element={<G m="github" c={RepoDetailPage} />} />
         <Route path="websites" element={<WebsitesPage />} />
         <Route path="websites/:id" element={<CheckDetailPage />} />

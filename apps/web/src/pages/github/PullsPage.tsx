@@ -9,6 +9,8 @@ import { formatAgo } from '../../lib/format.js';
 import { CI_TEXT, GITHUB_SETTINGS_HREF, reposKey, shortSha } from '../../lib/github.js';
 import {
   closePull,
+  createPreview,
+  previewsKey,
   fetchPulls,
   mergePull,
   pullsKey,
@@ -19,7 +21,7 @@ import { useNow } from '../../lib/useNow.js';
 import { Link } from 'react-router';
 import { GithubNav } from './GithubNav.js';
 
-type Act = { kind: 'merge' | 'update' | 'close'; pull: PullSummary };
+type Act = { kind: 'merge' | 'update' | 'close' | 'preview'; pull: PullSummary };
 
 /** /github/pulls (M25): open PRs of all tracked repos; merging only when green and mergeable. */
 export function PullsPage(): ReactElement {
@@ -35,12 +37,14 @@ export function PullsPage(): ReactElement {
     mutationFn: async (a: Act) => {
       if (a.kind === 'merge') await mergePull(a.pull.repoId, a.pull.number);
       else if (a.kind === 'update') await updatePullBranch(a.pull.repoId, a.pull.number);
+      else if (a.kind === 'preview') await createPreview(a.pull.repoId, a.pull.number);
       else await closePull(a.pull.repoId, a.pull.number);
     },
     onSuccess: () => {
       setAct(null);
       void qc.invalidateQueries({ queryKey: pullsKey });
       void qc.invalidateQueries({ queryKey: reposKey });
+      void qc.invalidateQueries({ queryKey: previewsKey });
     },
   });
 
@@ -89,10 +93,18 @@ export function PullsPage(): ReactElement {
               ? `#${act.pull.number} mergen?`
               : act.kind === 'update'
                 ? `Branch von #${act.pull.number} aktualisieren?`
-                : `#${act.pull.number} schließen?`
+                : act.kind === 'preview'
+                  ? `Preview von #${act.pull.number} deployen?`
+                  : `#${act.pull.number} schließen?`
           }
           action={
-            act.kind === 'merge' ? 'Mergen' : act.kind === 'update' ? 'Aktualisieren' : 'Schließen'
+            act.kind === 'merge'
+              ? 'Mergen'
+              : act.kind === 'update'
+                ? 'Aktualisieren'
+                : act.kind === 'preview'
+                  ? 'Deployen'
+                  : 'Schließen'
           }
           busy={run.isPending}
           error={run.error}
@@ -103,7 +115,9 @@ export function PullsPage(): ReactElement {
             ? `${act.pull.repoFullName}: ${act.pull.headRef} → ${act.pull.baseRef}, Stand ${shortSha(act.pull.headSha)}. Merge-Methode wie im Repo eingestellt.${act.pull.ci === 'off' ? ' Achtung: keine CI für diesen Stand, nichts wurde automatisch geprüft.' : ''}`
             : act.kind === 'update'
               ? `GitHub holt ${act.pull.baseRef} in ${act.pull.headRef}.`
-              : 'Der PR wird ohne Merge geschlossen. Der Branch bleibt.'}
+              : act.kind === 'preview'
+                ? `Stand ${shortSha(act.pull.headSha)} läuft danach auf dem Preview-Server, nur im Tailnet und höchstens 7 Tage. Nur Branches im Repo selbst, keine Forks.`
+                : 'Der PR wird ohne Merge geschlossen. Der Branch bleibt.'}
         </ConfirmDialog>
       ) : null}
     </div>
@@ -138,6 +152,9 @@ export function PullRow({
       <div className="hz-row-actions">
         {p.draft ? <Badge>Entwurf</Badge> : null}
         {p.conflict ? <Badge tone="warn">Konflikt</Badge> : null}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct('preview')}>
+          Preview
+        </Button>
         {p.writeEnabled ? (
           <>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct('update')}>
