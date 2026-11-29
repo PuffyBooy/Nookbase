@@ -134,6 +134,17 @@ export interface DeployStart {
   message?: string;
 }
 
+export interface DeployFinished {
+  deployId: string;
+  targetId: string;
+  repoId: string;
+  sha: string;
+  status: 'ok' | 'failed';
+  trigger: DeployTrigger;
+  /** LIVE commit of the target when the deploy started. */
+  previousLive: string | null;
+}
+
 /** What the deployer needs from the live hub. */
 export interface DeployPublisher {
   append(topic: string, items: DeployLogChunk[]): void;
@@ -160,6 +171,8 @@ export class Deployer {
   private readonly runs = new Map<string, Running>();
   private readonly background = new Set<Promise<void>>();
   private publisher: DeployPublisher | null = null;
+  /** M25: called after a deploy ended (lock already released). */
+  readonly finishListeners = new Set<(f: DeployFinished) => void>();
 
   constructor(private readonly deps: DeployerDeps) {}
 
@@ -517,6 +530,25 @@ export class Deployer {
     this.runs.delete(run.targetId);
     this.locked.delete(run.targetId);
     this.deps.onTargetChange(repo.id);
+    const info: DeployFinished = {
+      deployId: run.deployId,
+      targetId: target.id,
+      repoId: repo.id,
+      sha,
+      status,
+      trigger: s.trigger,
+      previousLive: target.liveSha,
+    };
+    for (const fn of this.finishListeners) {
+      try {
+        fn(info);
+      } catch (err) {
+        this.deps.log.error(
+          { err: err instanceof Error ? { name: err.name, stack: err.stack } : 'error' },
+          'deploy finish listener failed',
+        );
+      }
+    }
   }
 
   private okAlert(

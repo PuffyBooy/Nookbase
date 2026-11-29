@@ -48,6 +48,8 @@ export const GITHUB_POLL_MS = 60_000;
 const TOKEN_KEY = 'github.token';
 const TOKEN_AAD = 'settings.github.token';
 const STATUS_KEY = 'github.status';
+/** M25: repo ids with write access switched on. */
+export const WRITE_KEY = 'github.write';
 
 type TargetRequest = z.output<typeof deployTargetRequestSchema>;
 type DeployRequest = z.output<typeof deployRequestSchema>;
@@ -111,6 +113,8 @@ export class GithubService {
   readonly client: GithubClient;
   readonly deployer: Deployer;
   private readonly listeners = new Set<RepoListener>();
+  /** Writing calls GitHub refused with 403 (permission report learns from them). */
+  readonly forbiddenListeners = new Set<(callId: string, accepted: string | null) => void>();
   private readonly background = new Set<Promise<void>>();
   private polling: Promise<void> | null = null;
 
@@ -141,6 +145,10 @@ export class GithubService {
       now: deps.now,
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
       ...(deps.baseUrl ? { baseUrl: deps.baseUrl } : {}),
+      writeAllowed: (fullName) => this.writeAllowedByName(fullName),
+      onWriteForbidden: (callId, accepted) => {
+        for (const fn of this.forbiddenListeners) fn(callId, accepted);
+      },
     });
     this.deployer = new Deployer({
       db: deps.db,
@@ -192,6 +200,11 @@ export class GithubService {
 
   /** Module switch (settings/modules): off stops polling; on polls at once. */
   private active = true;
+
+  /** Module switch state (M25 jobs check it too). */
+  isEnabled(): boolean {
+    return this.active;
+  }
 
   setEnabled(on: boolean): void {
     if (on === this.active) return;
@@ -319,11 +332,70 @@ export class GithubService {
     if (err instanceof GithubError) {
       if (err.kind === 'not_found') return new HttpError(404, 'not_found');
       if (err.kind === 'no_token') return new HttpError(409, 'conflict');
+      // M25: the reasons are fixed German texts of the client (never input or token).
+      if (err.kind === 'write_disabled' || err.kind === 'not_allowed')
+        return new HttpError(403, 'forbidden', undefined, err.reason);
+      if (err.kind === 'conflict') return new HttpError(409, 'conflict', undefined, err.reason);
       this.writeStatus({ error: err.reason });
       return new HttpError(502, 'github_error');
     }
     this.logError(err);
     return new HttpError(500, 'internal');
+  }
+
+  // ---- write access per repo (M25) ---------------------------------------------
+
+  private writeIds(): Set<string> {
+    const v = readSetting(this.deps.db, WRITE_KEY);
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  }
+
+  writeEnabled(repoId: string): boolean {
+    return this.writeIds().has(repoId);
+  }
+
+  setWriteEnabled(repoId: string, on: boolean): void {
+    const ids = this.writeIds();
+    if (on) ids.add(repoId);
+    else ids.delete(repoId);
+    writeSetting(this.deps.db, WRITE_KEY, [...ids].sort(), this.deps.now());
+    this.emit(repoId);
+  }
+
+  private writeAllowedByName(fullName: string): boolean {
+    const row = this.deps.db
+      .select({ id: githubRepos.id })
+      .from(githubRepos)
+      .where(sql`${githubRepos.fullName} = ${fullName} COLLATE NOCASE`)
+      .get();
+    return row !== undefined && this.writeEnabled(row.id);
+  }
+
+  hasToken(): boolean {
+    return this.token() !== null;
+  }
+
+  /** Replaces the token in foreign text (e.g. a job log that echoed it). */
+  scrubToken(text: string): string {
+    const t = this.token();
+    return t ? text.split(t).join('[geschwärzt]') : text;
+  }
+
+  /** Cached commits of a tracked branch (newest first). */
+  branchCommits(repoId: string, branch: string): CommitInfo[] {
+    return this.cachedCommits(repoId, branch);
+  }
+
+  repoTargets(repoId: string): DeployTargetRow[] {
+    return this.targetRows(repoId);
+  }
+
+  repoList(): GithubRepoRow[] {
+    return this.repoRows();
+  }
+
+  httpError(err: unknown): HttpError {
+    return this.githubHttpError(err);
   }
 
   // ---- repos ---------------------------------------------------------------------
@@ -422,6 +494,7 @@ export class GithubService {
       ci: head?.ci ?? 'off',
       targets: this.targetRows(r.id).map((t) => this.toTarget(t, commitsOf(t.branch))),
       updatedAt: iso(r.updatedAt),
+      writeEnabled: this.writeEnabled(r.id),
     };
   }
 
@@ -490,6 +563,7 @@ export class GithubService {
     if (targets.some((t) => this.deployer.isBusy(t.id))) throw new HttpError(409, 'busy');
     for (const t of targets) this.deps.alerts.resolveAllWithPrefix(`deploy:${t.id}:`);
     this.deps.db.delete(githubRepos).where(eq(githubRepos.id, id)).run();
+    if (this.writeEnabled(id)) this.setWriteEnabled(id, false);
     const prefix = repoApiPrefix(row.fullName);
     this.deps.db
       .delete(githubEtags)
