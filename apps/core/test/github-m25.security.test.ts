@@ -276,6 +276,19 @@ describe('M25 write access', () => {
       payload: JSON.stringify({ repo: 'admin/blog' }),
     });
     expect(unsigned.statusCode).toBe(401);
+    // Rate limited per source IP: unsigned floods end in 429.
+    const codes: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const r = await s.t.app.inject({
+        method: 'POST',
+        url: '/api/github/notify',
+        headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify({ repo: 'admin/blog' }),
+      });
+      codes.push(r.statusCode);
+    }
+    expect(codes).toContain(429);
+    expect(codes.filter((c) => c !== 401 && c !== 429)).toEqual([]);
     await s.t.app.inject({
       method: 'PUT',
       url: '/api/settings/modules',

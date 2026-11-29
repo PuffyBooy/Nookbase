@@ -41,7 +41,12 @@ export function readRepoOptions(db: Db, repoId: string): RepoOptions {
 
 export function writeRepoOptions(db: Db, repoId: string, o: RepoOptions, now: number): void {
   const all = optionsMapSchema.parse(readSetting(db, OPTIONS_KEY) ?? {});
-  writeSetting(db, OPTIONS_KEY, { ...all, [repoId]: o }, now);
+  // Built from pairs: the repo id comes from the request, so no computed property write.
+  const next = Object.fromEntries([
+    ...Object.entries(all).filter(([id]) => id !== repoId),
+    [repoId, o] as const,
+  ]);
+  writeSetting(db, OPTIONS_KEY, next, now);
 }
 
 /** Removes the options of a repo that is no longer tracked. */

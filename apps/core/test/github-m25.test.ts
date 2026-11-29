@@ -240,7 +240,9 @@ describe('M25 actions', () => {
     expect(log.lines.at(-1)).toBe('expected 1 got 2');
     expect(logRes.body).not.toContain(TOKEN);
     // The signed log URL got no token.
-    const dl = s.gh.requests.find((r) => r.url.includes('githubusercontent.com'));
+    const dl = s.gh.requests.find((r) =>
+      new URL(r.url).hostname.endsWith('.githubusercontent.com'),
+    );
     expect(dl?.headers.authorization).toBeUndefined();
 
     const rerun = await post(s, `/api/github/repos/${s.repoId}/runs/${run.id}/rerun-failed`);

@@ -1,3 +1,4 @@
+import fastifyRateLimit from '@fastify/rate-limit';
 import { eq } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import {
@@ -42,6 +43,9 @@ import { readRepoOptions, writeRepoOptions } from './automation.js';
 import type { GithubExt } from './ext.js';
 import { isTailnetOrLoopback } from './notify.js';
 import type { GithubService } from './service.js';
+
+/** Notify hints per source IP and minute; more are refused with 429. */
+const NOTIFY_IP_LIMIT = 30;
 
 export interface GithubExtRoutesOptions {
   db: Db;
@@ -258,32 +262,47 @@ export const githubExtRoutes: FastifyPluginAsync<GithubExtRoutesOptions> = async
     return githubNotifySecretResponseSchema.parse({ secret });
   });
 
-  /**
-   * Public (no session) but tailnet only and HMAC-signed. Only a hint to poll;
-   * the answer never says whether the repo is tracked.
-   */
-  app.post('/github/notify', async (request, reply) => {
-    if (
-      request.headers['tailscale-funnel-request'] !== undefined ||
-      !isTailnetOrLoopback(request.ip)
-    )
-      return sendError(reply, 403, 'forbidden');
-    if (!ext.notify.settings().enabled) throw new HttpError(404, 'not_found');
-    const parsed = githubNotifyRequestSchema.safeParse(request.body);
-    if (!parsed.success) return sendError(reply, 401, 'unauthorized');
-    const verdict = ext.notify.verify(
-      request.headers['x-hz-timestamp'],
-      request.headers['x-hz-signature'],
-      parsed.data.repo,
-    );
-    if (verdict === 'off') throw new HttpError(404, 'not_found');
-    if (verdict !== 'ok') return sendError(reply, 401, 'unauthorized');
-    const repo = g
-      .repoList()
-      .find((r) => r.fullName.toLowerCase() === parsed.data.repo.toLowerCase());
-    if (repo && g.hasToken() && ext.notify.mayPoll(repo.id)) {
-      g.poll().catch(() => undefined);
-    }
-    return reply.code(202).send(okResponseSchema.parse({ ok: true }));
+  // Own scope so the rate limit (per source IP) covers only the public notify hook.
+  await app.register(async (scoped) => {
+    await scoped.register(fastifyRateLimit, {
+      max: NOTIFY_IP_LIMIT,
+      timeWindow: 60_000,
+      hook: 'onRequest',
+      keyGenerator: (request) => request.ip,
+      errorResponseBuilder: (_request, ctx) => ({
+        statusCode: 429,
+        ok: false,
+        error: 'rate_limited',
+        retryAfter: Math.max(1, Math.ceil(ctx.ttl / 1000)),
+      }),
+    });
+    /**
+     * Public (no session) but tailnet only and HMAC-signed. Only a hint to poll;
+     * the answer never says whether the repo is tracked.
+     */
+    scoped.post('/github/notify', async (request, reply) => {
+      if (
+        request.headers['tailscale-funnel-request'] !== undefined ||
+        !isTailnetOrLoopback(request.ip)
+      )
+        return sendError(reply, 403, 'forbidden');
+      if (!ext.notify.settings().enabled) throw new HttpError(404, 'not_found');
+      const parsed = githubNotifyRequestSchema.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 401, 'unauthorized');
+      const verdict = ext.notify.verify(
+        request.headers['x-hz-timestamp'],
+        request.headers['x-hz-signature'],
+        parsed.data.repo,
+      );
+      if (verdict === 'off') throw new HttpError(404, 'not_found');
+      if (verdict !== 'ok') return sendError(reply, 401, 'unauthorized');
+      const repo = g
+        .repoList()
+        .find((r) => r.fullName.toLowerCase() === parsed.data.repo.toLowerCase());
+      if (repo && g.hasToken() && ext.notify.mayPoll(repo.id)) {
+        g.poll().catch(() => undefined);
+      }
+      return reply.code(202).send(okResponseSchema.parse({ ok: true }));
+    });
   });
 };

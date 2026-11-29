@@ -200,7 +200,7 @@ describe('M25 update PRs', () => {
     }
     expect(s.m25.written[0]?.text).toContain('nginx:1.0.1');
     // The registry never sees the GitHub token.
-    for (const r of s.gh.requests.filter((x) => !x.url.startsWith('https://api.github.com')))
+    for (const r of s.gh.requests.filter((x) => new URL(x.url).hostname !== 'api.github.com'))
       expect(JSON.stringify(r.headers)).not.toMatch(/gh[pousr]_|github_pat_/);
     // Second scan: nothing new (limit reached, existing PRs kept).
     const pulls = s.m25.pulls.get('admin/blog')?.length;
