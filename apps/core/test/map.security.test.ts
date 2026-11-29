@@ -42,8 +42,10 @@ describe('GET /api/map (security)', () => {
 
   it('never carries addresses, URLs, tokens or secret fields', async () => {
     s = await withIntegrations();
+    // Only loopback targets on a closed port: nothing in this test may wait for a
+    // network timeout (saving the settings and creating the check both probe once).
     const put = await s.configure('proxmox', {
-      url: 'http://192.0.2.10:8006',
+      url: 'http://127.0.0.1:1',
       username: 'hz@pve!zentrale',
       secret: SENTINEL,
     });
@@ -66,7 +68,7 @@ describe('GET /api/map (security)', () => {
     s.t.app.hzCore.checks.create({
       kind: 'http',
       name: 'https://intern.example.lan/admin',
-      url: 'https://intern.example.lan/admin',
+      url: 'http://127.0.0.1:1/admin',
       runFrom: 'core',
       intervalS: 60,
       enabled: true,
@@ -82,8 +84,8 @@ describe('GET /api/map (security)', () => {
       SENTINEL,
       '100.64.0.7',
       '203.0.113.5',
-      '192.0.2.10',
-      '8006',
+      '127.0.0.1',
+      'http:',
       'hz@pve',
       'intern.example.lan',
       ':5000',
