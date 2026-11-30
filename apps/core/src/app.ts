@@ -1533,6 +1533,23 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   // ---- M38: Freunde-Portal (one page per friend) ---------------------------------------
   // M39 Teil 2: invitation links for a game, printing, a project or the door.
+  // M40 -> M30: a released .3mf/.gcode of a file request link with print queue on waits
+  // in the print queue (the admin approves it, it never starts by itself). The hook is
+  // set only while module printer is on.
+  const queueJobs = features.printer.jobs;
+  const syncPrintHook = (): void => {
+    fileRequests.setPrintHook(
+      queueJobs && modules.enabled('printer')
+        ? async (file) => {
+            await queueJobs.queueFile(file);
+          }
+        : null,
+    );
+  };
+  syncPrintHook();
+  modules.onChange((id) => {
+    if (id === 'printer') syncPrintHook();
+  });
   const invites = new InviteService({
     db: db.db,
     now,

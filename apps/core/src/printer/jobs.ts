@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, createWriteStream, mkdirSync } from 'node:fs';
-import { rename, unlink } from 'node:fs/promises';
+import { constants, createReadStream, createWriteStream, mkdirSync } from 'node:fs';
+import { open, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -35,6 +35,8 @@ const KEY = 'printer.friendJobs';
 const DAY = 86_400_000;
 /** Friend file names stay short so the printer name with its prefix fits the schema. */
 const FRIEND_NAME_MAX = 100;
+/** Owner of queued file request uploads (M40); never a friend link id. */
+export const FILE_REQUEST_OWNER = 'filerequest';
 
 const storedJobSchema = z.object({
   id: printJobIdSchema,
@@ -198,6 +200,57 @@ export class PrintJobService {
       const n = (this.uploading.get(link.id) ?? 1) - 1;
       if (n > 0) this.uploading.set(link.id, n);
       else this.uploading.delete(link.id);
+    }
+  }
+
+  /**
+   * M40: a released file of a file request link with "Druckwarteschlange" on becomes a
+   * waiting job in the same queue as friend jobs: the admin approves it like any other,
+   * it never starts by itself. Only .3mf and .gcode (an STL has to be sliced first). The
+   * file is opened once (no symlink) and read through that handle; the weekly friend
+   * quota does not apply (the admin's own link), the waiting caps do.
+   */
+  async queueFile(file: { path: string; name: string; label: string }): Promise<StoredJob> {
+    const target = this.target();
+    if (!target) throw new ShareError(503, 'unavailable');
+    // Same name rules as the printer (also with the job prefix), else the job could not
+    // be stored or sent.
+    if (
+      !/\.(3mf|gcode)$/i.test(file.name) ||
+      file.name.length > FRIEND_NAME_MAX ||
+      !printerFileNameSchema.safeParse(file.name).success ||
+      !printerFileNameSchema.safeParse(`F000000_${file.name}`).success
+    ) {
+      throw new ShareError(400, 'invalid_input');
+    }
+    const link: FriendLink = { id: FILE_REQUEST_OWNER, person: `Sammel-Link ${file.label}` };
+    const list = this.list();
+    const waiting = list.filter((j) => j.state === 'pending' || j.state === 'sending');
+    if (waiting.length + this.uploadingTotal() >= PRINT_JOB_PENDING_MAX) {
+      throw new ShareError(409, 'busy');
+    }
+    const fh = await open(file.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const st = await fh.stat();
+      if (!st.isFile() || st.size < 1 || st.size > PRINTER_UPLOAD_MAX_BYTES) {
+        throw new ShareError(400, 'invalid_input');
+      }
+      this.uploading.set(link.id, (this.uploading.get(link.id) ?? 0) + 1);
+      try {
+        return await this.store(
+          target,
+          link,
+          file.name,
+          st.size,
+          fh.createReadStream({ autoClose: false }),
+        );
+      } finally {
+        const n = (this.uploading.get(link.id) ?? 1) - 1;
+        if (n > 0) this.uploading.set(link.id, n);
+        else this.uploading.delete(link.id);
+      }
+    } finally {
+      await fh.close();
     }
   }
 
