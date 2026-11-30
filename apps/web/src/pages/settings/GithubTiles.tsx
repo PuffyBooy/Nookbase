@@ -134,7 +134,7 @@ export function GithubTile(): ReactElement {
                   setFieldError(null);
                 }}
                 placeholder="github_pat_…"
-                hint="Fine-grained Token: Contents, Actions und Metadata, nur lesen. Er wird verschlüsselt gespeichert und nie wieder angezeigt."
+                hint="Fine-grained Token, nur ausgewählte Repos (Rechte siehe GitHub-Rechte). Er wird verschlüsselt gespeichert und nie wieder angezeigt."
                 error={fieldError}
               />
               {saveError ? <FormError title={saveError} /> : null}

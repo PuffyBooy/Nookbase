@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { branchSchema, repoFullNameSchema, shaSchema, type CiStatus } from '@hz/shared';
+import {
+  branchSchema,
+  githubBodyAllowed,
+  matchGithubCall,
+  repoFullNameSchema,
+  shaSchema,
+  type CiStatus,
+  type GithubMethod,
+} from '@hz/shared';
 import type { Clock } from '../clock.js';
 import { clockTime } from '../format.js';
 
@@ -53,7 +61,13 @@ export type GithubErrorKind =
   | 'rate_limited'
   | 'network'
   | 'server'
-  | 'invalid';
+  | 'invalid'
+  /** The request is not in GITHUB_CALLS (refused locally, nothing was sent). */
+  | 'not_allowed'
+  /** Writing call for a repo without write access (refused locally). */
+  | 'write_disabled'
+  /** 405/409 on a writing call (e.g. not mergeable, head moved). */
+  | 'conflict';
 
 /** Expected failure with a short German reason (safe to show and store). */
 export class GithubError extends Error {
@@ -75,6 +89,8 @@ export interface RepoInfo {
   fullName: string;
   private: boolean;
   defaultBranch: string;
+  /** Merge methods the repo allows (M25: merge "wie im Repo eingestellt"). */
+  mergeMethods?: ('merge' | 'squash' | 'rebase')[];
 }
 
 export interface RawCommit {
@@ -109,6 +125,9 @@ const repoSchema = z.object({
   full_name: repoFullNameSchema,
   private: z.boolean(),
   default_branch: branchSchema,
+  allow_merge_commit: z.boolean().nullish(),
+  allow_squash_merge: z.boolean().nullish(),
+  allow_rebase_merge: z.boolean().nullish(),
 });
 
 const commitItemSchema = z.object({
@@ -204,9 +223,80 @@ export interface GithubClientDeps {
   now: Clock;
   fetch?: FetchLike;
   baseUrl?: string;
+  /** Write access of a repo (M25). Without it every writing call is refused locally. */
+  writeAllowed?: (fullName: string) => boolean;
+  /** A writing call answered 403: which permission GitHub wants (X-Accepted-GitHub-Permissions). */
+  onWriteForbidden?: (callId: string, accepted: string | null) => void;
 }
 
-function repoPath(fullName: string): string {
+/** What GitHub tells about the token on GET /user. */
+export interface TokenInfo {
+  /** Classic tokens only (X-OAuth-Scopes); null for fine-grained tokens. */
+  scopes: string[] | null;
+  /** Epoch ms from github-authentication-token-expiration, null without expiry. */
+  expiresAt: number | null;
+}
+
+/** Hosts a job log download may be redirected to (signed URL, sent without token). */
+const LOG_HOSTS = [/\.actions\.githubusercontent\.com$/, /\.blob\.core\.windows\.net$/];
+const LOG_TAIL_BYTES = 1024 * 1024;
+
+/** "2026-12-31 12:00:00 UTC" or "… +0100" -> epoch ms. */
+export function parseTokenExpiry(value: string | null): number | null {
+  if (!value) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s*(UTC|[+-]\d{2}:?\d{2})?$/.exec(
+    value.trim(),
+  );
+  if (!m) return null;
+  let zone = m[3] ?? 'UTC';
+  if (zone === 'UTC') zone = 'Z';
+  else if (!zone.includes(':')) zone = `${zone.slice(0, 3)}:${zone.slice(3)}`;
+  const ms = Date.parse(`${m[1]}T${m[2]}${zone}`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Owner/name of a /repos/{owner}/{repo}/… path. */
+function repoOfPath(path: string): string | null {
+  const m = /^\/repos\/([^/]+)\/([^/?]+)/.exec(path);
+  return m ? `${decodeURIComponent(m[1] ?? '')}/${decodeURIComponent(m[2] ?? '')}` : null;
+}
+
+/** Keeps the last `max` bytes of a body (logs can be large). */
+async function readTail(res: Response, max: number): Promise<{ text: string; cut: boolean }> {
+  if (!res.body) return { text: '', cut: false };
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let cut = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.byteLength;
+    while (size > max && chunks.length > 1) {
+      size -= chunks[0]?.byteLength ?? 0;
+      chunks.shift();
+      cut = true;
+    }
+  }
+  let buf = Buffer.concat(chunks);
+  if (buf.length > max) {
+    buf = buf.subarray(buf.length - max);
+    cut = true;
+  }
+  return { text: buf.toString('utf8'), cut };
+}
+
+export interface SendOptions {
+  /** Use and store ETags (GET only). */
+  etag?: boolean;
+  token?: string;
+  body?: Record<string, unknown>;
+  /** Accepted success codes (default 200). */
+  ok?: readonly number[];
+}
+
+export function repoPath(fullName: string): string {
   const [owner = '', name = ''] = fullName.split('/');
   return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 }
@@ -217,8 +307,10 @@ export function repoApiPrefix(fullName: string): string {
 
 export class GithubClient {
   private readonly base: string;
-  private readonly fetchImpl: FetchLike;
+  readonly fetchImpl: FetchLike;
   readonly rate: RateInfo = { remaining: null, resetAt: null, blockedUntil: null };
+  /** From the last GET /user. */
+  tokenInfo: TokenInfo = { scopes: null, expiresAt: null };
 
   constructor(private readonly deps: GithubClientDeps) {
     this.base = (deps.baseUrl ?? GITHUB_API).replace(/\/+$/, '');
@@ -297,51 +389,40 @@ export class GithubClient {
     return ciOf(runs.filter((r) => r.headSha === sha));
   }
 
-  private async get<T>(
+  /** GET through the allowlist (kept for the M5 callers). */
+  private get<T>(
     path: string,
     reduce: (json: unknown) => T,
     opts: { etag: boolean; token?: string },
   ): Promise<T> {
-    const token = opts.token ?? this.deps.token();
-    if (!token) throw new GithubError('no_token', 'Kein Token gesetzt');
-    const limited = this.rateLimitReason();
-    if (limited) throw new GithubError('rate_limited', limited);
+    return this.send('GET', path, reduce, opts);
+  }
 
-    const cached = opts.etag ? this.deps.etags.get(path) : undefined;
-    const headers: Record<string, string> = {
-      accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'homelab-zentrale',
-      authorization: `Bearer ${token}`,
-    };
-    if (cached) headers['if-none-match'] = cached.etag;
-
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.base}${path}`, {
-        method: 'GET',
-        headers,
-        redirect: 'error',
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch {
-      // The fetch error may carry the URL or headers; only a fixed text leaves here.
-      throw new GithubError('network', 'GitHub nicht erreichbar');
-    }
-    this.readRate(res);
-
+  /**
+   * The only way a request leaves the core: method + path must match
+   * GITHUB_CALLS, writing calls need write access for the repo, refs are only
+   * created below refs/heads/hz/. Redirects are never followed.
+   */
+  async send<T>(
+    method: GithubMethod,
+    path: string,
+    reduce: (json: unknown) => T,
+    opts: SendOptions = {},
+  ): Promise<T> {
+    const cached = opts.etag && method === 'GET' ? this.deps.etags.get(path) : undefined;
+    const res = await this.raw(method, path, opts);
     if (res.status === 304 && cached) {
       await res.body?.cancel().catch(() => undefined);
       return cached.data as T;
     }
-    if (res.status !== 200) {
+    if (!(opts.ok ?? [200]).includes(res.status)) {
       await res.body?.cancel().catch(() => undefined);
-      throw this.statusError(res);
+      throw this.statusError(res, method !== 'GET');
     }
     let json: unknown;
     try {
       const text = await readCapped(res, MAX_BODY_CHARS);
-      json = JSON.parse(text);
+      json = text === '' ? null : JSON.parse(text);
     } catch {
       throw new GithubError('invalid', 'Unerwartete Antwort von GitHub');
     }
@@ -352,8 +433,132 @@ export class GithubClient {
       throw new GithubError('invalid', 'Unerwartete Antwort von GitHub');
     }
     const etag = res.headers.get('etag');
-    if (opts.etag && etag && etag.length <= 200) this.deps.etags.set(path, etag, data);
+    if (opts.etag && method === 'GET' && etag && etag.length <= 200)
+      this.deps.etags.set(path, etag, data);
     return data;
+  }
+
+  /** Checks the allowlist and sends; returns the raw response (status not checked). */
+  private async raw(
+    method: GithubMethod,
+    path: string,
+    opts: SendOptions & { redirect?: 'error' | 'manual' },
+  ): Promise<Response> {
+    const pathname = path.split('?')[0] ?? '';
+    const def = matchGithubCall(method, pathname);
+    if (!def) throw new GithubError('not_allowed', 'Aufruf nicht erlaubt');
+    if (def.write) {
+      const repo = repoOfPath(pathname);
+      if (repo === null || this.deps.writeAllowed?.(repo) !== true)
+        throw new GithubError('write_disabled', 'Schreibzugriff für dieses Repo ist aus');
+      if (!githubBodyAllowed(def.id, opts.body))
+        throw new GithubError('not_allowed', 'Aufruf nicht erlaubt (nur Branches unter hz/)');
+    }
+    const token = opts.token ?? this.deps.token();
+    if (!token) throw new GithubError('no_token', 'Kein Token gesetzt');
+    const limited = this.rateLimitReason();
+    if (limited) throw new GithubError('rate_limited', limited);
+
+    const cached = opts.etag && method === 'GET' ? this.deps.etags.get(path) : undefined;
+    const headers: Record<string, string> = {
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      'user-agent': 'homelab-zentrale',
+      authorization: `Bearer ${token}`,
+    };
+    if (cached) headers['if-none-match'] = cached.etag;
+    if (opts.body !== undefined) headers['content-type'] = 'application/json';
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.base}${path}`, {
+        method,
+        headers,
+        redirect: opts.redirect ?? 'error',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+      });
+    } catch {
+      // The fetch error may carry the URL or headers; only a fixed text leaves here.
+      throw new GithubError('network', 'GitHub nicht erreichbar');
+    }
+    this.readRate(res);
+    if (def.id === 'user' && res.status === 200) {
+      const scopes = res.headers.get('x-oauth-scopes');
+      this.tokenInfo = {
+        scopes:
+          scopes === null
+            ? null
+            : scopes
+                .split(',')
+                .map((x) => x.trim())
+                .filter((x) => /^[a-z:_]{1,60}$/.test(x))
+                .slice(0, 50),
+        expiresAt: parseTokenExpiry(res.headers.get('github-authentication-token-expiration')),
+      };
+    }
+    if (def.write && res.status === 403 && this.rateLimitReason() === null) {
+      const accepted = res.headers.get('x-accepted-github-permissions');
+      this.deps.onWriteForbidden?.(def.id, accepted && accepted.length < 300 ? accepted : null);
+    }
+    return res;
+  }
+
+  /** HTTP status of a probe GET (no body is read; 0 on network errors). */
+  async probe(path: string): Promise<number> {
+    let res: Response;
+    try {
+      res = await this.raw('GET', path, {});
+    } catch (err) {
+      if (err instanceof GithubError && err.kind === 'network') return 0;
+      throw err;
+    }
+    await res.body?.cancel().catch(() => undefined);
+    return res.status;
+  }
+
+  /**
+   * Job log: api.github.com answers with a redirect to a signed download URL.
+   * The redirect is not followed automatically: its target must be one of the
+   * known log hosts, and it is fetched without the token. Only the tail is kept.
+   */
+  async jobLog(fullName: string, jobId: number): Promise<{ text: string; cut: boolean }> {
+    const res = await this.raw('GET', `${repoPath(fullName)}/actions/jobs/${jobId}/logs`, {
+      redirect: 'manual',
+    });
+    if (res.status === 200) return readTail(res, LOG_TAIL_BYTES);
+    await res.body?.cancel().catch(() => undefined);
+    if (res.status !== 302 && res.status !== 301) throw this.statusError(res, false);
+    let target: URL;
+    try {
+      target = new URL(res.headers.get('location') ?? '');
+    } catch {
+      throw new GithubError('invalid', 'Unerwartete Antwort von GitHub');
+    }
+    if (
+      target.protocol !== 'https:' ||
+      target.port !== '' ||
+      target.username !== '' ||
+      target.password !== '' ||
+      !LOG_HOSTS.some((re) => re.test(target.hostname))
+    )
+      throw new GithubError('invalid', 'Log-Adresse nicht erlaubt');
+    let logRes: Response;
+    try {
+      logRes = await this.fetchImpl(target.href, {
+        method: 'GET',
+        headers: { 'user-agent': 'homelab-zentrale' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      throw new GithubError('network', 'Log nicht erreichbar');
+    }
+    if (logRes.status !== 200) {
+      await logRes.body?.cancel().catch(() => undefined);
+      throw new GithubError('not_found', 'Log nicht mehr vorhanden');
+    }
+    return readTail(logRes, LOG_TAIL_BYTES);
   }
 
   private readRate(res: Response): void {
@@ -376,9 +581,15 @@ export class GithubClient {
     }
   }
 
-  private statusError(res: Response): GithubError {
+  private statusError(res: Response, write = false): GithubError {
     const limited = this.rateLimitReason();
     if (limited) return new GithubError('rate_limited', limited);
+    if (write && (res.status === 405 || res.status === 409))
+      return new GithubError('conflict', 'GitHub lehnt ab: Stand hat sich geändert');
+    if (write && res.status === 422)
+      return new GithubError('invalid', 'GitHub lehnt die Anfrage ab (HTTP 422)');
+    if (write && res.status === 403)
+      return new GithubError('forbidden', 'Token fehlt das Schreibrecht dafür');
     switch (res.status) {
       case 401:
         return new GithubError('unauthorized', 'Token ungültig oder abgelaufen');
@@ -396,7 +607,16 @@ export class GithubClient {
 }
 
 function toRepoInfo(r: z.infer<typeof repoSchema>): RepoInfo {
-  return { fullName: r.full_name, private: r.private, defaultBranch: r.default_branch };
+  const mergeMethods: ('merge' | 'squash' | 'rebase')[] = [];
+  if (r.allow_merge_commit !== false) mergeMethods.push('merge');
+  if (r.allow_squash_merge !== false) mergeMethods.push('squash');
+  if (r.allow_rebase_merge !== false) mergeMethods.push('rebase');
+  return {
+    fullName: r.full_name,
+    private: r.private,
+    defaultBranch: r.default_branch,
+    mergeMethods,
+  };
 }
 
 function reduceRuns(j: unknown): WorkflowRun[] {

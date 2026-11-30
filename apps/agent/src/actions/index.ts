@@ -37,6 +37,7 @@ import { backupTargetStatus, backupTargetStore, backupTargetSync } from './backu
 import { nasMount, nasStatus, nasUnmount } from './nas-mount.js';
 import { deployRun } from './deploy.js';
 import { deployKey } from './deploy-key.js';
+import { deployRemove } from './preview.js';
 import { gameBackup } from './game-backup.js';
 import { gameBackupsPurge } from './game-backups-purge.js';
 import { gameExport } from './game-export.js';
@@ -90,6 +91,7 @@ export const handlers: ActionHandlers = {
   'game.remove': gameRemove,
   'deploy.run': deployRun,
   'deploy.key': deployKey,
+  'deploy.remove': deployRemove,
   'system.cleanupPreview': cleanupPreview,
   'system.cleanup': cleanup,
   'system.reboot': systemReboot,
