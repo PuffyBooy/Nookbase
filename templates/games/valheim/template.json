@@ -11,6 +11,7 @@
   "arch": ["amd64"],
   "dataDir": "./data",
   "worldPaths": ["worlds_local"],
+  "catalog": { "players": 10, "summary": "Wikinger-Survival für bis zu 10 Freunde." },
   "fields": [
     {
       "key": "SERVER_NAME",
@@ -36,11 +37,44 @@
     },
     { "key": "SERVER_PUBLIC", "label": "In der Serverliste zeigen", "type": "boolean", "default": false },
     {
+      "key": "PRESET",
+      "label": "Welt-Schwierigkeit",
+      "type": "select",
+      "options": ["normal", "casual", "easy", "hard", "hardcore", "immersive", "hammer"],
+      "default": "normal"
+    },
+    {
       "key": "MEMORY",
       "label": "RAM",
       "type": "select",
       "options": ["3G", "4G", "6G", "8G"],
       "default": "4G"
+    }
+  ],
+  "presets": [
+    {
+      "id": "entspannt",
+      "name": "Entspannt",
+      "description": "Weniger Gegner, mehr Ressourcen: für gemütliche Abende.",
+      "values": { "PRESET": "casual", "MEMORY": "4G" },
+      "autoStopMinutes": 15,
+      "backup": { "days": [1, 2, 3, 4, 5, 6, 7], "time": "04:00" }
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "description": "So, wie das Spiel gedacht ist.",
+      "values": { "PRESET": "normal", "MEMORY": "4G" },
+      "autoStopMinutes": 15,
+      "backup": { "days": [1, 2, 3, 4, 5, 6, 7], "time": "04:00" }
+    },
+    {
+      "id": "hardcore",
+      "name": "Hardcore",
+      "description": "Tod kostet alles, Gegner stärker. Nur für Erfahrene.",
+      "values": { "PRESET": "hardcore", "MEMORY": "4G" },
+      "autoStopMinutes": 30,
+      "backup": { "days": [1, 2, 3, 4, 5, 6, 7], "time": "04:00" }
     }
   ],
   "settings": [

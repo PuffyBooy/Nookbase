@@ -1,0 +1,47 @@
+{
+  "id": "prowlarr",
+  "name": "Prowlarr",
+  "description": "Verwaltet Indexer an einer Stelle und gibt sie an Sonarr, Radarr und Lidarr weiter.",
+  "category": "automatik",
+  "version": "3.1.0.5799",
+  "website": "https://prowlarr.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 9696,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf die Anmeldung (Formular) einschalten.",
+    "Sonarr, Radarr und Lidarr unter „Apps“ mit ihrer Adresse und ihrem API-Schlüssel eintragen."
+  ],
+  "keywords": [
+    "indexer",
+    "tracker",
+    "usenet",
+    "torrent",
+    "pvr",
+    "automatik"
+  ],
+  "steps": [
+    "Anmeldung einschalten",
+    "Indexer hinzufügen",
+    "Sonarr und Radarr verbinden"
+  ],
+  "related": [
+    "sonarr",
+    "radarr",
+    "lidarr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

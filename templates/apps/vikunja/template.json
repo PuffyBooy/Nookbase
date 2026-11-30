@@ -1,0 +1,60 @@
+{
+  "id": "vikunja",
+  "name": "Vikunja",
+  "description": "Aufgaben und Projekte als Liste, Kanban, Gantt oder Tabelle, mit Erinnerungen und CalDAV.",
+  "category": "produktivitaet",
+  "version": "2.8.0",
+  "website": "https://vikunja.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 3456,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "PUBLIC_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "password",
+      "key": "JWT_SECRET",
+      "label": "JWT-Schlüssel",
+      "generate": true,
+      "minLength": 32,
+      "length": 32
+    }
+  ],
+  "hints": [
+    "Nach dem eigenen Konto die Registrierung schließen (VIKUNJA_SERVICE_ENABLEREGISTRATION)."
+  ],
+  "keywords": [
+    "aufgaben",
+    "todo",
+    "tasks",
+    "kanban",
+    "projekte",
+    "gantt",
+    "caldav"
+  ],
+  "steps": [
+    "Konto anlegen",
+    "Erstes Projekt anlegen"
+  ],
+  "related": [
+    "planka",
+    "radicale"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

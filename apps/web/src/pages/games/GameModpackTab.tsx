@@ -17,6 +17,7 @@ import { modsKey } from '../../lib/gameFeatures.js';
 import { useModules } from '../../lib/useModules.js';
 import { installModpack, planModpack, planSummary } from '../../lib/wishes.js';
 import { aiErrorText } from '../suggestions/SuggestionsPage.js';
+import { PackImportTile } from './PackImportTile.js';
 
 const REASON_TEXT = { block: 'Baustein', ai: 'von der KI', dependency: 'Abhängigkeit' } as const;
 
@@ -58,6 +59,7 @@ export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
 
   return (
     <div className="hz-grid app-grid">
+      <PackImportTile game={game} />
       <Tile title="Modpack-Assistent" icon="gamepad" span={4}>
         <div className="app-stack" data-testid="modpack">
           <p className="app-text">

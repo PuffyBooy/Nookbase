@@ -1,0 +1,15 @@
+# Pi-hole (templates/apps/README.md).
+services:
+  pihole:
+    image: pihole/pihole:2026.11.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      FTLCONF_webserver_api_password: ${WEB_PASSWORD}
+      FTLCONF_dns_listeningMode: 'all'
+    ports:
+      - '${BIND}:${WEB_PORT}:80'
+      - '${BIND}:${DNS_PORT}:53'
+      - '${BIND}:${DNS_UDP_PORT}:53/udp'
+    volumes:
+      - ./data/etc-pihole:/etc/pihole

@@ -1,0 +1,14 @@
+# wallabag (templates/apps/README.md).
+services:
+  wallabag:
+    image: wallabag/wallabag:2.6.19
+    restart: unless-stopped
+    environment:
+      SYMFONY__ENV__DOMAIN_NAME: ${DOMAIN}
+      SYMFONY__ENV__FOSUSER_REGISTRATION: 'false'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:80'
+    volumes:
+      - ./data/data:/var/www/wallabag/data
+      - ./data/images:/var/www/wallabag/web/assets/images

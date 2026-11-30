@@ -259,6 +259,8 @@ function soap(action: string, service: string, fields: Record<string, string | n
 export class FakeFritz extends FakeServer {
   connected = true;
   rebooted = 0;
+  /** M39: hosts added to devicehostlist.lua after the three fixed ones (plain names only). */
+  readonly extraHosts: { ip: string; mac: string; name: string }[] = [];
   private readonly nonce = 'E2EFAKENONCE0123';
   private readonly realm = 'F!Box SOAP-Auth';
 
@@ -295,6 +297,12 @@ export class FakeFritz extends FakeServer {
 <Item><Index>1</Index><IPAddress>192.168.178.20</IPAddress><MACAddress>AA:BB:CC:00:00:01</MACAddress><Active>1</Active><HostName>heimserver</HostName><InterfaceType>Ethernet</InterfaceType></Item>
 <Item><Index>2</Index><IPAddress>192.168.178.31</IPAddress><MACAddress>AA:BB:CC:00:00:02</MACAddress><Active>1</Active><HostName>Handy &amp; Tablet</HostName><InterfaceType>802.11</InterfaceType></Item>
 <Item><Index>3</Index><IPAddress>192.168.178.40</IPAddress><MACAddress>AA:BB:CC:00:00:03</MACAddress><Active>0</Active><HostName>drucker</HostName><InterfaceType>802.11</InterfaceType></Item>
+${this.extraHosts
+  .map(
+    (h, i) =>
+      `<Item><Index>${i + 10}</Index><IPAddress>${h.ip}</IPAddress><MACAddress>${h.mac}</MACAddress><Active>1</Active><HostName>${h.name}</HostName><InterfaceType>802.11</InterfaceType></Item>`,
+  )
+  .join('\n')}
 </List>`);
       return;
     }

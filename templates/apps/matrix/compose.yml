@@ -1,0 +1,26 @@
+# Matrix (Synapse und Element) (templates/apps/README.md).
+services:
+  synapse:
+    image: matrixdotorg/synapse:v1.166.0
+    restart: unless-stopped
+    entrypoint:
+      - '/bin/sh'
+      - '-c'
+      - 'test -f /data/homeserver.yaml || /start.py generate; exec /start.py'
+    environment:
+      SYNAPSE_SERVER_NAME: ${SERVER_NAME}
+      SYNAPSE_REPORT_STATS: 'no'
+      UID: ${PUID}
+      GID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${SYNAPSE_PORT}:8008'
+    volumes:
+      - ./data/synapse:/data
+  element:
+    image: vectorim/element-web:v1.12.36
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:80'

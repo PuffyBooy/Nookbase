@@ -2,7 +2,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { APP_RESERVED_KEYS, appTemplateMetaSchema, type AppTemplateMeta } from '@hz/shared';
+import {
+  APP_RESERVED_KEYS,
+  appStoreFileSchema,
+  appTemplateMetaSchema,
+  type AppTemplateMeta,
+} from '@hz/shared';
 
 /**
  * Every app template in templates/apps/<id>/ (M21): template.json is valid against
@@ -28,7 +33,16 @@ const REQUIRED_IDS = [
   // M43 Finanzen
   'firefly-iii',
   'ghostfolio',
+  // M36 Lokale KI
+  'ollama',
+  // M29 App-Store 2.0
+  'immich',
+  'photoprism',
+  'wg-easy',
+  'home-assistant',
+  'adguard-home',
 ] as const;
+/** Templates without a web UI (no port with web: true). */
 
 const ids = readdirSync(APPS).filter((d) => statSync(path.join(APPS, d)).isDirectory());
 
@@ -77,6 +91,7 @@ function load(id: string): Loaded {
 }
 
 /** List items under `key:` in a service block (indent 4 key, indent 6 items). */
+// Exceptions (M29) lift cap_add and sysctls per template; see allowedByException below.
 function listOf(s: Service, key: string): string[] {
   const out: string[] = [];
   let inKey = false;
@@ -98,8 +113,6 @@ const placeholders = (text: string) => [...text.matchAll(/\$\{([^}]*)\}/g)].map(
 const isSecretKey = (k: string) => /PASS|SECRET|TOKEN/.test(k) || k.endsWith('_KEY');
 const FORBIDDEN_SERVICE_KEYS = [
   'privileged',
-  'cap_add',
-  'devices',
   'network_mode',
   'pid',
   'ipc',
@@ -110,12 +123,40 @@ const FORBIDDEN_SERVICE_KEYS = [
   'volumes_from',
   'cgroup_parent',
   'device_cgroup_rules',
-  'sysctls',
 ];
+/** Keys only a template exception (template.json exceptions[]) allows (M29). */
+const EXCEPTION_KEYS = ['cap_add', 'devices', 'sysctls'] as const;
+/** Floating tags; word parts only, so `vectorchord` is not `rc`. */
+const FLOATING_TAG =
+  /(?:^|[-_.])(?:latest|stable|edge|nightly|dev|develop|main|master|beta|rc)\d*(?:[-_.]|$)/i;
 
 describe('app templates', () => {
-  it('has at least the templates from ROADMAP M21 and M43', () => {
+  it('has at least the templates from ROADMAP M21, M43 and M29 (about 80)', () => {
     for (const id of REQUIRED_IDS) expect(ids).toContain(id);
+    expect(ids.length).toBeGreaterThanOrEqual(75);
+  });
+
+  it('store.json lists every template once and its bundles use existing templates', () => {
+    const store = appStoreFileSchema.parse(
+      JSON.parse(readFileSync(path.join(APPS, 'store.json'), 'utf8')) as unknown,
+    );
+    expect([...store.order].sort()).toEqual([...ids].sort());
+    for (const b of store.bundles) for (const a of b.apps) expect(ids).toContain(a);
+  });
+
+  it('related apps exist and default host ports do not collide between templates', () => {
+    const seen = new Map<string, string>();
+    for (const id of ids) {
+      const meta = load(id).meta;
+      for (const r of meta.related) expect(ids, `${id}: related ${r}`).toContain(r);
+      for (const p of meta.params) {
+        if (p.type !== 'port') continue;
+        const k = `${p.protocol}/${p.default}`;
+        // DNS servers share port 53 on purpose (only one per server).
+        if (p.default !== 53) expect(seen.get(k), `${id}: port ${k}`).toBeUndefined();
+        seen.set(k, id);
+      }
+    }
   });
 
   describe.each(ids)('%s', (id) => {
@@ -133,7 +174,8 @@ describe('app templates', () => {
       expect(new Set(meta.arch).size).toBe(meta.arch.length);
       expect(meta.minRamMb).toBeGreaterThanOrEqual(64);
       expect(meta.hints.length).toBeGreaterThan(0);
-      expect(meta.params.filter((p) => p.type === 'port' && p.web)).toHaveLength(1);
+      // At most one web port; apps without a web UI (Mosquitto, Unbound) have none.
+      expect(meta.params.filter((p) => p.type === 'port' && p.web).length).toBeLessThanOrEqual(1);
       // German texts: no English UI words where a German one is expected.
       expect(meta.description).not.toMatch(/\b(the|and|with|server for)\b/i);
     });
@@ -157,8 +199,9 @@ describe('app templates', () => {
       for (const img of images) {
         expect(img).toMatch(/^[a-z0-9.-]+(?:\/[a-z0-9._-]+)*:[A-Za-z0-9._-]+$/);
         const tag = img.slice(img.lastIndexOf(':') + 1);
-        expect(tag).not.toMatch(/latest|stable|edge|nightly|dev|main|master|beta|rc/i);
-        expect(tag, `${img} needs a version`).toMatch(/\d+\.\d+/);
+        expect(tag).not.toMatch(FLOATING_TAG);
+        // A version number, or a date release like PhotoPrism's 261029.
+        expect(tag, `${img} needs a version`).toMatch(/\d+\.\d+|^\d{6}$/);
         expect(img).not.toContain('$');
       }
       expect(
@@ -198,6 +241,28 @@ describe('app templates', () => {
       for (const s of t.services) {
         const keys = keysOf(s);
         for (const k of FORBIDDEN_SERVICE_KEYS) expect(keys, `${s.name}: ${k}`).not.toContain(k);
+        for (const v of listOf(s, 'cap_add')) {
+          expect(
+            meta.exceptions.some((e) => e.kind === 'cap_add' && e.value === v),
+            `${s.name}: cap_add ${v} needs an exception`,
+          ).toBe(true);
+        }
+        for (const v of listOf(s, 'devices')) {
+          expect(
+            meta.exceptions.some((e) => e.kind === 'device' && v === `${e.value}:${e.value}`),
+            `${s.name}: device ${v} needs an exception`,
+          ).toBe(true);
+        }
+        for (const v of listOf(s, 'sysctls')) {
+          expect(
+            meta.exceptions.some((e) => e.kind === 'sysctl' && v.startsWith(`${e.value}=`)),
+            `${s.name}: sysctl ${v} needs an exception`,
+          ).toBe(true);
+        }
+        for (const k of EXCEPTION_KEYS) {
+          if (keys.includes(k))
+            expect(meta.exceptions.length, `${s.name}: ${k}`).toBeGreaterThan(0);
+        }
         expect(keys).toContain('restart');
         expect(s.lines).toContain('    restart: unless-stopped');
         if (keys.includes('container_name')) {
@@ -206,6 +271,8 @@ describe('app templates', () => {
         }
       }
       expect(t.body).not.toMatch(/docker\.sock|hz\.role|privileged|\/var\/run|\/proc|\/sys\b/);
+      // Exceptions never cover the Docker socket, privileged or the host network.
+      expect(t.body).not.toMatch(/network_mode|pid: host|ipc: host/);
     });
 
     it('every published port is ${BIND} (or loopback):${PORT_PARAM}:<container port>', () => {

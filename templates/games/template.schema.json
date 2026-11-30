@@ -261,6 +261,9 @@
               },
               "secret": {
                 "type": "boolean"
+              },
+              "hidden": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -336,6 +339,9 @@
                 "maxLength": 60
               },
               "optional": {
+                "type": "boolean"
+              },
+              "hidden": {
                 "type": "boolean"
               }
             },
@@ -1118,6 +1124,146 @@
           }
         ]
       }
+    },
+    "catalog": {
+      "type": "object",
+      "properties": {
+        "players": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "players",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "presets": {
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,30}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "settings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "autoStopMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
+          },
+          "backup": {
+            "type": "object",
+            "properties": {
+              "days": {
+                "minItems": 1,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 7
+                }
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+              }
+            },
+            "required": [
+              "days",
+              "time"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "values"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "worlds": {
+      "type": "object",
+      "properties": {
+        "levelField": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        },
+        "seedField": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        },
+        "typeField": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        }
+      },
+      "required": [
+        "levelField"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

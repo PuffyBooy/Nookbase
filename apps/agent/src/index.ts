@@ -4,6 +4,7 @@ import { Dispatcher } from './actions/index.js';
 import { ContainerCollector, openDocker } from './collect/docker.js';
 import { DockerEventWatcher } from './collect/docker-events.js';
 import { hiddenDuringUpdate } from './actions/container-update.js';
+import { cleanupStaleAppRestores } from './actions/app-backup.js';
 import { cleanupPartialBackups } from './actions/game-backup.js';
 import { cleanupStaleTransfers } from './actions/game-transfer.js';
 import { WakeManager } from './actions/game-wake.js';
@@ -251,6 +252,12 @@ async function main(): Promise<void> {
   const staleTransfers = await cleanupStaleTransfers(config.homelabRoot);
   if (staleTransfers.length > 0) {
     log.info('removed stale transfer temp files', { count: staleTransfers.length });
+  }
+
+  // App restore staging folders left by a restore that died with it.
+  const staleRestores = await cleanupStaleAppRestores(config.homelabRoot);
+  if (staleRestores.length > 0) {
+    log.info('removed stale app restore folders', { count: staleRestores.length });
   }
 
   await conn.start();

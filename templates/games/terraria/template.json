@@ -10,6 +10,7 @@
   "wake": "raw",
   "arch": ["amd64", "arm64"],
   "dataDir": "./data",
+  "catalog": { "players": 8, "summary": "2D-Abenteuer mit Bauen, Bossen und Erkunden." },
   "fields": [
     {
       "key": "WORLD_NAME",

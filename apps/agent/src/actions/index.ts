@@ -11,6 +11,7 @@ import {
 } from '@hz/shared';
 import { resolveHomelabPath } from '../paths.js';
 import { appRemove } from './app-remove.js';
+import { appBackup, appBackups, appRestore } from './app-backup.js';
 import { certRemove, certWrite } from './certs.js';
 import { checkHttp, checkPing, checkTcp } from './checks.js';
 import { composeDown, composePull, composeUp, composeWrite } from './compose.js';
@@ -52,7 +53,9 @@ import { gameBackupsPurge } from './game-backups-purge.js';
 import { gameConfigRead, gameConfigSet } from './game-config.js';
 import { gameExport } from './game-export.js';
 import { gameImport } from './game-import.js';
-import { gameModsInstall, gameModsList, gameModsRemove } from './game-mods.js';
+import { gameModsInstall, gameModsInstallCf, gameModsList, gameModsRemove } from './game-mods.js';
+import { gameWorldRemove } from './game-world.js';
+import { gameFilesWrite } from './game-files.js';
 import { gameRestore } from './game-restore.js';
 import { gameWakeArm, gameWakeDisarm } from './game-wake.js';
 import { gameRemove } from './game-remove.js';
@@ -121,6 +124,9 @@ export const handlers: ActionHandlers = {
   'game.mods.list': gameModsList,
   'game.mods.install': gameModsInstall,
   'game.mods.remove': gameModsRemove,
+  'game.mods.install_cf': gameModsInstallCf,
+  'game.world.remove': gameWorldRemove,
+  'game.files.write': gameFilesWrite,
   'game.config.read': gameConfigRead,
   'game.config.set': gameConfigSet,
   'game.restore': (p, ctx, id) => gameRestore(p, ctx, id),
@@ -147,6 +153,9 @@ export const handlers: ActionHandlers = {
   'cert.write': certWrite,
   'cert.remove': certRemove,
   'app.remove': appRemove,
+  'app.backup': (p, ctx) => appBackup(p, ctx),
+  'app.backups': appBackups,
+  'app.restore': (p, ctx) => appRestore(p, ctx),
   'backup.target.status': (p, ctx) => backupTargetStatus(p, ctx),
   'backup.target.sync': (p, ctx) => backupTargetSync(p, ctx),
   'backup.target.store': (p, ctx, id) => backupTargetStore(p, ctx, id),

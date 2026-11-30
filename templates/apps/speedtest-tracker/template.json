@@ -1,0 +1,68 @@
+{
+  "id": "speedtest-tracker",
+  "name": "Speedtest Tracker",
+  "description": "Misst die Internet-Geschwindigkeit nach Zeitplan und zeigt Verlauf, Ausreißer und Benachrichtigungen.",
+  "category": "ueberwachung",
+  "version": "1.15.2",
+  "website": "https://docs.speedtest-tracker.dev",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8092,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "APP_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "password",
+      "key": "APP_KEY",
+      "label": "App-Schlüssel",
+      "generate": true,
+      "minLength": 32,
+      "length": 32
+    },
+    {
+      "type": "string",
+      "key": "SCHEDULE",
+      "label": "Zeitplan (Cron, z. B. 0 */6 * * *)",
+      "required": true,
+      "default": "0 */6 * * *",
+      "pattern": "^[0-9*/,-]+( [0-9*/,-]+){4}$"
+    }
+  ],
+  "hints": [
+    "Die Zentrale hat einen eigenen Speedtest (Netzwerk); Speedtest Tracker ist die ausführliche Variante.",
+    "Erste Anmeldung: admin@example.com mit dem Passwort password. Sofort ändern."
+  ],
+  "keywords": [
+    "speedtest",
+    "internet",
+    "geschwindigkeit",
+    "bandbreite",
+    "ookla",
+    "messung"
+  ],
+  "steps": [
+    "Mit admin@example.com anmelden und Passwort ändern",
+    "Benachrichtigung einrichten"
+  ],
+  "related": [
+    "uptime-kuma",
+    "grafana"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

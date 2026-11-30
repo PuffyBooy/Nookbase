@@ -1,0 +1,13 @@
+# Gotify (templates/apps/README.md).
+services:
+  gotify:
+    image: gotify/server:3.1.1
+    restart: unless-stopped
+    environment:
+      GOTIFY_DEFAULTUSER_NAME: 'admin'
+      GOTIFY_DEFAULTUSER_PASS: ${ADMIN_PASSWORD}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:80'
+    volumes:
+      - ./data/data:/app/data

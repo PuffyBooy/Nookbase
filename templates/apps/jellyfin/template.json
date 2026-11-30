@@ -24,5 +24,29 @@
     "Medien gehören nach /opt/homelab/apps/<App>/data/media (im Container /media). Andere Ordner des Servers sind aus Sicherheitsgründen nicht eingebunden.",
     "Hardware-Transcoding ist nicht verfügbar (keine Geräte im Container); auf schwachen Servern Medien möglichst direkt abspielen.",
     "Beim ersten Aufruf führt ein Assistent durch das Anlegen des Admin-Kontos."
-  ]
+  ],
+  "keywords": [
+    "film",
+    "filme",
+    "serien",
+    "musik",
+    "medienserver",
+    "movies",
+    "tv",
+    "streaming",
+    "plex alternative"
+  ],
+  "steps": [
+    "Einrichtungsassistent durchlaufen und Admin-Konto anlegen",
+    "Bibliotheken anlegen",
+    "Fernseh-App verbinden"
+  ],
+  "related": [
+    "seerr",
+    "sonarr",
+    "radarr",
+    "tdarr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

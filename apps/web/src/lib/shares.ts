@@ -115,6 +115,7 @@ export const PERM_ORDER: readonly SharePerm[] = [
   'world_download',
   'print',
   'wish',
+  'console',
 ];
 
 export const PERM_TEXT: Record<SharePerm, string> = {
@@ -127,9 +128,10 @@ export const PERM_TEXT: Record<SharePerm, string> = {
   world_download: 'Welt herunterladen',
   print: '3D-Druck anfragen',
   wish: 'Wünsche äußern',
+  console: 'Befehle (Bausteine)',
 };
 
-const MINECRAFT_ONLY: readonly SharePerm[] = ['whitelist', 'whitelist_request'];
+const MINECRAFT_ONLY: readonly SharePerm[] = ['whitelist', 'whitelist_request', 'console'];
 
 /** Whitelist editing and whitelist requests only exist for Minecraft Java. */
 export function permsFor(templateId: string): SharePerm[] {
@@ -143,6 +145,7 @@ export const PERM_HINT: Partial<Record<SharePerm, string>> = {
   world_download: 'tar.zst, höchstens 1× pro Stunde',
   print: 'Datei an den 3D-Drucker schicken, du gibst jeden Druck frei',
   wish: 'Mods, Einstellungen oder ein Spiel vorschlagen, du entscheidest',
+  console: 'nur erlaubte Befehle wie Zeit und Wetter, kein freier Text',
 };
 
 /** "Starten/Stoppen · Konsole lesen", in the fixed order. */
@@ -232,6 +235,7 @@ export const AUDIT_TEXT: Record<ShareAuditEntry['action'], string> = {
   print_withdraw: 'hat einen Druckauftrag zurückgezogen',
   wish: 'hat sich etwas gewünscht',
   wish_vote: 'hat für einen Wunsch gestimmt',
+  console_command: 'hat einen Baustein-Befehl gesendet',
   pin_failed: 'hat eine falsche PIN eingegeben',
   pin_locked: 'ist gesperrt (5 falsche PINs)',
   denied: 'wurde abgewiesen (kein Recht)',

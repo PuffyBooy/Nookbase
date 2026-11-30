@@ -94,6 +94,8 @@ export interface ProviderConfig {
   model: string;
   key: string | null;
   ollamaUrl: string | null;
+  /** M36: context window of a local Ollama model (num_ctx). */
+  numCtx?: number;
 }
 
 export interface ProviderDeps {
@@ -291,7 +293,10 @@ function ollama(cfg: ProviderConfig, deps: ProviderDeps): AiProviderClient {
             model: cfg.model,
             stream: false,
             format: req.schema,
-            options: { num_predict: req.maxTokens },
+            options: {
+              num_predict: req.maxTokens,
+              ...(cfg.numCtx !== undefined ? { num_ctx: cfg.numCtx } : {}),
+            },
             messages: [
               { role: 'system', content: req.system },
               { role: 'user', content: req.input },

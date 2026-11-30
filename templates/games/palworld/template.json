@@ -21,6 +21,7 @@
   "arch": ["amd64", "arm64"],
   "dataDir": "./data",
   "worldPaths": ["SaveGames"],
+  "catalog": { "players": 16, "summary": "Pals fangen, Basen bauen, gemeinsam überleben." },
   "fields": [
     {
       "key": "SERVER_NAME",

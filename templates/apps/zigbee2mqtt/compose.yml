@@ -1,0 +1,11 @@
+# Zigbee2MQTT (templates/apps/README.md).
+services:
+  zigbee2mqtt:
+    image: koenkk/zigbee2mqtt:2.14.3
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/data:/app/data

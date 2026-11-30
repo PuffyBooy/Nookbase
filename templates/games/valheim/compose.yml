@@ -16,6 +16,8 @@ services:
       WORLD_NAME: ${WORLD_NAME}
       SERVER_PORT: ${PORT_GAME}
       SERVER_PUBLIC: ${SERVER_PUBLIC}
+      # M27 world modifiers preset (Valheim -preset).
+      SERVER_ARGS: '-preset ${PRESET}'
       BACKUPS: 'false'
       TZ: ${TZ}
     ports:

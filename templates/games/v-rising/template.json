@@ -29,6 +29,7 @@
     "amd64"
   ],
   "dataDir": "./data",
+  "catalog": { "players": 10, "summary": "Vampir-Survival mit Burgbau." },
   "fields": [
     {
       "key": "SERVERNAME",

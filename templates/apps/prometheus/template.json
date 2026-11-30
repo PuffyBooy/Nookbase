@@ -1,0 +1,45 @@
+{
+  "id": "prometheus",
+  "name": "Prometheus",
+  "description": "Sammelt Messwerte von Diensten und Exportern und speichert sie als Zeitreihen.",
+  "category": "ueberwachung",
+  "version": "3.16.0",
+  "website": "https://prometheus.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 512,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 9090,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Die mitgelieferte Konfiguration misst nur Prometheus selbst; weitere Ziele in einer eigenen Vorlage ergänzen.",
+    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben."
+  ],
+  "keywords": [
+    "monitoring",
+    "metriken",
+    "metrics",
+    "ueberwachung",
+    "zeitreihen",
+    "exporter"
+  ],
+  "steps": [
+    "Web-Oberfläche öffnen",
+    "In Grafana als Datenquelle eintragen"
+  ],
+  "related": [
+    "grafana",
+    "loki"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import type { ContainerInfo, Modules } from '@hz/shared';
+import type { ContainerInfo, Modules, SystemInfo } from '@hz/shared';
+import type { AppDeps } from '../src/app.js';
 import {
   enrollAgent,
   inventoryMsg,
@@ -18,6 +19,10 @@ export interface AppAgentBehaviour {
   fail: Partial<Record<string, { code: string; message: string }>>;
   /** Extra listening ports the inventory reports. */
   listening: { proto: 'tcp' | 'udp'; address: string; port: number }[];
+  /** M29 archives app.backups reports (app.backup adds one). */
+  backups: { fileName: string; sizeBytes: number; mtimeMs: number }[];
+  /** M29 app.backup reports the archive as restorable (no links in data/). */
+  restorable: boolean;
 }
 
 export interface AppsSetup {
@@ -54,6 +59,12 @@ export async function withApps(
     /** Report no Tailscale IP in the inventory. */
     noTailscaleIp?: boolean;
     arch?: string;
+    /** M36: extra system info (cores, AVX2) in the inventory. */
+    system?: Partial<SystemInfo>;
+    /** M36: more test hooks of makeApp (fake Ollama, fake model). */
+    app?: Omit<NonNullable<Parameters<typeof makeApp>[0]>, 'modules' | 'captureLogs'>;
+    /** M29 feature hooks (e.g. a fake catalog download). */
+    features?: AppDeps['features'];
   } = {},
 ): Promise<AppsSetup> {
   const prev = process.env.HZ_APP_TEMPLATES_DIR;
@@ -61,8 +72,10 @@ export async function withApps(
   let t: TestApp;
   try {
     t = await makeApp({
+      ...opts.app,
       modules: { apps: true, ...opts.modules },
       ...(opts.captureLogs ? { captureLogs: true } : {}),
+      ...(opts.features ? { features: opts.features } : {}),
     });
   } finally {
     if (prev === undefined) delete process.env.HZ_APP_TEMPLATES_DIR;
@@ -74,7 +87,7 @@ export async function withApps(
   clients.push(e.agent);
   const rpcs: Received[] = [];
   const running = new Map<string, ContainerInfo>();
-  const behaviour: AppAgentBehaviour = { fail: {}, listening: [] };
+  const behaviour: AppAgentBehaviour = { fail: {}, listening: [], backups: [], restorable: true };
   const pongs = { n: 0 };
   const inventory = () => {
     const base = inventoryMsg({
@@ -84,7 +97,11 @@ export async function withApps(
         ...behaviour.listening,
       ],
     });
-    const system = { ...base.system, ...(opts.arch ? { arch: opts.arch } : {}) };
+    const system = {
+      ...base.system,
+      ...opts.system,
+      ...(opts.arch ? { arch: opts.arch } : {}),
+    };
     if (opts.noTailscaleIp) delete system.tailscaleIp;
     return { ...base, system };
   };
@@ -138,6 +155,19 @@ export async function withApps(
         return;
       case 'compose.write':
         ok({ dir, files: Object.keys(params.files as object) });
+        return;
+      // M29 backups per app
+      case 'app.backup': {
+        const fileName = `${String(params.appId)}-20261130-030000.tar.zst`;
+        behaviour.backups.unshift({ fileName, sizeBytes: 4096, mtimeMs: t.clock.t });
+        ok({ fileName, sizeBytes: 4096, changed: false, restorable: behaviour.restorable });
+        return;
+      }
+      case 'app.backups':
+        ok({ files: behaviour.backups });
+        return;
+      case 'app.restore':
+        ok({ entries: 3 });
         return;
       default:
         e.agent.send({

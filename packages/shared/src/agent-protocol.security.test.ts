@@ -116,6 +116,8 @@ describe('agent protocol allowlist', () => {
         'speedtest.uninstall',
         'cert.write',
         'cert.remove',
+        'app.backup',
+        'app.backups',
         'app.remove',
         // M30 (agent-printer.ts)
         'printer.probe',
@@ -130,6 +132,11 @@ describe('agent protocol allowlist', () => {
         'printer.upload.end',
         'printer.upload.abort',
         'printer.camera',
+        // M27 (Gameserver Plus)
+        'game.mods.install_cf',
+        'game.world.remove',
+        'game.files.write',
+        'app.restore',
       ].sort(),
     );
   });

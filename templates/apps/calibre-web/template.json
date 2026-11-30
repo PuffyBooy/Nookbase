@@ -1,0 +1,47 @@
+{
+  "id": "calibre-web",
+  "name": "Calibre-Web",
+  "description": "Bibliothek für E-Books im Browser: lesen, herunterladen, an den Kindle senden, mit OPDS für Lese-Apps.",
+  "category": "wissen",
+  "version": "0.6.27",
+  "website": "https://github.com/janeczku/calibre-web",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8183,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Braucht eine Calibre-Datenbank (metadata.db) in data/books/.",
+    "Erste Anmeldung: admin mit dem Passwort admin123. Sofort ändern."
+  ],
+  "keywords": [
+    "ebook",
+    "ebooks",
+    "buecher",
+    "books",
+    "calibre",
+    "kindle",
+    "epub",
+    "opds"
+  ],
+  "steps": [
+    "Mit admin anmelden und Passwort ändern",
+    "Ordner /books als Datenbank wählen"
+  ],
+  "related": [
+    "kavita",
+    "audiobookshelf"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

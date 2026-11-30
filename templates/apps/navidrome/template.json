@@ -23,5 +23,26 @@
   "hints": [
     "Musik nach /opt/homelab/apps/<App>/data/music legen (im Container nur lesbar eingebunden).",
     "Das erste angelegte Konto wird Admin: gleich nach der Installation öffnen und anlegen."
-  ]
+  ],
+  "keywords": [
+    "musik",
+    "music",
+    "audio",
+    "subsonic",
+    "streaming",
+    "mp3",
+    "flac",
+    "spotify"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Musik nach data/ kopieren",
+    "Subsonic-App verbinden"
+  ],
+  "related": [
+    "lidarr",
+    "audiobookshelf"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

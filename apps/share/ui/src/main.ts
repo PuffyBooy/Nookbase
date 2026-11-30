@@ -16,8 +16,12 @@ import {
   type FriendOverview,
   isConsoleResponse,
   isFinal,
+  isBlocksResponse,
+  isModpackResponse,
   isOutputResponse,
   isSharePrintStatus,
+  packText,
+  safePackLink,
   isModHits,
   isShareStatus,
   isShareWishes,
@@ -234,11 +238,15 @@ class ReadyView {
   private readonly worldPart: HTMLElement | null;
   private readonly printPart: PrintPart | null;
   private readonly wishPart: WishPart | null;
+  /** M27: client modpack info, filled once a pack is installed. */
+  private readonly packPart = h('div', { class: 'sh-slot' });
 
   constructor(s: ShareStatus) {
     this.status = s;
     this.controls = controlsFor(s);
-    this.consolePart = this.controls.console ? new ConsolePart(this.controls.command) : null;
+    this.consolePart = this.controls.console
+      ? new ConsolePart(this.controls.command, this.controls.blocks)
+      : null;
     this.whitelistPart = this.controls.whitelist ? whitelistTile() : null;
     this.requestPart = this.controls.whitelistRequest
       ? new RequestPart((next) => this.update(next))
@@ -263,11 +271,13 @@ class ReadyView {
       this.requestPart?.root,
       this.worldPart,
       this.printPart?.root,
+      this.packPart,
       this.wishPart?.root,
       this.foot,
     );
     this.render();
     if (this.consolePart) scheduleConsole(0);
+    void loadPack(this.packPart);
   }
 
   /** An action is running: the status poll waits (shared rate limit). */
@@ -620,7 +630,7 @@ class ConsolePart {
   private lines: ConsoleLine[] = [];
   lastId: string | undefined;
 
-  constructor(canWrite: boolean) {
+  constructor(canWrite: boolean, blocks = false) {
     const term = h(
       'div',
       // The terminal is always dark; its own subtree keeps status colours readable.
@@ -629,7 +639,11 @@ class ConsolePart {
         'div',
         { class: 'hz-term-head' },
         h('span', {}, 'konsole'),
-        h('span', { class: 'hz-term-host' }, canWrite ? 'lesen und schreiben' : 'nur lesen'),
+        h(
+          'span',
+          { class: 'hz-term-host' },
+          canWrite ? 'lesen und schreiben' : blocks ? 'Chat und feste Befehle' : 'nur lesen',
+        ),
       ),
       this.body,
     );
@@ -637,7 +651,11 @@ class ConsolePart {
     this.root = tile({
       title: 'Konsole',
       icon: 'terminal',
-      body: [term, canWrite ? commandForm(() => scheduleConsole(0)) : null],
+      body: [
+        term,
+        blocks ? blockList() : null,
+        canWrite || blocks ? commandForm(() => scheduleConsole(0)) : null,
+      ],
     });
   }
 
@@ -715,6 +733,49 @@ function commandForm(onSent: () => void): HTMLElement {
     });
   });
   return form;
+}
+
+/** M27: the commands this link may send; the server checks every command again. */
+function blockList(): HTMLElement {
+  const list = h('ul', { class: 'sh-blocks', 'aria-label': 'Erlaubte Befehle' });
+  const myGen = gen;
+  void call({ path: '/s/api/console/blocks', guard: isBlocksResponse }).then((r) => {
+    if (myGen !== gen || !r.ok) return;
+    list.replaceChildren(
+      ...r.data.blocks.map((b) =>
+        h('li', {}, h('code', {}, b.usage), ` ${b.label}: ${b.description}`),
+      ),
+    );
+  });
+  return list;
+}
+
+/** M27: "Modpack für deinen Client" when the admin installed one. */
+async function loadPack(slot: HTMLElement): Promise<void> {
+  const myGen = gen;
+  const r = await call({ path: '/s/api/modpack', guard: isModpackResponse });
+  if (myGen !== gen || !r.ok || !r.data.pack) return;
+  const link = safePackLink(r.data.pack.link);
+  slot.replaceChildren(
+    tile({
+      title: 'Modpack',
+      icon: 'gamepad',
+      body: [
+        h('p', { class: 'sh-text' }, packText(r.data.pack)),
+        h(
+          'p',
+          { class: 'sh-text' },
+          link
+            ? h(
+                'a',
+                { href: link, target: '_blank', rel: 'noopener noreferrer' },
+                'Pack auf Modrinth öffnen',
+              )
+            : 'Dieses Pack im Launcher (z. B. CurseForge-App) installieren, gleiche Version.',
+        ),
+      ],
+    }),
+  );
 }
 
 function scheduleConsole(ms: number): void {

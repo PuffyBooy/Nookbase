@@ -44,5 +44,27 @@
     "Braucht HTTPS: Browser und Bitwarden-Apps arbeiten nur über eine https-Adresse. Freigabe per tailscale serve oder Reverse-Proxy; DOMAIN muss genau diese Adresse sein.",
     "Nach dem Anlegen der eigenen Konten „Neue Konten erlauben“ ausschalten und die App aktualisieren.",
     "Die Admin-Seite liegt unter /admin, das Token steht bei den Geheimnissen der App."
-  ]
+  ],
+  "keywords": [
+    "passwort",
+    "passwoerter",
+    "password",
+    "passwords",
+    "bitwarden",
+    "tresor",
+    "vault",
+    "passwortmanager",
+    "kennwort"
+  ],
+  "steps": [
+    "Per tailscale serve mit HTTPS freigeben",
+    "Eigenes Konto anlegen",
+    "Neue Konten verbieten und die App aktualisieren",
+    "Backup der App einplanen"
+  ],
+  "related": [
+    "2fauth"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

@@ -1,0 +1,72 @@
+{
+  "id": "frigate",
+  "name": "Frigate",
+  "description": "Video-Rekorder für IP-Kameras mit Personen- und Objekterkennung, Aufnahmen und Ereignissen.",
+  "category": "smarthome",
+  "version": "0.18.3",
+  "website": "https://frigate.video",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 2048,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port, HTTPS)",
+      "default": 8971,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "RTSP_PORT",
+      "label": "RTSP-Weitergabe (Port)",
+      "default": 8554,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "port",
+      "key": "WEBRTC_PORT",
+      "label": "WebRTC (TCP-Port)",
+      "default": 8555,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "port",
+      "key": "WEBRTC_UDP_PORT",
+      "label": "WebRTC (UDP-Port)",
+      "default": 8555,
+      "protocol": "udp",
+      "web": false
+    }
+  ],
+  "hints": [
+    "Die Erkennung läuft ohne Beschleuniger auf der CPU; für mehrere Kameras braucht es viel Rechenleistung.",
+    "Die Web-Oberfläche nutzt HTTPS mit eigenem Zertifikat; das Admin-Passwort steht beim ersten Start im Log.",
+    "Kameras in data/config/config.yml eintragen."
+  ],
+  "keywords": [
+    "kamera",
+    "kameras",
+    "camera",
+    "nvr",
+    "video",
+    "ueberwachung",
+    "objekterkennung",
+    "rtsp"
+  ],
+  "steps": [
+    "Mit admin und dem Passwort aus dem Log anmelden",
+    "Erste Kamera eintragen",
+    "Aufnahme-Regeln festlegen"
+  ],
+  "related": [
+    "home-assistant"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

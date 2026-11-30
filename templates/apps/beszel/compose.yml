@@ -1,0 +1,11 @@
+# Beszel (templates/apps/README.md).
+services:
+  beszel:
+    image: henrygd/beszel:0.21.2
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8090'
+    volumes:
+      - ./data/beszel:/beszel_data

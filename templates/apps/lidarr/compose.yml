@@ -1,0 +1,15 @@
+# Lidarr (templates/apps/README.md).
+services:
+  lidarr:
+    image: linuxserver/lidarr:3.1.6.5079-ls50
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8686'
+    volumes:
+      - ./data/config:/config
+      - ./data/media:/media
+      - ./data/downloads:/downloads

@@ -462,6 +462,28 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  // M39 Komfort.
+  if (pathname === '/problems') {
+    return {
+      title: plain('Was ist kaputt?'),
+      sub: 'Was ist kaputt? · alle Probleme mit Erklärung und nächstem Schritt',
+      serverSwitch: false,
+    };
+  }
+  if (pathname === '/cleanup') {
+    return {
+      title: plain('Aufräumen'),
+      sub: 'Aufräumen · ungenutzte Images, freie Volumes, gestoppte Container · nur die Auswahl',
+      serverSwitch: false,
+    };
+  }
+  if (pathname === '/update-assistant') {
+    return {
+      title: plain('Update-Assistent'),
+      sub: 'Update-Assistent · Schritt für Schritt mit Health-Gate und Rollback',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/finance') {
     return {
       title: plain('Finanzen'),

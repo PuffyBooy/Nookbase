@@ -1,0 +1,51 @@
+{
+  "id": "unbound",
+  "name": "Unbound",
+  "description": "Eigener rekursiver DNS-Resolver mit DNSSEC: fragt die Root-Server selbst, ohne Google oder Cloudflare.",
+  "category": "netzwerk",
+  "version": "1.26.2",
+  "website": "https://nlnetlabs.nl/projects/unbound/about/",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "DNS_PORT",
+      "label": "DNS über TCP (Port)",
+      "default": 5335,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "port",
+      "key": "DNS_UDP_PORT",
+      "label": "DNS über UDP (Port)",
+      "default": 5335,
+      "protocol": "udp",
+      "web": false
+    }
+  ],
+  "hints": [
+    "Unbound hat keine Web-Oberfläche. In AdGuard Home oder Pi-hole als Upstream eintragen: Tailnet-IP dieses Servers, Port 5335."
+  ],
+  "keywords": [
+    "dns",
+    "resolver",
+    "dnssec",
+    "rekursiv",
+    "privatsphaere",
+    "privacy"
+  ],
+  "steps": [
+    "In AdGuard Home oder Pi-hole als Upstream eintragen"
+  ],
+  "related": [
+    "adguard-home",
+    "pihole"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

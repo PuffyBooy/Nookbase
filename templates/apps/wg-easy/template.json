@@ -1,0 +1,73 @@
+{
+  "id": "wg-easy",
+  "name": "WireGuard Easy",
+  "description": "WireGuard-VPN mit Web-Oberfläche: Geräte anlegen, QR-Code scannen, verbinden.",
+  "category": "netzwerk",
+  "version": "15.5.0",
+  "website": "https://wg-easy.github.io/wg-easy/",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 51821,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "WG_PORT",
+      "label": "WireGuard (UDP-Port)",
+      "default": 51820,
+      "protocol": "udp",
+      "web": false
+    },
+    {
+      "type": "bool",
+      "key": "INSECURE",
+      "label": "Web-Oberfläche ohne HTTPS erlauben (nur im Tailnet)",
+      "default": true
+    }
+  ],
+  "hints": [
+    "Für Geräte außerhalb des Tailnets braucht der WireGuard-Port die Bind-Adresse „alle“ und eine Portfreigabe im Router.",
+    "Im Einrichtungsassistent als Port den Host-Port oben angeben. Meist reicht Tailscale selbst; WireGuard Easy ist für Geräte ohne Tailscale."
+  ],
+  "keywords": [
+    "vpn",
+    "wireguard",
+    "tunnel",
+    "fernzugriff",
+    "remote"
+  ],
+  "steps": [
+    "Einrichtungsassistent durchlaufen (Admin, Adresse, Port)",
+    "Erstes Gerät anlegen und QR-Code scannen"
+  ],
+  "related": [
+    "nginx-proxy-manager"
+  ],
+  "exceptions": [
+    {
+      "kind": "cap_add",
+      "value": "NET_ADMIN",
+      "reason": "WireGuard legt im Container eine Netzwerkschnittstelle und Firewall-Regeln an."
+    },
+    {
+      "kind": "sysctl",
+      "value": "net.ipv4.ip_forward",
+      "reason": "Leitet Pakete der VPN-Geräte weiter (nur im Netz des Containers)."
+    },
+    {
+      "kind": "sysctl",
+      "value": "net.ipv4.conf.all.src_valid_mark",
+      "reason": "Von WireGuard für die Routen der Geräte gebraucht (nur im Netz des Containers)."
+    }
+  ],
+  "added": "2026-11-30"
+}

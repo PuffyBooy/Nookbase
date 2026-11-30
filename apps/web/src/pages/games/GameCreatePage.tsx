@@ -1,4 +1,4 @@
-import type { GameSummary, ServerSummary } from '@hz/shared';
+import type { CatalogEntry, GameSummary, ServerSummary } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -17,6 +17,7 @@ import {
   type MachineErrors,
 } from '../../lib/cloud.js';
 import { useGames, useServers, useTemplates } from '../../lib/data.js';
+import { applyPreset, bestPlacement, catalogKey, fetchCatalog } from '../../lib/gamePlus.js';
 import { archMismatch } from '../../lib/gameFeatures.js';
 import { errorText } from '../../lib/errors.js';
 import { formatBytes, formatNumber, plural } from '../../lib/format.js';
@@ -34,6 +35,7 @@ import {
   suggestName,
   validateCreate,
   withoutError,
+  fieldDefaults,
   type CreateDraft,
   type CreateErrors,
   type GameCreateBody,
@@ -45,7 +47,9 @@ import { useModules } from '../../lib/useModules.js';
 import { suggestRamText } from '../../lib/throttle.js';
 import { OrderFields } from '../cloud/OrderFields.js';
 import { useMachineOrder } from '../cloud/useMachineOrder.js';
+import { CatalogGrid } from './CatalogGrid.js';
 import { ForwardHint } from './ForwardHint.js';
+import { QuickOrderTile } from './QuickOrderTile.js';
 import { TemplateFields } from './TemplateFields.js';
 import { gameErrorText } from './useGameAction.js';
 
@@ -58,6 +62,8 @@ export function GameCreatePage(): ReactElement | null {
   const [params, setParams] = useSearchParams();
   const picked = params.get(TEMPLATE_PARAM);
   const tpl = templates.data?.find((t) => t.id === picked);
+  // M27 catalog; without it (older core, error) the plain template grid stays.
+  const catalog = useQuery({ queryKey: catalogKey, queryFn: ({ signal }) => fetchCatalog(signal) });
 
   const pick = (id: string | null): void => {
     setParams(
@@ -78,7 +84,7 @@ export function GameCreatePage(): ReactElement | null {
     return (
       <div className="hz-grid app-grid">
         <Tile
-          title="Vorlage wählen"
+          title="Spiel wählen"
           icon="gamepad"
           count={String(templates.data.length)}
           span={4}
@@ -88,7 +94,9 @@ export function GameCreatePage(): ReactElement | null {
             </span>
           }
         >
-          {templates.data.length ? (
+          {catalog.data?.entries.length ? (
+            <CatalogGrid entries={catalog.data.entries} onPick={pick} />
+          ) : templates.data.length ? (
             <GameTemplates
               templates={templates.data.map((t) => ({
                 id: t.id,
@@ -112,7 +120,15 @@ export function GameCreatePage(): ReactElement | null {
     );
   }
 
-  return <CreateForm key={tpl.id} tpl={tpl} servers={servers.data} onBack={() => pick(null)} />;
+  return (
+    <CreateForm
+      key={tpl.id}
+      tpl={tpl}
+      servers={servers.data}
+      entry={catalog.data?.entries.find((e) => e.id === tpl.id)}
+      onBack={() => pick(null)}
+    />
+  );
 }
 
 function serverLabel(s: ServerSummary): string {
@@ -122,10 +138,13 @@ function serverLabel(s: ServerSummary): string {
 function CreateForm({
   tpl,
   servers,
+  entry,
   onBack,
 }: {
   tpl: TemplateInfo;
   servers: ServerSummary[];
+  /** M27 catalog entry (profiles, RAM advice); absent while loading. */
+  entry?: CatalogEntry | undefined;
   onBack: () => void;
 }): ReactElement {
   const qc = useQueryClient();
@@ -134,14 +153,26 @@ function CreateForm({
   const games = useGames();
   const online = servers.filter((s) => s.connected && archMismatch(tpl, s) === null);
   const wanted = params.get('server');
+  // M27: without ?server= the catalog's best fitting server is preselected.
+  const best = entry ? bestPlacement(entry) : undefined;
+  const bestServer = best?.kind === 'server' && best.fits && best.serverId ? best.serverId : null;
   const initialServer =
     wanted === CLOUD_TARGET
       ? CLOUD_TARGET
       : (servers.find((s) => s.id === wanted && archMismatch(tpl, s) === null)?.id ??
+        bestServer ??
         (online.length === 1 ? (online[0]?.id ?? '') : ''));
 
   const [draft, setDraft] = useState<CreateDraft>(() => emptyCreateDraft(tpl, initialServer));
   const [errors, setErrors] = useState<CreateErrors>({});
+  // The catalog may arrive after the form: then fill in its best server once, if none is set.
+  const [seenEntry, setSeenEntry] = useState(entry);
+  if (entry !== seenEntry) {
+    setSeenEntry(entry);
+    if (bestServer && !wanted && !draft.serverId) setDraft({ ...draft, serverId: bestServer });
+  }
+  /** M27 profile; applied to the new game after it is created (backup plan, settings). */
+  const [presetId, setPresetId] = useState<string | null>(null);
   /** Port inputs the admin changed; those are not overwritten by the suggestion. */
   const touchedPorts = useRef(new Set<string>());
   const nameTouched = useRef(false);
@@ -198,7 +229,12 @@ function CreateForm({
   }, [suggest.data, tpl.ports]);
 
   const create = useMutation({
-    mutationFn: (body: GameCreateBody) => createGame(body),
+    mutationFn: async (body: GameCreateBody) => {
+      const game = await createGame(body);
+      // The profile's backup plan and settings; the game exists either way.
+      if (presetId) await applyPreset(game.id, presetId).catch(() => undefined);
+      return game;
+    },
     onSuccess: (game) => {
       qc.setQueryData<GameSummary[]>(gamesKey, (old) => mergeById(old, [game]));
       void navigate(`/games/${game.id}?setup=1`);
@@ -214,6 +250,19 @@ function CreateForm({
     value: string,
   ): void {
     if (key === 'name') nameTouched.current = true;
+    if (key === 'serverId' && value === CLOUD_TARGET) {
+      // A new VM has every port free: untouched ports go back to the template defaults
+      // (a suggestion for another server must not stick).
+      setDraft((d) => {
+        const ports = { ...d.ports };
+        for (const p of tpl.ports) {
+          if (!touchedPorts.current.has(p.name)) ports[p.name] = String(p.default);
+        }
+        return { ...d, serverId: value, ports };
+      });
+      setErr(key);
+      return;
+    }
     setDraft((d) => ({ ...d, [key]: value }));
     setErr(key);
   }
@@ -274,10 +323,44 @@ function CreateForm({
     };
   });
 
+  function pickPreset(p: CatalogEntry['presets'][number] | null): void {
+    setPresetId(p?.id ?? null);
+    setDraft((d) => {
+      const fields = { ...fieldDefaults(tpl.fields) };
+      for (const [k, v] of Object.entries(p?.values ?? {})) {
+        fields[k] = typeof v === 'boolean' ? v : String(v);
+      }
+      return {
+        ...d,
+        fields,
+        autoStopMinutes: p?.autoStopMinutes != null ? String(p.autoStopMinutes) : d.autoStopMinutes,
+      };
+    });
+    setErrors({});
+  }
+
+  const memory = draft.fields.MEMORY;
   return (
     <div className="hz-grid app-grid">
+      {entry ? (
+        <QuickOrderTile
+          entry={entry}
+          tpl={tpl}
+          presetId={presetId}
+          ram={typeof memory === 'string' ? memory : null}
+          aiOn={modules.ai}
+          pending={create.isPending || order.pending}
+          blocked={isCloud && !order.ready}
+          onPreset={pickPreset}
+          onRam={(value) => {
+            setDraft((d) => ({ ...d, fields: { ...d.fields, MEMORY: value } }));
+            setErr('field:MEMORY');
+          }}
+          onOrder={() => formRef.current?.requestSubmit()}
+        />
+      ) : null}
       <Tile
-        title={`${tpl.name} aufsetzen`}
+        title={entry ? 'Alle Einstellungen' : `${tpl.name} aufsetzen`}
         icon="gamepad"
         count={tpl.image}
         span={4}
@@ -435,7 +518,7 @@ function CreateForm({
             <Button onClick={() => void navigate('/games')}>Abbrechen</Button>
             {isCloud ? (
               <Button
-                variant="primary"
+                variant={entry ? 'secondary' : 'primary'}
                 type="submit"
                 icon="cloud"
                 disabled={!order.ready || order.pending}
@@ -443,7 +526,12 @@ function CreateForm({
                 {order.pending ? 'Wird bestellt …' : 'Bestellen und aufsetzen'}
               </Button>
             ) : (
-              <Button variant="primary" type="submit" icon="play" disabled={create.isPending}>
+              <Button
+                variant={entry ? 'secondary' : 'primary'}
+                type="submit"
+                icon="play"
+                disabled={create.isPending}
+              >
                 {create.isPending ? 'Wird gestartet …' : 'Aufsetzen'}
               </Button>
             )}

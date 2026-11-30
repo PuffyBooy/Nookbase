@@ -2,7 +2,7 @@
   "id": "mealie",
   "name": "Mealie",
   "description": "Rezeptverwaltung mit Import von Webseiten, Wochenplan und Einkaufsliste.",
-  "category": "werkzeuge",
+  "category": "produktivitaet",
   "version": "3.31.0",
   "website": "https://mealie.io",
   "arch": [
@@ -28,5 +28,23 @@
   ],
   "hints": [
     "Erster Login mit dem Standardzugang aus der Mealie-Doku (changeme@example.com / MyPassword), dann sofort E-Mail und Passwort ändern."
-  ]
+  ],
+  "keywords": [
+    "rezepte",
+    "rezept",
+    "kochen",
+    "recipes",
+    "essensplan",
+    "einkaufsliste",
+    "meal planner"
+  ],
+  "steps": [
+    "Mit dem Standard-Konto anmelden und Passwort ändern",
+    "Rezept per Link importieren"
+  ],
+  "related": [
+    "tandoor"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }
