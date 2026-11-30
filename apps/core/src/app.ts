@@ -1073,6 +1073,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       ports,
       modules,
       integrations,
+      ha,
     },
     deps.features,
   );

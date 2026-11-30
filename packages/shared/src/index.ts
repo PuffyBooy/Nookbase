@@ -70,3 +70,4 @@ export * from './api/comfort.js';
 export * from './agent-projects.js';
 export * from './api/projects.js';
 export * from './api/file-requests.js';
+export * from './api/oneclick.js';
