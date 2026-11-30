@@ -6,6 +6,7 @@ import { dockerRpcParams } from './agent-docker.js';
 import { stackRevisionRpcParams } from './agent-stack-revisions.js';
 import { automationRpcParams } from './agent-automation.js';
 import { appBackupRpcParams } from './agent-apps.js';
+import { shareRpcParams } from './agent-share.js';
 import { projectRpcParams } from './agent-projects.js';
 import {
   configValueSchema,
@@ -131,6 +132,8 @@ export const helloSchema = z.strictObject({
     tasks: z.boolean().optional(),
     /** M15: HZ_AGENT_ALLOW_RELAY=1 on this server (game relay ingress). Missing on old agents. */
     relay: z.boolean().optional(),
+    /** M26: HZ_AGENT_ALLOW_SHARE=1 on this server (share gateway node, share.*). */
+    share: z.boolean().optional(),
   }),
 });
 export type Hello = z.infer<typeof helloSchema>;
@@ -983,6 +986,8 @@ export const rpcParamsByAction = {
   ...nasRpcParams,
   /** M23 Docker komplett: details, remove, images, volumes, networks, stacks (agent-docker.ts). */
   ...dockerRpcParams,
+  /** M26 Freunde-Zugang: share gateway node with Tailscale Funnel (agent-share.ts). */
+  ...shareRpcParams,
   /** M24 stack versions and image switches with health gate (agent-stack-revisions.ts). */
   ...stackRevisionRpcParams,
   'container.start': containerIdParams,

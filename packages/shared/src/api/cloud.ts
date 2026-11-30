@@ -1,5 +1,19 @@
 import { z } from 'zod';
 import { gameCreateRequestSchema } from './games.js';
+import { CLOUD_ERRORS, cloudCostSchema, HOURS_PER_MONTH, type CloudCost } from './cloud-base.js';
+import {
+  CLOUD_EXTRA_PROVIDERS,
+  cloudAutoOffSchema,
+  cloudExtraProviderSchema,
+  cloudOffAtSchema,
+  cloudOffDaysSchema,
+  cloudProviderBudgetSchema,
+  cloudProviderSettingsSchema,
+  cloudSizeIdSchema,
+} from './cloud-providers.js';
+
+export { CLOUD_ERRORS, cloudCostSchema, HOURS_PER_MONTH } from './cloud-base.js';
+export type { CloudCost, CloudErrorText } from './cloud-base.js';
 
 /**
  * M22: Cloud-Server (module `cloud`, off by default, switching on needs step-up).
@@ -26,23 +40,10 @@ import { gameCreateRequestSchema } from './games.js';
  * - Error texts are fixed German strings (CLOUD_ERRORS), never the remote body.
  */
 
-export const CLOUD_PROVIDERS = ['azure'] as const;
+/** M33: more providers (cloud-providers.ts), each its own module. */
+export const CLOUD_PROVIDERS = ['azure', ...CLOUD_EXTRA_PROVIDERS] as const;
 export const cloudProviderSchema = z.enum(CLOUD_PROVIDERS);
 export type CloudProvider = z.infer<typeof cloudProviderSchema>;
-
-export const CLOUD_ERRORS = [
-  'Zugangsdaten ungültig',
-  'Keine Berechtigung in der Ressourcengruppe',
-  'Ressourcengruppe nicht gefunden',
-  'Größe in der Region nicht verfügbar',
-  'Kontingent der Region erschöpft',
-  'Azure nicht erreichbar',
-  'Zeitüberschreitung',
-  'Unerwartete Antwort von Azure',
-  'Zugangsdaten nicht lesbar, bitte neu eintragen',
-  'Agent hat sich nicht gemeldet',
-] as const;
-export type CloudErrorText = (typeof CLOUD_ERRORS)[number];
 
 // ---- Azure: fixed choices -----------------------------------------------------------------
 
@@ -171,7 +172,6 @@ export const AZURE_DISK_EUR_PER_MONTH: Record<AzureDiskType, Record<number, numb
 
 /** Standard static public IPv4, billed per hour also while deallocated. */
 export const AZURE_PUBLIC_IP_EUR_PER_HOUR = 0.0046;
-export const HOURS_PER_MONTH = 730;
 
 /** RAM the OS, Docker, Tailscale and the agent need next to the game (GB). */
 export const CLOUD_OS_RAM_GB = 1;
@@ -188,18 +188,6 @@ export function recommendAzureSize(gameRamGb: number): AzureVmSize | null {
   );
   return sorted[0] ?? null;
 }
-
-export const cloudCostSchema = z.strictObject({
-  /** VM running: compute + disk + IP, per hour. */
-  runningEurPerHour: z.number().nonnegative(),
-  /** Deallocated: disk + IP only, per month. */
-  sleepingEurPerMonth: z.number().nonnegative(),
-  /** If it ran all month (730 h). */
-  fullMonthEur: z.number().nonnegative(),
-  /** 'live': Azure Retail Prices API, 'estimate': built-in table. */
-  source: z.enum(['live', 'estimate']),
-});
-export type CloudCost = z.infer<typeof cloudCostSchema>;
 
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -391,31 +379,69 @@ export const CLOUD_MAX_MACHINES = 10;
 export const cloudPendingGameSchema = gameCreateRequestSchema.omit({ serverId: true });
 export type CloudPendingGame = z.infer<typeof cloudPendingGameSchema>;
 
-// POST /api/cloud/machines -> 202 { machine }
-export const cloudMachineCreateRequestSchema = z.strictObject({
-  provider: cloudProviderSchema,
+/** M33: settings every order can carry (all providers). */
+const orderCommon = {
   name: cloudMachineNameSchema,
-  size: azureVmSizeSchema,
-  region: azureRegionSchema.optional(),
-  diskType: azureDiskTypeSchema.default('StandardSSD_LRS'),
-  diskGb: azureDiskGbSchema.default(32),
   /** Public IPv4 for friends (port forwarding on the VM itself). Off: only via Tailscale/relay. */
   publicIp: z.boolean().default(true),
   /** Deallocate after all games are stopped/asleep this long; 0 = never. */
   idleMinutes: z.number().int().min(0).max(1440).default(CLOUD_IDLE_MINUTES_DEFAULT),
   /** The running price per hour the admin saw and confirmed (must match the estimate). */
   confirmEurPerHour: z.number().nonnegative(),
-  /** Needed when the month estimate is already at or over the budget. */
+  /** Needed (with step-up) when the budget of the month is used up. */
   overBudget: z.boolean().default(false),
   /** Optional gameserver to create on the machine once its agent is connected. */
   game: cloudPendingGameSchema.optional(),
-});
-export type CloudMachineCreateRequest = z.infer<typeof cloudMachineCreateRequestSchema>;
+  /** M33: deletion protection (removing it needs step-up). */
+  protected: z.boolean().default(false),
+  /** M33: put to sleep every day at this time (HZ_TIMEZONE), null = never. */
+  offAt: cloudOffAtSchema.nullable().default(null),
+  /** M33: weekdays of offAt (1 = Montag), empty = every day. */
+  offDays: cloudOffDaysSchema.default([]),
+};
 
-// PUT /api/cloud/machines/:id { idleMinutes } -> { machine }
-export const cloudMachineUpdateRequestSchema = z.strictObject({
-  idleMinutes: z.number().int().min(0).max(1440),
+// POST /api/cloud/machines -> 202 { machine }
+export const azureMachineCreateRequestSchema = z.strictObject({
+  provider: z.literal('azure'),
+  size: azureVmSizeSchema,
+  region: azureRegionSchema.optional(),
+  diskType: azureDiskTypeSchema.default('StandardSSD_LRS'),
+  diskGb: azureDiskGbSchema.default(32),
+  ...orderCommon,
 });
+
+/** M33: Hetzner, DigitalOcean, Vultr, Oracle (size and region checked by the core per provider). */
+export const providerMachineCreateRequestSchema = z.strictObject({
+  provider: cloudExtraProviderSchema,
+  size: cloudSizeIdSchema,
+  region: z
+    .string()
+    .regex(/^[a-z0-9-]{2,30}$/)
+    .optional(),
+  /** Oracle boot volume (50, 100, 200 GB); the others have the disk in the plan. */
+  diskGb: z.union([z.literal(50), z.literal(100), z.literal(200)]).optional(),
+  ...orderCommon,
+});
+
+export const cloudMachineCreateRequestSchema = z.discriminatedUnion('provider', [
+  azureMachineCreateRequestSchema,
+  providerMachineCreateRequestSchema,
+]);
+export type CloudMachineCreateRequest = z.infer<typeof cloudMachineCreateRequestSchema>;
+export type AzureMachineCreateRequest = z.infer<typeof azureMachineCreateRequestSchema>;
+export type ProviderMachineCreateRequest = z.infer<typeof providerMachineCreateRequestSchema>;
+
+// PUT /api/cloud/machines/:id { idleMinutes?, offAt?, offDays?, protected? } -> { machine }
+// Switching the deletion protection off needs step-up.
+export const cloudMachineUpdateRequestSchema = z
+  .strictObject({
+    idleMinutes: z.number().int().min(0).max(1440).optional(),
+    offAt: cloudOffAtSchema.nullable().optional(),
+    offDays: cloudOffDaysSchema.optional(),
+    protected: z.boolean().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Mindestens ein Feld' });
+export type CloudMachineUpdateRequest = z.infer<typeof cloudMachineUpdateRequestSchema>;
 
 // POST /api/cloud/machines/:id/start { overBudget? } | /stop -> 202 { machine }
 export const cloudMachineStartRequestSchema = z.strictObject({
@@ -435,8 +461,10 @@ export const cloudMachineSchema = z.strictObject({
   size: z.string(),
   vcpus: z.number().int(),
   ramGb: z.number(),
-  region: azureRegionSchema,
-  diskType: azureDiskTypeSchema,
+  /** Azure: AzureRegion; others: their region id (cloud-providers.ts). */
+  region: z.string(),
+  /** Azure disk type; others: 'included' (disk in the plan) or 'boot' (Oracle). */
+  diskType: z.string(),
   diskGb: z.number().int(),
   /** Public IPv4 once assigned (null without public IP or while unknown). */
   publicIp: z.string().nullable(),
@@ -456,6 +484,14 @@ export const cloudMachineSchema = z.strictObject({
   /** Estimated cost this month: running hours + disk/IP so far. */
   monthEur: z.number().nonnegative(),
   createdAt: z.iso.datetime(),
+  /** M33: deletion protection. */
+  protected: z.boolean(),
+  /** M33: daily auto-off. */
+  autoOff: cloudAutoOffSchema,
+  /** M33: started over budget with step-up: the hard stop leaves it alone this month. */
+  budgetExempt: z.boolean(),
+  /** M33: the provider bills it also while it sleeps (Hetzner, DigitalOcean, Vultr). */
+  billedWhileOff: z.boolean(),
 });
 export type CloudMachine = z.infer<typeof cloudMachineSchema>;
 
@@ -470,6 +506,12 @@ export const cloudBudgetSchema = z.strictObject({
   percent: z.number().nonnegative(),
   /** warn from 80 %, over from 100 % (automatic starts refused). */
   state: z.enum(['ok', 'warn', 'over']),
+  /** M33: at 100 % no orders and running machines are put to sleep (not deleted). */
+  hardStop: z.boolean(),
+  /** M33: forecast for the whole month from the use so far (running share per machine). */
+  forecastEur: z.number().nonnegative(),
+  /** M33: per provider (only providers with machines). */
+  byProvider: z.array(cloudProviderBudgetSchema),
 });
 export type CloudBudget = z.infer<typeof cloudBudgetSchema>;
 
@@ -478,6 +520,8 @@ export const cloudOverviewSchema = z.strictObject({
   azure: azureSettingsSchema,
   machines: z.array(cloudMachineSchema),
   budget: cloudBudgetSchema,
+  /** M33: the extra providers whose module is on (settings without secrets). */
+  providers: z.array(cloudProviderSettingsSchema),
 });
 export type CloudOverview = z.infer<typeof cloudOverviewSchema>;
 

@@ -12,7 +12,17 @@ import {
   cloudMachineStartRequestSchema,
   cloudMachineUpdateRequestSchema,
   cloudOverviewSchema,
+  CLOUD_EXTRA_PROVIDERS,
+  CLOUD_PROVIDER_SETTINGS_REQUEST,
+  cloudBudgetSchema,
+  cloudBudgetUpdateRequestSchema,
+  cloudProviderPricesQuerySchema,
+  cloudProviderPricesResponseSchema,
+  cloudProviderSettingsSchema,
+  providerUpdateNeedsStepUp,
+  tailscaleAuthKeySchema,
 } from '@hz/shared';
+import { z } from 'zod';
 import { hasStepUp, requireStepUp } from '../auth/index.js';
 import type { Clock } from '../clock.js';
 import { writeAudit } from '../db/audit.js';
@@ -36,7 +46,10 @@ export interface CloudRoutesOptions {
  * /api/cloud (M22, packages/shared/src/api/cloud.ts). Admin session (global guard),
  * module gate `cloud` (404 module_disabled). Step-up: changing account fields other
  * than region and budget, deleting the account, deleting a machine. Every response
- * goes through its shared schema, so no secret can slip out.
+ * goes through its shared schema, so no secret can slip out. M33: ordering or starting
+ * over budget, lifting a reached budget, switching a deletion protection off, the
+ * Tailscale key and provider identities/keys need step-up; provider routes sit under
+ * /api/cloud/<provider> (module gate: `cloud` and the provider module).
  */
 export const cloudRoutes: FastifyPluginAsync<CloudRoutesOptions> = async (app, o) => {
   const stepUp = requireStepUp(o.now);
@@ -63,7 +76,8 @@ export const cloudRoutes: FastifyPluginAsync<CloudRoutesOptions> = async (app, o
 
   app.put('/cloud/azure', async (request) => {
     const body = azureSettingsRequestSchema.parse(request.body);
-    if (azureUpdateNeedsStepUp(body) && !hasStepUp(request, o.now)) {
+    const lifts = c.liftsLimit({ limitEur: body.budgetEurPerMonth });
+    if ((azureUpdateNeedsStepUp(body) || lifts) && !hasStepUp(request, o.now)) {
       throw new HttpError(403, 'step_up_required');
     }
     return azureSettingsSchema.parse(c.updateSettings(body));
@@ -84,8 +98,19 @@ export const cloudRoutes: FastifyPluginAsync<CloudRoutesOptions> = async (app, o
     return azurePricesResponseSchema.parse(await c.priceList(q));
   });
 
+  /** M33: lifting the budget (order or start over it) needs step-up. */
+  const overBudgetStepUp = (
+    request: Parameters<typeof hasStepUp>[0],
+    overBudget: boolean,
+  ): void => {
+    if (overBudget && c.budget().state === 'over' && !hasStepUp(request, o.now)) {
+      throw new HttpError(403, 'step_up_required');
+    }
+  };
+
   app.post('/cloud/machines', async (request, reply) => {
     const body = cloudMachineCreateRequestSchema.parse(request.body);
+    overBudgetStepUp(request, body.overBudget);
     limit(orderLimiter);
     try {
       const machine = await c.create(body);
@@ -99,12 +124,17 @@ export const cloudRoutes: FastifyPluginAsync<CloudRoutesOptions> = async (app, o
   app.put('/cloud/machines/:id', async (request) => {
     const { id } = cloudMachineIdParamsSchema.parse(request.params);
     const body = cloudMachineUpdateRequestSchema.parse(request.body);
-    return cloudMachineResponseSchema.parse({ machine: c.update(id, body.idleMinutes) });
+    // Switching the deletion protection off needs step-up; switching it on never.
+    if (body.protected === false && c.isProtected(id) && !hasStepUp(request, o.now)) {
+      throw new HttpError(403, 'step_up_required');
+    }
+    return cloudMachineResponseSchema.parse({ machine: c.update(id, body) });
   });
 
   app.post('/cloud/machines/:id/start', async (request, reply) => {
     const { id } = cloudMachineIdParamsSchema.parse(request.params);
     const body = cloudMachineStartRequestSchema.parse(request.body ?? {});
+    overBudgetStepUp(request, body.overBudget);
     try {
       const machine = c.start(id, body.overBudget);
       return reply.code(202).send(cloudMachineResponseSchema.parse({ machine }));
@@ -131,4 +161,51 @@ export const cloudRoutes: FastifyPluginAsync<CloudRoutesOptions> = async (app, o
       throw err;
     }
   });
+
+  // ---- M33: total budget, shared Tailscale key, extra providers ----------------------
+
+  app.get('/cloud/budget', async () => cloudBudgetSchema.parse(c.budget()));
+
+  app.put('/cloud/budget', async (request) => {
+    const body = cloudBudgetUpdateRequestSchema.parse(request.body);
+    if (c.liftsLimit(body) && !hasStepUp(request, o.now)) {
+      throw new HttpError(403, 'step_up_required');
+    }
+    return cloudBudgetSchema.parse(c.updateBudget(body));
+  });
+
+  app.put('/cloud/tailscale', { preHandler: stepUp }, async (request) => {
+    const body = z.strictObject({ tailscaleAuthKey: tailscaleAuthKeySchema }).parse(request.body);
+    return azureSettingsSchema.parse(c.setTailscaleKey(body.tailscaleAuthKey));
+  });
+
+  // One fixed path per provider: the module gate sees /api/cloud/<provider>.
+  for (const p of CLOUD_EXTRA_PROVIDERS) {
+    const requestSchema = CLOUD_PROVIDER_SETTINGS_REQUEST[p];
+
+    app.get(`/cloud/${p}`, async () => cloudProviderSettingsSchema.parse(c.providerSettings(p)));
+
+    app.put(`/cloud/${p}`, async (request) => {
+      const body = requestSchema.parse(request.body);
+      if (providerUpdateNeedsStepUp(body) && !hasStepUp(request, o.now)) {
+        throw new HttpError(403, 'step_up_required');
+      }
+      return cloudProviderSettingsSchema.parse(await c.updateProviderSettings(p, body));
+    });
+
+    app.post(`/cloud/${p}/test`, async () => {
+      limit(testLimiter);
+      return cloudProviderSettingsSchema.parse(await c.testProvider(p));
+    });
+
+    app.delete(`/cloud/${p}`, { preHandler: stepUp }, async (_request, reply) => {
+      c.clearProvider(p);
+      return reply.code(204).send();
+    });
+
+    app.get(`/cloud/${p}/prices`, async (request) => {
+      const q = cloudProviderPricesQuerySchema.parse(request.query ?? {});
+      return cloudProviderPricesResponseSchema.parse(await c.providerPrices(p, q));
+    });
+  }
 };

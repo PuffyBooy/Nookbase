@@ -70,7 +70,11 @@ export class TailscaleClient {
     private readonly opts: { base: string; fetch?: TailscaleFetch; timeoutMs?: number },
   ) {}
 
-  private async send(path: string, init: RequestInit): Promise<{ status: number; body: string }> {
+  private async send(
+    path: string,
+    init: RequestInit,
+    maxBytes = MAX_BYTES,
+  ): Promise<{ status: number; body: string; etag: string | null }> {
     const f = this.opts.fetch ?? fetch;
     let res: Response;
     try {
@@ -84,12 +88,12 @@ export class TailscaleClient {
     }
     let body: string | null;
     try {
-      body = await readCapped(res, MAX_BYTES);
+      body = await readCapped(res, maxBytes);
     } catch {
       throw new TailscaleError('Tailscale nicht erreichbar');
     }
     if (body === null) throw new TailscaleError('Unerwartete Antwort von Tailscale');
-    return { status: res.status, body };
+    return { status: res.status, body, etag: res.headers.get('etag') };
   }
 
   private static json(body: string): unknown {
@@ -165,6 +169,40 @@ export class TailscaleClient {
     return p.data;
   }
 
+  /**
+   * M26: the tailnet policy as JSON (needs the OAuth scope policy_file). Returns null
+   * when the client may not read it (403).
+   */
+  async getPolicy(token: string): Promise<{ policy: unknown; etag: string | null } | null> {
+    const res = await this.send(
+      '/api/v2/tailnet/-/acl',
+      { method: 'GET', headers: { authorization: `Bearer ${token}`, accept: 'application/json' } },
+      POLICY_MAX_BYTES,
+    );
+    if (res.status === 401 || res.status === 403) return null;
+    if (res.status !== 200) throw new TailscaleError('Unerwartete Antwort von Tailscale');
+    return { policy: TailscaleClient.json(res.body), etag: res.etag };
+  }
+
+  /** M26: writes the policy (JSON) with If-Match, so a concurrent change is not lost. */
+  async setPolicy(token: string, policy: unknown, etag: string | null): Promise<boolean> {
+    const res = await this.send(
+      '/api/v2/tailnet/-/acl',
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'application/json',
+          ...(etag ? { 'if-match': etag } : {}),
+        },
+        body: JSON.stringify(policy),
+      },
+      POLICY_MAX_BYTES,
+    );
+    return res.status === 200;
+  }
+
   async deleteKey(token: string, id: string): Promise<void> {
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) return;
     const res = await this.send(`/api/v2/tailnet/-/keys/${id}`, {
@@ -177,6 +215,7 @@ export class TailscaleClient {
   }
 }
 
+const POLICY_MAX_BYTES = 1024 * 1024;
 const KEY_SETTINGS = 'tailscale.oauth.settings';
 const KEY_SECRET = 'tailscale.oauth.clientSecret';
 const KEY_STATUS = 'tailscale.oauth.status';
@@ -333,6 +372,47 @@ export class TailscaleJoin {
       if (err instanceof TailscaleError) this.mark(err.text);
       throw err;
     }
+  }
+
+  /**
+   * M26: a single-use key with a fixed tag (share gateway node), or null when no client
+   * is stored. The key is never stored.
+   */
+  async mintTagged(name: string, tag: string, expirySeconds: number): Promise<MintedKey | null> {
+    const creds = this.credentials();
+    if (creds.kind === 'missing') return null;
+    if (creds.kind === 'unreadable') throw new TailscaleError(UNREADABLE);
+    const token = await this.client.accessToken(creds.value);
+    return this.client.createKey(token, {
+      tag,
+      expirySeconds,
+      description: `homelab-zentrale ${name}`,
+    });
+  }
+
+  /**
+   * M26: reads the policy, lets `change` merge into it and writes it back (If-Match).
+   * Returns 'no_access' without the policy_file scope, 'unchanged' when nothing to do.
+   */
+  async changePolicy(
+    change: (policy: unknown) => unknown,
+  ): Promise<'ok' | 'unchanged' | 'no_access' | 'missing'> {
+    const creds = this.credentials();
+    if (creds.kind !== 'ok') return 'missing';
+    const token = await this.client.accessToken(creds.value);
+    const cur = await this.client.getPolicy(token);
+    if (cur === null) return 'no_access';
+    const next = change(cur.policy);
+    if (JSON.stringify(next) === JSON.stringify(cur.policy)) return 'unchanged';
+    return (await this.client.setPolicy(token, next, cur.etag)) ? 'ok' : 'no_access';
+  }
+
+  /** M26: the current policy for warnings in the preview, or null without access. */
+  async readPolicy(): Promise<unknown> {
+    const creds = this.credentials();
+    if (creds.kind !== 'ok') return null;
+    const token = await this.client.accessToken(creds.value);
+    return (await this.client.getPolicy(token))?.policy ?? null;
   }
 
   /** Best effort: revokes an unused key (cancelled onboarding, test). */

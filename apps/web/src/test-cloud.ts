@@ -4,7 +4,10 @@ import {
   type AzurePricesResponse,
   type AzureSettings,
   type CloudMachine,
+  type CloudBudget,
   type CloudOverview,
+  type CloudProviderPricesResponse,
+  type CloudProviderSettings,
 } from '@hz/shared';
 
 /** Test data for M22 (Cloud-Server), same shapes as the core's responses. */
@@ -76,6 +79,10 @@ export function machine(over: Partial<CloudMachine> = {}): CloudMachine {
     monthHours: 12.5,
     monthEur: 3.1,
     createdAt: '2026-11-20T18:00:00.000Z',
+    protected: false,
+    autoOff: { offAt: null, offDays: [] },
+    budgetExempt: false,
+    billedWhileOff: false,
     ...over,
   };
 }
@@ -84,7 +91,82 @@ export function overview(over: Partial<CloudOverview> = {}): CloudOverview {
   return {
     azure: azure(),
     machines: [machine()],
-    budget: { limitEur: 20, monthEur: 3.1, projectedEur: 9.4, percent: 15.5, state: 'ok' },
+    budget: budget(),
+    providers: [],
     ...over,
+  };
+}
+
+export function budget(over: Partial<CloudBudget> = {}): CloudBudget {
+  return {
+    limitEur: 20,
+    monthEur: 3.1,
+    projectedEur: 9.4,
+    percent: 15.5,
+    state: 'ok',
+    hardStop: true,
+    forecastEur: 8.2,
+    byProvider: [{ provider: 'azure', machines: 1, monthEur: 3.1, forecastEur: 8.2 }],
+    ...over,
+  };
+}
+
+/** M33: GET /api/cloud/hetzner (no secrets). */
+export function provider(over: Partial<CloudProviderSettings> = {}): CloudProviderSettings {
+  return {
+    provider: 'hetzner',
+    region: 'fsn1',
+    allowedSizes: [],
+    secretSet: true,
+    tenancyId: null,
+    userId: null,
+    compartmentId: null,
+    fingerprint: null,
+    status: 'ok',
+    error: null,
+    lastOkAt: '2026-11-26T21:00:00.000Z',
+    billedWhileOff: true,
+    ...over,
+  };
+}
+
+/** M33: GET /api/cloud/hetzner/prices. */
+export function providerPrices(): CloudProviderPricesResponse {
+  const cost = (h: number, m: number) => ({
+    runningEurPerHour: h,
+    sleepingEurPerMonth: m,
+    fullMonthEur: m,
+    source: 'live' as const,
+  });
+  return {
+    provider: 'hetzner',
+    region: 'fsn1',
+    regions: [
+      { id: 'fsn1', label: 'Falkenstein' },
+      { id: 'nbg1', label: 'Nürnberg' },
+    ],
+    fetchedAt: '2026-11-26T21:00:00.000Z',
+    priceDate: '2026-11-27',
+    billedWhileOff: true,
+    sizes: [
+      {
+        size: 'cx33',
+        vcpus: 4,
+        ramGb: 8,
+        freeTier: false,
+        shared: true,
+        allowed: true,
+        cost: cost(0.011, 6.99),
+      },
+      {
+        size: 'cx23',
+        vcpus: 2,
+        ramGb: 4,
+        freeTier: false,
+        shared: true,
+        allowed: false,
+        cost: cost(0.006, 3.99),
+      },
+    ],
   };
 }

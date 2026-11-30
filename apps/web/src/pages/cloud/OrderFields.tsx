@@ -1,4 +1,4 @@
-import type { AzureDiskType, AzureRegion, CloudBudget } from '@hz/shared';
+import type { AzureDiskType, AzureRegion, CloudBudget, CloudCost } from '@hz/shared';
 import type { ReactElement } from 'react';
 import { Alert, Badge, StatusDot } from '@hz/ui';
 import { Field } from '../../components/Field.js';
@@ -141,7 +141,7 @@ export function CostBox({
   order,
   budget,
 }: {
-  order: Pick<MachineOrder, 'selected'>;
+  order: { selected: { cost: CloudCost } | undefined };
   budget: CloudBudget | undefined;
 }): ReactElement {
   const cost = order.selected?.cost;
@@ -181,8 +181,8 @@ export function OrderConfirm({ order }: { order: MachineOrder }): ReactElement {
       ) : null}
       {order.needsOverBudget ? (
         <Alert tone="crit" title="Cloud-Budget aufgebraucht.">
-          Eine Bestellung geht nur mit ausdrücklicher Bestätigung. Das Budget änderst du oben unter
-          Azure-Zugang.
+          Eine Bestellung geht nur mit ausdrücklicher Bestätigung. Das Budget änderst du in der
+          Kachel Budget.
         </Alert>
       ) : null}
       <label className="app-check">

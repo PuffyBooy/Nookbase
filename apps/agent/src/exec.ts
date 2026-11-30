@@ -39,12 +39,18 @@ export const PROGRAMS = new Set([
   // smartctl in the agent image, only for SMART reads (collect/storage.ts, fixed arguments,
   // --nocheck=standby so sleeping disks stay asleep).
   'smartctl',
+  // M26 share.status: host `tailscale funnel status --json` (read-only, fixed argv,
+  // actions/share.ts), so funnel on the host's own node is noticed.
+  'tailscale',
   // M41 nas.mount / nas.unmount: host `mount -t cifs -o <fixed options> //<host>/<share>
   // /opt/homelab/nas/<name>` and `umount /opt/homelab/nas/<name>` (actions/nas-mount.ts,
   // argv only from buildMountArgs, never a password).
   'mount',
   'umount',
 ]);
+
+/** The only host tailscale call (M26 share.status). */
+export const TAILSCALE_FUNNEL_STATUS = ['funnel', 'status', '--json'] as const;
 
 export const CHILD_ENV: Readonly<Record<string, string>> = Object.freeze({
   PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
@@ -171,6 +177,10 @@ function checkArgs(
   programs: ReadonlySet<string> = PROGRAMS,
 ): void {
   if (!programs.has(file)) throw new ExecPolicyError(`program not allowed: ${file.slice(0, 40)}`);
+  // tailscale only ever reads the funnel status: one fixed argv, nothing else.
+  if (file === 'tailscale' && args.join(' ') !== TAILSCALE_FUNNEL_STATUS.join(' ')) {
+    throw new ExecPolicyError('tailscale call not allowed');
+  }
   for (const a of args) {
     if (typeof a !== 'string') throw new ExecPolicyError('arguments must be strings');
     if (a.includes('\0')) throw new ExecPolicyError('NUL in argument');
