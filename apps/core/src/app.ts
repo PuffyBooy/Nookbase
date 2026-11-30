@@ -106,6 +106,7 @@ import { FriendPortalService } from './share/portal.js';
 import { InviteService } from './share/invites.js';
 import { inviteRoutes } from './share/invite-routes.js';
 import { FriendService } from './share/friends.js';
+import { FriendCreateService } from './share/friend-create.js';
 import { friendRoutes } from './share/friends-routes.js';
 import { shareNodeFence } from './share/fence.js';
 import { ShareSetupService, type ShareSetupDeps } from './share/setup.js';
@@ -261,6 +262,8 @@ export interface CoreServices {
   whitelistRequests: WhitelistRequests;
   shares: ShareService;
   friends: FriendService;
+  /** M26b: friends create own game servers. */
+  friendCreate: FriendCreateService;
   shareSetup: ShareSetupService;
   ha: HaService;
   consoles: ConsoleService;
@@ -844,6 +847,23 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     shares,
     whitelist: whitelistRequests,
   });
+  const friendCreate = new FriendCreateService({
+    db: db.db,
+    now,
+    games,
+    friends,
+    shares,
+    throttle,
+    alerts,
+    log: app.log.child({ mod: 'friend-create' }),
+  });
+  games.onChange((id, deleted) => {
+    if (deleted) friendCreate.forgetGame(id);
+  });
+  // Expired friends lose their own servers like a revoke; queued stops are retried.
+  scheduler.every('friends.createSweep', 60_000, () => {
+    friendCreate.sweep();
+  });
   const shareSetup = new ShareSetupService({
     db: db.db,
     now,
@@ -1177,6 +1197,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     whitelistRequests,
     shares,
     friends,
+    friendCreate,
     shareSetup,
     ha,
     consoles,
@@ -1312,6 +1333,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         githubExt.idle(),
         games.idle(),
         gameNotifier.idle(),
+        friendCreate.idle(),
         relay.idle(),
         discordBot.idle(),
         voice.idle(),
@@ -1523,6 +1545,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     prefix: '/api',
     now,
     friends,
+    friendCreate,
     shares,
     baseUrl: config.baseUrl,
   });
@@ -1562,8 +1585,15 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     projects: () => features.projects.service,
     door: door.service,
   });
+  // M26c: friend servers reach players through an ingress or the router.
+  friendCreate.setConnect({
+    relay,
+    modules,
+    portForward: () => features.portforward.service,
+  });
   const friendPortal = new FriendPortalService({
     friends,
+    quota: (f) => friendCreate.quotaSummary(f),
     printJobs: features.printer.jobs,
     extras: () => invites,
   });
@@ -1582,6 +1612,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     printJobs: features.printer.jobs,
     portal: friendPortal,
     invites,
+    friendCreate,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1681,6 +1712,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     printJobs: features.printer.jobs,
     portal: friendPortal,
     invites,
+    friendCreate,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

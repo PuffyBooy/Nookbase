@@ -1,4 +1,4 @@
-import type { GameSummary, SharePerm } from '@hz/shared';
+import { FRIEND_OWN_PERMS, type GameSummary, type SharePerm } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { Link } from 'react-router';
@@ -10,28 +10,40 @@ import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { SelectField } from '../../components/SelectField.js';
 import { isApiError } from '../../lib/api.js';
-import { useGames } from '../../lib/data.js';
+import { useGames, useServers, useTemplates } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
 import {
   createFriend,
   defaultGrantPerms,
+  draftOfFriend,
   emptyFriendDraft,
+  fetchCreateRequests,
+  friendCreateRequestsKey,
+  friendQuotaText,
   fetchFriends,
   friendState,
   friendsKey,
   friendSub,
   inviteText,
   inviteUrl,
+  ownGameIds,
+  PIN_FOR_CREATE,
   removeFriend,
   renewFriendLink,
   revokeFriend,
+  updateFriend,
   validateFriend,
+  validateFriendUpdate,
   type Friend,
   type FriendCreated,
   type FriendDraft,
   type FriendDraftErrors,
 } from '../../lib/friends.js';
+import { isModuleOn } from '../../lib/modules.js';
 import { encodeQr, qrPath } from '../../lib/qr.js';
+import { fetchIngresses, ingressesKey } from '../../lib/relay.js';
+import { useModules } from '../../lib/useModules.js';
+import { CreateQuotaFields, CreateRequestsTile } from './FriendCreateParts.js';
 import { InvitesTile } from './InvitesTile.js';
 import {
   EXPIRY_OPTIONS,
@@ -54,6 +66,7 @@ export function FriendsPage(): ReactElement {
   const games = useGames();
   const [inviting, setInviting] = useState(false);
   const [created, setCreated] = useState<FriendCreated | null>(null);
+  const [editing, setEditing] = useState<Friend | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'revoke' | 'link' | 'delete'; f: Friend } | null>(
     null,
   );
@@ -81,11 +94,16 @@ export function FriendsPage(): ReactElement {
           {list.length ? (
             <div className="app-rows">
               {list.map((f) => (
-                <FriendRow key={f.id} friend={f} onAction={(kind) => setConfirm({ kind, f })} />
+                <FriendRow
+                  key={f.id}
+                  friend={f}
+                  onAction={(kind) => (kind === 'edit' ? setEditing(f) : setConfirm({ kind, f }))}
+                />
               ))}
             </div>
           ) : null}
         </Tile>
+        <CreateRequestsTile />
         <InvitesTile games={games.data ?? []} />
       </div>
       {inviting ? (
@@ -97,6 +115,9 @@ export function FriendsPage(): ReactElement {
             setCreated(c);
           }}
         />
+      ) : null}
+      {editing ? (
+        <EditDialog friend={editing} games={games.data ?? []} onClose={() => setEditing(null)} />
       ) : null}
       {created ? <CreatedDialog created={created} onClose={() => setCreated(null)} /> : null}
       {confirm ? (
@@ -119,7 +140,7 @@ function FriendRow({
   onAction,
 }: {
   friend: Friend;
-  onAction: (kind: 'revoke' | 'link' | 'delete') => void;
+  onAction: (kind: 'edit' | 'revoke' | 'link' | 'delete') => void;
 }): ReactElement {
   const st = friendState(f);
   return (
@@ -134,6 +155,7 @@ function FriendRow({
             {g.gameName}: {g.state === 'active' ? permsText(g.perms) : 'weggenommen'}
           </span>
         ))}
+        {f.create ? <span className="hz-row-sub">{friendQuotaText(f.create)}</span> : null}
       </div>
       <div className="hz-row-meta">
         <StatusDot status={st.status} label={st.tag} />
@@ -141,6 +163,14 @@ function FriendRow({
       <div className="hz-row-actions">
         {f.state === 'active' ? (
           <>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`${f.name} bearbeiten`}
+              onClick={() => onAction('edit')}
+            >
+              Bearbeiten
+            </Button>
             <Button
               size="sm"
               variant="ghost"
@@ -242,6 +272,14 @@ function InviteDialog({
   const qc = useQueryClient();
   const [draft, setDraft] = useState<FriendDraft>(emptyFriendDraft);
   const [errors, setErrors] = useState<FriendDraftErrors>({});
+  const templates = useTemplates();
+  const servers = useServers();
+  const modules = useModules();
+  const ingresses = useQuery({
+    queryKey: ingressesKey,
+    queryFn: ({ signal }) => fetchIngresses(signal),
+    enabled: draft.canCreate,
+  });
   const create = useMutation({
     mutationFn: createFriend,
     onSuccess: (res) => {
@@ -258,10 +296,20 @@ function InviteDialog({
     if (perms !== null) next[gameId] = perms;
     set('grants', next);
   };
+  const setQuota = (q: FriendDraft['quota']): void => {
+    setDraft((d) => ({ ...d, quota: q }));
+    setErrors((e) => ({
+      ...e,
+      maxRamGb: undefined,
+      templateIds: undefined,
+      serverIds: undefined,
+      address: undefined,
+    }));
+  };
 
   function submit(e: FormEvent): void {
     e.preventDefault();
-    const { errors: errs, body } = validateFriend(draft);
+    const { errors: errs, body } = validateFriend(draft, isModuleOn(modules, 'fritzbox'));
     setErrors(errs);
     if (body && !create.isPending) create.mutate(body);
   }
@@ -296,47 +344,24 @@ function InviteDialog({
             error={errors.discordId}
           />
         </div>
-        <fieldset className="app-fieldset">
-          <legend className="hz-label">Gameserver und Rechte</legend>
-          {games.length === 0 ? <p className="app-text">Noch keine Gameserver.</p> : null}
-          {games.map((g) => {
-            const perms = draft.grants[g.id];
-            const allowed = permsFor(g.templateId).filter(
-              (p) => (p !== 'whitelist_request' || g.rcon) && p !== 'console_write',
-            );
-            return (
-              <div key={g.id} className="app-stack">
-                <Toggle
-                  label={g.name}
-                  hint={g.game}
-                  checked={perms !== undefined}
-                  onChange={(on) =>
-                    setGrant(g.id, on ? defaultGrantPerms(g.templateId, g.rcon) : null)
-                  }
-                />
-                {perms !== undefined ? (
-                  <div className="app-stack">
-                    {allowed.map((p) => (
-                      <Toggle
-                        key={p}
-                        label={PERM_TEXT[p]}
-                        checked={perms.includes(p)}
-                        onChange={(on) =>
-                          setGrant(g.id, on ? [...perms, p] : perms.filter((x) => x !== p))
-                        }
-                      />
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-          {errors.grants ? (
-            <span className="hz-field-error" role="alert">
-              {errors.grants}
-            </span>
-          ) : null}
-        </fieldset>
+        <GrantsFieldset
+          games={games}
+          grants={draft.grants}
+          optional={draft.canCreate}
+          error={errors.grants}
+          onGrant={setGrant}
+        />
+        <CreateQuotaFields
+          canCreate={draft.canCreate}
+          quota={draft.quota}
+          errors={errors}
+          templates={templates.data ?? []}
+          servers={servers.data ?? []}
+          ingresses={ingresses.data}
+          fritzbox={isModuleOn(modules, 'fritzbox')}
+          onToggle={(on) => set('canCreate', on)}
+          onQuota={setQuota}
+        />
         <Toggle
           label="Minecraft-Namen automatisch freigeben"
           hint="Sonst bestätigst du jede Whitelist-Anfrage selbst."
@@ -351,15 +376,20 @@ function InviteDialog({
             options={EXPIRY_OPTIONS}
           />
           <Field
-            label="PIN (optional)"
+            label={draft.canCreate ? 'PIN' : 'PIN (optional)'}
             mono
             inputMode="numeric"
             autoComplete="off"
             maxLength={4}
+            required={draft.canCreate}
             value={draft.pin}
             onChange={(e) => set('pin', e.target.value.replace(/\s/g, ''))}
             placeholder="4 Ziffern"
-            hint="Nach 5 falschen Versuchen 15 Min gesperrt."
+            hint={
+              draft.canCreate
+                ? `${PIN_FOR_CREATE} Nach 5 falschen Versuchen 15 Min gesperrt.`
+                : 'Nach 5 falschen Versuchen 15 Min gesperrt.'
+            }
             error={errors.pin}
           />
         </div>
@@ -368,6 +398,195 @@ function InviteDialog({
           <Button onClick={onClose}>Abbrechen</Button>
           <Button variant="primary" type="submit" icon="link" disabled={create.isPending}>
             {create.isPending ? 'Lädt ein …' : 'Einladen'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function GrantsFieldset({
+  games,
+  grants,
+  optional,
+  own,
+  error,
+  onGrant,
+}: {
+  games: GameSummary[];
+  grants: FriendDraft['grants'];
+  /** M26b: servers the friend created; the core keeps these grants, so they are locked. */
+  own?: ReadonlySet<string> | undefined;
+  /** With "Darf Server erstellen" the friend may start without any shared game. */
+  optional: boolean;
+  error: string | undefined;
+  onGrant: (gameId: string, perms: SharePerm[] | null) => void;
+}): ReactElement {
+  return (
+    <fieldset className="app-fieldset">
+      <legend className="hz-label">
+        {optional ? 'Gameserver und Rechte (optional)' : 'Gameserver und Rechte'}
+      </legend>
+      {games.length === 0 ? <p className="app-text">Noch keine Gameserver.</p> : null}
+      {games.map((g) => {
+        const perms = grants[g.id];
+        if (own?.has(g.id)) {
+          return (
+            <div key={g.id} className="app-stack" data-testid="own-grant">
+              <Toggle label={g.name} hint={`${g.game} · eigener Server`} checked disabled />
+              <span className="hz-field-hint">
+                {permsText(perms ?? [...FRIEND_OWN_PERMS])}. Bleibt, solange der Freund Zugang hat.
+              </span>
+            </div>
+          );
+        }
+        const allowed = permsFor(g.templateId).filter(
+          (p) => (p !== 'whitelist_request' || g.rcon) && p !== 'console_write',
+        );
+        return (
+          <div key={g.id} className="app-stack">
+            <Toggle
+              label={g.name}
+              hint={g.game}
+              checked={perms !== undefined}
+              onChange={(on) => onGrant(g.id, on ? defaultGrantPerms(g.templateId, g.rcon) : null)}
+            />
+            {perms !== undefined ? (
+              <div className="app-stack">
+                {allowed.map((p) => (
+                  <Toggle
+                    key={p}
+                    label={PERM_TEXT[p]}
+                    checked={perms.includes(p)}
+                    onChange={(on) =>
+                      onGrant(g.id, on ? [...perms, p] : perms.filter((x) => x !== p))
+                    }
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {error ? (
+        <span className="hz-field-error" role="alert">
+          {error}
+        </span>
+      ) : null}
+    </fieldset>
+  );
+}
+
+/**
+ * Edit a friend: games and rights, auto whitelist and (M26b) the right to create own game
+ * servers. Name, PIN and expiry stay; for those the admin makes a new link or invitation.
+ */
+function EditDialog({
+  friend,
+  games,
+  onClose,
+}: {
+  friend: Friend;
+  games: GameSummary[];
+  onClose: () => void;
+}): ReactElement {
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<FriendDraft>(() => draftOfFriend(friend));
+  const [errors, setErrors] = useState<FriendDraftErrors>({});
+  const templates = useTemplates();
+  const servers = useServers();
+  const modules = useModules();
+  const ingresses = useQuery({
+    queryKey: ingressesKey,
+    queryFn: ({ signal }) => fetchIngresses(signal),
+    enabled: draft.canCreate,
+  });
+  const requests = useQuery({
+    queryKey: friendCreateRequestsKey,
+    queryFn: ({ signal }) => fetchCreateRequests(signal),
+  });
+  const own = ownGameIds(requests.data ?? [], friend.id);
+  const save = useMutation({
+    mutationFn: (body: Parameters<typeof updateFriend>[1]) => updateFriend(friend.id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: friendsKey });
+      onClose();
+    },
+  });
+  const set = <K extends keyof FriendDraft>(key: K, value: FriendDraft[K]): void => {
+    setDraft((d) => ({ ...d, [key]: value }));
+    setErrors((e) => ({ ...e, [key]: undefined, pin: undefined }));
+  };
+  const setGrant = (gameId: string, perms: SharePerm[] | null): void => {
+    const next = Object.fromEntries(Object.entries(draft.grants).filter(([id]) => id !== gameId));
+    if (perms !== null) next[gameId] = perms;
+    set('grants', next);
+  };
+  const setQuota = (q: FriendDraft['quota']): void => {
+    setDraft((d) => ({ ...d, quota: q }));
+    setErrors((e) => ({
+      ...e,
+      maxRamGb: undefined,
+      templateIds: undefined,
+      serverIds: undefined,
+      address: undefined,
+    }));
+  };
+
+  function submit(e: FormEvent): void {
+    e.preventDefault();
+    const { errors: errs, body } = validateFriendUpdate(
+      draft,
+      friend.hasPin,
+      isModuleOn(modules, 'fritzbox'),
+    );
+    setErrors(errs);
+    if (body && !save.isPending) save.mutate(body);
+  }
+
+  const noPin = friend.hasPin
+    ? undefined
+    : `${PIN_FOR_CREATE} ${friend.name} hat keine. Lade neu mit PIN ein, um das Recht zu geben.`;
+  return (
+    <Dialog open onClose={onClose} title={`${friend.name} bearbeiten`} className="app-dialog-wide">
+      <form className="hz-dialog-body" onSubmit={submit} noValidate>
+        <p className="hz-dialog-text">
+          Weggenommene Gameserver gelten sofort nicht mehr. Eigene Server des Freundes bleiben immer
+          freigegeben, nur Widerrufen stoppt sie. Ausschalten von „Darf Server erstellen“ lässt
+          eigene Server stehen, neue Anfragen gehen dann nicht mehr.
+        </p>
+        <GrantsFieldset
+          games={games}
+          grants={draft.grants}
+          optional={draft.canCreate}
+          own={own}
+          error={errors.grants}
+          onGrant={setGrant}
+        />
+        <CreateQuotaFields
+          canCreate={draft.canCreate}
+          quota={draft.quota}
+          errors={errors}
+          templates={templates.data ?? []}
+          servers={servers.data ?? []}
+          ingresses={ingresses.data}
+          fritzbox={isModuleOn(modules, 'fritzbox')}
+          disabledHint={noPin}
+          onToggle={(on) => set('canCreate', on)}
+          onQuota={setQuota}
+        />
+        {errors.pin ? <FormError title={errors.pin} /> : null}
+        <Toggle
+          label="Minecraft-Namen automatisch freigeben"
+          hint="Sonst bestätigst du jede Whitelist-Anfrage selbst."
+          checked={draft.autoWhitelist}
+          onChange={(v) => set('autoWhitelist', v)}
+        />
+        {shownError(save.error) ? <FormError title={shownError(save.error) ?? ''} /> : null}
+        <div className="hz-dialog-foot">
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button variant="primary" type="submit" icon="check" disabled={save.isPending}>
+            {save.isPending ? 'Speichert …' : 'Speichern'}
           </Button>
         </div>
       </form>
@@ -437,7 +656,13 @@ function CreatedDialog({
           <dt>PIN</dt>
           <dd>{created.friend.hasPin ? 'ja, separat mitteilen' : 'nein'}</dd>
           <dt>Gameserver</dt>
-          <dd>{created.friend.grants.map((g) => g.gameName).join(', ')}</dd>
+          <dd>{created.friend.grants.map((g) => g.gameName).join(', ') || 'keine'}</dd>
+          {created.friend.create ? (
+            <>
+              <dt>Eigene Server</dt>
+              <dd>{friendQuotaText(created.friend.create)}</dd>
+            </>
+          ) : null}
         </dl>
         <div className="hz-dialog-foot">
           {canShare ? (
