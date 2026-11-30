@@ -39,7 +39,7 @@ describe('SMART override (security)', () => {
     expect(body).not.toMatch(/privileged|devices:|\/dev:/);
   });
 
-  it('install.sh accepts only `<code>` with --smart / --tasks / --allow-relay', () => {
+  it('install.sh accepts only `<code>` with --smart / --tasks / --allow-relay / --share', () => {
     const tpl = readFileSync(INSTALL_TEMPLATE_PATH, 'utf8');
     for (const args of [
       ['ABCD-EFGH', '--evil'],
@@ -48,6 +48,9 @@ describe('SMART override (security)', () => {
       ['ABCD-EFGH', '--tasks=1'],
       ['ABCD-EFGH', '--allow-relay', '--smart', '--smart'],
       ['ABCD-EFGH', '--allow-relay=1'],
+      ['ABCD-EFGH', '--share', '--share'],
+      ['ABCD-EFGH', '--share=1'],
+      ['ABCD-EFGH', '--smart', '--tasks', '--allow-relay', '--share', 'x'],
       [],
     ]) {
       let status = 0;
@@ -69,6 +72,8 @@ describe('SMART override (security)', () => {
     for (const args of [
       ['ABCD-EFGH', '--allow-relay'],
       ['ABCD-EFGH', '--smart', '--allow-relay'],
+      ['ABCD-EFGH', '--share'],
+      ['ABCD-EFGH', '--smart', '--tasks', '--allow-relay', '--share'],
     ]) {
       let stderr = '';
       try {
@@ -80,5 +85,6 @@ describe('SMART override (security)', () => {
       expect(stderr, args.join(' ')).not.toContain('Aufruf:');
     }
     expect(tpl).toContain(`printf 'HZ_AGENT_ALLOW_RELAY=%s\\n' "$allow_relay"`);
+    expect(tpl).toContain(`printf 'HZ_AGENT_ALLOW_SHARE=%s\\n' "$allow_share"`);
   });
 });

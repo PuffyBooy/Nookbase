@@ -110,7 +110,8 @@ export interface ShareSetupDeps {
   db: Db;
   now: Clock;
   log: FastifyBaseLogger;
-  tailscale: Pick<TailscaleJoin, 'configured' | 'mintTagged' | 'changePolicy' | 'readPolicy'>;
+  tailscale: Pick<TailscaleJoin, 'configured' | 'mintTagged' | 'changePolicy' | 'readPolicy'> &
+    Partial<Pick<TailscaleJoin, 'clientTag'>>;
   hub: Pick<AgentHub, 'call' | 'isConnected' | 'capabilities'>;
   servers: () => { id: string; name: string }[];
   shares: Pick<ShareService, 'newGatewayToken' | 'setGateway'>;
@@ -237,6 +238,11 @@ export class ShareSetupService {
     return ip;
   }
 
+  /** Tag of the OAuth client: it must own tag:homelab-share to mint the gateway key. */
+  private ownerTag(): string | undefined {
+    return this.deps.tailscale.clientTag?.();
+  }
+
   /** The ACL snippet for the preview, plus warnings when the policy can be read. */
   async aclPreview(
     coreUrl: string,
@@ -253,7 +259,7 @@ export class ShareSetupService {
     } catch {
       warnings = [];
     }
-    return { snippet: shareAclSnippet(ip), coreIp: ip, warnings };
+    return { snippet: shareAclSnippet(ip, this.ownerTag()), coreIp: ip, warnings };
   }
 
   isBusy(): boolean {
@@ -426,7 +432,7 @@ export class ShareSetupService {
               open = true;
               throw new Error('policy too open');
             }
-            return mergeShareAcl(p, ip);
+            return mergeShareAcl(p, ip, this.ownerTag());
           });
         } catch {
           throw new StepFailed(open ? E.aclOpen : E.acl);

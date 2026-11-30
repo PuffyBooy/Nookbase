@@ -6,6 +6,9 @@
 #     [--image <image> | --build-local] [--allow-terminal] [--tasks]
 #     [--allow-relay | --no-relay] [--share | --no-share] [--smart]
 #
+# On a server whose agent is already installed (also by the one-liner), a flag alone
+# is enough, e.g. `sudo ./deploy/install-agent.sh --share`: URL and token stay.
+#
 # Image: by default the multi-arch image ghcr.io/puffybooy/homelab-agent:latest
 # (amd64 + arm64) is pulled. Pin a build with --image ghcr.io/puffybooy/homelab-agent:sha-<short>
 # or :v<version>. --build-local (or HZ_BUILD_LOCAL=1) builds the image from this checkout
@@ -92,6 +95,10 @@ done
 [[ $EUID -eq 0 ]] || die "bitte als root ausführen (sudo)"
 
 # --- inputs -------------------------------------------------------------------
+# Re-run on an installed agent (e.g. only --share): the hub URL comes from agent.env.
+if [[ -z "$url" && -f "$CONF_DIR/agent.env" ]]; then
+  url="$(sed -n 's/^HZ_CORE_URL=//p' "$CONF_DIR/agent.env" | tail -n 1)"
+fi
 [[ -n "$url" ]] || die "--url fehlt (z. B. wss://heimserver.<tailnet>.ts.net/agent)"
 url_re='^wss?://[][A-Za-z0-9.:-]+(/[A-Za-z0-9._~-]+)*/agent$'
 [[ "$url" =~ $url_re ]] \
@@ -175,7 +182,12 @@ else
   done
 fi
 umask "$old_umask"
+new_token=0
+[[ -n "$token" ]] && new_token=1
 unset token HZ_AGENT_TOKEN
+
+# Flag-only re-run (no new token): keep SMART if it was on (e.g. set by the one-liner).
+if [[ $smart -eq 0 && $new_token -eq 0 && -f "$CONF_DIR/docker-compose.smart.yml" ]]; then smart=1; fi
 
 [[ -f "$SCRIPT_DIR/docker-compose.agent.yml" ]] || die "deploy/docker-compose.agent.yml nicht gefunden"
 install -m 0644 "$SCRIPT_DIR/docker-compose.agent.yml" "$CONF_DIR/docker-compose.yml"

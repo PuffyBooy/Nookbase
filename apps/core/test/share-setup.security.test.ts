@@ -173,6 +173,26 @@ describe('ACL snippet', () => {
     expect(() => mergeShareAcl([], CORE_IP)).toThrow();
   });
 
+  it('the OAuth client tag owns the share tag (else no key can be minted)', () => {
+    expect(shareAcl(CORE_IP, 'tag:homelab-server').tagOwners).toEqual({
+      [SHARE_NODE_TAG]: ['autogroup:admin', 'tag:homelab-server'],
+    });
+    // Invalid or self-owning tags are left out.
+    expect(shareAcl(CORE_IP, 'tag:Evil"').tagOwners[SHARE_NODE_TAG]).toEqual(['autogroup:admin']);
+    expect(shareAcl(CORE_IP, SHARE_NODE_TAG).tagOwners[SHARE_NODE_TAG]).toEqual([
+      'autogroup:admin',
+    ]);
+    expect(shareAclSnippet(CORE_IP, 'tag:homelab-server')).toContain('"tag:homelab-server"');
+    // An existing entry keeps its owners and gets the missing one, once.
+    const before = { tagOwners: { [SHARE_NODE_TAG]: ['autogroup:admin'] } };
+    const once = mergeShareAcl(before, CORE_IP, 'tag:homelab-server');
+    expect(mergeShareAcl(once, CORE_IP, 'tag:homelab-server')).toEqual(once);
+    expect((once['tagOwners'] as Record<string, unknown>)[SHARE_NODE_TAG]).toEqual([
+      'autogroup:admin',
+      'tag:homelab-server',
+    ]);
+  });
+
   it('warns about src "*" and funnel for other devices', () => {
     expect(aclWarnings({ acls: [{ action: 'accept', src: ['*'], dst: ['*:*'] }] })).toHaveLength(1);
     expect(
