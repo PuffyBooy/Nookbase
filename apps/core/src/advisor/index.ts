@@ -240,7 +240,8 @@ export async function setupAdvisor(
       'ai.autoAnalysis',
       (from) => nextWallClock(from, { hour: h ?? 3, minute: m ?? 30 }),
       async () => {
-        if (!d.modules.enabled('ai') || !ai.settings().keySet) return;
+        // M36: also with only the local model (no cloud key).
+        if (!ai.ready()) return;
         try {
           await ai.analyze();
         } catch (err) {

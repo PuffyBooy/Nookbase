@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { ContainerInfo, Modules } from '@hz/shared';
+import type { ContainerInfo, Modules, SystemInfo } from '@hz/shared';
 import {
   enrollAgent,
   inventoryMsg,
@@ -54,6 +54,10 @@ export async function withApps(
     /** Report no Tailscale IP in the inventory. */
     noTailscaleIp?: boolean;
     arch?: string;
+    /** M36: extra system info (cores, AVX2) in the inventory. */
+    system?: Partial<SystemInfo>;
+    /** M36: more test hooks of makeApp (fake Ollama, fake model). */
+    app?: Omit<NonNullable<Parameters<typeof makeApp>[0]>, 'modules' | 'captureLogs'>;
   } = {},
 ): Promise<AppsSetup> {
   const prev = process.env.HZ_APP_TEMPLATES_DIR;
@@ -61,6 +65,7 @@ export async function withApps(
   let t: TestApp;
   try {
     t = await makeApp({
+      ...opts.app,
       modules: { apps: true, ...opts.modules },
       ...(opts.captureLogs ? { captureLogs: true } : {}),
     });
@@ -84,7 +89,11 @@ export async function withApps(
         ...behaviour.listening,
       ],
     });
-    const system = { ...base.system, ...(opts.arch ? { arch: opts.arch } : {}) };
+    const system = {
+      ...base.system,
+      ...opts.system,
+      ...(opts.arch ? { arch: opts.arch } : {}),
+    };
     if (opts.noTailscaleIp) delete system.tailscaleIp;
     return { ...base, system };
   };

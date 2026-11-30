@@ -133,6 +133,9 @@ import type { AdvisorService } from './advisor/service.js';
 import type { AiService } from './ai/service.js';
 import type { AiFetch, AiLookup, AiProviderClient, ProviderConfig } from './ai/providers.js';
 import type { ReleaseFetch } from './ai/stack-advice.js';
+import { defaultLocalFetch, type LocalFetch } from './ai/local/ollama.js';
+import { localAiRoutes } from './ai/local/routes.js';
+import { LocalAiService } from './ai/local/service.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -187,6 +190,10 @@ export interface AppDeps {
   aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
   /** M24: public GitHub release notes for "Lohnt sich das Update?" (tests: a fake). */
   aiReleaseFetch?: ReleaseFetch;
+  /** M36: transport to the local Ollama (tests: a fake Ollama, no network). */
+  aiLocalFetch?: LocalFetch;
+  /** M36: wait between install polls (tests: no real waiting). */
+  aiLocalSleep?: (ms: number) => Promise<void>;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
   /** M24: transport to the image registries (tests: a fake registry). */
@@ -239,6 +246,8 @@ export interface CoreServices {
   /** M24 Vorschläge (stage 1) and the AI module. */
   advisor: AdvisorService;
   ai: AiService;
+  /** M36 Lokale KI (Ollama on an own server). */
+  localAi: LocalAiService;
   integrations: Integrations;
   notify: NotifyService;
   wol: WolService;
@@ -967,6 +976,22 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   // M15 relay DNS through the domains module: immediately when it is switched on
   // (its own listener in setupDomains ran first), else every minute (relay/service.ts).
   relay.setDns(relayDnsFrom(features.domains.service));
+
+  // ---- M36: Lokale KI (Ollama through the App-Store install path) -----------------
+  const localAi = new LocalAiService({
+    db: db.db,
+    now,
+    log: app.log.child({ mod: 'ai.local' }),
+    servers,
+    throttle,
+    apps: features.apps.service,
+    fetch: deps.aiLocalFetch ?? defaultLocalFetch,
+    cloudReady: () => ai.cloudReady(),
+    enabled: () => modules.enabled('ai'),
+    ...(deps.aiLocalSleep ? { sleep: deps.aiLocalSleep } : {}),
+  });
+  ai.setLocal(localAi);
+  await app.register(localAiRoutes, { prefix: '/api', now, local: localAi });
   modules.onChange((id, on) => {
     if (id === 'domains' && on) relay.queueDns();
   });
@@ -1024,6 +1049,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     cloud,
     advisor,
     ai,
+    localAi,
     integrations,
     notify,
     wol,
@@ -1145,6 +1171,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         integrations.idle(),
         notify.idle(),
         featuresIdle(features),
+        localAi.idle(),
       ]),
       new Promise((r) => setTimeout(r, 3_000).unref()),
     ]);
