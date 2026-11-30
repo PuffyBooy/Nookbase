@@ -2526,6 +2526,235 @@ a.hz-btn {
   color: var(--crit);
 }
 
+/* ---------- M37 Live-Karte (proposed component, docs/QUESTIONS.md) ---------- */
+.app-map {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.app-map-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.app-map-sentence {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.app-map-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--space-3);
+  align-items: start;
+}
+.app-map-body > :only-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 999px) {
+  .app-map-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.app-map-viewport {
+  position: relative;
+  height: calc(100vh - 200px);
+  height: calc(100dvh - 200px);
+  min-height: 360px;
+  overflow: hidden;
+  background: var(--bg-000);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  touch-action: none;
+  cursor: grab;
+}
+.app-map-viewport:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.app-map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.app-map-frame {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.app-map-edge {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+.app-map-edge-relay {
+  stroke: var(--info);
+}
+.app-map-edge-backup {
+  stroke-dasharray: 2 4;
+}
+/* Down links: dashed and in crit, so it shows without colour too. */
+.app-map-edge-down {
+  stroke: var(--crit);
+  stroke-dasharray: 8 6;
+}
+.app-map-edge-hot {
+  stroke-width: 3;
+}
+.app-map-node {
+  cursor: pointer;
+}
+.app-map-node:focus {
+  outline: none;
+}
+.app-map-box {
+  fill: var(--bg-100);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.app-map-node:hover .app-map-box {
+  fill: var(--bg-200);
+}
+.app-map-node-core .app-map-box,
+.app-map-node-server .app-map-box,
+.app-map-node-cloud .app-map-box,
+.app-map-node-nas .app-map-box {
+  stroke: var(--line-strong);
+}
+.app-map-st-crit .app-map-box {
+  fill: var(--crit-soft);
+  stroke: var(--crit);
+}
+/* Selected: thicker ink outline on bg-200; amber only for the keyboard focus. */
+.app-map-node-sel .app-map-box {
+  fill: var(--bg-200);
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.app-map-node:focus-visible .app-map-box {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.app-map-label {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--ink);
+}
+.app-map-sub {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  fill: var(--ink-muted);
+}
+.app-map-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-anchor: end;
+  fill: var(--ink-faint);
+}
+.app-map-st-ok .app-map-tag {
+  fill: var(--ok);
+}
+.app-map-st-warn .app-map-tag {
+  fill: var(--warn);
+}
+.app-map-st-crit .app-map-tag {
+  fill: var(--crit);
+}
+.app-map-st-busy .app-map-tag {
+  fill: var(--info);
+}
+.app-map-mark-ok {
+  fill: var(--ok);
+}
+.app-map-mark-warn {
+  fill: var(--warn);
+}
+.app-map-mark-crit {
+  fill: var(--crit);
+}
+.app-map-mark-busy {
+  fill: var(--info);
+}
+.app-map-mark-ring {
+  fill: none;
+  stroke: var(--off);
+  stroke-width: 2;
+}
+.app-map-listwrap {
+  background: var(--bg-100);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-2);
+}
+.app-map-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  display: grid;
+  gap: 1px;
+}
+.app-map-list-root {
+  padding-left: 0;
+}
+.app-map-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.app-map-row-sel {
+  background: var(--bg-200);
+}
+.app-map-edge-text {
+  display: block;
+  padding: 0 var(--space-3) var(--space-1);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.app-map-details {
+  position: sticky;
+  top: var(--space-3);
+}
+/* Wall variant (/map?wand=1): no panel, larger text and marks, thicker links. */
+.app-map-wall .app-map-viewport {
+  height: calc(100vh - 120px);
+  height: calc(100dvh - 120px);
+  border: 0;
+}
+.app-map-wall .app-map-label {
+  font-size: 15px;
+}
+.app-map-wall .app-map-tag {
+  font-size: 13px;
+}
+.app-map-wall .app-map-edge {
+  stroke-width: 2.5;
+}
+.app-map-wall .app-map-sentence {
+  font-size: 16px;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-map-st-crit .app-map-mark,
+  .app-map-st-busy .app-map-mark {
+    animation: app-map-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes app-map-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
 /* ---------- M43 Finanzen ---------- */
 .app-month {
   display: inline-flex;

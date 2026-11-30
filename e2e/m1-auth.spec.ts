@@ -106,7 +106,8 @@ test('first setup: account, TOTP with QR, recovery codes, overview', async () =>
   const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
   // Fresh install: GitHub and Home Assistant are optional modules and start off.
   // Vorschläge (M24) needs no module.
-  await expect(nav.getByRole('link')).toHaveCount(8);
+  // The live map (M37) is always on.
+  await expect(nav.getByRole('link')).toHaveCount(9);
   await expect(nav.getByRole('link', { name: /GitHub/ })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Übersicht/ })).toHaveAttribute(
     'aria-current',

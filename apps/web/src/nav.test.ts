@@ -43,6 +43,7 @@ describe('navigation', () => {
       'Sicherheit',
       'Cloud',
       'Vorschläge',
+      'Karte',
       'Finanzen',
     ]);
   });
@@ -96,6 +97,7 @@ describe('shortcuts', () => {
       's',
       'c',
       'v',
+      'm',
       'f',
     ]);
     expect(shortcutLabel({ id: 'x', label: 'X', icon: 'bell' }, 9)).toBe('');
@@ -167,6 +169,7 @@ describe('shortcuts', () => {
       'alerts',
       'console',
       'suggestions',
+      'map',
     ]);
     expect(shortcutTarget('5', items)).toBe('/websites');
     expect(shortcutTarget('v', items)).toBe('/suggestions');
