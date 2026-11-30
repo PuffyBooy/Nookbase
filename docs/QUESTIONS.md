@@ -296,5 +296,6 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Annahme: Die in Enable Banking erstellte Import-Konfiguration (JSON in `data/import`) reicht für `/autoimport` ohne weitere Eingaben. Beim ersten echten Einrichten prüfen.
 - Annahme: busybox `crond` im Image `redis:7.4.12-alpine` kennt `-c`, `-l 9`, `-L` und `wget --post-file`. Nach dem ersten Start `docker logs <app>-cron` ansehen: es dürfen keine Geheimnisse darin stehen.
 - Offen: Ein einmal gesetztes optionales Geheimnis lässt sich über „Werte ändern“ nicht wieder leeren (leer heißt „unverändert“). Vorerst durch Ersetzen lösen.
+
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
