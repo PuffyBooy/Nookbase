@@ -31,6 +31,7 @@ export const MODULES = [
   'apps',
   'cloud',
   'finance',
+  'projects',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -66,6 +67,8 @@ export const modulesSchema = z.strictObject({
   cloud: z.boolean(),
   /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
   finance: z.boolean(),
+  /** M28 Projekte hosten (api/projects.ts): builds and runs repos on servers. Off by default. */
+  projects: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -90,6 +93,7 @@ export const MODULE_DEFAULTS: Modules = {
   apps: false,
   cloud: false,
   finance: false,
+  projects: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -110,6 +114,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'cloud',
   // Bank data (account balances, transactions) of the admin.
   'finance',
+  // Builds and runs code from repositories on the servers.
+  'projects',
 ];
 
 // GET /api/settings/modules -> Modules

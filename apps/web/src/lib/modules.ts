@@ -38,6 +38,7 @@ export const ALL_MODULES_ON: Modules = {
   apps: true,
   cloud: false,
   finance: false,
+  projects: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -61,6 +62,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   apps: 'App-Store',
   cloud: 'Cloud-Server',
   finance: 'Finanzen',
+  projects: 'Projekte hosten',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -89,6 +91,8 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   cloud: 'Server bei Azure bestellen, die nur laufen, solange gespielt wird. Kostet Geld.',
   finance:
     'Einnahmen, Ausgaben und Sparziele aus Firefly III (Bankabgleich) und Ghostfolio (Depot). Nur lesend.',
+  projects:
+    'Eigene Repos per Link auf einem Server bauen und betreiben, mit Rollback. Standard nur im Tailnet.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -113,6 +117,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   apps: 'Apps',
   cloud: 'Cloud',
   finance: 'Finanzen',
+  projects: 'Projekte',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -136,6 +141,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   apps: 'cloud',
   cloud: 'cloud',
   finance: 'lock',
+  projects: 'git',
 };
 
 /**
@@ -155,6 +161,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  projects: ['projects'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -170,6 +177,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  projects: ['projects'],
 };
 
 /** First module of a nav item, if any. */
