@@ -1,3 +1,6 @@
+import { useT } from '../../i18n/dict.js';
+import { tr } from '../../i18n/dict.js';
+import { settingsFriendsDict } from './i18n-friends.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
@@ -26,16 +29,25 @@ import { shareGatewayKey } from '../../lib/shares.js';
 const shownError = (err: unknown): string | null =>
   !err || isApiError(err, 'step_up_required') ? null : errorText(err);
 
-const STATE_TAG: Record<
-  ShareSetupView['state'],
-  { status: 'ok' | 'warn' | 'crit' | 'off' | 'busy'; tag: string }
-> = {
-  off: { status: 'off', tag: 'AUS' },
-  running: { status: 'busy', tag: 'LÄUFT' },
-  waiting: { status: 'warn', tag: 'WARTET' },
-  failed: { status: 'crit', tag: 'FEHLER' },
-  active: { status: 'ok', tag: 'AN' },
-  removing: { status: 'busy', tag: 'BAUT AB' },
+type TagStatus = 'ok' | 'warn' | 'crit' | 'off' | 'busy';
+type TagKey = 'tagOff' | 'tagRunning' | 'tagWaiting' | 'tagFailed' | 'tagOn' | 'tagRemoving';
+
+function stateTag(status: TagStatus, key: TagKey): { status: TagStatus; tag: string } {
+  return {
+    status,
+    get tag() {
+      return tr(settingsFriendsDict)(key);
+    },
+  };
+}
+
+const STATE_TAG: Record<ShareSetupView['state'], { status: TagStatus; tag: string }> = {
+  off: stateTag('off', 'tagOff'),
+  running: stateTag('busy', 'tagRunning'),
+  waiting: stateTag('warn', 'tagWaiting'),
+  failed: stateTag('crit', 'tagFailed'),
+  active: stateTag('ok', 'tagOn'),
+  removing: stateTag('busy', 'tagRemoving'),
 };
 
 /**
@@ -44,6 +56,7 @@ const STATE_TAG: Record<
  * stay non-public. Start, continue and remove need step-up (api() asks for the code).
  */
 export function FriendAccessTile(): ReactElement {
+  const t = useT(settingsFriendsDict);
   const qc = useQueryClient();
   const view = useQuery({
     queryKey: shareSetupKey,
@@ -80,21 +93,17 @@ export function FriendAccessTile(): ReactElement {
 
   return (
     <div id="freunde-zugang" className="app-anchor">
-      <Tile title="Freunde-Zugang" icon="users" status={st?.status} statusLabel={st?.tag}>
+      <Tile title={t('friendAccess')} icon="users" status={st?.status} statusLabel={st?.tag}>
         {view.isError && !v ? <FormError title={errorText(view.error)} /> : null}
-        {view.isPending ? <p className="app-empty">Lade Freunde-Zugang …</p> : null}
+        {view.isPending ? <p className="app-empty">{t('loadingFriendAccess')}</p> : null}
         {v ? (
           <div className="app-stack">
-            <p className="app-text">
-              Freunde öffnen ihren Link ohne Tailscale. Dafür läuft auf einem Server ein kleines
-              Gateway als eigener Tailscale-Knoten „hz-share“ mit Funnel. Öffentlich ist nur die
-              Link-Seite /s/…, nie die Zentrale oder ein Agent.
-            </p>
+            <p className="app-text">{t('friendText')}</p>
             {v.publicUrl ? (
               <dl className="app-kv">
-                <dt>Adresse</dt>
+                <dt>{t('address')}</dt>
                 <dd>{v.publicUrl}</dd>
-                <dt>Server</dt>
+                <dt>{t('server')}</dt>
                 <dd>{v.serverName ?? '–'}</dd>
               </dl>
             ) : null}
@@ -118,40 +127,38 @@ export function FriendAccessTile(): ReactElement {
             ) : null}
             {v.hostFunnel === null &&
             v.steps.some((s) => s.id === 'install' && s.status === 'done') ? (
-              <Alert tone="warn" title="Funnel am Server selbst nicht prüfbar.">
-                Der Agent konnte „tailscale funnel status“ auf {v.serverName ?? 'dem Server'} nicht
-                lesen. Dort von Hand prüfen: Für den Server selbst darf nichts freigegeben sein.
+              <Alert tone="warn" title={t('funnelUnchecked')}>
+                {t('funnelUnreadable', { server: v.serverName ?? t('theServer') })}
               </Alert>
             ) : null}
             {v.state === 'off' ? (
               <>
                 {!v.oauth ? (
-                  <Alert tone="warn" title="Erst die Tailscale-Anbindung eintragen.">
-                    Die Zentrale erzeugt damit den Schlüssel für den Gateway-Knoten.
+                  <Alert tone="warn" title={t('tsFirst')}>
+                    {t('tsFirstText')}
                   </Alert>
                 ) : null}
                 {ok.length === 0 ? (
-                  <Alert tone="info" title="Kein Server mit Gateway-Erlaubnis.">
-                    Den Agent auf dem gewünschten Server mit install-agent.sh --share neu
-                    installieren. Danach erscheint er hier.
+                  <Alert tone="info" title={t('noGatewayServer')}>
+                    {t('noGatewayText')}
                   </Alert>
                 ) : (
                   <div className="app-form-row">
                     <SelectField
-                      label="Server für das Gateway"
+                      label={t('gatewayServer')}
                       value={chosen}
                       onChange={(e) => setServerId(e.target.value)}
                       options={ok.map((c) => ({ value: c.serverId, label: c.name }))}
                     />
                     <SelectField
-                      label="ACL eintragen"
+                      label={t('aclMode')}
                       value={acl}
                       onChange={(e) => setAcl(e.target.value as 'auto' | 'manual')}
                       options={[
-                        { value: 'manual', label: 'Ich trage sie selbst ein' },
-                        { value: 'auto', label: 'Automatisch (OAuth-Recht policy_file)' },
+                        { value: 'manual', label: t('aclManual') },
+                        { value: 'auto', label: t('aclAuto') },
                       ]}
-                      hint="Automatisch schreibt die Policy als JSON neu; Kommentare darin gehen verloren."
+                      hint={t('aclHint')}
                     />
                   </div>
                 )}
@@ -160,10 +167,7 @@ export function FriendAccessTile(): ReactElement {
             {showAcl || v.state === 'waiting' ? (
               aclQ.data ? (
                 <>
-                  <CopyBlock
-                    label="ACL-Ausschnitt für die Tailnet-Policy"
-                    text={aclQ.data.snippet}
-                  />
+                  <CopyBlock label={t('aclSnippet')} text={aclQ.data.snippet} />
                   {aclQ.data.warnings.map((w) => (
                     <Alert key={w} tone="warn" title={w} />
                   ))}
@@ -171,30 +175,30 @@ export function FriendAccessTile(): ReactElement {
               ) : aclQ.isError ? (
                 <FormError title={errorText(aclQ.error)} />
               ) : (
-                <p className="app-empty">Lade ACL …</p>
+                <p className="app-empty">{t('loadingAcl')}</p>
               )
             ) : null}
             {[start.error, resume.error].map(shownError).find(Boolean) ? (
               <FormError title={[start.error, resume.error].map(shownError).find(Boolean) ?? ''} />
             ) : null}
             {v.state === 'active' ? (
-              <Alert tone="ok" title="Freunde-Zugang ist an.">
-                Neue Links gehen ab jetzt über {v.publicUrl}.{' '}
-                <Link to={FRIENDS_HREF}>Freunde einladen</Link>
+              <Alert tone="ok" title={t('friendOn')}>
+                {t('newLinksVia', { url: v.publicUrl ?? '' })}{' '}
+                <Link to={FRIENDS_HREF}>{t('inviteFriends')}</Link>
               </Alert>
             ) : null}
             <div className="hz-form-actions">
               {v.state === 'off' ? (
                 <>
                   <Button onClick={() => setShowAcl((x) => !x)}>
-                    {showAcl ? 'ACL ausblenden' : 'ACL ansehen'}
+                    {showAcl ? t('hideAcl') : t('showAcl')}
                   </Button>
                   <Button
                     variant="primary"
                     disabled={!v.oauth || !chosen || start.isPending}
                     onClick={() => start.mutate({ serverId: chosen, acl })}
                   >
-                    Freunde-Zugang einrichten
+                    {t('setUpFriend')}
                   </Button>
                 </>
               ) : null}
@@ -204,7 +208,7 @@ export function FriendAccessTile(): ReactElement {
                   disabled={resume.isPending}
                   onClick={() => resume.mutate()}
                 >
-                  ACL ist eingetragen, weiter
+                  {t('aclDone')}
                 </Button>
               ) : null}
               {v.state === 'failed' ? (
@@ -213,12 +217,12 @@ export function FriendAccessTile(): ReactElement {
                   disabled={resume.isPending}
                   onClick={() => resume.mutate()}
                 >
-                  Erneut versuchen
+                  {t('retry')}
                 </Button>
               ) : null}
               {v.state !== 'off' && !setupBusy(v) ? (
                 <Button variant="danger" onClick={() => setConfirmRemove(true)}>
-                  Abbauen
+                  {t('remove')}
                 </Button>
               ) : null}
             </div>
@@ -227,15 +231,14 @@ export function FriendAccessTile(): ReactElement {
       </Tile>
       {confirmRemove ? (
         <ConfirmDialog
-          title="Freunde-Zugang abbauen?"
-          action="Abbauen"
+          title={t('removeQ')}
+          action={t('remove')}
           busy={remove.isPending}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onClose={() => setConfirmRemove(false)}
         >
-          Das Gateway wird gestoppt und gelöscht, der Gateway-Token erneuert. Links gehen danach nur
-          noch im Tailnet. Den Knoten „hz-share“ in der Tailscale-Konsole bei Bedarf löschen.
+          {t('removeText')}
         </ConfirmDialog>
       ) : null}
     </div>

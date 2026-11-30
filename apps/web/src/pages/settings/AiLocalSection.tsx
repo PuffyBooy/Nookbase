@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsAiDict } from './i18n-ai.js';
 import {
   LOCAL_AI_APP_ID,
   LOCAL_AI_ROUTING_LABELS,
@@ -42,6 +44,7 @@ import { aiUsageKey } from '../../lib/suggestions.js';
  * click. Check first, then install (step-up), then measure. No own nav entry.
  */
 export function AiLocalSection(): ReactElement {
+  const t = useT(settingsAiDict);
   const status = useQuery({
     queryKey: localAiKey,
     queryFn: ({ signal }) => fetchLocalAi(signal),
@@ -51,10 +54,10 @@ export function AiLocalSection(): ReactElement {
   return (
     <section className="app-stack" aria-labelledby="ki-lokal">
       <h3 id="ki-lokal" className="hz-label app-subhead">
-        Lokale KI
+        {t('localAi')}
       </h3>
       {status.isError ? <FormError title={errorText(status.error)} /> : null}
-      {!s && !status.isError ? <p className="app-empty">Lade …</p> : null}
+      {!s && !status.isError ? <p className="app-empty">{t('loading')}</p> : null}
       {s && s.state === 'none' ? <LocalSetup s={s} /> : null}
       {s && s.state !== 'none' ? <LocalInstalled s={s} /> : null}
     </section>
@@ -62,6 +65,7 @@ export function AiLocalSection(): ReactElement {
 }
 
 function LocalSetup({ s }: { s: LocalAiStatus }): ReactElement {
+  const t = useT(settingsAiDict);
   const qc = useQueryClient();
   const servers = useServers();
   const list = (servers.data ?? []).filter((x) => x.agentVersion !== null);
@@ -80,14 +84,10 @@ function LocalSetup({ s }: { s: LocalAiStatus }): ReactElement {
   const installError = shownError(install.error);
   return (
     <div className="app-stack">
-      <p className="app-text">
-        Optional: ein kleines Sprachmodell (Ollama, nur CPU) auf einem eigenen Server. Dann bleibt
-        der Schnappschuss im Heimnetz, die Cloud ist nur noch Rückfall. Vorher prüft die Zentrale,
-        ob der Server stark genug ist.
-      </p>
+      <p className="app-text">{t('localText')}</p>
       <div className="app-fields">
         <SelectField
-          label="Server"
+          label={t('server')}
           value={chosen}
           onChange={(e) => {
             setServerId(e.target.value);
@@ -104,7 +104,7 @@ function LocalSetup({ s }: { s: LocalAiStatus }): ReactElement {
           disabled={!chosen || check.isPending}
           onClick={() => check.mutate(chosen)}
         >
-          {check.isPending ? 'Prüft …' : 'Leistung prüfen'}
+          {check.isPending ? t('checking') : t('checkPerf')}
         </Button>
       </div>
       {check.error ? <FormError title={errorText(check.error)} /> : null}
@@ -119,7 +119,7 @@ function LocalSetup({ s }: { s: LocalAiStatus }): ReactElement {
           }}
         >
           <SelectField
-            label="Modell"
+            label={t('model')}
             value={model}
             onChange={(e) => {
               const m = c.fits.find((x) => x === e.target.value);
@@ -127,15 +127,13 @@ function LocalSetup({ s }: { s: LocalAiStatus }): ReactElement {
             }}
             options={s.models.map((m) => ({
               value: m.id,
-              label: `${modelLine(m)}${m.id === c.recommended ? ' · empfohlen' : ''}`,
+              label: `${modelLine(m)}${m.id === c.recommended ? t('recommended') : ''}`,
               disabled: !c.fits.includes(m.id),
             }))}
-            hint="Nur Modelle aus der festen Liste. Ausgegraut: passt nicht auf diesen Server."
+            hint={t('modelHint')}
           />
           <p className="app-text">
-            Installiert Ollama als App „{LOCAL_AI_APP_ID}“ auf {c.serverName}: Port nur auf der
-            Tailnet-IP, CPU-Limit, Priorität niedrig. Danach wird das Modell geladen und kurz
-            gemessen.
+            {t('installText', { app: LOCAL_AI_APP_ID, server: c.serverName })}
           </p>
           {installError ? <FormError title={installError} /> : null}
           <div className="hz-form-actions">
@@ -150,6 +148,7 @@ function LocalSetup({ s }: { s: LocalAiStatus }): ReactElement {
 }
 
 function CheckResult({ c }: { c: LocalAiCheck }): ReactElement {
+  const t = useT(settingsAiDict);
   const v = verdictStatus(c.verdict);
   return (
     <div className="app-stack">
@@ -158,15 +157,13 @@ function CheckResult({ c }: { c: LocalAiCheck }): ReactElement {
         {c.serverName}
       </p>
       <dl className="app-kv">
-        <dt>Kerne</dt>
-        <dd>{c.cores ?? 'unbekannt'}</dd>
+        <dt>{t('cores')}</dt>
+        <dd>{c.cores ?? t('unknown')}</dd>
         <dt>AVX2</dt>
-        <dd>{c.avx2 === null ? 'unbekannt' : c.avx2 ? 'ja' : 'nein'}</dd>
-        <dt>RAM frei</dt>
-        <dd>
-          {mbText(c.freeRamMb)} von {mbText(c.totalRamMb)}
-        </dd>
-        <dt>Platte frei</dt>
+        <dd>{c.avx2 === null ? t('unknown') : c.avx2 ? t('yes') : t('no')}</dd>
+        <dt>{t('ramFree')}</dt>
+        <dd>{t('ofTotal', { free: mbText(c.freeRamMb), total: mbText(c.totalRamMb) })}</dd>
+        <dt>{t('diskFree')}</dt>
         <dd>{mbText(c.freeDiskMb)}</dd>
       </dl>
       <ul className="app-suggestion-evidence">
@@ -175,8 +172,8 @@ function CheckResult({ c }: { c: LocalAiCheck }): ReactElement {
         ))}
       </ul>
       {c.verdict === 'too_weak' ? (
-        <Alert tone="warn" title="Für ein lokales Modell zu schwach.">
-          Die Cloud-KI (oben) bleibt nutzbar.
+        <Alert tone="warn" title={t('tooWeak')}>
+          {t('cloudStays')}
         </Alert>
       ) : null}
     </div>
@@ -184,6 +181,7 @@ function CheckResult({ c }: { c: LocalAiCheck }): ReactElement {
 }
 
 function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
+  const t = useT(settingsAiDict);
   const qc = useQueryClient();
   const st = localStateStatus(s.state);
   const [routing, setRouting] = useState<LocalAiRouting>(s.routing);
@@ -210,11 +208,11 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
         {s.serverName ?? '—'}
       </p>
       <dl className="app-kv">
-        <dt>Ziel</dt>
+        <dt>{t('target')}</dt>
         <dd className="hz-mono">{s.host ?? '—'}</dd>
-        <dt>Modell</dt>
+        <dt>{t('model')}</dt>
         <dd className="hz-mono">{s.model ?? '—'}</dd>
-        <dt>Daten</dt>
+        <dt>{t('data')}</dt>
         <dd>{dataLine(s)}</dd>
       </dl>
       {s.lastError ? <Alert tone="crit" title={s.lastError} /> : null}
@@ -222,10 +220,10 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
         <p className="app-cost-budget">
           <StatusDot
             status={benchStatus(b.verdict)}
-            label={b.verdict === 'ok' ? 'OK' : b.verdict === 'slow' ? 'LANGSAM' : 'ZU LANGSAM'}
+            label={b.verdict === 'ok' ? 'OK' : b.verdict === 'slow' ? t('slow') : t('tooSlow')}
             pulse={false}
           />
-          {b.text} Gemessen {formatDateTime(new Date(b.at))}.
+          {b.text} {t('measuredAt', { when: formatDateTime(new Date(b.at)) })}
         </p>
       ) : null}
 
@@ -238,23 +236,19 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
         }}
       >
         <SelectField
-          label="Reihenfolge"
+          label={t('order')}
           value={routing}
           onChange={(e) => {
             const v = LOCAL_AI_ROUTINGS.find((r) => r === e.target.value);
             if (v) setRouting(v);
           }}
           options={LOCAL_AI_ROUTINGS.map((r) => ({ value: r, label: LOCAL_AI_ROUTING_LABELS[r] }))}
-          hint={
-            s.cloudReady
-              ? 'Wechsel braucht eine Bestätigung mit Code.'
-              : 'Ohne Cloud-Key gibt es keinen Rückfall. Wechsel braucht eine Bestätigung mit Code.'
-          }
+          hint={s.cloudReady ? t('switchNeedsCode') : t('noFallback')}
         />
         {routingError ? <FormError title={routingError} /> : null}
         <div className="hz-form-actions">
           <Button type="submit" disabled={routing === s.routing || saveRouting.isPending}>
-            Reihenfolge speichern
+            {t('saveOrder')}
           </Button>
         </div>
       </form>
@@ -268,7 +262,7 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
         }}
       >
         <SelectField
-          label="Anderes Modell"
+          label={t('otherModel')}
           value={model}
           onChange={(e) => {
             const m = s.models.find((x) => x.id === e.target.value);
@@ -276,7 +270,7 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
           }}
           options={s.models.map((m) => ({
             value: m.id,
-            label: `${modelLine(m)}${s.pulled.includes(m.id) ? ' · geladen' : ''}`,
+            label: `${modelLine(m)}${s.pulled.includes(m.id) ? t('pulled') : ''}`,
           }))}
         />
         {switchModel.error ? <FormError title={errorText(switchModel.error)} /> : null}
@@ -286,7 +280,7 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
             variant="ghost"
             disabled={!ready || !model || model === s.model || switchModel.isPending}
           >
-            Modell laden
+            {t('loadModel')}
           </Button>
         </div>
       </form>
@@ -306,7 +300,7 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
           disabled={s.state === 'removing'}
           onClick={() => setRemoving(true)}
         >
-          Lokale KI entfernen
+          {t('removeLocal')}
         </Button>
       </div>
       {bench.error ? <FormError title={errorText(bench.error)} /> : null}
@@ -322,6 +316,7 @@ function RemoveDialog({
   onDone: (s: LocalAiStatus) => void;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsAiDict);
   const [typed, setTyped] = useState('');
   const del = useMutation({
     mutationFn: () => removeLocalAi(typed.trim()),
@@ -333,7 +328,7 @@ function RemoveDialog({
   const match = typed.trim() === LOCAL_AI_APP_ID;
   const err = shownError(del.error);
   return (
-    <Dialog open onClose={onClose} title="Lokale KI entfernen?" dismissable={false}>
+    <Dialog open onClose={onClose} title={t('removeLocalQ')} dismissable={false}>
       <form
         className="hz-dialog-body"
         noValidate
@@ -343,11 +338,10 @@ function RemoveDialog({
         }}
       >
         <p className="hz-dialog-text">
-          Entfernt den Ollama-Container und alle geladenen Modelle (Ordner data/). Danach gilt
-          wieder nur die Cloud-KI. Zum Bestätigen <code>{LOCAL_AI_APP_ID}</code> eintippen.
+          {t('removeLocalPre')} <code>{LOCAL_AI_APP_ID}</code> {t('removeLocalPost')}
         </p>
         <Field
-          label="Ordnername"
+          label={t('folderName')}
           mono
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
@@ -360,10 +354,10 @@ function RemoveDialog({
         {err ? <FormError title={err} /> : null}
         <div className="hz-dialog-foot">
           <Button type="button" onClick={onClose}>
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button type="submit" variant="danger" disabled={!match || del.isPending}>
-            {del.isPending ? 'Läuft …' : 'Entfernen'}
+            {del.isPending ? t('running') : t('remove')}
           </Button>
         </div>
       </form>

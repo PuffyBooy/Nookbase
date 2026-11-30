@@ -1,3 +1,5 @@
+import { useT } from '../i18n/dict.js';
+import { componentsDict } from './i18n.js';
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { Button, cx } from '@hz/ui';
 
@@ -24,6 +26,7 @@ export interface CopyBlockProps {
  * (docs/QUESTIONS.md). The text stays selectable, so copying also works without the API.
  */
 export function CopyBlock({ label, text, inline, className }: CopyBlockProps): ReactElement {
+  const t = useT(componentsDict);
   const id = useId();
   const [copied, setCopied] = useState<null | boolean>(null);
 
@@ -46,7 +49,7 @@ export function CopyBlock({ label, text, inline, className }: CopyBlockProps): R
           aria-describedby={id}
           onClick={() => void copyToClipboard(text).then(setCopied)}
         >
-          {copied === true ? 'Kopiert' : copied === false ? 'Markieren und kopieren' : 'Kopieren'}
+          {copied === true ? t('copied') : copied === false ? t('copyManual') : t('copy')}
         </Button>
       </div>
       {inline ? (

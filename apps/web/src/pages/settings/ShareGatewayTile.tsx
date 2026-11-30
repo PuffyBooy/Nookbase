@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsAccessDict } from './i18n-access.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useLocation } from 'react-router';
@@ -30,6 +32,7 @@ function shownError(err: unknown): string | null {
  * Saving and the token need step-up (api() asks for the code).
  */
 export function ShareGatewayTile(): ReactElement {
+  const t = useT(settingsAccessDict);
   const qc = useQueryClient();
   const settings = useQuery({
     queryKey: shareGatewayKey,
@@ -66,9 +69,9 @@ export function ShareGatewayTile(): ReactElement {
   });
   const gen = useMutation({
     mutationFn: createGatewayToken,
-    onSuccess: (t) => {
+    onSuccess: (tok) => {
       setConfirmToken(false);
-      setToken(t);
+      setToken(tok);
       void qc.invalidateQueries({ queryKey: shareGatewayKey });
     },
   });
@@ -85,34 +88,32 @@ export function ShareGatewayTile(): ReactElement {
   return (
     <div id="share-gateway" ref={anchor} className="app-anchor">
       <Tile
-        title="Share-Gateway"
+        title={t('shareGateway')}
         icon="globe"
         status={s ? (s.enabled ? (s.tokenSet ? 'ok' : 'warn') : 'off') : undefined}
         statusLabel={s ? (s.enabled ? (s.tokenSet ? 'AN' : 'KEIN TOKEN') : 'AUS') : undefined}
       >
         {settings.isError && !s ? <FormError title={errorText(settings.error)} /> : null}
-        {settings.isPending ? <p className="app-empty">Lade Share-Gateway …</p> : null}
+        {settings.isPending ? <p className="app-empty">{t('loadingGateway')}</p> : null}
         {s ? (
           <>
-            <p className="app-text">
-              {s.enabled
-                ? 'An. Neue Benutzerlinks gehen zusätzlich über die öffentliche Adresse. Das Gateway auf oracle-a1 reicht nur die Share-API an die Zentrale weiter.'
-                : 'Aus. Benutzerlinks funktionieren dann nur im Tailnet. Das ist der Standard.'}
-            </p>
+            <p className="app-text">{s.enabled ? t('gwOnText') : t('gwOffText')}</p>
             <dl className="app-kv">
-              <dt>Token</dt>
-              <dd>{s.tokenSet ? 'hinterlegt' : 'noch keiner'}</dd>
-              <dt>Gateway</dt>
+              <dt>{t('token')}</dt>
+              <dd>{s.tokenSet ? t('stored') : t('noneYet')}</dd>
+              <dt>{t('gateway')}</dt>
               <dd>
                 {s.lastSeenAt
-                  ? `zuletzt gemeldet ${formatWhen(new Date(s.lastSeenAt))} · ${formatAgo(new Date(s.lastSeenAt))}`
-                  : 'noch nie gemeldet'}
+                  ? t('lastReported', {
+                      when: `${formatWhen(new Date(s.lastSeenAt))} · ${formatAgo(new Date(s.lastSeenAt))}`,
+                    })
+                  : t('neverReported')}
               </dd>
             </dl>
             <form className="hz-form" onSubmit={submit} noValidate>
               <Toggle
-                label="Share-Gateway"
-                hint="Links auch von außen erreichbar"
+                label={t('shareGateway')}
+                hint={t('gwHint')}
                 checked={enabled}
                 onChange={(v) => {
                   setEnabled(v);
@@ -120,26 +121,26 @@ export function ShareGatewayTile(): ReactElement {
                 }}
               />
               <Field
-                label="Öffentliche Adresse"
+                label={t('publicUrl')}
                 mono
                 type="url"
                 inputMode="url"
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={200}
-                placeholder="https://spiel.example.duckdns.org"
+                placeholder={t('publicUrlPh')}
                 value={url}
                 onChange={(e) => {
                   setUrl(e.target.value);
                   setUrlError(null);
                 }}
-                hint="Nur https. Links heißen dann <Adresse>/s/<Token>."
+                hint={t('publicUrlHint')}
                 error={urlError}
               />
               {shownError(save.error) ? <FormError title={shownError(save.error) ?? ''} /> : null}
               {save.isSuccess && !dirty ? (
-                <Alert tone="ok" title="Gespeichert.">
-                  {save.data.enabled ? 'Share-Gateway ist an.' : 'Share-Gateway ist aus.'}
+                <Alert tone="ok" title={t('saved')}>
+                  {save.data.enabled ? t('gwIsOn') : t('gwIsOff')}
                 </Alert>
               ) : null}
               <div className="hz-form-actions">
@@ -147,10 +148,10 @@ export function ShareGatewayTile(): ReactElement {
                   onClick={() => (s.tokenSet ? setConfirmToken(true) : gen.mutate())}
                   disabled={gen.isPending}
                 >
-                  {s.tokenSet ? 'Neuen Token erzeugen' : 'Token erzeugen'}
+                  {s.tokenSet ? t('newToken') : t('createToken')}
                 </Button>
                 <Button type="submit" variant="primary" disabled={!dirty || save.isPending}>
-                  Speichern
+                  {t('save')}
                 </Button>
               </div>
               {!confirmToken && shownError(gen.error) ? (
@@ -159,17 +160,12 @@ export function ShareGatewayTile(): ReactElement {
             </form>
             {token ? (
               <div className="app-stack">
-                <Alert tone="warn" title="Der Token wird nur jetzt angezeigt.">
-                  Trag ihn auf oracle-a1 in die .env des Share-Gateways ein und starte den Container
-                  neu. Der alte Token gilt ab sofort nicht mehr.
+                <Alert tone="warn" title={t('tokenOnce')}>
+                  {t('tokenEnvText')}
                 </Alert>
-                <CopyBlock
-                  label="Zeile für die .env"
-                  text={`HZ_SHARE_GATEWAY_TOKEN=${token}`}
-                  inline
-                />
+                <CopyBlock label={t('envLine')} text={`HZ_SHARE_GATEWAY_TOKEN=${token}`} inline />
                 <div className="hz-form-actions">
-                  <Button onClick={() => setToken(null)}>Ich habe ihn eingetragen</Button>
+                  <Button onClick={() => setToken(null)}>{t('tokenEntered')}</Button>
                 </div>
               </div>
             ) : null}
@@ -177,19 +173,16 @@ export function ShareGatewayTile(): ReactElement {
         ) : null}
       </Tile>
       {confirmToken ? (
-        <Dialog open onClose={() => setConfirmToken(false)} title="Neuen Gateway-Token erzeugen">
+        <Dialog open onClose={() => setConfirmToken(false)} title={t('newGwToken')}>
           <div className="hz-dialog-body">
-            <p className="hz-dialog-text">
-              Der alte Token hört sofort auf zu funktionieren. Bis der neue auf oracle-a1
-              eingetragen ist, gehen Links nur im Tailnet.
-            </p>
+            <p className="hz-dialog-text">{t('newGwTokenText')}</p>
             {shownError(gen.error) ? <FormError title={shownError(gen.error) ?? ''} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setConfirmToken(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button variant="danger" disabled={gen.isPending} onClick={() => gen.mutate()}>
-                Neu erzeugen
+                {t('regenerate')}
               </Button>
             </div>
           </div>
