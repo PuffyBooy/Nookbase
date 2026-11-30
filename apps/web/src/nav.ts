@@ -27,6 +27,8 @@ export const navItems: NavItem[] = [
   { id: 'map', label: 'Karte', icon: 'link', href: '/map', key: 'm' },
   // M43, module finance (off by default). No money icon in the set: lock (Tresor).
   { id: 'finance', label: 'Finanzen', icon: 'lock', href: '/finance', key: 'f' },
+  // M31, module door (off by default).
+  { id: 'door', label: 'Tür', icon: 'door', href: '/door', key: 't' },
   // M28, module projects (off by default).
   { id: 'projects', label: 'Projekte', icon: 'git', href: '/projects', key: 'p' },
 ];

@@ -78,6 +78,15 @@ export class AuthService {
     return true;
   }
 
+  /**
+   * TOTP of the single admin, for a device without a session (M31 wall door open).
+   * Same replay protection as consumeTotp.
+   */
+  consumeAdminTotp(code: string): boolean {
+    const user = this.db.select().from(users).orderBy(users.id).limit(1).get();
+    return user !== undefined && this.consumeTotp(user, code);
+  }
+
   /** Marks a matching unused recovery code as used. */
   consumeRecoveryCode(user: User, code: string): boolean {
     const r = this.db

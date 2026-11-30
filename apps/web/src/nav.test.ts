@@ -44,6 +44,7 @@ describe('navigation', () => {
       'Cloud',
       'Karte',
       'Finanzen',
+      'Tür',
       'Projekte',
     ]);
   });
@@ -98,6 +99,7 @@ describe('shortcuts', () => {
       'c',
       'm',
       'f',
+      't',
       'p',
     ]);
     expect(shortcutLabel({ id: 'x', label: 'X', icon: 'bell' }, 9)).toBe('');
@@ -117,6 +119,8 @@ describe('shortcuts', () => {
     expect(activeNavId('/cloud')).toBe('cloud');
     expect(shortcutTarget('f')).toBe('/finance');
     expect(activeNavId('/finance')).toBe('finance');
+    expect(shortcutTarget('t')).toBe('/door');
+    expect(activeNavId('/door')).toBe('door');
     expect(shortcutTarget('p')).toBe('/projects');
   });
 
@@ -159,6 +163,7 @@ describe('shortcuts', () => {
       apps: false,
       cloud: false,
       finance: false,
+      door: false,
       projects: false,
     });
     expect(items.map((i) => i.id)).toEqual([
@@ -195,6 +200,7 @@ describe('shortcuts', () => {
       apps: false,
       cloud: false,
       finance: false,
+      door: false,
       projects: false,
     });
     expect(shortcutTarget('9', items)).toBe('/console');

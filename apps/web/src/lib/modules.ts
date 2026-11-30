@@ -38,6 +38,7 @@ export const ALL_MODULES_ON: Modules = {
   apps: true,
   cloud: false,
   finance: false,
+  door: false,
   projects: false,
 };
 
@@ -62,6 +63,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   apps: 'App-Store',
   cloud: 'Cloud-Server',
   finance: 'Finanzen',
+  door: 'Tür und Gegensprechanlage',
   projects: 'Projekte hosten',
 };
 
@@ -91,6 +93,7 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   cloud: 'Server bei Azure bestellen, die nur laufen, solange gespielt wird. Kostet Geld.',
   finance:
     'Einnahmen, Ausgaben und Sparziele aus Firefly III (Bankabgleich) und Ghostfolio (Depot). Nur lesend.',
+  door: 'Klingeln mit Bild aufs Handy und an die Wand, Öffnen mit Code. Braucht Home Assistant.',
   projects:
     'Eigene Repos per Link auf einem Server bauen und betreiben, mit Rollback. Standard nur im Tailnet.',
 };
@@ -117,6 +120,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   apps: 'Apps',
   cloud: 'Cloud',
   finance: 'Finanzen',
+  door: 'Tür',
   projects: 'Projekte',
 };
 
@@ -141,6 +145,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   apps: 'cloud',
   cloud: 'cloud',
   finance: 'lock',
+  door: 'door',
   projects: 'git',
 };
 
@@ -161,6 +166,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  door: ['door'],
   projects: ['projects'],
 };
 
@@ -177,6 +183,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  door: ['door'],
   projects: ['projects'],
 };
 

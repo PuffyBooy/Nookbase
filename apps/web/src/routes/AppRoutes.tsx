@@ -116,6 +116,11 @@ const FinancePage = page(
   (m) => m.FinancePage,
 );
 
+const DoorPage = page(
+  () => import('../pages/door/DoorPage.js'),
+  (m) => m.DoorPage,
+);
+
 const ProjectsPage = page(
   () => import('../pages/projects/ProjectsPage.js'),
   (m) => m.ProjectsPage,
@@ -191,6 +196,7 @@ const BUILT = new Set([
   '/security',
   '/cloud',
   '/finance',
+  '/door',
   '/projects',
 ]);
 
@@ -277,6 +283,7 @@ export function AppRoutes(): ReactElement {
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
         <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
+        <Route path="door" element={<G m="door" c={DoorPage} />} />
         <Route path="projects" element={<G m="projects" c={ProjectsPage} />} />
         <Route path="projects/:id" element={<G m="projects" c={ProjectPage} />} />
         {navItems

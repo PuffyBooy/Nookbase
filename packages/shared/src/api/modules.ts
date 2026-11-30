@@ -31,6 +31,7 @@ export const MODULES = [
   'apps',
   'cloud',
   'finance',
+  'door',
   'projects',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
@@ -67,6 +68,8 @@ export const modulesSchema = z.strictObject({
   cloud: z.boolean(),
   /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
   finance: z.boolean(),
+  /** M31 Tür und Gegensprechanlage (api/door.ts): needs Home Assistant. Off by default. */
+  door: z.boolean(),
   /** M28 Projekte hosten (api/projects.ts): builds and runs repos on servers. Off by default. */
   projects: z.boolean(),
 });
@@ -93,6 +96,7 @@ export const MODULE_DEFAULTS: Modules = {
   apps: false,
   cloud: false,
   finance: false,
+  door: false,
   projects: false,
 };
 
@@ -114,6 +118,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'cloud',
   // Bank data (account balances, transactions) of the admin.
   'finance',
+  // Opens the front door (through Home Assistant).
+  'door',
   // Builds and runs code from repositories on the servers.
   'projects',
 ];

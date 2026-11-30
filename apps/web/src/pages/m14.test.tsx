@@ -140,6 +140,7 @@ describe('VMs page', () => {
         apps: false,
         cloud: false,
         finance: false,
+        door: false,
         projects: false,
       },
     });

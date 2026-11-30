@@ -32,6 +32,7 @@ const off = {
   apps: false,
   cloud: false,
   finance: false,
+  door: false,
   projects: false,
 };
 
