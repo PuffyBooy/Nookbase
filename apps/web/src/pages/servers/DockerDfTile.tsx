@@ -6,6 +6,8 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { formatBytes, formatNumber } from '../../lib/format.js';
 import { dockerDfKey, fetchDockerDf } from '../../lib/serverAdmin.js';
+import { useT } from '../../i18n/dict.js';
+import { serverToolsDict } from './i18n.js';
 
 /** "Docker-Belegung" (ROADMAP M16): images, containers, volumes and build cache with the unused part. */
 export function DockerDfTile({
@@ -49,6 +51,7 @@ export function DockerDfView({
   error: string | null;
   onRefresh: () => void;
 }): ReactElement {
+  const t = useT(serverToolsDict);
   const total = data
     ? data.images.bytes + data.containers.bytes + data.volumes.bytes + data.buildCache.bytes
     : 0;
@@ -57,7 +60,7 @@ export function DockerDfView({
     : 0;
   return (
     <Tile
-      title="Docker-Belegung"
+      title={t('dockerUsage')}
       icon="container"
       span={2}
       count={data ? formatBytes(total) : undefined}
@@ -66,40 +69,36 @@ export function DockerDfView({
           size="sm"
           variant="ghost"
           icon="refresh"
-          aria-label="Docker-Belegung neu laden"
+          aria-label={t('reloadDocker')}
           disabled={offline || loading}
           onClick={onRefresh}
         />
       }
-      footer={
-        <span className="app-foot-text">
-          Aufräumen entfernt ungenutzte Images und den Build-Cache. Container und Volumes bleiben.
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('dfFooter')}</span>}
     >
       {offline ? (
-        <p className="app-empty">Agent offline.</p>
+        <p className="app-empty">{t('agentOffline')}</p>
       ) : error ? (
         <FormError title={error} />
       ) : !data ? (
         <p className="app-empty" role="status">
-          Lade Docker-Belegung …
+          {t('loadingDocker')}
         </p>
       ) : (
-        <table className="app-table app-df" aria-label="Docker-Belegung">
+        <table className="app-table app-df" aria-label={t('dockerUsage')}>
           <thead>
             <tr>
-              <th scope="col">Art</th>
-              <th scope="col">Belegt</th>
-              <th scope="col">Ungenutzt</th>
+              <th scope="col">{t('kind')}</th>
+              <th scope="col">{t('used')}</th>
+              <th scope="col">{t('unused')}</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <th scope="row">
-                Images
+                {t('images')}
                 <small>
-                  {n0(data.images.count)} · {n0(data.images.unusedCount)} ungenutzt
+                  {t('unusedN', { n: n0(data.images.count), unused: n0(data.images.unusedCount) })}
                 </small>
               </th>
               <td>{formatBytes(data.images.bytes)}</td>
@@ -107,9 +106,12 @@ export function DockerDfView({
             </tr>
             <tr>
               <th scope="row">
-                Container
+                {t('containers')}
                 <small>
-                  {n0(data.containers.count)} · {n0(data.containers.running)} laufen
+                  {t('runningN', {
+                    n: n0(data.containers.count),
+                    running: n0(data.containers.running),
+                  })}
                 </small>
               </th>
               <td>{formatBytes(data.containers.bytes)}</td>
@@ -117,9 +119,12 @@ export function DockerDfView({
             </tr>
             <tr>
               <th scope="row">
-                Volumes
+                {t('volumes')}
                 <small>
-                  {n0(data.volumes.count)} · {n0(data.volumes.unusedCount)} ungenutzt
+                  {t('unusedN', {
+                    n: n0(data.volumes.count),
+                    unused: n0(data.volumes.unusedCount),
+                  })}
                 </small>
               </th>
               <td>{formatBytes(data.volumes.bytes)}</td>
@@ -127,8 +132,8 @@ export function DockerDfView({
             </tr>
             <tr>
               <th scope="row">
-                Build-Cache
-                <small>{n0(data.buildCache.count)} Einträge</small>
+                {t('buildCache')}
+                <small>{t('entries', { n: n0(data.buildCache.count) })}</small>
               </th>
               <td>{formatBytes(data.buildCache.bytes)}</td>
               <td>{formatBytes(data.buildCache.unusedBytes)}</td>
@@ -136,7 +141,7 @@ export function DockerDfView({
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row">Summe</th>
+              <th scope="row">{t('sum')}</th>
               <td>{formatBytes(total)}</td>
               <td>{formatBytes(unused)}</td>
             </tr>

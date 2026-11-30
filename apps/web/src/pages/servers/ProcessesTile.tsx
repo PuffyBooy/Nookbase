@@ -6,6 +6,8 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { formatBytes, formatNumber, formatTime, plural } from '../../lib/format.js';
 import { fetchProcesses, processesKey } from '../../lib/serverAdmin.js';
+import { useT } from '../../i18n/dict.js';
+import { serverToolsDict } from './i18n.js';
 
 const SORT_LABEL: Record<ProcessSort, string> = { cpu: 'CPU', mem: 'RAM' };
 
@@ -63,15 +65,16 @@ export function ProcessesView({
   updatedAt: Date | null;
   onRefresh: () => void;
 }): ReactElement {
+  const t = useT(serverToolsDict);
   return (
     <Tile
-      title="Prozesse"
+      title={t('processes')}
       icon="cpu"
       span={4}
-      count={data ? `Top ${formatNumber(data.list.length, 0)}` : undefined}
+      count={data ? t('top', { n: formatNumber(data.list.length, 0) }) : undefined}
       actions={
         <>
-          <div className="app-range" role="group" aria-label="Sortieren nach">
+          <div className="app-range" role="group" aria-label={t('sortBy')}>
             {(['cpu', 'mem'] as const).map((s) => (
               <Button
                 key={s}
@@ -88,7 +91,7 @@ export function ProcessesView({
             size="sm"
             variant="ghost"
             icon="refresh"
-            aria-label="Prozesse neu laden"
+            aria-label={t('reloadProcesses')}
             disabled={offline || loading}
             onClick={onRefresh}
           />
@@ -97,35 +100,40 @@ export function ProcessesView({
       footer={
         data ? (
           <span className="app-foot-text">
-            {plural(data.total, 'Prozess', 'Prozesse')} gesamt
-            {updatedAt ? ` · Stand ${formatTime(updatedAt)}` : ''} · nur Namen, keine Kommandozeilen
+            {t('procFooter', {
+              n: plural(data.total, t('processOne'), t('processMany')),
+              time: updatedAt ? t('asOfSuffix', { time: formatTime(updatedAt) }) : '',
+            })}
           </span>
         ) : undefined
       }
     >
       {offline ? (
-        <p className="app-empty">Agent offline.</p>
+        <p className="app-empty">{t('agentOffline')}</p>
       ) : error ? (
         <FormError title={error} />
       ) : !data ? (
         <p className="app-empty" role="status">
-          Lade Prozesse …
+          {t('loadingProcesses')}
         </p>
       ) : (
-        <div className="app-scroll-x" tabIndex={0} role="region" aria-label="Prozessliste">
-          <table className="app-table app-proc" aria-label={`Prozesse nach ${SORT_LABEL[sort]}`}>
+        <div className="app-scroll-x" tabIndex={0} role="region" aria-label={t('processList')}>
+          <table
+            className="app-table app-proc"
+            aria-label={t('processesBy', { sort: SORT_LABEL[sort] })}
+          >
             <thead>
               <tr>
                 <th scope="col">PID</th>
-                <th scope="col">Name</th>
-                <th scope="col">Benutzer</th>
+                <th scope="col">{t('name')}</th>
+                <th scope="col">{t('user')}</th>
                 <th scope="col" aria-sort={sort === 'cpu' ? 'descending' : undefined}>
                   CPU
                 </th>
                 <th scope="col" aria-sort={sort === 'mem' ? 'descending' : undefined}>
                   RAM
                 </th>
-                <th scope="col">Container</th>
+                <th scope="col">{t('container')}</th>
               </tr>
             </thead>
             <tbody>

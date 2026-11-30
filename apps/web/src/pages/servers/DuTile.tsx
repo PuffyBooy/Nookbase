@@ -14,6 +14,8 @@ import {
   pathCrumbs,
   pctOfTotal,
 } from '../../lib/serverAdmin.js';
+import { useT } from '../../i18n/dict.js';
+import { serverToolsDict } from './i18n.js';
 
 /**
  * "Größte Ordner" (ROADMAP M16): du -x -d1 from `/`, click a folder to go deeper.
@@ -79,20 +81,17 @@ export function DuView({
   onOpen: (path: string) => void;
   onRetry: () => void;
 }): ReactElement {
+  const t = useT(serverToolsDict);
   const crumbs = pathCrumbs(path);
   return (
     <Tile
-      title="Größte Ordner"
+      title={t('largestFolders')}
       icon="server"
       span={2}
       count={data ? formatBytes(data.totalBytes) : undefined}
-      footer={
-        <span className="app-foot-text">
-          Nur lesend, bleibt auf einem Dateisystem. /proc, /sys, /dev und /run nie.
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('duFooter')}</span>}
     >
-      <nav className="app-crumbs" aria-label="Pfad">
+      <nav className="app-crumbs" aria-label={t('path')}>
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
           return (
@@ -108,7 +107,7 @@ export function DuView({
                 aria-current={last ? 'location' : undefined}
                 disabled={offline || (last && !error && (!started || loading))}
                 onClick={() => (last ? onRetry() : onOpen(c.path))}
-                aria-label={last ? `${c.path} neu messen` : `Zurück zu ${c.path}`}
+                aria-label={last ? t('remeasure', { path: c.path }) : t('backTo', { path: c.path })}
               >
                 {c.label}
               </Button>
@@ -118,24 +117,24 @@ export function DuView({
       </nav>
 
       {offline ? (
-        <p className="app-empty">Agent offline. Messen geht wieder, sobald er sich meldet.</p>
+        <p className="app-empty">{t('duOffline')}</p>
       ) : !started ? (
         <div className="app-actions">
           <Button icon="refresh" onClick={onStart}>
-            Ab / messen
+            {t('measureRoot')}
           </Button>
-          <span className="app-text">Liest alle Ordner, das kann bis zu 1 Min dauern.</span>
+          <span className="app-text">{t('duHint')}</span>
         </div>
       ) : loading && !data ? (
         <p className="app-empty" role="status">
-          <StatusDot status="busy" label={`Misst ${path} …`} /> Das kann bis zu 1 Min dauern.
+          <StatusDot status="busy" label={t('measuring', { path })} /> {t('upToMin')}
         </p>
       ) : error ? (
         <div className="app-stack">
           <FormError title={error} />
           <div className="app-actions">
             <Button size="sm" onClick={onRetry}>
-              Erneut messen
+              {t('measureAgain')}
             </Button>
           </div>
         </div>
@@ -153,13 +152,14 @@ function DuList({
   data: DuResponse;
   onOpen: (path: string) => void;
 }): ReactElement {
-  if (!data.entries.length) return <p className="app-empty">{data.path} ist leer.</p>;
+  const t = useT(serverToolsDict);
+  if (!data.entries.length) return <p className="app-empty">{t('isEmpty', { path: data.path })}</p>;
   const tooLong = data.entries.some(
     (e) => e.dir && duBlocked(joinPath(data.path, e.name)) === 'too_long',
   );
   return (
     <>
-      <ul className="app-du" aria-label={`Ordner in ${data.path}`}>
+      <ul className="app-du" aria-label={t('foldersIn', { path: data.path })}>
         {data.entries.map((e) => {
           const p = pctOfTotal(e.bytes, data.totalBytes);
           const target = joinPath(data.path, e.name);
@@ -171,7 +171,7 @@ function DuList({
                   size="sm"
                   variant="ghost"
                   className="app-du-name"
-                  aria-label={`${target} öffnen`}
+                  aria-label={t('open', { path: target })}
                   onClick={() => onOpen(target)}
                 >
                   {`${e.name}/`}
@@ -187,17 +187,8 @@ function DuList({
           );
         })}
       </ul>
-      {tooLong ? (
-        <p className="app-text">
-          Pfad länger als {DU_PATH_MAX} Zeichen. Tiefer geht es hier nicht, diese Ordner misst die
-          Zentrale nicht einzeln.
-        </p>
-      ) : null}
-      {data.truncated ? (
-        <p className="app-text">
-          Mehr Einträge als gezeigt oder Zeitlimit erreicht. Die Größen sind Untergrenzen.
-        </p>
-      ) : null}
+      {tooLong ? <p className="app-text">{t('pathTooLong', { max: DU_PATH_MAX })}</p> : null}
+      {data.truncated ? <p className="app-text">{t('truncated')}</p> : null}
     </>
   );
 }
