@@ -192,3 +192,30 @@ describe('Erlauben on alerts', () => {
     ).toBe('');
   });
 });
+
+describe('Server hinzufügen: Freunde-Zugang (2026-11-30)', () => {
+  const view = (shareNote: string | null, shareFailed = false) =>
+    html(
+      <CodeStepView
+        res={res}
+        state="connected"
+        expiresAt={res.expiresAt}
+        serverId="srv-pi"
+        now={NOW}
+        shareNote={shareNote}
+        shareFailed={shareFailed}
+        onCancel={noop}
+        onClose={noop}
+        onRenew={noop}
+        onOpenServer={noop}
+      />,
+    );
+
+  it('shows the result of the ticked box after connecting, warn when refused', () => {
+    expect(view(null)).not.toContain('Freunde-Zugang');
+    const ok = view('Freunde-Zugang ist auf diesem Server erlaubt.');
+    expect(ok).toContain('Freunde-Zugang ist auf diesem Server erlaubt.');
+    expect(ok).toContain('hz-alert-ok');
+    expect(view('Freunde-Zugang nicht erlaubt: x', true)).toContain('hz-alert-warn');
+  });
+});

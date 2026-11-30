@@ -74,6 +74,8 @@ export const configSchema = z.object({
   HZ_AGENT_ALLOW_RELAY: boolFlag,
   /** M26: share gateway node with Tailscale Funnel (share.*). Only with install-agent.sh --share. */
   HZ_AGENT_ALLOW_SHARE: boolFlag,
+  /** 2026-11-30: 1 = the Zentrale cannot switch capabilities (share.allow is refused). */
+  HZ_AGENT_NO_REMOTE_CAPABILITIES: boolFlag,
   /** M26: tag of the image build (baked in by images.yml), pins the share gateway image. */
   HZ_AGENT_IMAGE_VERSION: z.string().max(64).optional(),
   /** M28: the project proxy may serve public routes (listen on every address). Default off. */
@@ -110,6 +112,7 @@ export interface AgentConfig {
   allowTasks: boolean;
   allowRelay: boolean;
   allowShare: boolean;
+  noRemoteCapabilities: boolean;
   imageVersion: string | undefined;
   allowPublicProxy: boolean;
   smart: boolean;
@@ -197,6 +200,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     allowTasks: c.HZ_AGENT_ALLOW_TASKS,
     allowRelay: c.HZ_AGENT_ALLOW_RELAY,
     allowShare: c.HZ_AGENT_ALLOW_SHARE,
+    noRemoteCapabilities: c.HZ_AGENT_NO_REMOTE_CAPABILITIES,
     imageVersion: c.HZ_AGENT_IMAGE_VERSION || undefined,
     allowPublicProxy: c.HZ_AGENT_ALLOW_PUBLIC_PROXY,
     smart: c.HZ_AGENT_SMART,

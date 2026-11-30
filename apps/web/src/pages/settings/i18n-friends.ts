@@ -56,9 +56,9 @@ export const settingsFriendsDict = defineDict({
     theServer: 'the server',
     tsFirst: 'Enter the Tailscale integration first.',
     tsFirstText: 'The hub uses it to create the key for the gateway node.',
-    noGatewayServer: 'No server with gateway permission.',
+    noGatewayServer: 'No server may carry the gateway yet.',
     noGatewayText:
-      'Reinstall the agent on the server you want with install-agent.sh --share. It shows up here afterwards.',
+      'Press “Allow” on a server below (asks for your code). No command on the server is needed.',
     gatewayServer: 'Server for the gateway',
     aclMode: 'Enter ACL',
     aclManual: 'I enter it myself',
@@ -133,9 +133,9 @@ export const settingsFriendsDict = defineDict({
     theServer: 'dem Server',
     tsFirst: 'Erst die Tailscale-Anbindung eintragen.',
     tsFirstText: 'Die Zentrale erzeugt damit den Schlüssel für den Gateway-Knoten.',
-    noGatewayServer: 'Kein Server mit Gateway-Erlaubnis.',
+    noGatewayServer: 'Noch kein Server darf das Gateway tragen.',
     noGatewayText:
-      'Den Agent auf dem gewünschten Server mit install-agent.sh --share neu installieren. Danach erscheint er hier.',
+      'Unten bei einem Server auf „Erlauben“ drücken (fragt nach deinem Code). Ein Befehl am Server ist dafür nicht nötig.',
     gatewayServer: 'Server für das Gateway',
     aclMode: 'ACL eintragen',
     aclManual: 'Ich trage sie selbst ein',

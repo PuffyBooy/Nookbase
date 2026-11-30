@@ -23,7 +23,8 @@
 # --no-relay switches it off again (also without a new token).
 # --share lets the core set up the friends gateway on this server (M26,
 # HZ_AGENT_ALLOW_SHARE=1): an own Tailscale node "hz-share" with Funnel that serves
-# only the share page /s/*. Core and agent stay non-public. --no-share switches it off.
+# only the share page /s/*. Core and agent stay non-public. --no-share switches it off
+# and also locks the share button in the core (HZ_AGENT_NO_REMOTE_CAPABILITIES=1).
 #
 # --smart lets the agent read SMART values of the disks (NAS, M13): it adds
 # deploy/docker-compose.agent.smart.yml (read access to the disks, CAP_SYS_RAWIO).
@@ -57,6 +58,8 @@ tasks=0
 allow_relay=""
 # Same for --share/--no-share (M26 friends gateway).
 allow_share=""
+# --no-share also locks the switch in the core (share.allow); --share lifts the lock.
+no_remote=""
 smart=0
 build_local=0
 if [[ "${HZ_BUILD_LOCAL:-0}" == 1 ]]; then build_local=1; fi
@@ -82,8 +85,8 @@ while [[ $# -gt 0 ]]; do
     --tasks) tasks=1; shift ;;
     --allow-relay) allow_relay=1; shift ;;
     --no-relay) allow_relay=0; shift ;;
-    --share) allow_share=1; shift ;;
-    --no-share) allow_share=0; shift ;;
+    --share) allow_share=1; no_remote=0; shift ;;
+    --no-share) allow_share=0; no_remote=1; shift ;;
     --smart) smart=1; shift ;;
     --token-stdin) token_stdin=1; shift ;;
     --token|--token=*) die "das Token nie als Argument übergeben, sondern über HZ_AGENT_TOKEN oder --token-stdin" ;;
@@ -157,6 +160,7 @@ if [[ -n "$token" || ! -f "$CONF_DIR/agent.env" ]]; then
     printf 'HZ_AGENT_ALLOW_TASKS=%s\n' "$tasks"
     printf 'HZ_AGENT_ALLOW_RELAY=%s\n' "${allow_relay:-0}"
     printf 'HZ_AGENT_ALLOW_SHARE=%s\n' "${allow_share:-0}"
+    if [[ -n "$no_remote" ]]; then printf 'HZ_AGENT_NO_REMOTE_CAPABILITIES=%s\n' "$no_remote"; fi
   } >"$tmp"
   chmod 0600 "$tmp"
   mv -f "$tmp" "$CONF_DIR/agent.env"
@@ -169,7 +173,9 @@ else
   [[ -n "$allow_relay" ]] && relay_flag="HZ_AGENT_ALLOW_RELAY:$allow_relay:set"
   share_flag=""
   [[ -n "$allow_share" ]] && share_flag="HZ_AGENT_ALLOW_SHARE:$allow_share:set"
-  for flag in HZ_AGENT_ALLOW_TERMINAL:"$allow_terminal":on HZ_AGENT_ALLOW_TASKS:"$tasks":on $relay_flag $share_flag; do
+  remote_flag=""
+  [[ -n "$no_remote" ]] && remote_flag="HZ_AGENT_NO_REMOTE_CAPABILITIES:$no_remote:set"
+  for flag in HZ_AGENT_ALLOW_TERMINAL:"$allow_terminal":on HZ_AGENT_ALLOW_TASKS:"$tasks":on $relay_flag $share_flag $remote_flag; do
     IFS=: read -r key value mode <<<"$flag"
     [[ "$mode" == set || "$value" == 1 ]] || continue
     tmp="$(mktemp "$CONF_DIR/.agent.env.XXXXXX")"

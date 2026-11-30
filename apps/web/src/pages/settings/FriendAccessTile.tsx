@@ -12,6 +12,7 @@ import { SelectField } from '../../components/SelectField.js';
 import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import {
+  allowShareServer,
   continueShareSetup,
   fetchShareSetup,
   fetchShareSetupAcl,
@@ -187,6 +188,12 @@ export function FriendAccessTile(): ReactElement {
                 <p className="app-empty">{t('loadingAcl')}</p>
               )
             ) : null}
+            {v.candidates.length ? (
+              <ShareServers
+                view={v}
+                onChanged={() => void qc.invalidateQueries({ queryKey: shareSetupKey })}
+              />
+            ) : null}
             {[start.error, resume.error].map(shownError).find(Boolean) ? (
               <FormError title={[start.error, resume.error].map(shownError).find(Boolean) ?? ''} />
             ) : null}
@@ -251,5 +258,87 @@ export function FriendAccessTile(): ReactElement {
         </ConfirmDialog>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 2026-11-30: which servers may carry the gateway, with "Erlauben"/"Entziehen" per
+ * server (step-up), instead of install-agent.sh --share on the server. The core takes
+ * the agent's answer as the new capability, so one refetch shows it.
+ */
+export function ShareServers({
+  view,
+  onChanged,
+}: {
+  view: ShareSetupView;
+  onChanged: () => void;
+}): ReactElement {
+  const [note, setNote] = useState<{ text: string; fixed: boolean } | null>(null);
+  const change = useMutation({
+    mutationFn: allowShareServer,
+    onSuccess: (r, body) => {
+      const name = view.candidates.find((c) => c.serverId === body.serverId)?.name ?? '';
+      setNote({
+        fixed: r.fixed,
+        text: r.fixed
+          ? `${name}: Das legt der Server selbst fest (Einstellung am Server).`
+          : r.share
+            ? `${name} darf jetzt das Gateway tragen.`
+            : `${name} darf das Gateway nicht mehr tragen.`,
+      });
+      onChanged();
+    },
+  });
+  const err = shownError(change.error);
+  return (
+    <section className="app-stack" aria-label="Server für das Gateway">
+      <h3 className="hz-label">Welche Server das Gateway tragen dürfen</h3>
+      <div className="app-rows">
+        {view.candidates.map((c) => {
+          const allowed = c.reason !== 'no_share';
+          // After a failed teardown the core still keeps the server: no button then either.
+          const holds = view.serverId === c.serverId;
+          return (
+            <div className="hz-row" key={c.serverId}>
+              <div className="hz-row-main">
+                <span className="hz-row-name">{c.name}</span>
+                <span className="hz-row-sub">
+                  {c.reason === 'offline'
+                    ? 'offline, erst wenn er wieder da ist'
+                    : holds
+                      ? view.state === 'off'
+                        ? 'Gateway nicht fertig abgebaut'
+                        : 'trägt gerade das Gateway'
+                      : allowed
+                        ? 'darf das Gateway tragen'
+                        : 'darf das Gateway nicht tragen'}
+                </span>
+              </div>
+              <div className="hz-row-meta">
+                <StatusDot
+                  status={c.reason === 'offline' ? 'off' : allowed ? 'ok' : 'off'}
+                  label={c.reason === 'offline' ? 'OFF' : allowed ? 'ERLAUBT' : 'AUS'}
+                />
+                {c.reason !== 'offline' && !holds ? (
+                  <Button
+                    size="sm"
+                    disabled={change.isPending}
+                    aria-label={`${allowed ? 'Entziehen' : 'Erlauben'}: ${c.name}`}
+                    onClick={() => {
+                      setNote(null);
+                      change.mutate({ serverId: c.serverId, allow: !allowed });
+                    }}
+                  >
+                    {allowed ? 'Entziehen' : 'Erlauben'}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {note ? <Alert tone={note.fixed ? 'info' : 'ok'} title={note.text} /> : null}
+      {err ? <FormError title={err} /> : null}
+    </section>
   );
 }

@@ -125,3 +125,21 @@ export const shareSetupStartRequestSchema = z.strictObject({
 // POST /api/share-setup/continue (step-up): ACL entered by hand, or retry after an error.
 // POST /api/share-setup/remove (step-up): stack down, gateway off, gateway token renewed.
 export const shareSetupEmptyRequestSchema = z.strictObject({});
+
+/**
+ * POST /api/share-setup/allow (2026-11-30, step-up): switches the friends gateway
+ * capability of one server from the Zentrale, instead of install-agent.sh --share.
+ * `fixed`: the server decides itself (HZ_AGENT_ALLOW_SHARE=1 keeps it on,
+ * HZ_AGENT_NO_REMOTE_CAPABILITIES=1 refuses every change).
+ */
+export const shareAllowRequestSchema = z.strictObject({
+  serverId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  allow: z.boolean(),
+});
+export type ShareAllowRequest = z.infer<typeof shareAllowRequestSchema>;
+
+export const shareAllowResponseSchema = z.strictObject({
+  share: z.boolean(),
+  fixed: z.boolean(),
+});
+export type ShareAllowResponse = z.infer<typeof shareAllowResponseSchema>;

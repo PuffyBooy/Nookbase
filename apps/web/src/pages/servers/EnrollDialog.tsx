@@ -29,7 +29,9 @@ import {
   onboardingKey,
   onboardingView,
 } from '../../lib/onboarding.js';
+import { allowShareServer } from '../../lib/friends.js';
 import { enrollServer, serversKey } from '../../lib/servers.js';
+import { useModules } from '../../lib/useModules.js';
 import { useNow } from '../../lib/useNow.js';
 import { tr, useT } from '../../i18n/dict.js';
 import { enrollDict } from './i18n.js';
@@ -91,6 +93,7 @@ function ServerNameForm({
   onClose,
   switchLabel,
   onSwitch,
+  extra,
 }: {
   intro: string;
   submitLabel: string;
@@ -100,6 +103,8 @@ function ServerNameForm({
   onClose: () => void;
   switchLabel: string;
   onSwitch: () => void;
+  /** Extra fields below "Ort" (code flow: the friends-access checkbox). */
+  extra?: ReactElement | null;
 }): ReactElement {
   const t = useT(enrollDict);
   const [name, setName] = useState('');
@@ -142,6 +147,7 @@ function ServerNameForm({
         hint={t('locationHint')}
         maxLength={60}
       />
+      {extra ?? null}
       {error && !conflict && !isApiError(error, 'step_up_required') ? (
         <FormError title={errorText(error)} />
       ) : null}
@@ -178,6 +184,8 @@ function CodeFlow({
 }): ReactElement {
   const t = useT(enrollDict);
   const [result, setResult] = useState<OnboardingCreateResponse | null>(null);
+  const [share, setShare] = useState(false);
+  const games = useModules().games;
   const create = useMutation({ mutationFn: createOnboarding, onSuccess: setResult });
 
   if (result) {
@@ -185,6 +193,7 @@ function CodeFlow({
       <CodeStep
         key={result.id}
         res={result}
+        share={games && share}
         track={track}
         onClose={onClose}
         onRenew={() => {
@@ -204,6 +213,17 @@ function CodeFlow({
       onClose={onClose}
       switchLabel={t('manualToken')}
       onSwitch={onManual}
+      extra={
+        games ? (
+          <label className="app-check app-check-line">
+            <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
+            <span>
+              Freunde-Zugang erlauben: Die Zentrale darf auf diesem Server später das
+              Freunde-Gateway einrichten. Geht auch jederzeit in den Server-Einstellungen.
+            </span>
+          </label>
+        ) : null
+      }
     />
   );
 }
@@ -211,11 +231,14 @@ function CodeFlow({
 /** Polls GET /api/servers/onboarding/:id; a waiting code is cancelled when the dialog closes. */
 function CodeStep({
   res,
+  share,
   track,
   onClose,
   onRenew,
 }: {
   res: OnboardingCreateResponse;
+  /** Ticked "Freunde-Zugang": allow share.* once the server is connected. */
+  share: boolean;
   track: Track;
   onClose: () => void;
   onRenew: () => void;
@@ -239,6 +262,25 @@ function CodeStep({
     if (state === 'connected') void qc.invalidateQueries({ queryKey: serversKey });
   }, [state, qc]);
 
+  // Once connected: switch the share capability on (asks for the code again if needed).
+  const allow = useMutation({ mutationFn: allowShareServer });
+  const allowSent = useRef(false);
+  const connectedId = state === 'connected' ? (status.data?.serverId ?? null) : null;
+  useEffect(() => {
+    if (!share || !connectedId || allowSent.current) return;
+    allowSent.current = true;
+    allow.mutate({ serverId: connectedId, allow: true });
+  }, [share, connectedId, allow]);
+  const shareNote = !share
+    ? null
+    : allow.isSuccess
+      ? allow.data.share
+        ? 'Freunde-Zugang ist auf diesem Server erlaubt.'
+        : 'Der Server lässt den Freunde-Zugang nicht zu (Einstellung am Server).'
+      : allow.isError
+        ? `Freunde-Zugang nicht erlaubt: ${errorText(allow.error)} In den Server-Einstellungen erneut versuchen.`
+        : null;
+
   // While the code is unused, closing the dialog cancels it (see EnrollDialog).
   useEffect(() => track(state === 'waiting' ? res.id : null), [state, res.id, track]);
 
@@ -248,6 +290,8 @@ function CodeStep({
       state={state}
       expiresAt={expiresAt}
       serverId={status.data?.serverId ?? null}
+      shareNote={shareNote}
+      shareFailed={allow.isError || (allow.isSuccess && !allow.data.share)}
       now={now}
       pollError={status.error && !gone ? errorText(status.error) : null}
       onCancel={onClose}
@@ -268,6 +312,9 @@ export interface CodeStepViewProps {
   serverId: string | null;
   now: Date;
   pollError?: string | null;
+  /** Result of the ticked "Freunde-Zugang" after connecting. */
+  shareNote?: string | null;
+  shareFailed?: boolean;
   onCancel: () => void;
   onClose: () => void;
   onRenew: () => void;
@@ -282,6 +329,8 @@ export function CodeStepView({
   serverId,
   now,
   pollError,
+  shareNote = null,
+  shareFailed = false,
   onCancel,
   onClose,
   onRenew,
@@ -328,6 +377,9 @@ export function CodeStepView({
       ) : (
         <p className="hz-dialog-text">{t('expired', { name: res.name, until })}</p>
       )}
+      {state === 'connected' && shareNote ? (
+        <Alert tone={shareFailed ? 'warn' : 'ok'} title={shareNote} />
+      ) : null}
       {pollError ? <FormError title={pollError} /> : null}
       <div className="hz-dialog-foot">
         {state === 'waiting' ? (
