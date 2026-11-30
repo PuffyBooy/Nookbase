@@ -27,6 +27,8 @@ export const navItems: NavItem[] = [
   { id: 'map', label: 'Karte', icon: 'link', href: '/map', key: 'm' },
   // M43, module finance (off by default). No money icon in the set: lock (Tresor).
   { id: 'finance', label: 'Finanzen', icon: 'lock', href: '/finance', key: 'f' },
+  // M28, module projects (off by default).
+  { id: 'projects', label: 'Projekte', icon: 'git', href: '/projects', key: 'p' },
 ];
 
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */

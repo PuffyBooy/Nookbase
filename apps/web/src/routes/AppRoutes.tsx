@@ -116,6 +116,16 @@ const FinancePage = page(
   (m) => m.FinancePage,
 );
 
+const ProjectsPage = page(
+  () => import('../pages/projects/ProjectsPage.js'),
+  (m) => m.ProjectsPage,
+);
+
+const ProjectPage = page(
+  () => import('../pages/projects/ProjectPage.js'),
+  (m) => m.ProjectPage,
+);
+
 const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
   (m) => m.VmsPage,
@@ -181,6 +191,7 @@ const BUILT = new Set([
   '/security',
   '/cloud',
   '/finance',
+  '/projects',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -266,6 +277,8 @@ export function AppRoutes(): ReactElement {
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
         <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
+        <Route path="projects" element={<G m="projects" c={ProjectsPage} />} />
+        <Route path="projects/:id" element={<G m="projects" c={ProjectPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

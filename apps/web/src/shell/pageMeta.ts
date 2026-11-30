@@ -462,6 +462,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/projects' || pathname.startsWith('/projects/')) {
+    return {
+      title: plain('Projekte'),
+      sub: 'Projekte · eigene Repos bauen und betreiben · Standard nur im Tailnet',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/security') {
     return {
       title: plain('Sicherheit'),
