@@ -12,7 +12,7 @@ import { PASSWORD, USER, loopbackOrigin } from './helpers/auth.js';
  * the browser, never sent when malformed).
  */
 
-const PORT = 8092;
+const PORT = 8091;
 const ORIGIN = loopbackOrigin(PORT);
 const DATA = 'test-results/data-m33';
 
