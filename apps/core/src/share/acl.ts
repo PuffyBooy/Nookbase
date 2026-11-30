@@ -31,8 +31,11 @@ function shareTagOwners(ownerTag?: string): string[] {
 }
 
 export function shareAcl(coreIp: string, ownerTag?: string): ShareAcl {
+  const owners = shareTagOwners(ownerTag);
+  // The owner tag must exist itself, else Tailscale refuses the policy ("tag not found").
+  const extra = owners[1] !== undefined ? { [owners[1]]: ['autogroup:admin'] } : {};
   return {
-    tagOwners: { [SHARE_NODE_TAG]: shareTagOwners(ownerTag) },
+    tagOwners: { ...extra, [SHARE_NODE_TAG]: owners },
     hosts: { [SHARE_CORE_HOST]: coreIp },
     nodeAttrs: [{ target: [SHARE_NODE_TAG], attr: ['funnel'] }],
     acls: [{ action: 'accept', src: [SHARE_NODE_TAG], dst: [`${SHARE_CORE_HOST}:443`] }],
@@ -61,6 +64,9 @@ export function mergeShareAcl(policy: unknown, coreIp: string, ownerTag?: string
   const want = shareAcl(coreIp, ownerTag);
   const next: Obj = { ...policy };
   const tagOwners = isObj(next['tagOwners']) ? { ...next['tagOwners'] } : {};
+  for (const [tag, o] of Object.entries(want.tagOwners)) {
+    if (tag !== SHARE_NODE_TAG && !(tag in tagOwners)) tagOwners[tag] = o;
+  }
   const owners = tagOwners[SHARE_NODE_TAG];
   if (!Array.isArray(owners)) tagOwners[SHARE_NODE_TAG] = want.tagOwners[SHARE_NODE_TAG];
   else {
@@ -88,27 +94,24 @@ export function mergeShareAcl(policy: unknown, coreIp: string, ownerTag?: string
 export function aclWarnings(policy: unknown): string[] {
   if (!isObj(policy)) return [];
   const out: string[] = [];
-  const rules = [
-    ...(Array.isArray(policy['acls']) ? (policy['acls'] as unknown[]) : []),
-    ...(Array.isArray(policy['grants']) ? (policy['grants'] as unknown[]) : []),
-  ];
-  if (rules.some((r) => isObj(r) && Array.isArray(r['src']) && r['src'].includes('*'))) {
-    out.push(
-      'Eine Regel erlaubt allen Geräten (src "*") Zugriff. Dann erreicht auch der Gateway-Knoten mehr als die Zentrale: "*" in src durch "autogroup:member" und den Tag der Server (z. B. "tag:homelab-server") ersetzen, sonst verlieren getaggte Server die Verbindung.',
-    );
+  for (const key of ['acls', 'grants'] as const) {
+    const rules = Array.isArray(policy[key]) ? (policy[key] as unknown[]) : [];
+    if (rules.some((r) => isObj(r) && Array.isArray(r['src']) && r['src'].includes('*'))) {
+      out.push(
+        `"${key}": eine Regel hat src "*". Ersetzen durch ["autogroup:member", "tag:homelab-server"] (Tag der Server), dann erreicht der Gateway-Knoten nur die Zentrale.`,
+      );
+    }
   }
   const attrs = Array.isArray(policy['nodeAttrs']) ? (policy['nodeAttrs'] as unknown[]) : [];
-  const funnelElsewhere = attrs.some(
-    (a) =>
-      isObj(a) &&
-      Array.isArray(a['attr']) &&
-      a['attr'].includes('funnel') &&
-      Array.isArray(a['target']) &&
-      a['target'].some((t) => t !== SHARE_NODE_TAG),
-  );
-  if (funnelElsewhere) {
+  const others = new Set<string>();
+  for (const a of attrs) {
+    if (!isObj(a) || !Array.isArray(a['attr']) || !a['attr'].includes('funnel')) continue;
+    if (!Array.isArray(a['target'])) continue;
+    for (const t of a['target']) if (t !== SHARE_NODE_TAG) others.add(String(t).slice(0, 30));
+  }
+  if (others.size > 0) {
     out.push(
-      'Funnel ist in der Policy auch für andere Geräte erlaubt (neue Tailnets: nodeAttrs funnel für autogroup:member). Diesen Eintrag löschen; Funnel nur für tag:homelab-share.',
+      `"nodeAttrs": Funnel auch für ${[...others].slice(0, 2).join(', ')}. Diesen Eintrag löschen; Funnel nur für tag:homelab-share.`,
     );
   }
   return out;
