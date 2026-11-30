@@ -26,6 +26,12 @@ import {
 } from '@hz/shared';
 import { api } from './api.js';
 import { formatBytes, formatGrouped, formatNumber, formatTime } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { throttleDict } from '../pages/throttle/i18n.js';
+
+const t = tr(throttleDict);
+type TKey = keyof typeof throttleDict.en;
 
 /**
  * M10 (SPEC 6a): priorities, manual and automatic throttling, per-server
@@ -126,11 +132,29 @@ export function unthrottleContainer(
 // ---------------------------------------------------------------------------
 // Priority
 
-export const PRIORITY_OPTIONS: readonly { value: Priority; label: string }[] = [
-  { value: 'wichtig', label: 'wichtig: läuft immer, wird neu gestartet' },
-  { value: 'normal', label: 'normal: wird nicht angefasst' },
-  { value: 'niedrig', label: 'niedrig: darf gedrosselt werden' },
-];
+const PRIORITY_KEY: Record<Priority, TKey> = {
+  wichtig: 'pWichtig',
+  normal: 'pNormal',
+  niedrig: 'pNiedrig',
+};
+
+/** The priority in the current language ("wichtig" / "important"); the value stays German. */
+export function priorityLabel(p: Priority): string {
+  return t(PRIORITY_KEY[p]);
+}
+
+export const PRIORITY_OPTIONS: readonly { value: Priority; label: string }[] = (
+  [
+    ['wichtig', 'optWichtig'],
+    ['normal', 'optNormal'],
+    ['niedrig', 'optNiedrig'],
+  ] as const
+).map(([value, key]) => ({
+  value,
+  get label() {
+    return t(key);
+  },
+}));
 
 export function isPriority(v: string): v is Priority {
   return v === 'wichtig' || v === 'normal' || v === 'niedrig';
@@ -153,11 +177,9 @@ export function priorityText(p: {
   allowStopWithPlayers?: boolean;
   protected?: boolean;
 }): string {
-  if (p.protected) return 'Zentrale/Agent: immer wichtig';
-  if (p.priority !== 'niedrig' || !p.allowStop) return p.priority;
-  return p.allowStopWithPlayers
-    ? 'niedrig · darf gestoppt werden, auch mit Spielern'
-    : 'niedrig · darf gestoppt werden';
+  if (p.protected) return t('protectedLine');
+  if (p.priority !== 'niedrig' || !p.allowStop) return priorityLabel(p.priority);
+  return p.allowStopWithPlayers ? t('lowMayStopPlayers') : t('lowMayStop');
 }
 
 export { DEFAULT_PRIORITY };
@@ -167,35 +189,40 @@ export { DEFAULT_PRIORITY };
 
 /** "1 Kern", "0,5 Kerne", "2 Kerne". */
 export function formatCores(cpus: number): string {
-  return `${formatNumber(cpus, 2)} ${cpus === 1 ? 'Kern' : 'Kerne'}`;
+  return `${formatNumber(cpus, 2)} ${cpus === 1 ? t('coreOne') : t('coreMany')}`;
 }
 
 /** Badge text in lists: "gedrosselt (1 Kern)". */
-export function throttleBadge(t: Pick<Throttled, 'cpus'>): string {
-  return `gedrosselt (${formatCores(t.cpus)})`;
+export function throttleBadge(th: Pick<Throttled, 'cpus'>): string {
+  return t('badge', { cores: formatCores(th.cpus) });
 }
 
-export const AUTO_STOPPED_TEXT = 'automatisch gestoppt';
+/** "automatisch gestoppt". */
+export function autoStoppedText(): string {
+  return t('autoStopped');
+}
 
-export const BY_TEXT: Record<Throttled['by'], string> = {
-  auto: 'Automatik',
-  admin: 'von Hand',
-  schedule: 'Zeitplan',
-};
+export const BY_TEXT: Readonly<Record<Throttled['by'], string>> = trRecord(throttleDict, {
+  auto: 'byAuto',
+  admin: 'byAdmin',
+  schedule: 'bySchedule',
+});
 
 /** Detail line (tooltip): "gedrosselt auf 1 Kern seit 23:04 · heimserver CPU 96 % seit 2 Min". */
-export function throttleDetail(t: Throttled): string {
-  return `gedrosselt auf ${formatCores(t.cpus)} seit ${formatTime(new Date(t.since))} · ${
-    t.reason || BY_TEXT[t.by]
-  }`;
+export function throttleDetail(th: Throttled): string {
+  return t('detail', {
+    cores: formatCores(th.cpus),
+    time: formatTime(new Date(th.since)),
+    reason: th.reason || BY_TEXT[th.by],
+  });
 }
 
 /** Parses "1", "0,5" or "1.5" (de-AT comma) into --cpus, or an error text. */
 export function parseCpus(raw: string): { ok: true; value: number } | { ok: false; error: string } {
-  const t = raw.trim().replace(',', '.');
-  const err = `Zahl von ${formatNumber(CPUS_MIN, 1)} bis ${formatNumber(CPUS_MAX, 0)}.`;
-  if (!/^\d+(?:\.\d+)?$/.test(t)) return { ok: false, error: err };
-  const n = Number(t);
+  const s = raw.trim().replace(',', '.');
+  const err = t('cpusError', { min: formatNumber(CPUS_MIN, 1), max: formatNumber(CPUS_MAX, 0) });
+  if (!/^\d+(?:\.\d+)?$/.test(s)) return { ok: false, error: err };
+  const n = Number(s);
   if (!Number.isFinite(n) || n < CPUS_MIN || n > CPUS_MAX) return { ok: false, error: err };
   return { ok: true, value: Math.round(n * 100) / 100 };
 }
@@ -217,8 +244,8 @@ export function formatGb(bytes: number): string {
 
 /** "Zu wenig RAM, 1,5 GB frei" with free = max(0, freeBytes - reserveBytes). */
 export function insufficientRamText(d: InsufficientRamDetails | undefined): string {
-  if (!d) return 'Zu wenig RAM auf dem Server.';
-  return `Zu wenig RAM, ${formatGb(Math.max(0, d.freeBytes - d.reserveBytes))} frei`;
+  if (!d) return t('ramShortNone');
+  return t('ramShort', { free: formatGb(Math.max(0, d.freeBytes - d.reserveBytes)) });
 }
 
 // ---------------------------------------------------------------------------
@@ -264,28 +291,28 @@ export function phaseText(
   status: ServerThrottleResponse['status'],
   settings: ThrottleSettings,
 ): string {
-  const since = status.since ? ` seit ${formatTime(new Date(status.since))}` : '';
+  const since = status.since ? t('sinceTime', { time: formatTime(new Date(status.since)) }) : '';
   switch (status.phase) {
     case 'disabled':
-      return 'Automatik aus. Nichts wird gedrosselt oder gestoppt.';
+      return t('phaseDisabled');
     case 'idle':
-      return 'Unter den Schwellen. Nichts gedrosselt.';
+      return t('phaseIdle');
     case 'over':
-      return `Über der Schwelle${since} · drosselt nach ${formatNumber(settings.forMinutes, 0)} Min`;
+      return t('phaseOver', { since, n: formatNumber(settings.forMinutes, 0) });
     case 'throttled':
-      return `Gedrosselt${since} · stoppt nach weiteren ${formatNumber(settings.stopAfterMinutes, 0)} Min (nur „darf gestoppt werden“)`;
+      return t('phaseThrottled', { since, n: formatNumber(settings.stopAfterMinutes, 0) });
     case 'recovering':
-      return `Erholt sich${since} · hebt nach ${formatNumber(settings.recoverMinutes, 0)} Min auf`;
+      return t('phaseRecovering', { since, n: formatNumber(settings.recoverMinutes, 0) });
   }
 }
 
 /** "RAM frei 7,8 GB · Reserve 2 GB" or "RAM noch unbekannt". */
 export function ramStatusText(status: ServerThrottleResponse['status']): string {
-  if (status.freeRamBytes == null) return 'RAM noch unbekannt';
-  const free = `RAM frei ${formatGb(status.freeRamBytes)}`;
+  if (status.freeRamBytes == null) return t('ramUnknown');
+  const free = t('ramFree', { free: formatGb(status.freeRamBytes) });
   return status.ramReserveBytes == null
     ? free
-    : `${free} · Reserve ${formatGb(status.ramReserveBytes)}`;
+    : t('ramReserve', { free, reserve: formatGb(status.ramReserveBytes) });
 }
 
 export interface SettingsField {
@@ -294,24 +321,27 @@ export interface SettingsField {
   hint?: string;
 }
 
-export const SETTINGS_FIELDS: readonly SettingsField[] = [
-  { key: 'cpuPct', label: 'CPU über (%)', hint: '50 bis 99' },
-  { key: 'ramPct', label: 'RAM über (%)', hint: '50 bis 99' },
-  { key: 'forMinutes', label: 'für (Min)', hint: 'dann drosseln' },
-  {
-    key: 'stopAfterMinutes',
-    label: 'Stoppen nach weiteren (Min)',
-    hint: 'nur „darf gestoppt werden“',
-  },
-  { key: 'recoverMinutes', label: 'Aufheben nach (Min)', hint: 'unter Schwelle minus Abstand' },
-  { key: 'recoverMarginPct', label: 'Abstand (Prozentpunkte)', hint: '1 bis 40' },
-  { key: 'throttleCpus', label: 'Drosseln auf (Kerne)', hint: '0,1 bis 64' },
-  {
-    key: 'ramReserveMb',
-    label: 'RAM-Reserve (GB)',
-    hint: '0 = automatisch: RAM der wichtigen Container',
-  },
+const FIELD_KEYS: readonly [SettingsField['key'], TKey, TKey][] = [
+  ['cpuPct', 'fCpu', 'f50to99'],
+  ['ramPct', 'fRam', 'f50to99'],
+  ['forMinutes', 'fFor', 'fForHint'],
+  ['stopAfterMinutes', 'fStopAfter', 'fStopAfterHint'],
+  ['recoverMinutes', 'fRecover', 'fRecoverHint'],
+  ['recoverMarginPct', 'fMargin', 'f1to40'],
+  ['throttleCpus', 'fThrottleCpus', 'fThrottleCpusHint'],
+  ['ramReserveMb', 'fReserve', 'fReserveHint'],
 ];
+
+/** Labels and hints are read in the current language on every access. */
+export const SETTINGS_FIELDS: readonly SettingsField[] = FIELD_KEYS.map(([key, label, hint]) => ({
+  key,
+  get label() {
+    return t(label);
+  },
+  get hint() {
+    return t(hint);
+  },
+}));
 
 export type SettingsDraft = { enabled: boolean } & Record<SettingsField['key'], string>;
 
@@ -363,7 +393,7 @@ export function parseSettings(
   ][]) {
     const n = parseDecimal(d[key]);
     if (n == null || !Number.isInteger(n) || n < min || n > max) {
-      errors[key] = `Ganze Zahl von ${min} bis ${max}.`;
+      errors[key] = t('intRange', { min, max });
     } else out[key] = n;
   }
   const cpus = parseCpus(d.throttleCpus);
@@ -371,7 +401,7 @@ export function parseSettings(
   else errors.throttleCpus = cpus.error;
   const gb = parseDecimal(d.ramReserveMb);
   if (gb == null || gb > RESERVE_MAX_GB) {
-    errors.ramReserveMb = `Zahl von 0 bis ${formatGrouped(RESERVE_MAX_GB, 0, 0)} GB.`;
+    errors.ramReserveMb = t('reserveRange', { max: formatGrouped(RESERVE_MAX_GB, 0, 0) });
   } else out.ramReserveMb = Math.round(gb * 1024);
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: out as ThrottleSettings };
@@ -392,15 +422,27 @@ export function changedSettings(
 // ---------------------------------------------------------------------------
 // Schedules
 
-export const WEEKDAYS: readonly { id: Weekday; label: string; long: string }[] = [
-  { id: 'mo', label: 'Mo', long: 'Montag' },
-  { id: 'di', label: 'Di', long: 'Dienstag' },
-  { id: 'mi', label: 'Mi', long: 'Mittwoch' },
-  { id: 'do', label: 'Do', long: 'Donnerstag' },
-  { id: 'fr', label: 'Fr', long: 'Freitag' },
-  { id: 'sa', label: 'Sa', long: 'Samstag' },
-  { id: 'so', label: 'So', long: 'Sonntag' },
+const DAY_KEYS: readonly [Weekday, TKey, TKey][] = [
+  ['mo', 'dMo', 'dMoLong'],
+  ['di', 'dDi', 'dDiLong'],
+  ['mi', 'dMi', 'dMiLong'],
+  ['do', 'dDo', 'dDoLong'],
+  ['fr', 'dFr', 'dFrLong'],
+  ['sa', 'dSa', 'dSaLong'],
+  ['so', 'dSo', 'dSoLong'],
 ];
+
+export const WEEKDAYS: readonly { id: Weekday; label: string; long: string }[] = DAY_KEYS.map(
+  ([id, label, long]) => ({
+    id,
+    get label() {
+      return t(label);
+    },
+    get long() {
+      return t(long);
+    },
+  }),
+);
 
 export { MAX_SCHEDULE_WINDOWS };
 
@@ -473,10 +515,10 @@ export function parseWindows(
     const e: WindowErrors = {};
     const from = normTime(w.from);
     const to = normTime(w.to);
-    if (!w.days.length) e.days = 'Mindestens einen Tag wählen.';
-    if (!TIME_RE.test(from)) e.from = 'Uhrzeit wie 18:00.';
-    if (!TIME_RE.test(to)) e.to = 'Uhrzeit wie 23:00.';
-    else if (from === to) e.to = 'Bis muss sich von Von unterscheiden.';
+    if (!w.days.length) e.days = t('errDays');
+    if (!TIME_RE.test(from)) e.from = t('errFrom');
+    if (!TIME_RE.test(to)) e.to = t('errTo');
+    else if (from === to) e.to = t('errSame');
     let cpus: number | undefined;
     if (w.mode === 'cpus') {
       const c = parseCpus(w.cpus);
@@ -502,7 +544,7 @@ export function parseWindows(
 
 /** "Mo–Fr", "Sa, So", "Mo, Mi–Fr", "täglich". */
 export function daysText(days: readonly Weekday[]): string {
-  if (days.length === 7) return 'täglich';
+  if (days.length === 7) return t('daily');
   const idx = [...days].map((d) => DAY_ORDER.get(d) ?? 0).sort((a, b) => a - b);
   const parts: string[] = [];
   let start = idx[0];
@@ -531,9 +573,9 @@ export function daysText(days: readonly Weekday[]): string {
 export function windowText(w: ScheduleWindow): string {
   const mode =
     w.mode === 'cpus' && w.cpus != null
-      ? `mit ${formatNumber(w.cpus, 2)} ${w.cpus === 1 ? 'Kern' : 'Kernen'}`
-      : 'ohne Drosselung';
-  return `${w.tier} ${daysText(w.days)} ${w.from}–${w.to} ${mode}`;
+      ? t(w.cpus === 1 ? 'withCoresOne' : 'withCoresMany', { n: formatNumber(w.cpus, 2) })
+      : t('withoutThrottle');
+  return `${priorityLabel(w.tier)} ${daysText(w.days)} ${w.from}–${w.to} ${mode}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -575,6 +617,10 @@ export function suggestRamText(
   reserveBytes: number | null | undefined,
   recommendedBytes: number,
 ): string {
-  const reserve = reserveBytes ? ` · davon ${formatBytes(reserveBytes)} Reserve` : '';
-  return `${formatBytes(freeBytes)} RAM frei${reserve} · empfohlen ${formatBytes(recommendedBytes)}`;
+  const reserve = reserveBytes ? t('reserveOf', { reserve: formatBytes(reserveBytes) }) : '';
+  return t('suggestRam', {
+    free: formatBytes(freeBytes),
+    reserve,
+    rec: formatBytes(recommendedBytes),
+  });
 }

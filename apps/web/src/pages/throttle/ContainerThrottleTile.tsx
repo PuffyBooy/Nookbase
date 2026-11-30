@@ -5,40 +5,43 @@ import { FormError } from '../../components/FormError.js';
 import { isRunning } from '../../lib/containers.js';
 import { errorText } from '../../lib/errors.js';
 import { formatWhen } from '../../lib/format.js';
-import { AUTO_STOPPED_TEXT, BY_TEXT, formatCores } from '../../lib/throttle.js';
+import { autoStoppedText, BY_TEXT, formatCores } from '../../lib/throttle.js';
+import { useT } from '../../i18n/dict.js';
+import { throttleDict } from './i18n.js';
 import { ThrottleDialog } from './ThrottleDialogs.js';
 import { useThrottle } from './useThrottle.js';
 
 /** Container detail (M10): current throttle, "Drosseln …" and "Drosselung aufheben". */
 export function ContainerThrottleTile({ c }: { c: ContainerSummary }): ReactElement {
+  const tt = useT(throttleDict);
   const [open, setOpen] = useState(false);
   const act = useThrottle();
   const running = isRunning(c);
   const t = c.throttled;
 
   const label = c.protected
-    ? 'nie gedrosselt'
+    ? tt('neverThrottled')
     : t
-      ? `gedrosselt auf ${formatCores(t.cpus)}`
+      ? tt('throttledTo', { cores: formatCores(t.cpus) })
       : c.autoStopped
-        ? AUTO_STOPPED_TEXT
+        ? autoStoppedText()
         : running
-          ? 'nicht gedrosselt'
-          : 'gestoppt';
+          ? tt('notThrottled')
+          : tt('stopped');
   const note = c.protected
-    ? 'Zentrale/Agent: wird nie gedrosselt oder gestoppt.'
+    ? tt('noteProtected')
     : c.autoStopped
-      ? 'Die Automatik hat ihn gestoppt. Er startet nicht von selbst wieder.'
+      ? tt('noteAutoStopped')
       : !running
-        ? 'Drosseln geht nur, solange er läuft.'
+        ? tt('noteNotRunning')
         : t
           ? null
-          : 'Begrenzt die CPU mit docker update --cpus. Das RAM-Limit bleibt gleich.';
+          : tt('noteLimit');
 
   return (
-    <Tile title="Drosselung" icon="cpu" span={2}>
+    <Tile title={tt('throttling')} icon="cpu" span={2}>
       <dl className="app-kv">
-        <dt>Zustand</dt>
+        <dt>{tt('state')}</dt>
         <dd>
           <StatusDot
             status={t || c.autoStopped ? 'warn' : running ? 'ok' : 'off'}
@@ -48,13 +51,13 @@ export function ContainerThrottleTile({ c }: { c: ContainerSummary }): ReactElem
         </dd>
         {t ? (
           <>
-            <dt>Seit</dt>
+            <dt>{tt('since')}</dt>
             <dd>
               {formatWhen(new Date(t.since))} · {BY_TEXT[t.by]}
             </dd>
             {t.reason ? (
               <>
-                <dt>Grund</dt>
+                <dt>{tt('reason')}</dt>
                 <dd className="app-break">{t.reason}</dd>
               </>
             ) : null}
@@ -72,7 +75,7 @@ export function ContainerThrottleTile({ c }: { c: ContainerSummary }): ReactElem
                 disabled={act.isPending}
                 onClick={() => act.mutate({ kind: 'unthrottle', id: c.id })}
               >
-                {act.isPending ? 'Hebt auf …' : 'Drosselung aufheben'}
+                {act.isPending ? tt('lifting') : tt('lift')}
               </Button>
             ) : null}
             <Button
@@ -81,7 +84,7 @@ export function ContainerThrottleTile({ c }: { c: ContainerSummary }): ReactElem
               disabled={!running || act.isPending}
               onClick={() => setOpen(true)}
             >
-              {t ? 'Anders drosseln …' : 'Drosseln …'}
+              {t ? tt('throttleOther') : tt('throttleDots')}
             </Button>
           </div>
         </>
