@@ -42,6 +42,7 @@ describe('navigation', () => {
       'Log-Suche',
       'Sicherheit',
       'Cloud',
+      'Karte',
       'Finanzen',
       'Tür',
     ]);
@@ -95,6 +96,7 @@ describe('shortcuts', () => {
       'l',
       's',
       'c',
+      'm',
       'f',
       't',
     ]);
@@ -168,6 +170,7 @@ describe('shortcuts', () => {
       'websites',
       'alerts',
       'console',
+      'map',
     ]);
     expect(shortcutTarget('5', items)).toBe('/websites');
     expect(shortcutTarget('`', items)).toBe('/console');

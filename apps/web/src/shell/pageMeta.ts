@@ -448,6 +448,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/map') {
+    return {
+      title: plain('Karte'),
+      sub: 'Karte · alle Geräte und Verbindungen · live',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/finance') {
     return {
       title: plain('Finanzen'),
