@@ -449,6 +449,43 @@ export class SimAgent {
     this.backupTarget = state;
   }
 
+  /** M41: NAS shares this agent mounted (name -> mounted). Passwords are only counted. */
+  readonly nasMounts = new Map<string, boolean>();
+  nasPasswordsReceived = 0;
+
+  /** nas.mount / nas.unmount / nas.status; false when the action is not one of them. */
+  private answerNas(id: string, action: string, params: Record<string, unknown>): boolean {
+    if (!action.startsWith('nas.')) return false;
+    const status = (name: string) => {
+      const mounted = this.nasMounts.get(name) === true;
+      return {
+        name,
+        state: this.nasMounts.has(name) ? (mounted ? 'mounted' : 'not_mounted') : 'missing',
+        path: `/opt/homelab/nas/${name}`,
+        credentials: this.nasMounts.has(name),
+        freeBytes: mounted ? 412 * 1000 ** 3 : null,
+        totalBytes: mounted ? 2 * 1000 ** 4 : null,
+        error: null,
+      };
+    };
+    const name = typeof params.name === 'string' ? params.name : '';
+    let data: unknown;
+    if (action === 'nas.mount') {
+      if (typeof params.password === 'string') this.nasPasswordsReceived++;
+      this.nasMounts.set(name, true);
+      data = status(name);
+    } else if (action === 'nas.unmount') {
+      if (params.forget === true) this.nasMounts.delete(name);
+      else this.nasMounts.set(name, false);
+      data = status(name);
+    } else {
+      const names = Array.isArray(params.names) ? (params.names as string[]) : [];
+      data = { mounts: names.map(status) };
+    }
+    this.send({ type: 'rpc.result', id, ok: true, data });
+    return true;
+  }
+
   /** backup.target.*; false when the action is not one of them. */
   private answerBackupTarget(id: string, action: string, params: Record<string, unknown>): boolean {
     if (!action.startsWith('backup.target.') || !this.backupTarget) return false;
@@ -865,6 +902,7 @@ export class SimAgent {
     }
     if (this.answerPty(id, action, params)) return;
     if (this.answerBackupTarget(id, action, params)) return;
+    if (this.answerNas(id, action, params)) return;
     if (this.answerDocker(id, action, params)) return;
     if (action === 'relay.set') {
       this.answerRelay(id, params);

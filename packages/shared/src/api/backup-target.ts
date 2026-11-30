@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { backupTargetStatusDataSchema, coreDbFileNameSchema } from '../agent-backup-target.js';
+import { nasMountNameSchema } from '../agent-nas.js';
 import { serverIdSchema } from './servers.js';
 
 /**
@@ -15,7 +16,7 @@ import { serverIdSchema } from './servers.js';
  * Routes (admin session; module `storage`):
  * GET  /api/storage/backup-target       -> BackupTargetResponse
  * PUT  /api/storage/backup-target       (step-up) BackupTargetSettings -> BackupTargetResponse
- * PUT: 400 invalid_input also for an unknown server id.
+ * PUT: 400 invalid_input also for an unknown server id or an unknown nasMount (M41).
  * POST /api/storage/backup-target/run   -> 202 { started: true }, 409 busy (running), 409 conflict (off)
  */
 
@@ -30,6 +31,12 @@ export const backupTargetSettingsSchema = z.strictObject({
   /** Copies kept per game and of the database on the target. */
   keep: z.number().int().min(1).max(100),
   time: hhmm,
+  /**
+   * M41: null: /opt/homelab/backup-target (mounted by hand, M13b). Set: the share
+   * the agent mounted at /opt/homelab/nas/<nasMount> (api/nas.ts). Only the server
+   * that mounts that share writes there; the others keep /opt/homelab/backup-target.
+   */
+  nasMount: nasMountNameSchema.nullable().default(null),
 });
 export type BackupTargetSettings = z.infer<typeof backupTargetSettingsSchema>;
 
@@ -39,6 +46,7 @@ export const BACKUP_TARGET_DEFAULTS: BackupTargetSettings = {
   dbServerId: null,
   keep: 14,
   time: '05:00',
+  nasMount: null,
 };
 
 export const backupTargetErrorSchema = z.enum([

@@ -92,6 +92,9 @@ describe('agent protocol allowlist', () => {
         'backup.target.status',
         'backup.target.sync',
         'backup.target.store',
+        'nas.mount',
+        'nas.status',
+        'nas.unmount',
         'wol.send',
         // M20/M21 (agent-automation.ts)
         'task.exec',

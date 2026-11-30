@@ -10,7 +10,7 @@ import { E2E_SETUP_TOKEN } from '../../playwright.config.js';
  * kept next to the DB. Codes are single-use, so the last used 30-s step is kept too.
  */
 
-export const ORIGIN = 'http://127.0.0.1:8099';
+export const ORIGIN = `http://127.0.0.1:${process.env.HZ_E2E_PORT ?? '8099'}`;
 export const USER = 'admin';
 export const PASSWORD = 'korrekt-pferd-batterie-heftklammer';
 const STATE_FILE = 'test-results/data/e2e-admin.json';
