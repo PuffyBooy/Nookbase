@@ -1,0 +1,10 @@
+# Unbound (templates/apps/README.md).
+services:
+  unbound:
+    image: klutchell/unbound:1.26.2
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${DNS_PORT}:53'
+      - '${BIND}:${DNS_UDP_PORT}:53/udp'

@@ -74,6 +74,13 @@ export const APP_CATEGORIES = [
   'netzwerk',
   'werkzeuge',
   'finanzen',
+  // M29
+  'automatik',
+  'produktivitaet',
+  'kommunikation',
+  'ueberwachung',
+  'wissen',
+  'ki',
 ] as const;
 export const appCategorySchema = z.enum(APP_CATEGORIES);
 export type AppCategory = z.infer<typeof appCategorySchema>;
@@ -86,6 +93,12 @@ export const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
   netzwerk: 'Netzwerk',
   werkzeuge: 'Werkzeuge',
   finanzen: 'Finanzen',
+  automatik: 'Medien-Automatik',
+  produktivitaet: 'Produktivität',
+  kommunikation: 'Kommunikation',
+  ueberwachung: 'Überwachung',
+  wissen: 'Lesen und Wissen',
+  ki: 'KI',
 };
 
 /** Placeholders the core sets itself; templates may not declare them as params. */
@@ -161,10 +174,16 @@ export const appParamSchema = z.discriminatedUnion('type', [
     type: z.literal('port'),
     key: appParamKeySchema,
     label: textLabel,
-    default: z.number().int().min(1024).max(65535),
+    /** Below 1024 only with a `low_port` exception of a built-in template (M29). */
+    default: z.number().int().min(1).max(65535),
     protocol: z.enum(['tcp', 'udp']).default('tcp'),
     /** This port serves the app's web UI (link "Öffnen"). At most one per template. */
     web: z.boolean().default(false),
+    /**
+     * M36: always `default`, never changeable (install or later), e.g. Ollama
+     * 11434: the core calls exactly this port.
+     */
+    fixed: z.boolean().optional(),
   }),
   z
     .strictObject({
@@ -200,6 +219,78 @@ export const appParamSchema = z.discriminatedUnion('type', [
 export type AppParam = z.infer<typeof appParamSchema>;
 
 export const appArchSchema = z.enum(['amd64', 'arm64']);
+export type AppArch = z.infer<typeof appArchSchema>;
+
+/**
+ * M29 exceptions: a built-in template (templates/apps/<id>/template.json of the
+ * repo) may lift exactly these rules of the compose check, each one listed with a
+ * German reason. Installing (and updating) such an app needs step-up and an
+ * explicit `acceptExceptions`. Custom and imported templates never carry
+ * exceptions. Docker socket and `privileged` can never be an exception.
+ */
+export const APP_EXCEPTION_CAPS = ['NET_ADMIN', 'NET_RAW', 'NET_BIND_SERVICE', 'SYS_NICE'] as const;
+export const APP_EXCEPTION_DEVICES = [
+  '/dev/dri',
+  '/dev/net/tun',
+  '/dev/ttyUSB0',
+  '/dev/ttyACM0',
+  '/dev/bus/usb',
+  '/dev/apex_0',
+] as const;
+/** Namespaced (per container) sysctls only. */
+export const APP_EXCEPTION_SYSCTLS = [
+  'net.ipv4.ip_forward',
+  'net.ipv4.conf.all.src_valid_mark',
+  'net.ipv6.conf.all.forwarding',
+  'net.ipv6.conf.default.forwarding',
+  'net.ipv6.conf.all.disable_ipv6',
+] as const;
+/** Host ports below 1024 a template may publish (DNS, HTTP, HTTPS). */
+export const APP_EXCEPTION_LOW_PORTS = [53, 80, 443] as const;
+
+const exceptionReason = z.string().min(1).max(200);
+export const appExceptionSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('cap_add'),
+    value: z.enum(APP_EXCEPTION_CAPS),
+    reason: exceptionReason,
+  }),
+  z.strictObject({
+    kind: z.literal('device'),
+    value: z.enum(APP_EXCEPTION_DEVICES),
+    reason: exceptionReason,
+  }),
+  z.strictObject({
+    kind: z.literal('sysctl'),
+    value: z.enum(APP_EXCEPTION_SYSCTLS),
+    reason: exceptionReason,
+  }),
+  z.strictObject({
+    kind: z.literal('low_port'),
+    value: z.union([z.literal(53), z.literal(80), z.literal(443)]),
+    reason: exceptionReason,
+  }),
+]);
+export type AppException = z.infer<typeof appExceptionSchema>;
+
+/** German one-line title of an exception (UI, preview). */
+export function appExceptionTitle(e: AppException): string {
+  switch (e.kind) {
+    case 'cap_add':
+      return `Zusatzrecht ${e.value}`;
+    case 'device':
+      return `Gerät ${e.value}`;
+    case 'sysctl':
+      return `Kernel-Einstellung ${e.value}`;
+    case 'low_port':
+      return `Port ${e.value} (unter 1024)`;
+  }
+}
+
+const exceptionKey = (e: AppException): string => `${e.kind}:${e.value}`;
+
+/** Search keyword: lower case, letters (also umlauts), digits, space, `.+-`. */
+export const appKeywordSchema = z.string().regex(/^[\p{Ll}\p{N}][\p{Ll}\p{N} .+-]{0,39}$/u);
 
 /** templates/apps/<id>/template.json (built-in) and the meta part of a custom template. */
 export const appTemplateMetaSchema = z
@@ -219,16 +310,59 @@ export const appTemplateMetaSchema = z
     params: z.array(appParamSchema).max(30),
     /** German hints shown before install ("Braucht HTTPS: ..."), short. */
     hints: z.array(z.string().max(300)).max(6).default([]),
+    /**
+     * M36: the only bind addresses this template may be installed with (e.g.
+     * Ollama has no login: tailnet only). Missing = all of appBindSchema.
+     */
+    binds: z
+      .array(z.enum(['tailnet', 'localhost', 'all']))
+      .min(1)
+      .max(3)
+      .optional(),
+    /** M29 search words, German and English ("passwort", "password"). */
+    keywords: z.array(appKeywordSchema).max(24).default([]),
+    /** M29 "Erste Schritte" checklist after the install (German). */
+    steps: z.array(z.string().min(1).max(200)).max(8).default([]),
+    /** M29 "Passt gut zu": other template ids. */
+    related: z.array(appTemplateIdSchema).max(8).default([]),
+    /** M29 exceptions of the compose check (built-in templates only, see above). */
+    exceptions: z.array(appExceptionSchema).max(8).default([]),
+    /** M29 day the template was added to the store (sort "neu"). */
+    added: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    /** M29 release notes of the app (opened in a new tab, never embedded). */
+    changelog: z
+      .url({ protocol: /^https$/ })
+      .max(200)
+      .optional(),
   })
   .refine((t) => new Set(t.params.map((p) => p.key)).size === t.params.length, {
     message: 'duplicate param key',
   })
+  .refine((t) => new Set(t.exceptions.map(exceptionKey)).size === t.exceptions.length, {
+    message: 'duplicate exception',
+  })
+  .refine(
+    (t) =>
+      t.params.every(
+        (p) =>
+          p.type !== 'port' ||
+          p.default >= 1024 ||
+          t.exceptions.some((e) => e.kind === 'low_port' && e.value === p.default),
+      ),
+    { message: 'port below 1024 without low_port exception' },
+  )
+  .refine((t) => !t.related.includes(t.id), { message: 'related to itself' })
   .refine((t) => t.params.filter((p) => p.type === 'port' && p.web).length <= 1, {
     message: 'at most one web port',
   });
 export type AppTemplateMeta = z.infer<typeof appTemplateMetaSchema>;
 
-export const appTemplateSourceSchema = z.enum(['builtin', 'custom']);
+/** M29: `catalog` = imported from a foreign catalog (CasaOS/Umbrel, see apps-catalog.ts). */
+export const appTemplateSourceSchema = z.enum(['builtin', 'custom', 'catalog']);
+export type AppTemplateSource = z.infer<typeof appTemplateSourceSchema>;
 
 export const appTemplateSummarySchema = z.strictObject({
   id: appTemplateIdSchema,
@@ -241,6 +375,18 @@ export const appTemplateSummarySchema = z.strictObject({
   minRamMb: z.number().int(),
   /** Number of installations of this template. */
   installed: z.number().int().nonnegative(),
+  /** M29 search words. */
+  keywords: z.array(z.string().max(40)).max(24),
+  related: z.array(appTemplateIdSchema).max(8),
+  exceptions: z.array(appExceptionSchema).max(8),
+  /** M29 YYYY-MM-DD the template was added (null: unknown). */
+  added: z.string().max(10).nullable(),
+  /** M29 fixed order of the repo (sort "beliebt"), lower first. */
+  rank: z.number().int().nonnegative(),
+  /** M29 catalog id for source `catalog` (casaos, umbrel). */
+  catalog: z.string().max(20).nullable(),
+  /** M29 why the template cannot be installed (imported apps that fail the check). */
+  blocked: z.string().max(300).nullable(),
 });
 export type AppTemplateSummary = z.infer<typeof appTemplateSummarySchema>;
 
@@ -255,6 +401,19 @@ export const appTemplateDetailSchema = z.strictObject({
   meta: appTemplateMetaSchema,
   /** compose.yml with placeholders. */
   compose: z.string().max(APP_COMPOSE_MAX_BYTES),
+  /** M29: origin of an imported template (source `catalog`). */
+  origin: z
+    .strictObject({
+      catalog: z.string().max(20),
+      name: z.string().max(60),
+      license: z.string().max(40),
+      commit: z.string().regex(/^[0-9a-f]{40}$/),
+      /** Folder of the app in the catalog. */
+      path: z.string().max(120),
+    })
+    .optional(),
+  /** M29: problems that keep an imported template from being installed (German). */
+  problems: z.array(z.string().max(300)).max(40).optional(),
 });
 export type AppTemplateDetail = z.infer<typeof appTemplateDetailSchema>;
 
@@ -297,6 +456,11 @@ export const appInstallRequestSchema = z.strictObject({
   bind: appBindSchema.default('tailnet'),
   /** Missing keys take the default (or a generated password). */
   params: z.record(appParamKeySchema, appParamValueSchema).default({}),
+  /**
+   * M29: the admin saw the template's exceptions and accepts them. Required (and
+   * step-up) when the template has exceptions; ignored otherwise.
+   */
+  acceptExceptions: z.boolean().default(false),
 });
 export type AppInstallRequest = z.input<typeof appInstallRequestSchema>;
 
@@ -309,8 +473,10 @@ export const appParamsUpdateRequestSchema = z.strictObject({
   params: z
     .record(appParamKeySchema, appParamValueSchema)
     .refine((r) => Object.keys(r).length >= 1, { message: 'nothing to update' }),
+  /** M29: required when the template has exceptions (the app is re-rendered). */
+  acceptExceptions: z.boolean().default(false),
 });
-export type AppParamsUpdateRequest = z.infer<typeof appParamsUpdateRequestSchema>;
+export type AppParamsUpdateRequest = z.input<typeof appParamsUpdateRequestSchema>;
 
 export const appPreviewResponseSchema = z.strictObject({
   /** Rendered compose.yml (as written to the server). */
@@ -413,3 +579,294 @@ export function fillPlaceholders(text: string, values: Readonly<Record<string, s
     Object.hasOwn(values, k) ? (values[k] as string) : m,
   );
 }
+
+// ---- M29 App-Store 2.0 ---------------------------------------------------------------
+/*
+ * Routes (admin session, module `apps`):
+ * GET    /api/apps/templates?q=&category=&arch=&maxRamMb=&installed=&noExceptions=&source=&sort=
+ *                                               -> AppTemplatesResponse (filtered, sorted)
+ * GET    /api/apps/bundles                     -> AppBundlesResponse
+ * POST   /api/apps/bundles/:id/install         AppBundleInstallRequest -> 202 AppBundleInstallResponse
+ *                                               (step-up when an app of the bundle has exceptions)
+ * GET    /api/apps/:id/versions                -> AppVersionsResponse
+ * POST   /api/apps/:id/rollback  (step-up)     AppRollbackRequest -> 202 InstalledApp
+ * GET    /api/apps/:id/backups                 -> AppBackupsResponse
+ * POST   /api/apps/:id/backups                 -> 202 AppBackupsResponse (backup now)
+ * PUT    /api/apps/:id/backups/schedule        AppBackupScheduleRequest -> AppBackupsResponse
+ * POST   /api/apps/:id/restore   (step-up)     AppRestoreRequest -> 202 AppBackupsResponse
+ * GET    /api/apps/catalogs                    -> AppCatalogsResponse
+ * PUT    /api/apps/catalogs/:id  (step-up)     AppCatalogToggleRequest -> AppCatalogsResponse
+ * POST   /api/apps/catalogs/:id/refresh        -> 202 AppCatalogsResponse (download into "pending")
+ * POST   /api/apps/catalogs/:id/apply (step-up) AppCatalogApplyRequest -> AppCatalogsResponse
+ * DELETE /api/apps/catalogs/:id/pending        -> AppCatalogsResponse
+ * POST /api/apps with a template that has exceptions needs step-up and acceptExceptions,
+ * so does POST /api/apps/:id/update for such an app.
+ */
+
+export const APP_SORTS = ['popular', 'new', 'name', 'ram'] as const;
+export const appSortSchema = z.enum(APP_SORTS);
+export type AppSort = z.infer<typeof appSortSchema>;
+
+const boolFlag = z.enum(['true', 'false']).transform((v) => v === 'true');
+
+/** Query of GET /api/apps/templates (all optional; without any: every template). */
+export const appTemplatesQuerySchema = z.strictObject({
+  q: z.string().max(100).optional(),
+  category: appCategorySchema.optional(),
+  arch: appArchSchema.optional(),
+  maxRamMb: z.coerce.number().int().min(16).max(65_536).optional(),
+  installed: boolFlag.optional(),
+  noExceptions: boolFlag.optional(),
+  source: appTemplateSourceSchema.optional(),
+  sort: appSortSchema.default('popular'),
+});
+export type AppTemplatesQuery = z.output<typeof appTemplatesQuerySchema>;
+
+export const appBundleIdSchema = appTemplateIdSchema;
+export const appBundleIdParamsSchema = z.strictObject({ id: appBundleIdSchema });
+
+/** A bundle of templates/apps/store.json. */
+export const appBundleSchema = z
+  .strictObject({
+    id: appBundleIdSchema,
+    name: z.string().min(1).max(40),
+    description: z.string().min(1).max(300),
+    apps: z.array(appTemplateIdSchema).min(2).max(5),
+  })
+  .refine((b) => new Set(b.apps).size === b.apps.length, { message: 'duplicate app' });
+export type AppBundle = z.infer<typeof appBundleSchema>;
+/**
+ * templates/apps/store.json: `order` is the fixed "beliebt" order of the repo
+ * (templates not listed follow by name), `bundles` the "Passt gut zu" sets.
+ */
+export const appStoreFileSchema = z.strictObject({
+  order: z.array(appTemplateIdSchema).max(300),
+  bundles: z.array(appBundleSchema).max(40),
+});
+export type AppStoreFile = z.infer<typeof appStoreFileSchema>;
+
+export const appBundleSummarySchema = z.strictObject({
+  id: appBundleIdSchema,
+  name: z.string().max(40),
+  description: z.string().max(300),
+  apps: z.array(z.strictObject({ id: appTemplateIdSchema, name: z.string().max(40) })),
+  /** Sum of minRamMb. */
+  minRamMb: z.number().int(),
+  /** Architectures all apps run on. */
+  arch: z.array(appArchSchema),
+  /** Some app of the bundle has exceptions (install needs step-up). */
+  exceptions: z.boolean(),
+});
+export type AppBundleSummary = z.infer<typeof appBundleSummarySchema>;
+export const appBundlesResponseSchema = z.strictObject({
+  bundles: z.array(appBundleSummarySchema),
+});
+
+/**
+ * Installs every app of the bundle with its defaults (appId = template id, or
+ * `<id>-2` … when taken). All apps are checked first; nothing is installed when
+ * one of them cannot be (400/409 with the first problems).
+ */
+export const appBundleInstallRequestSchema = z.strictObject({
+  serverId: serverIdSchema,
+  bind: appBindSchema.default('tailnet'),
+  acceptExceptions: z.boolean().default(false),
+});
+export type AppBundleInstallRequest = z.input<typeof appBundleInstallRequestSchema>;
+export const appBundleInstallResponseSchema = z.strictObject({
+  apps: z.array(installedAppSchema),
+});
+
+/** Kept versions per app for rollback. */
+export const APP_HISTORY_MAX = 5;
+
+export const appVersionsResponseSchema = z.strictObject({
+  /** Version the app runs now. */
+  current: z.string().max(40),
+  /** Version of the template now (newer = update available). */
+  available: z.string().max(40).nullable(),
+  /** Earlier versions, newest first; `index` is what rollback takes. */
+  history: z.array(
+    z.strictObject({
+      index: z
+        .number()
+        .int()
+        .min(0)
+        .max(APP_HISTORY_MAX - 1),
+      version: z.string().max(40),
+      /** When it was replaced (ms). */
+      replacedAt: z.number().int(),
+      /** Exceptions of that version (built-in only); rollback then needs acceptExceptions. */
+      exceptions: z.array(appExceptionSchema).max(8),
+    }),
+  ),
+  /** Exceptions of the template now (update needs acceptExceptions when not empty). */
+  exceptions: z.array(appExceptionSchema).max(8),
+});
+export type AppVersionsResponse = z.infer<typeof appVersionsResponseSchema>;
+
+/**
+ * Body of POST /api/apps/:id/(start|stop|restart|update). `update` of an app
+ * whose template has exceptions needs step-up and `acceptExceptions: true`.
+ */
+export const appActionRequestSchema = z.strictObject({
+  acceptExceptions: z.boolean().default(false),
+});
+
+/**
+ * Rollback (step-up): writes the compose.yml of that earlier version (its pinned
+ * images) with the current values, then pull and up. The app's data is NOT rolled
+ * back; a backup before an update is the way back for data.
+ */
+export const appRollbackRequestSchema = z.strictObject({
+  index: z
+    .number()
+    .int()
+    .min(0)
+    .max(APP_HISTORY_MAX - 1),
+  /** Must equal the app's appId. */
+  confirmName: appIdSchema,
+  /** Required when the target version has exceptions. */
+  acceptExceptions: z.boolean().default(false),
+});
+export type AppRollbackRequest = z.input<typeof appRollbackRequestSchema>;
+
+/** Archive name written by app.backup: <appId>-YYYYMMDD-HHMMSS.tar.zst (UTC). */
+export const appBackupFileNameSchema = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])-\d{8}-\d{6}\.tar\.zst$/);
+
+export const APP_BACKUP_KEEP_MAX = 30;
+
+export const appBackupScheduleSchema = z.strictObject({
+  enabled: z.boolean(),
+  /** Hour of the day (core time zone). */
+  hour: z.number().int().min(0).max(23),
+  keep: z.number().int().min(1).max(APP_BACKUP_KEEP_MAX),
+});
+export type AppBackupSchedule = z.infer<typeof appBackupScheduleSchema>;
+export const APP_BACKUP_SCHEDULE_DEFAULT: AppBackupSchedule = { enabled: false, hour: 3, keep: 7 };
+
+export const appBackupScheduleRequestSchema = appBackupScheduleSchema;
+
+export const appBackupsResponseSchema = z.strictObject({
+  backups: z.array(
+    z.strictObject({
+      fileName: appBackupFileNameSchema,
+      sizeBytes: z.number().int().nonnegative(),
+      createdAt: z.number().int(),
+      /** False: the archive holds links (restore refuses it); see app.backup. */
+      restorable: z.boolean(),
+    }),
+  ),
+  schedule: appBackupScheduleSchema,
+  /** A backup or restore of this app runs. */
+  running: z.boolean(),
+  lastBackupAt: z.number().int().nullable(),
+  lastError: z.string().max(300).nullable(),
+});
+export type AppBackupsResponse = z.infer<typeof appBackupsResponseSchema>;
+
+/** Restore (step-up): stops the app, swaps data/ for the archive's, starts it again. */
+export const appRestoreRequestSchema = z.strictObject({
+  fileName: appBackupFileNameSchema,
+  /** Must equal the app's appId. */
+  confirmName: appIdSchema,
+});
+export type AppRestoreRequest = z.infer<typeof appRestoreRequestSchema>;
+
+// ---- foreign catalogs (optional, off by default) ----
+
+export const APP_CATALOG_IDS = ['casaos', 'umbrel'] as const;
+export const appCatalogIdSchema = z.enum(APP_CATALOG_IDS);
+export type AppCatalogId = z.infer<typeof appCatalogIdSchema>;
+export const appCatalogIdParamsSchema = z.strictObject({ id: appCatalogIdSchema });
+
+export interface AppCatalogSource {
+  id: AppCatalogId;
+  name: string;
+  /** Fixed download (codeload tarball of the branch head). The core never follows redirects. */
+  url: string;
+  /** Host the URL must have, compared exactly. */
+  host: string;
+  license: string;
+  /**
+   * The license allows reading the catalog. False: the catalog cannot be switched
+   * on (docs/QUESTIONS.md, M29).
+   */
+  licenseOk: boolean;
+  /** Prefix of imported template ids (`<prefix>-<app>`). */
+  prefix: string;
+  /** Layout of the archive. */
+  format: 'casaos' | 'umbrel';
+}
+
+/** The only catalogs the core reads. Fixed in code, never from input. */
+export const APP_CATALOG_SOURCES: readonly AppCatalogSource[] = [
+  {
+    id: 'casaos',
+    name: 'CasaOS-AppStore',
+    url: 'https://codeload.github.com/IceWhaleTech/CasaOS-AppStore/tar.gz/refs/heads/main',
+    host: 'codeload.github.com',
+    license: 'Apache-2.0',
+    licenseOk: true,
+    prefix: 'casaos',
+    format: 'casaos',
+  },
+  {
+    id: 'umbrel',
+    name: 'Umbrel-Apps',
+    url: 'https://codeload.github.com/getumbrel/umbrel-apps/tar.gz/refs/heads/master',
+    host: 'codeload.github.com',
+    license: 'keine Lizenz angegeben',
+    licenseOk: false,
+    prefix: 'umbrel',
+    format: 'umbrel',
+  },
+];
+
+/** Largest download (gzip), unpacked stream and number of apps kept from it. */
+export const APP_CATALOG_MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
+export const APP_CATALOG_MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
+export const APP_CATALOG_MAX_APPS = 600;
+
+const commitSchema = z.string().regex(/^[0-9a-f]{40}$/);
+
+export const appCatalogDiffSchema = z.strictObject({
+  commit: commitSchema,
+  fetchedAt: z.number().int(),
+  added: z.array(z.string().max(60)).max(APP_CATALOG_MAX_APPS),
+  changed: z.array(z.string().max(60)).max(APP_CATALOG_MAX_APPS),
+  removed: z.array(z.string().max(60)).max(APP_CATALOG_MAX_APPS),
+  apps: z.number().int().nonnegative(),
+  blocked: z.number().int().nonnegative(),
+});
+export type AppCatalogDiff = z.infer<typeof appCatalogDiffSchema>;
+
+export const appCatalogStateSchema = z.strictObject({
+  id: appCatalogIdSchema,
+  name: z.string().max(60),
+  license: z.string().max(40),
+  licenseOk: z.boolean(),
+  enabled: z.boolean(),
+  /** Commit of the snapshot in use (null: nothing imported). */
+  commit: commitSchema.nullable(),
+  importedAt: z.number().int().nullable(),
+  apps: z.number().int().nonnegative(),
+  blocked: z.number().int().nonnegative(),
+  /** Downloaded, not applied yet ("neu / geändert"). */
+  pending: appCatalogDiffSchema.nullable(),
+  refreshing: z.boolean(),
+  lastError: z.string().max(300).nullable(),
+});
+export type AppCatalogState = z.infer<typeof appCatalogStateSchema>;
+export const appCatalogsResponseSchema = z.strictObject({
+  catalogs: z.array(appCatalogStateSchema),
+});
+export type AppCatalogsResponse = z.infer<typeof appCatalogsResponseSchema>;
+
+export const appCatalogToggleRequestSchema = z.strictObject({ enabled: z.boolean() });
+export const appCatalogApplyRequestSchema = z.strictObject({
+  /** Commit of the pending snapshot (guards against applying a newer one by accident). */
+  commit: commitSchema,
+});

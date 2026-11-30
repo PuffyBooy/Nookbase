@@ -1,0 +1,61 @@
+{
+  "id": "2fauth",
+  "name": "2FAuth",
+  "description": "Zwei-Faktor-Codes (TOTP, HOTP) im Browser verwalten, mit Gruppen, Import und WebAuthn-Anmeldung.",
+  "category": "sicherheit",
+  "version": "9.1.0",
+  "website": "https://docs.2fauth.app",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8003,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "APP_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "password",
+      "key": "APP_KEY",
+      "label": "App-Schlüssel",
+      "generate": true,
+      "minLength": 32,
+      "length": 32
+    }
+  ],
+  "hints": [
+    "Für WebAuthn (Passkeys) braucht es HTTPS, zum Beispiel per tailscale serve.",
+    "Nach dem ersten Konto die Registrierung in den Einstellungen schließen."
+  ],
+  "keywords": [
+    "2fa",
+    "totp",
+    "zweifaktor",
+    "authenticator",
+    "otp",
+    "sicherheit",
+    "passwort"
+  ],
+  "steps": [
+    "Erstes Konto anlegen (wird Admin)",
+    "Registrierung schließen",
+    "Codes per QR-Code importieren"
+  ],
+  "related": [
+    "vaultwarden"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

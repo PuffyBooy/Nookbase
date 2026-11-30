@@ -8,16 +8,22 @@
   "query": { "method": "minecraft", "port": "game" },
   "rcon": { "supported": true, "port": 25575, "tpsCommand": "tps", "sayCommand": "say {msg}", "whitelistAddCommand": "whitelist add {player}" },
   "wake": "minecraft",
-  "mods": { "typeField": "TYPE", "versionField": "VERSION", "plugins": ["PAPER"], "mods": ["FABRIC"] },
+  "mods": {
+    "typeField": "TYPE",
+    "versionField": "VERSION",
+    "plugins": ["PAPER"],
+    "mods": ["FABRIC", "FORGE", "NEOFORGE"]
+  },
   "arch": ["amd64", "arm64"],
   "dataDir": "./data",
   "worldPaths": ["world", "world_nether", "world_the_end"],
+  "catalog": { "players": 10, "summary": "Minecraft für PC: Paper, Fabric, Forge oder NeoForge mit Mods." },
   "fields": [
     {
       "key": "TYPE",
       "label": "Server-Typ",
       "type": "select",
-      "options": ["PAPER", "VANILLA", "FABRIC"],
+      "options": ["PAPER", "VANILLA", "FABRIC", "FORGE", "NEOFORGE"],
       "default": "PAPER"
     },
     {
@@ -39,7 +45,7 @@
       "key": "MEMORY",
       "label": "RAM",
       "type": "select",
-      "options": ["4G", "6G", "8G"],
+      "options": ["4G", "6G", "8G", "10G", "12G"],
       "default": "6G"
     },
     {
@@ -58,11 +64,72 @@
       "default": true
     },
     {
+      "key": "MODE",
+      "label": "Spielmodus",
+      "type": "select",
+      "options": ["survival", "creative", "adventure"],
+      "default": "survival"
+    },
+    {
+      "key": "LEVEL",
+      "label": "Aktive Welt (Ordner)",
+      "type": "text",
+      "default": "world",
+      "pattern": "world|worlds/[a-z0-9][a-z0-9-]{0,31}",
+      "hidden": true
+    },
+    {
+      "key": "LEVEL_TYPE",
+      "label": "Welttyp",
+      "type": "select",
+      "options": ["minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified"],
+      "default": "minecraft:normal",
+      "hidden": true
+    },
+    {
       "key": "MOTD",
       "label": "Begrüßung (MOTD)",
       "type": "text",
       "default": "A Minecraft Server",
       "pattern": "[\\p{L}\\p{N} .,:!?()_+*#§&@%/-]{1,59}"
+    }
+  ],
+  "worlds": { "levelField": "LEVEL", "seedField": "SEED", "typeField": "LEVEL_TYPE" },
+  "presets": [
+    {
+      "id": "survival-freunde",
+      "name": "Survival mit Freunden",
+      "description": "Paper, normale Schwierigkeit, kein PvP, Whitelist an. Tägliches Backup um 04:00.",
+      "values": { "TYPE": "PAPER", "MEMORY": "6G", "MAX_PLAYERS": 10, "MODE": "survival" },
+      "settings": { "difficulty": "normal", "pvp": false },
+      "autoStopMinutes": 15,
+      "backup": { "days": [1, 2, 3, 4, 5, 6, 7], "time": "04:00" }
+    },
+    {
+      "id": "kreativ",
+      "name": "Kreativ",
+      "description": "Bauen ohne Grenzen: Kreativmodus, friedlich, keine Monster.",
+      "values": { "TYPE": "PAPER", "MEMORY": "4G", "MAX_PLAYERS": 10, "MODE": "creative" },
+      "settings": { "difficulty": "peaceful", "spawn-monsters": false },
+      "autoStopMinutes": 30,
+      "backup": { "days": [1, 4], "time": "04:00" }
+    },
+    {
+      "id": "modded-neoforge",
+      "name": "Modded (NeoForge)",
+      "description": "NeoForge 1.21.1 für Modpacks von Modrinth oder CurseForge. Mehr RAM.",
+      "values": { "TYPE": "NEOFORGE", "VERSION": "1.21.1", "MEMORY": "8G", "MAX_PLAYERS": 10 },
+      "settings": { "allow-flight": true },
+      "autoStopMinutes": 30,
+      "backup": { "days": [1, 2, 3, 4, 5, 6, 7], "time": "04:30" }
+    },
+    {
+      "id": "modded-fabric",
+      "name": "Modded (Fabric)",
+      "description": "Fabric mit der neuesten Version, für leichte Mods und Performance-Packs.",
+      "values": { "TYPE": "FABRIC", "MEMORY": "6G", "MAX_PLAYERS": 10 },
+      "autoStopMinutes": 15,
+      "backup": { "days": [1, 2, 3, 4, 5, 6, 7], "time": "04:30" }
     }
   ],
   "settings": [

@@ -19,6 +19,10 @@ services:
       MEMORY: ''
       JVM_XX_OPTS: '-XX:MaxRAMPercentage=75'
       SEED: ${SEED}
+      # M27 worlds: the active world folder below /data and the type of a new world.
+      LEVEL: ${LEVEL}
+      LEVEL_TYPE: ${LEVEL_TYPE}
+      MODE: ${MODE}
       ENABLE_WHITELIST: ${ENABLE_WHITELIST}
       ONLINE_MODE: ${ONLINE_MODE}
       # The image writes server.properties from env on every start

@@ -8,6 +8,7 @@ import {
   downloadName,
   errorLine,
   expiresText,
+  formatBytes,
   formatWhen,
   FRIEND_WL_TEXT,
   isFriendOverview,
@@ -15,7 +16,12 @@ import {
   type FriendOverview,
   isConsoleResponse,
   isFinal,
+  isBlocksResponse,
+  isModpackResponse,
   isOutputResponse,
+  isSharePrintStatus,
+  packText,
+  safePackLink,
   isModHits,
   isShareStatus,
   isShareWishes,
@@ -24,6 +30,9 @@ import {
   messageFor,
   pinText,
   playerError,
+  PRINT_STATE_TEXT,
+  printErrorLine,
+  printFileError,
   progressText,
   REQUEST_STATE_TEXT,
   settingValue,
@@ -40,6 +49,7 @@ import {
   type Failure,
   type PowerAction,
   type Screen,
+  type SharePrintStatus,
   type ShareStatus,
   type ShareWishes,
   type WishTarget,
@@ -226,17 +236,23 @@ class ReadyView {
   private readonly whitelistPart: HTMLElement | null;
   private readonly requestPart: RequestPart | null;
   private readonly worldPart: HTMLElement | null;
+  private readonly printPart: PrintPart | null;
   private readonly wishPart: WishPart | null;
+  /** M27: client modpack info, filled once a pack is installed. */
+  private readonly packPart = h('div', { class: 'sh-slot' });
 
   constructor(s: ShareStatus) {
     this.status = s;
     this.controls = controlsFor(s);
-    this.consolePart = this.controls.console ? new ConsolePart(this.controls.command) : null;
+    this.consolePart = this.controls.console
+      ? new ConsolePart(this.controls.command, this.controls.blocks)
+      : null;
     this.whitelistPart = this.controls.whitelist ? whitelistTile() : null;
     this.requestPart = this.controls.whitelistRequest
       ? new RequestPart((next) => this.update(next))
       : null;
     this.worldPart = this.controls.worldDownload ? worldTile(() => this.status.game.name) : null;
+    this.printPart = this.controls.print ? new PrintPart() : null;
     this.wishPart = this.controls.wish ? new WishPart() : null;
     this.root = h(
       'main',
@@ -254,11 +270,14 @@ class ReadyView {
       this.whitelistPart,
       this.requestPart?.root,
       this.worldPart,
+      this.printPart?.root,
+      this.packPart,
       this.wishPart?.root,
       this.foot,
     );
     this.render();
     if (this.consolePart) scheduleConsole(0);
+    void loadPack(this.packPart);
   }
 
   /** An action is running: the status poll waits (shared rate limit). */
@@ -611,7 +630,7 @@ class ConsolePart {
   private lines: ConsoleLine[] = [];
   lastId: string | undefined;
 
-  constructor(canWrite: boolean) {
+  constructor(canWrite: boolean, blocks = false) {
     const term = h(
       'div',
       // The terminal is always dark; its own subtree keeps status colours readable.
@@ -620,7 +639,11 @@ class ConsolePart {
         'div',
         { class: 'hz-term-head' },
         h('span', {}, 'konsole'),
-        h('span', { class: 'hz-term-host' }, canWrite ? 'lesen und schreiben' : 'nur lesen'),
+        h(
+          'span',
+          { class: 'hz-term-host' },
+          canWrite ? 'lesen und schreiben' : blocks ? 'Chat und feste Befehle' : 'nur lesen',
+        ),
       ),
       this.body,
     );
@@ -628,7 +651,11 @@ class ConsolePart {
     this.root = tile({
       title: 'Konsole',
       icon: 'terminal',
-      body: [term, canWrite ? commandForm(() => scheduleConsole(0)) : null],
+      body: [
+        term,
+        blocks ? blockList() : null,
+        canWrite || blocks ? commandForm(() => scheduleConsole(0)) : null,
+      ],
     });
   }
 
@@ -706,6 +733,49 @@ function commandForm(onSent: () => void): HTMLElement {
     });
   });
   return form;
+}
+
+/** M27: the commands this link may send; the server checks every command again. */
+function blockList(): HTMLElement {
+  const list = h('ul', { class: 'sh-blocks', 'aria-label': 'Erlaubte Befehle' });
+  const myGen = gen;
+  void call({ path: '/s/api/console/blocks', guard: isBlocksResponse }).then((r) => {
+    if (myGen !== gen || !r.ok) return;
+    list.replaceChildren(
+      ...r.data.blocks.map((b) =>
+        h('li', {}, h('code', {}, b.usage), ` ${b.label}: ${b.description}`),
+      ),
+    );
+  });
+  return list;
+}
+
+/** M27: "Modpack für deinen Client" when the admin installed one. */
+async function loadPack(slot: HTMLElement): Promise<void> {
+  const myGen = gen;
+  const r = await call({ path: '/s/api/modpack', guard: isModpackResponse });
+  if (myGen !== gen || !r.ok || !r.data.pack) return;
+  const link = safePackLink(r.data.pack.link);
+  slot.replaceChildren(
+    tile({
+      title: 'Modpack',
+      icon: 'gamepad',
+      body: [
+        h('p', { class: 'sh-text' }, packText(r.data.pack)),
+        h(
+          'p',
+          { class: 'sh-text' },
+          link
+            ? h(
+                'a',
+                { href: link, target: '_blank', rel: 'noopener noreferrer' },
+                'Pack auf Modrinth öffnen',
+              )
+            : 'Dieses Pack im Launcher (z. B. CurseForge-App) installieren, gleiche Version.',
+        ),
+      ],
+    }),
+  );
 }
 
 function scheduleConsole(ms: number): void {
@@ -877,6 +947,141 @@ class RequestPart {
             h('span', { class: 'hz-row-name' }, r.player),
             h('span', { class: 'hz-row-sub' }, formatWhen(new Date(r.createdAt))),
           ),
+        );
+      }),
+    );
+  }
+}
+
+// ---- M30: print jobs ---------------------------------------------------------------------
+
+/**
+ * Send a sliced file to the 3D printer. It waits until the admin approves it (someone has
+ * to clear the plate); the friend sees only their own jobs. Loaded once and after each
+ * action (the share API budget is shared with the status poll), plus a refresh button.
+ */
+class PrintPart {
+  readonly root: HTMLElement;
+  private readonly list = h('div', { class: 'sh-requests' });
+  private readonly quota = h('p', { class: 'sh-text' });
+  private readonly out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+
+  constructor() {
+    const pick = field(
+      'Datei',
+      { type: 'file', accept: '.3mf,.gcode' },
+      'Fertig geslict als .3mf oder .gcode, höchstens 200 MB. Der Admin gibt jeden Druck frei.',
+    );
+    const send = button({ label: 'Druckauftrag senden', type: 'submit', icon: 'plus' });
+    const reload = button({ label: 'Aktualisieren', variant: 'ghost', icon: 'refresh' });
+    const form = h(
+      'form',
+      { class: 'hz-form', novalidate: true },
+      pick.root,
+      h('div', { class: 'hz-form-actions' }, send, reload),
+      this.out,
+    );
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const file = pick.input.files?.[0];
+      const err = file ? printFileError(file) : 'Datei wählen.';
+      pick.setError(err);
+      if (!file || err) return;
+      send.disabled = true;
+      this.out.replaceChildren(h('p', { class: 'sh-text' }, `Lädt ${formatBytes(file.size)} …`));
+      const myGen = gen;
+      void call({
+        method: 'POST',
+        path: `/s/api/print?name=${encodeURIComponent(file.name)}`,
+        file,
+        guard: isSharePrintStatus,
+      }).then((r) => {
+        if (myGen !== gen) return;
+        send.disabled = false;
+        if (r.ok) {
+          pick.input.value = '';
+          this.out.replaceChildren(
+            alertBox('ok', `${file.name} gesendet.`, 'Der Admin bekommt eine Meldung.'),
+          );
+          say(`${file.name} gesendet.`);
+          this.render(r.data);
+        } else if (!fail(r.failure)) {
+          this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
+        }
+      });
+    });
+    reload.addEventListener('click', () => this.load());
+    this.root = tile({
+      title: '3D-Druck',
+      icon: 'plug',
+      body: [this.quota, form, this.list],
+    });
+    this.load();
+  }
+
+  load(): void {
+    const myGen = gen;
+    void call({ path: '/s/api/print', guard: isSharePrintStatus }).then((r) => {
+      if (myGen !== gen) return;
+      if (r.ok) this.render(r.data);
+      // The public gateway does not forward print jobs (yet); the status poll still
+      // catches a link that is really gone.
+      else if (r.failure.error === 'not_found') {
+        this.quota.textContent = 'Druckaufträge gehen nur über den Link im Heimnetz (Tailnet).';
+      } else if (!fail(r.failure))
+        this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
+    });
+  }
+
+  private withdraw(id: string): void {
+    const myGen = gen;
+    void call({ method: 'DELETE', path: `/s/api/print/${id}`, guard: isSharePrintStatus }).then(
+      (r) => {
+        if (myGen !== gen) return;
+        if (r.ok) this.render(r.data);
+        else if (!fail(r.failure)) {
+          this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
+        }
+      },
+    );
+  }
+
+  private render(s: SharePrintStatus): void {
+    this.quota.textContent = s.available
+      ? `Diese Woche ${s.usedThisWeek} von ${s.perWeek} Aufträgen.`
+      : 'Der 3D-Drucker nimmt gerade keine Aufträge an.';
+    if (!s.jobs.length) {
+      this.list.replaceChildren();
+      return;
+    }
+    this.list.replaceChildren(
+      h('div', { class: 'hz-label' }, 'Deine Aufträge'),
+      ...s.jobs.map((j) => {
+        const st = PRINT_STATE_TEXT[j.state];
+        const extra =
+          j.progress !== null
+            ? ` · ${j.progress} %${j.remainingMin !== null ? ` · noch ${j.remainingMin} min` : ''}`
+            : '';
+        let back: HTMLButtonElement | null = null;
+        if (j.state === 'pending') {
+          back = button({ label: 'Zurückziehen', variant: 'ghost', size: 'sm' });
+          back.addEventListener('click', () => this.withdraw(j.id));
+        }
+        return h(
+          'div',
+          { class: 'hz-row' },
+          statusDot(st.status, st.text, st.text),
+          h(
+            'div',
+            { class: 'hz-row-main' },
+            h('span', { class: 'hz-row-name' }, j.fileName),
+            h(
+              'span',
+              { class: 'hz-row-sub' },
+              `${st.text} · ${formatWhen(new Date(j.createdAt))}${extra}`,
+            ),
+          ),
+          back,
         );
       }),
     );

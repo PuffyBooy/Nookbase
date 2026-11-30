@@ -1,0 +1,13 @@
+# linkding (templates/apps/README.md).
+services:
+  linkding:
+    image: sissbruecker/linkding:1.47.0
+    restart: unless-stopped
+    environment:
+      LD_SUPERUSER_NAME: 'admin'
+      LD_SUPERUSER_PASSWORD: ${ADMIN_PASSWORD}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:9090'
+    volumes:
+      - ./data/data:/etc/linkding/data

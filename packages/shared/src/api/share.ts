@@ -49,10 +49,22 @@ export const sharePermSchema = z.enum([
   /** M12: download the world as tar.zst (as long as the link is valid, 1 per hour). */
   'world_download',
   /**
+   * M30: send print jobs to the 3D printer (api/printer-jobs.ts); the admin approves
+   * every job, quota per link.
+   */
+  'print',
+  /**
    * M24 Wunschliste: suggest a mod, a setting or a new game and vote +1 (off by
    * default). The admin decides; the friend only sees the status.
    */
   'wish',
+  /**
+   * M27 restricted console: only the building blocks the admin allowed for this
+   * link (api/gameserver-plus.ts FRIEND_CONSOLE_BLOCKS), arguments checked, no
+   * free text. The friend sees the output of their own commands and the
+   * chat/join lines.
+   */
+  'console',
 ]);
 export type SharePerm = z.infer<typeof sharePermSchema>;
 
@@ -120,8 +132,12 @@ export const shareAuditActionSchema = z.enum([
   'whitelist_remove',
   'whitelist_request',
   'world_download',
+  'print_request',
+  'print_withdraw',
   'wish',
   'wish_vote',
+  /** M27: a building block of the restricted console (right `console`). */
+  'console_command',
   'pin_failed',
   'pin_locked',
   'denied',

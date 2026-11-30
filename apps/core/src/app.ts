@@ -26,7 +26,7 @@ import { dockerRoutes } from './docker/routes.js';
 import { revisionRoutes, type StackUpdateAdvisor } from './docker/revision-routes.js';
 import { recordFromAgent, RevisionStore } from './docker/revisions.js';
 import { ContainerService } from './containers/service.js';
-import { createSecretBox } from './crypto.js';
+import { createSecretBox, deriveSubkey } from './crypto.js';
 import { openDatabase, type DbHandle } from './db/index.js';
 import { seedDemo } from './demo/seed.js';
 import { githubExtRoutes } from './github/ext-routes.js';
@@ -52,6 +52,9 @@ import { seedDemoUpdates } from './demo/updates.js';
 import { migrateRoutes } from './games/migrate-routes.js';
 import { GameService } from './games/service.js';
 import { gameSettingsRoutes } from './games/settings-routes.js';
+import type { MigrationService } from './games/migrate.js';
+import { plusRoutes } from './games/plus.js';
+import { setupGamePlus, type GamePlus } from './games/plus-setup.js';
 import { GameSettingsService } from './games/settings.js';
 import { GameSuggestionService } from './games/suggestions.js';
 import { loadTemplates } from './games/templates.js';
@@ -127,6 +130,16 @@ import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { mapRoutes } from './map/routes.js';
+import {
+  DEVICE_ID_INFO,
+  fritzDevicesOf,
+  haEntitiesOf,
+  NewDeviceService,
+} from './comfort/devices.js';
+import { buildProblems } from './comfort/problems.js';
+import { comfortRoutes } from './comfort/routes.js';
+import { backupFailures } from './comfort/sources.js';
+import { TidyService } from './comfort/tidy.js';
 import { NasService } from './storage/nas.js';
 import { nasRoutes } from './storage/nas-routes.js';
 import { createSshClient, type SshClient } from './storage/nas-ssh.js';
@@ -148,6 +161,9 @@ import type { AdvisorService } from './advisor/service.js';
 import type { AiService } from './ai/service.js';
 import type { AiFetch, AiLookup, AiProviderClient, ProviderConfig } from './ai/providers.js';
 import type { ReleaseFetch } from './ai/stack-advice.js';
+import { defaultLocalFetch, type LocalFetch } from './ai/local/ollama.js';
+import { localAiRoutes } from './ai/local/routes.js';
+import { LocalAiService } from './ai/local/service.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -202,6 +218,10 @@ export interface AppDeps {
   aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
   /** M24: public GitHub release notes for "Lohnt sich das Update?" (tests: a fake). */
   aiReleaseFetch?: ReleaseFetch;
+  /** M36: transport to the local Ollama (tests: a fake Ollama, no network). */
+  aiLocalFetch?: LocalFetch;
+  /** M36: wait between install polls (tests: no real waiting). */
+  aiLocalSleep?: (ms: number) => Promise<void>;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
   /** M26: core IP lookup, gateway probe and poll timing of the share setup (tests). */
@@ -210,6 +230,8 @@ export interface AppDeps {
   registryFetch?: FetchLike;
   /** M41: SSH to the NAS (tests: a fake). */
   nasSsh?: SshClient;
+  /** M27: pauses of long game jobs (modpack start check, autoscale waits); tests: none. */
+  gameSleep?: (ms: number) => Promise<void>;
 }
 
 /** Core services, decorated on the app as `hzCore` (routes, tests). */
@@ -258,6 +280,8 @@ export interface CoreServices {
   /** M24 Vorschläge (stage 1) and the AI module. */
   advisor: AdvisorService;
   ai: AiService;
+  /** M36 Lokale KI (Ollama on an own server). */
+  localAi: LocalAiService;
   integrations: Integrations;
   notify: NotifyService;
   wol: WolService;
@@ -271,6 +295,8 @@ export interface CoreServices {
   nas: NasService;
   /** M40 Datei-Sammel-Links (filerequest/service.ts). */
   fileRequests: FileRequestService;
+  /** M27 Gameserver Plus: modpack import, worlds, auto scaling. */
+  gamePlus: GamePlus;
   db: DbHandle;
 }
 
@@ -314,6 +340,8 @@ const REDACT = [
     'keys',
     'pin',
     'access_token',
+    // M30 printer access code.
+    'accessCode',
   ].flatMap((k) => [k, `*.${k}`, `body.${k}`, `req.body.${k}`]),
 ];
 
@@ -1051,6 +1079,23 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   // M15 relay DNS through the domains module: immediately when it is switched on
   // (its own listener in setupDomains ran first), else every minute (relay/service.ts).
   relay.setDns(relayDnsFrom(features.domains.service));
+
+  // ---- M36: Lokale KI (Ollama through the App-Store install path) -----------------
+  const localAi = new LocalAiService({
+    db: db.db,
+    now,
+    log: app.log.child({ mod: 'ai.local' }),
+    servers,
+    throttle,
+    apps: features.apps.service,
+    fetch: deps.aiLocalFetch ?? defaultLocalFetch,
+    cloudReady: () => ai.cloudReady(),
+    cloudHost: () => ai.cloudHost(),
+    enabled: () => modules.enabled('ai'),
+    ...(deps.aiLocalSleep ? { sleep: deps.aiLocalSleep } : {}),
+  });
+  ai.setLocal(localAi);
+  await app.register(localAiRoutes, { prefix: '/api', now, local: localAi });
   // M28: a project deploy waits for green CI while the GitHub module is on (M5 CI state).
   if (!deps.features?.projects?.ci) {
     features.projects.service.setCi(async (repoUrl, sha) => {
@@ -1076,8 +1121,32 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     },
   };
 
+  // ---- M27: Gameserver Plus -----------------------------------------------------
+  let migrationService: MigrationService | null = null;
+  const gamePlus = setupGamePlus({
+    db: db.db,
+    now,
+    box,
+    log: app.log.child({ mod: 'games' }),
+    hub,
+    games,
+    servers,
+    cloud,
+    modules,
+    ai,
+    shares,
+    scheduler,
+    gameNotifier,
+    gameSchedules,
+    gameSettings,
+    migration: () => migrationService,
+    ...(deps.gameFetch ? { fetch: deps.gameFetch } : {}),
+    ...(deps.gameSleep ? { sleep: deps.gameSleep } : {}),
+  });
+
   app.decorate('hzCore', {
     fileRequests,
+    gamePlus,
     backupTarget,
     stacks,
     nas,
@@ -1119,6 +1188,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     cloud,
     advisor,
     ai,
+    localAi,
     integrations,
     notify,
     wol,
@@ -1245,6 +1315,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         notify.idle(),
         featuresIdle(features),
         fileRequests.idle(),
+        localAi.idle(),
       ]),
       new Promise((r) => setTimeout(r, 3_000).unref()),
     ]);
@@ -1424,7 +1495,12 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     scheduler,
     log: app.log.child({ mod: 'migrate' }),
     onMoved: (id) => throttle.forgetGame(id),
+    onService: (s) => {
+      migrationService = s;
+    },
   });
+  // M27: catalog, presets, modpack import, worlds, console blocks, auto scaling.
+  await app.register(plusRoutes, { prefix: '/api', ...gamePlus.routeOptions });
   await app.register(shareRoutes, {
     prefix: '/api',
     db: db.db,
@@ -1456,6 +1532,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     shares,
     friends,
     now,
+    printJobs: features.printer.jobs,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1480,6 +1557,47 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         checks: checks.list(),
       };
     },
+  });
+  // ---- M39: Komfort ("Was ist kaputt?", neue Geräte, Aufräumen) ---------------------
+  await app.register(comfortRoutes, {
+    prefix: '/api',
+    now,
+    problems: (serverId) => {
+      const gamesOn = modules.enabled('games');
+      return buildProblems({
+        now: now(),
+        servers: servers.list(),
+        containers: containers.list(),
+        checks: checks.list(),
+        alerts: alerts.list({ state: 'active', limit: 500 }),
+        backupFailures: gamesOn ? backupFailures(db.db, now(), games.list()) : [],
+        ai: modules.enabled('ai'),
+        moduleOn: (id) => modules.enabled(id),
+        serverId,
+      });
+    },
+    devices: new NewDeviceService({
+      db: db.db,
+      now,
+      idKey: deriveSubkey(config.secretKey, DEVICE_ID_INFO),
+      // A source that never answered or is failing is unavailable (null), so the
+      // first-seen baseline is never taken from an empty list.
+      fritz: async () => {
+        if (!modules.enabled('fritzbox') || integrations.fritzbox.ready() === null) return null;
+        return fritzDevicesOf(await integrations.fritzbox.fritzStatus());
+      },
+      ha: () =>
+        modules.enabled('homeassistant') && ha.ready ? haEntitiesOf(ha.available()) : null,
+      serverNames: () => servers.list().map((s) => s.name),
+    }),
+    tidy: new TidyService({
+      db: db.db,
+      now,
+      hub,
+      servers,
+      containers,
+      gameIdOf: (row) => throttle.control(row).gameId,
+    }),
   });
   // M40: static paths of these routes win over the wildcards of the M26 share routes.
   await app.register(fileRequestRoutes, {
@@ -1511,6 +1629,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     now,
     baseUrl: config.baseUrl,
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
+    printJobs: features.printer.jobs,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

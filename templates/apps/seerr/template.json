@@ -1,0 +1,47 @@
+{
+  "id": "seerr",
+  "name": "Seerr",
+  "description": "Wunschliste für Filme und Serien (Nachfolger von Jellyseerr und Overseerr) mit Jellyfin-, Plex- und Emby-Anmeldung.",
+  "category": "automatik",
+  "version": "3.5.2",
+  "website": "https://docs.seerr.dev",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 5055,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf mit Jellyfin, Plex oder Emby verbinden, danach Sonarr und Radarr eintragen."
+  ],
+  "keywords": [
+    "jellyseerr",
+    "overseerr",
+    "wunschliste",
+    "anfragen",
+    "requests",
+    "filme",
+    "serien"
+  ],
+  "steps": [
+    "Mediaserver verbinden",
+    "Sonarr und Radarr eintragen",
+    "Freunde einladen"
+  ],
+  "related": [
+    "jellyfin",
+    "sonarr",
+    "radarr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

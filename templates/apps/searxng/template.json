@@ -1,0 +1,60 @@
+{
+  "id": "searxng",
+  "name": "SearXNG",
+  "description": "Eigene Meta-Suchmaschine: fragt viele Suchdienste gleichzeitig, ohne Werbung und Profilbildung.",
+  "category": "wissen",
+  "version": "2026.11.29",
+  "website": "https://docs.searxng.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8889,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "BASE_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "password",
+      "key": "SECRET",
+      "label": "Geheimer Schlüssel",
+      "generate": true,
+      "minLength": 32,
+      "length": 32
+    }
+  ],
+  "hints": [
+    "Im Browser als Standard-Suchmaschine eintragen.",
+    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben."
+  ],
+  "keywords": [
+    "suche",
+    "suchmaschine",
+    "search",
+    "google",
+    "privatsphaere",
+    "privacy",
+    "metasuche"
+  ],
+  "steps": [
+    "Als Suchmaschine im Browser eintragen",
+    "Bevorzugte Suchdienste in data/config/settings.yml wählen"
+  ],
+  "related": [
+    "kiwix"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

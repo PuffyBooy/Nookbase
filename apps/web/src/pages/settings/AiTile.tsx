@@ -17,6 +17,7 @@ import { Dialog } from '../../components/Dialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { SelectField } from '../../components/SelectField.js';
+import { AiLocalSection } from './AiLocalSection.js';
 import { errorText } from '../../lib/errors.js';
 import { formatNumber } from '../../lib/format.js';
 import {
@@ -360,6 +361,7 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
         </div>
         {test.data ? <Alert tone={test.data.ok ? 'ok' : 'warn'} title={test.data.message} /> : null}
         {test.error ? <FormError title={errorText(test.error)} /> : null}
+        <AiLocalSection />
       </div>
       {removing ? (
         <ConfirmDialog
@@ -418,6 +420,21 @@ export function AiPreviewBody({ p }: { p: AiPreview }): ReactElement {
       <dl className="app-kv">
         <dt>Ziel</dt>
         <dd className="hz-mono">{p.host}</dd>
+        {p.scope === 'home' ? (
+          <>
+            <dt>Wohin</dt>
+            <dd>bleibt im Heimnetz</dd>
+          </>
+        ) : null}
+        {p.fallback ? (
+          <>
+            <dt>Rückfall</dt>
+            <dd>
+              <span className="hz-mono">{p.fallback.host}</span>, nur wenn die lokale KI nicht
+              antwortet
+            </dd>
+          </>
+        ) : null}
         <dt>Modell</dt>
         <dd className="hz-mono">{p.model}</dd>
         <dt>Namen</dt>

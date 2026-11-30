@@ -6,6 +6,7 @@ import type {
   InstalledApp,
   ServerSummary,
 } from '@hz/shared';
+import { appExceptionTitle, type AppException } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Alert, Button, Toggle } from '@hz/ui';
@@ -93,6 +94,10 @@ export function InstallForm({
   const [errors, setErrors] = useState<InstallErrors>({});
   /** The preview belongs to this exact draft; any change drops it. */
   const [preview, setPreview] = useState<AppPreviewResponse | null>(null);
+  /** M29: exceptions of a built-in template must be accepted (and need step-up). */
+  const exceptions = tpl.source === 'builtin' ? tpl.meta.exceptions : [];
+  const [accept, setAccept] = useState(false);
+  const blocked = tpl.problems ?? [];
 
   const check = useMutation({ mutationFn: previewApp, onSuccess: setPreview });
   const install = useMutation({
@@ -131,7 +136,7 @@ export function InstallForm({
   function submit(e: FormEvent): void {
     e.preventDefault();
     const res = body();
-    if (res.ok) install.mutate(res.body);
+    if (res.ok) install.mutate({ ...res.body, acceptExceptions: accept });
   }
 
   const problems = preview?.problems ?? [];
@@ -141,6 +146,48 @@ export function InstallForm({
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <p className="hz-dialog-text">{tpl.meta.description}</p>
+      {tpl.origin ? (
+        <p className="app-text">
+          Importiert aus {tpl.origin.name} ({tpl.origin.license}), Stand{' '}
+          <span className="hz-mono">{tpl.origin.commit.slice(0, 7)}</span>, Ordner {tpl.origin.path}
+          . Geprüft wie eine eigene Vorlage, ohne Ausnahmen.
+        </p>
+      ) : null}
+      {blocked.length ? (
+        <Alert tone="crit" title="Diese importierte App lässt sich nicht installieren:">
+          {blocked.slice(0, 6).map((p) => (
+            <span key={p} className="app-alert-line">
+              {p}
+            </span>
+          ))}
+        </Alert>
+      ) : null}
+      <ExceptionsNotice
+        exceptions={exceptions}
+        accept={accept}
+        doing="Zum Installieren"
+        onAccept={(v) => {
+          setAccept(v);
+          install.reset();
+        }}
+      />
+      {tpl.meta.steps.length ? (
+        <Alert tone="info" title="Nach der Installation">
+          {tpl.meta.steps.map((s, i) => (
+            <span key={s} className="app-alert-line">
+              {i + 1}. {s}
+            </span>
+          ))}
+        </Alert>
+      ) : null}
+      {tpl.meta.related.length ? (
+        <p className="app-text">Passt gut zu: {tpl.meta.related.join(', ')}</p>
+      ) : null}
+      {tpl.meta.changelog ? (
+        <p className="app-text">
+          Neu in {tpl.meta.version}: {tpl.meta.changelog}
+        </p>
+      ) : null}
       {tpl.meta.hints.length ? (
         <Alert tone="info" title="Vor dem Installieren">
           {tpl.meta.hints.map((h) => (
@@ -254,7 +301,13 @@ export function InstallForm({
         <Button
           variant="primary"
           type="submit"
-          disabled={install.isPending || problems.length > 0 || !draft.serverId}
+          disabled={
+            install.isPending ||
+            problems.length > 0 ||
+            !draft.serverId ||
+            blocked.length > 0 ||
+            (exceptions.length > 0 && !accept)
+          }
         >
           {install.isPending ? 'Installiert …' : 'Installieren'}
         </Button>
@@ -356,4 +409,38 @@ export function ParamField({
         />
       );
   }
+}
+
+/**
+ * M29: the exceptions of a built-in template with the accept toggle. Install,
+ * update, "Werte ändern" and rollback re-render the app and need it (plus a code).
+ */
+export function ExceptionsNotice({
+  exceptions,
+  accept,
+  onAccept,
+  doing,
+}: {
+  exceptions: readonly AppException[];
+  accept: boolean;
+  onAccept: (v: boolean) => void;
+  /** "Zum Installieren", "Zum Aktualisieren" … */
+  doing: string;
+}): ReactElement | null {
+  if (exceptions.length === 0) return null;
+  return (
+    <>
+      <Alert tone="warn" title="Diese Vorlage braucht Ausnahmen von den Sicherheitsregeln.">
+        {exceptions.map((x) => (
+          <span key={appExceptionTitle(x)} className="app-alert-line">
+            {appExceptionTitle(x)}: {x.reason}
+          </span>
+        ))}
+        <span className="app-alert-line">
+          Docker-Socket und privileged gibt es nie. {doing} fragt die Zentrale nach deinem Code.
+        </span>
+      </Alert>
+      <Toggle label="Ausnahmen gelesen und erlaubt" checked={accept} onChange={onAccept} />
+    </>
+  );
 }

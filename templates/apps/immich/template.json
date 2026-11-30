@@ -1,0 +1,61 @@
+{
+  "id": "immich",
+  "name": "Immich",
+  "description": "Eigene Foto- und Video-Cloud mit Handy-Sicherung, Gesichtern, Orten, Alben und Freigaben.",
+  "category": "dateien",
+  "version": "3.3.6",
+  "website": "https://immich.app",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 4096,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 2283,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "Die Gesichts- und Objekterkennung braucht viel RAM und CPU; auf kleinen Servern in den Einstellungen abschalten.",
+    "Handy-Apps laden Fotos direkt hoch. Server-Adresse in der App: die Tailnet-Adresse mit Port.",
+    "Immich nur eine Version nach der anderen aktualisieren und vorher ein Backup machen."
+  ],
+  "keywords": [
+    "fotos",
+    "foto",
+    "bilder",
+    "photos",
+    "photo",
+    "video",
+    "galerie",
+    "google photos",
+    "handy backup",
+    "alben"
+  ],
+  "steps": [
+    "Admin-Konto beim ersten Aufruf anlegen",
+    "Immich-App auf dem Handy installieren und Server-Adresse eintragen",
+    "Sicherung der Kamerarolle in der App einschalten",
+    "Backup der App einplanen"
+  ],
+  "related": [
+    "photoprism",
+    "nextcloud"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30",
+  "changelog": "https://github.com/immich-app/immich/releases"
+}

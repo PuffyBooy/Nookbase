@@ -284,6 +284,8 @@ Wunsch des Admins vom 27.11.2026. Assistent „Freunde-Zugang einrichten“ rich
 ## M27: Gameserver Plus
 Wunsch des Admins vom 27.11.2026. Forge/NeoForge und Ein-Klick-Profile pro Spiel, Modpacks aus Modrinth (`.mrpack`) und CurseForge (eigener API-Key), mehrere Welten pro Server mit Wechsel und ZIP für Freunde, Live-Konsole für Freunde nur mit Befehls-Allowlist, Auto-Skalierung auf eine größere Azure-VM ohne Spieler online und mit gleicher Relay-Adresse. Details: `docs/M27-M28-PLAN.md`.
 
+**Abnahme:** Der Katalog unter „Neuer Gameserver“ zeigt jedes Spiel als neutrale, generierte Kachel (keine Verlagsbilder) mit Spielerzahl, RAM und „läuft auf“; das Profil „Modded (NeoForge)“ füllt das Formular, „Bestellen“ legt einen startenden Server mit Backup-Plan an. RAM schlagen feste Regeln vor, die KI nur auf Knopfdruck. Ein `.mrpack` oder CurseForge-ZIP wird geprüft (Zip-Slip, Größen, Dateitypen, keine ausführbaren Dateien), Mods kommen nur von `cdn.modrinth.com` und `edge|mediafilez.forgecdn.net` mit Prüfsumme, ein fehlgeschlagener Start rollt das Backup zurück. Welten: anlegen, wechseln (Stopp, Backup, Wechsel, Start), Freunde laden die aktive Welt. Ein Freund mit dem Recht `console` darf `time set day`, `op` wird abgelehnt, 6 Befehle pro Minute, alles im Protokoll. Auto-Skalierung zieht in der Simulation mit 6 Spielern nach leerem Server auf die größere Azure-Maschine und nach 30 Minuten zurück, Relay-Adresse gleich, nie über Budget oder ohne bestätigte Preise. Sicherheitstests: Archivprüfung, Host-Allowlist, Befehls-Allowlist, Step-up, Modul aus = 404. Keine Migration (Einstellungen als JSON in `settings`).
+
 ---
 
 ## M28: Projekte hosten
@@ -294,10 +296,21 @@ Wunsch des Admins vom 27.11.2026. Repo-Link einfügen → die Zentrale erkennt C
 ## M29: App-Store 2.0 mit Suche
 Wunsch des Admins vom 27.11.2026. Rund 80 eingebaute Apps in Kategorien, Suche (deutsch/englisch, tippfehlertolerant) und Filter (Architektur, RAM, installiert), Bundles, optionale Ausnahmen pro Vorlage mit Step-up (nie Docker-Socket oder privileged), optionaler Import von CasaOS-/Umbrel-Katalogen durch dieselbe Prüfung, Backup und Rollback pro App. Details: `docs/M29-APPSTORE-PLAN.md`.
 
+**Abnahme:**
+- Mindestens 75 eingebaute Vorlagen mit gepinnten, existierenden Images, ohne Docker-Socket und ohne `privileged` (Agent-Test über alle Vorlagen).
+- „passwort“ findet Vaultwarden, „fotos“ findet Immich und PhotoPrism, „jellyfn“ findet Jellyfin; Filter Architektur (auch „meine Server“), RAM, installiert, ohne Ausnahmen; Sortierung beliebt, neu, Name, RAM.
+- Pakete aus `store.json` installieren alle Apps mit Standardwerten auf einem Server; ist eine App nicht möglich, wird keine installiert.
+- Ausnahmen gibt es nur in eingebauten Vorlagen und nur aus der festen Liste; Installieren und Aktualisieren brauchen Step-up und die ausdrückliche Bestätigung. Socket, `privileged` und Host-Netz ohne Ausnahme werden abgelehnt (Sicherheitstests), Pfade außerhalb `./data/` ebenso.
+- Fremde Kataloge sind aus; CasaOS lässt sich mit Step-up einschalten, Umbrel nicht (keine Lizenz). Download nur von der festen URL, ohne Weiterleitung, mit Größenlimits; importierte Apps laufen durch dieselbe Prüfung, bekommen nie Ausnahmen, gesperrte Apps zeigen den Grund.
+- Pro App: frühere Versionen mit Zurücksetzen (Step-up, Name), Backups von `data/` sofort oder täglich, Wiederherstellen (Step-up, Name), alte Daten bleiben einmal liegen.
+- Kein neuer Menüpunkt; keine Migration (Zustand in `settings`). `pnpm check` grün.
+
 ---
 
 ## M30: 3D-Drucker Bambu Lab
 Wunsch des Admins vom 27.11.2026. Modul `printer` (Standard aus): Anbindung im LAN über den Agent (MQTT/FTPS, Zertifikat festgenagelt) oder über Home Assistant, Kachel mit Status, Fortschritt, Restzeit, Temperaturen, AMS und Kamera (auch Wandmodus), Push bei Fertig/Fehler, Pause/Fortsetzen/Licht, Abbrechen und Drucken mit Step-up, Datei-Upload, Verlauf. Details: `docs/M30-BAMBU-PLAN.md`.
+
+**Abnahme (gebaut):** Gegen eine MQTT-/FTPS-/Kamera-Attrappe (`apps/agent/test/printer-fake.ts`) und den simulierten Agent im Core: Status und Fortschritt erscheinen, Fertig erzeugt eine Meldung mit Push, Pause/Fortsetzen wirken, Abbrechen verlangt Step-up und Namen, eine `.3mf` wird hochgeladen und gestartet, der Wandmodus zeigt Restzeit und Kamerabild. Sicherheitstests: Modul aus = 404, ohne Session 401, Zugangscode nie in Antwort/Log/Audit, nur private IPv4 und feste Ports, falsches Zertifikat = kein Login, kein freier G-Code, Upload nur `.3mf`/`.gcode` ohne Pfad und mit Größengrenze, Löschen nur eigener Dateien. Dazu gebaut: RTSPS-Kamera (X1/P2S/H2) über ffmpeg im Agent mit festgenageltem Zertifikat (Attrappe mit RTSPS-Port und Test-ffmpeg), deutsche HMS-Texte, Freunde-Druckaufträge (Recht `print`, Freigabe mit Step-up, Kontingent pro Woche, nur eigene Aufträge sichtbar) und der E2E-Smoke `e2e/m30-printer.spec.ts`. Offen: Weg über Home Assistant, Freunde-Druck über das öffentliche Share-Gateway (bisher nur im Tailnet), Vorschau und Filament aus der 3mf, Filamentverbrauch und Stromkosten pro Person, Kamerabild für Freunde während ihres Drucks.
 
 ---
 
@@ -375,6 +388,22 @@ Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über
 Wunsch des Admins vom 27.11.2026. Ganz oben in der Übersicht steht, was seit dem letzten Besuch passiert ist (Meldungen, Neustarts, Selbstheilung, Updates, Backups, Aufgaben, Deploys, Spieler, Websites, Speedtest-Ausreißer), wie es jetzt steht und was offen ist. Kein Push, Text aus Regeln ohne KI. Details: `docs/M35-BRIEFING-PLAN.md`.
 
 **Abnahme:** Der letzte Besuch wird pro Admin im Core gemerkt; „Gelesen“ klappt das Briefing ein, bis etwas Neues passiert; der Wandmodus zeigt eine kompakte Zeile; ausgeschaltete Module fehlen. Status immer mit Form und Text. Sicherheitstests: ohne Session 401, Wand-Cookie bekommt kein `/api/briefing`, fremde Felder im Body 400, `at` in der Zukunft wird gekappt, keine Werte aus `audit_log.details_json` in Antwort oder Wandzustand.
+
+---
+
+## M39: Komfort (Teil 1)
+Wünsche des Admins vom 27.11.2026, ohne die Einladungslinks (kommen nach M26). Keine Migration, keine neue Agent-Aktion, kein neuer Menüpunkt; Einstieg über Übersicht, Serverseite und Befehlspalette. KI überall optional. Schema: `packages/shared/src/api/comfort.ts`. Details: `docs/M39-KOMFORT-PLAN.md`.
+
+- **WP Schema** (`packages/shared`): Probleme, neue Geräte, Aufräumen (Vorschau und Auswahl).
+- **WP Core** (`apps/core/src/comfort`): `GET /api/problems`, `GET /api/devices/new`, `POST /api/devices/new/:id/dismiss`, `POST /api/tidy/:serverId/preview`, `POST /api/tidy/:serverId` (Step-up).
+- **WP Web** (`apps/web`): „Was ist kaputt?“, Kachel „Neues Gerät“, Seite „Aufräumen“, Update-Assistent über die vorhandenen Routen aus M17, M24 und M25.
+
+**Abnahme:** „Was ist kaputt?“ zeigt gegen simulierte Agents einen ausgefallenen Server, einen ungesunden Container und eine Website mit ablaufendem Zertifikat in fester Reihenfolge mit Erklärung, nächstem Schritt und Link; Einträge mit Meldung öffnen „Warum?“, die KI nur mit Modul `ai` und Vorschau. Ein neues FRITZ!Box-Gerät erscheint als Hinweis, „Anbinden“ öffnet den Dialog aus M11, „Ignorieren“ blendet es dauerhaft aus. Aufräumen zeigt ungenutzte Images, freie Volumes, gestoppte Container und System-Reste mit Größe und entfernt nur die Auswahl. Der Update-Assistent zeigt vor jedem Schritt, was passiert. Sicherheitstests: ohne Session 401, Aufräumen ohne Step-up 403, ein benutzt gewordenes Volume oder Image wird nicht gelöscht, geschützte und Gameserver-Container werden abgelehnt, ausgeschaltete Module liefern keine Einträge oder Geräte, die Geräte-Routen legen keinen Anmeldecode an, `/api/problems` ruft nie die KI, keine Tokens, URLs oder Agent-Texte in den Antworten.
+
+## M36: Lokale KI (optional)
+Wunsch des Admins vom 27.11.2026. Baut auf M24 (Modul `ai`). Ein kleines Sprachmodell läuft über Ollama auf einem eigenen Server (z. B. ThinkCentre, nur CPU). Alles bleibt optional: nichts wird ohne Klick installiert. Vorher prüft die Zentrale die Leistung (Kerne, AVX2, freier RAM mit M10-Reserve, freie Platte), empfiehlt eine Modellgröße (1,5B oder 3B, q4) und lehnt zu schwache Server ab. Ollama kommt als App über den M21-Installationsweg (gepinntes Image, Port nur auf der Tailnet-IP, CPU-Limit, Priorität `niedrig`), das Modell kommt nur aus einer festen Liste. Reihenfolge einstellbar: nur lokal, lokal dann Cloud, nur Cloud. Details: `docs/M36-LOKALE-KI-PLAN.md`.
+
+**Abnahme:** Leistungscheck auf einem Sim-Server mit 4 Kernen, AVX2 und 6 GB frei empfiehlt 3B; mit 1 Kern oder ohne AVX2 wird abgelehnt. Installation legt die App `ki-ollama` mit Bind auf die Tailnet-IP an, lädt ein Modell aus der Liste und misst Tokens pro Sekunde. „Lokal dann Cloud“ fragt zuerst Ollama, fällt bei Zeitüberschreitung auf die Cloud zurück; „nur lokal“ schickt nie etwas an die Cloud. „Was geht raus?“ zeigt den gleichen geschwärzten Text mit „bleibt im Heimnetz“. Entfernen braucht Step-up und Namensbestätigung und löscht Container und Modell-Daten. Sicherheitstests: Modul aus = 404, ohne Session 401, Installieren/Entfernen/Reihenfolge nur mit Step-up, Bind nie `0.0.0.0` (auch nicht über den App-Store), nur Tailnet-IP und Port 11434, nur erlaubte Pfade, keine Weiterleitungen, Antwortgröße begrenzt, Modell außerhalb der Liste 400, Schwärzer läuft auch lokal, nur eine lokale Anfrage gleichzeitig.
 
 ---
 

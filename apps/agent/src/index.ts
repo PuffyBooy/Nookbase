@@ -4,6 +4,7 @@ import { Dispatcher } from './actions/index.js';
 import { ContainerCollector, openDocker } from './collect/docker.js';
 import { DockerEventWatcher } from './collect/docker-events.js';
 import { hiddenDuringUpdate } from './actions/container-update.js';
+import { cleanupStaleAppRestores } from './actions/app-backup.js';
 import { cleanupPartialBackups } from './actions/game-backup.js';
 import { cleanupStaleTransfers } from './actions/game-transfer.js';
 import { WakeManager } from './actions/game-wake.js';
@@ -19,6 +20,7 @@ import { createLogger } from './log.js';
 import { PtyManager } from './actions/pty.js';
 import { TaskManager } from './actions/task-exec.js';
 import { RelayManager } from './actions/relay.js';
+import { PrinterManager } from './printer/manager.js';
 import { StreamManager } from './streams.js';
 import { markConnected, markDisconnected } from './health.js';
 import { UpdateService } from './update/service.js';
@@ -143,6 +145,8 @@ async function main(): Promise<void> {
   const relay: RelayManager | undefined = config.allowRelay
     ? new RelayManager({ log, wakeHolds: (port, protocol) => wake.holds(port, protocol) })
     : undefined;
+  // M30: printer sessions (MQTT/FTPS/camera to printers in the LAN), in memory only.
+  const printers = new PrinterManager({ log });
   const dispatcher = new Dispatcher(
     {
       name: config.name,
@@ -172,6 +176,7 @@ async function main(): Promise<void> {
       services: config.services,
       ...(updates ? { updates } : {}),
       ...(relay ? { relay } : {}),
+      printers,
       allowShare: config.allowShare,
       ...(config.imageVersion ? { imageVersion: config.imageVersion } : {}),
     },
@@ -249,6 +254,12 @@ async function main(): Promise<void> {
     log.info('removed stale transfer temp files', { count: staleTransfers.length });
   }
 
+  // App restore staging folders left by a restore that died with it.
+  const staleRestores = await cleanupStaleAppRestores(config.homelabRoot);
+  if (staleRestores.length > 0) {
+    log.info('removed stale app restore folders', { count: staleRestores.length });
+  }
+
   await conn.start();
   events?.start();
 
@@ -258,6 +269,7 @@ async function main(): Promise<void> {
     inventorySoon.cancel();
     streams.cancelAll();
     pty?.closeAll();
+    printers.closeAll();
     tasks?.killAll();
     conn.stop();
     clearInterval(flushTimer);

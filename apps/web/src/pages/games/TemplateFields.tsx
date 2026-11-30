@@ -34,10 +34,12 @@ export function TemplateFields({
   onChange,
   disabled,
 }: TemplateFieldsProps): ReactElement | null {
-  if (fields.length === 0) return null;
+  // M27: hidden fields (e.g. the active world) are managed elsewhere.
+  const shown = fields.filter((f) => !('hidden' in f && f.hidden === true));
+  if (shown.length === 0) return null;
   return (
     <div className="app-fields">
-      {fields.map((f) => {
+      {shown.map((f) => {
         const err = errors[f.key];
         switch (f.type) {
           case 'boolean':

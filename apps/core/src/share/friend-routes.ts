@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
+import type { Readable } from 'node:stream';
 import { extname, join, sep } from 'node:path';
 import type {
   FastifyError,
@@ -18,8 +19,13 @@ import {
   shareCommandRequestSchema,
   shareCommandResponseSchema,
   shareConsoleQuerySchema,
+  shareConsoleBlocksResponseSchema,
   shareConsoleResponseSchema,
   shareErrorResponseSchema,
+  sharePrintParamsSchema,
+  sharePrintStatusSchema,
+  sharePrintUploadQuerySchema,
+  shareModpackResponseSchema,
   shareStatusResponseSchema,
   shareWhitelistAskSchema,
   shareWhitelistRequestSchema,
@@ -33,6 +39,7 @@ import { originAllowed } from '../auth/guard.js';
 import { FailureLimiter, loginLimits } from '../auth/rate-limit.js';
 import type { Clock } from '../clock.js';
 import { sendError } from '../http/errors.js';
+import type { PrintJobService } from '../printer/jobs.js';
 import type { FriendService } from './friends.js';
 import { WindowLimiter } from './limits.js';
 import {
@@ -139,6 +146,8 @@ interface FriendApiOptions {
   token: (request: FastifyRequest) => string | undefined;
   /** Friend's IP. */
   ip: (request: FastifyRequest) => string;
+  /** M30 friends' print jobs (right `print`). */
+  printJobs?: PrintJobService;
 }
 
 /**
@@ -284,6 +293,45 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       .send(dl.stream);
   });
 
+  // M30: print jobs (right `print`). The file waits in the core until the admin approves.
+  const jobs = o.printJobs;
+  if (jobs) {
+    app.addContentTypeParser('application/octet-stream', (_request, payload, done) => {
+      done(null, payload);
+    });
+    app.get('/print', async (request) => {
+      const ctx = await ctxOf(request);
+      shareEmptyQuerySchema.parse(request.query ?? {});
+      o.shares.require(ctx, ['print'], 'print');
+      return strictOut(sharePrintStatusSchema, jobs.friendStatus(ctx.link));
+    });
+    app.post('/print', async (request, reply) => {
+      const ctx = await ctxOf(request);
+      o.shares.require(ctx, ['print'], 'print');
+      const { name } = sharePrintUploadQuerySchema.parse(request.query ?? {});
+      if (request.headers['content-type'] !== 'application/octet-stream') {
+        throw new ShareError(400, 'invalid_input');
+      }
+      const declared = Number(request.headers['content-length']);
+      const job = await jobs.submit(ctx.link, name, declared, request.body as Readable);
+      o.shares.record(ctx, 'print_request', name, {
+        action: 'share.print_request',
+        details: { job: job.id, file: name, bytes: job.bytes },
+      });
+      return reply.code(201).send(strictOut(sharePrintStatusSchema, jobs.friendStatus(ctx.link)));
+    });
+    app.delete('/print/:jobId', async (request) => {
+      const ctx = await ctxOf(request);
+      o.shares.require(ctx, ['print'], 'print');
+      const { jobId } = sharePrintParamsSchema.parse(request.params);
+      await jobs.withdraw(ctx.link, jobId);
+      o.shares.record(ctx, 'print_withdraw', null, {
+        action: 'share.print_withdraw',
+        details: { job: jobId },
+      });
+      return strictOut(sharePrintStatusSchema, jobs.friendStatus(ctx.link));
+    });
+  }
   // M24 Wunschliste (right wish). The friend's text is stored as data and only
   // ever rendered as text.
   app.get('/wishes', async (request) => {
@@ -310,6 +358,20 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
     return strictOut(shareWishModSearchResponseSchema, await o.shares.wishModSearch(ctx, q));
   });
 
+  // M27: building blocks of the restricted console (right `console`).
+  app.get('/console/blocks', async (request) => {
+    const ctx = await ctxOf(request);
+    shareEmptyQuerySchema.parse(request.query ?? {});
+    return strictOut(shareConsoleBlocksResponseSchema, o.shares.consoleBlocks(ctx));
+  });
+
+  // M27: the modpack friends need on their side (name, version, Modrinth link).
+  app.get('/modpack', async (request) => {
+    const ctx = await ctxOf(request);
+    shareEmptyQuerySchema.parse(request.query ?? {});
+    return strictOut(shareModpackResponseSchema, o.shares.modpack(ctx));
+  });
+
   // Nothing else exists under this API.
   app.route({
     method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
@@ -327,6 +389,7 @@ export interface ShareTailnetOptions {
   baseUrl: string | undefined;
   /** Directory of the built share UI (index.html, assets/). */
   uiDir: string;
+  printJobs?: PrintJobService;
 }
 
 function shareTokenFromAuthorization(request: FastifyRequest): string | undefined {
@@ -355,7 +418,8 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
       // The token travels in a header, so CSRF needs no cookie defence; still,
       // a browser POST from another origin is refused.
       api.addHook('onRequest', async (request) => {
-        if (request.method !== 'POST' || request.headers.origin === undefined) return;
+        if (request.method !== 'POST' && request.method !== 'DELETE') return;
+        if (request.headers.origin === undefined) return;
         if (!originAllowed(request, o.baseUrl)) throw new ShareError(403, 'forbidden');
       });
       await friendApi(api, {
@@ -365,6 +429,7 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
         via: 'tailnet',
         token: shareTokenFromAuthorization,
         ip: (request) => request.ip,
+        ...(o.printJobs ? { printJobs: o.printJobs } : {}),
       });
     },
     { prefix: '/api' },
@@ -411,6 +476,7 @@ export interface ShareGatewayOptions {
   shares: ShareService;
   friends: FriendService;
   now: Clock;
+  printJobs?: PrintJobService;
 }
 
 function bearer(request: FastifyRequest): string | undefined {
@@ -454,5 +520,6 @@ export const shareGatewayRoutes: FastifyPluginAsync<ShareGatewayOptions> = async
     via: 'gateway',
     token: (request) => header(request, 'x-share-token'),
     ip: (request) => request.shareClientIp ?? request.ip,
+    ...(o.printJobs ? { printJobs: o.printJobs } : {}),
   });
 };

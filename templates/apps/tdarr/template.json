@@ -1,0 +1,56 @@
+{
+  "id": "tdarr",
+  "name": "Tdarr",
+  "description": "Wandelt Videos automatisch in platzsparende Formate um (zum Beispiel H.265) und prüft die Bibliothek.",
+  "category": "medien",
+  "version": "3.10.00",
+  "website": "https://tdarr.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8265,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "SERVER_PORT",
+      "label": "Server für weitere Knoten (Port)",
+      "default": 8266,
+      "protocol": "tcp",
+      "web": false
+    }
+  ],
+  "hints": [
+    "Umwandeln braucht viel CPU. Ohne Grafikkarte läuft alles auf dem Prozessor (Geräte werden nicht durchgereicht).",
+    "Videos liegen in data/media/; vorher ein Backup der Originale machen."
+  ],
+  "keywords": [
+    "video",
+    "transcode",
+    "umwandeln",
+    "h265",
+    "hevc",
+    "film",
+    "serien",
+    "ffmpeg"
+  ],
+  "steps": [
+    "Bibliothek /media anlegen",
+    "Plugin-Stapel für das Zielformat wählen",
+    "Erst an wenigen Dateien testen"
+  ],
+  "related": [
+    "jellyfin",
+    "plex"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

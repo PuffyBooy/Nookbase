@@ -2531,6 +2531,60 @@ a.hz-btn {
   color: var(--crit);
 }
 
+/* ---------- M30 3D-Drucker ---------- */
+.app-printer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (max-width: 899px) {
+  .app-printer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.app-printer-main,
+.app-printer-side {
+  display: grid;
+  gap: var(--space-3);
+}
+.app-printer-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.app-printer-cam {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-200);
+}
+.app-printer-ams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.app-printer-tray {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.app-printer-swatch {
+  width: 12px;
+  height: 12px;
+  color: var(--ink-faint);
+}
+.app-printer-fp {
+  display: block;
+}
+
 /* ---------- M35: briefing (overview top, wall line) ---------- */
 .app-briefing {
   display: grid;
@@ -3067,6 +3121,57 @@ a.hz-btn {
   color: var(--ink);
 }
 
+/* M29 App-Store 2.0: filters, monogram logos, tags, maintenance lists. */
+.app-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: end;
+}
+.app-filter-row > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.app-tpl-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.app-logo {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-200);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.app-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.app-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.app-list-row:last-child {
+  border-bottom: 0;
+}
+@media (max-width: 640px) {
+  .app-filter-row > * {
+    flex-basis: 100%;
+  }
+}
 /* M24 extras: recipe steps, wishes and the modpack plan as plain row lists. */
 .app-recipe-steps,
 .app-wish-list,
@@ -3151,4 +3256,130 @@ a.hz-btn {
   .app-wall-door-body {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* M27 Gameserver Plus: game catalog, order profiles, worlds, pack import. */
+.app-gcat {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+.app-gcat-tile {
+  align-content: start;
+  gap: var(--space-1);
+}
+.app-gcat-art {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-200);
+  overflow: hidden;
+}
+.app-gcat-art > * {
+  grid-area: 1 / 1;
+}
+.app-gcat-art-cells {
+  width: 100%;
+  height: 100%;
+  fill: var(--line-strong);
+}
+.app-gcat-art-mono {
+  place-self: center;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.app-gcat-summary {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-muted);
+}
+.app-order {
+  display: grid;
+  gap: var(--space-4);
+}
+.app-order-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.app-order-warn {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
+}
+.app-profiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-2);
+}
+.app-profile {
+  font: inherit;
+  text-align: left;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--bg-100);
+  color: var(--ink);
+  cursor: pointer;
+}
+.app-profile:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-200);
+}
+.app-profile:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.app-profile-on {
+  border-color: var(--ink);
+  background: var(--bg-200);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.app-profile-name {
+  font-weight: 600;
+}
+.app-profile-text {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-muted);
+}
+.app-profile-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.app-world-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.app-actions-end {
+  align-self: end;
+  min-height: 36px;
+}
+/* M39 Komfort: "Was ist kaputt?" rows wrap their explanation; the wizard step list. */
+.app-problem {
+  align-items: flex-start;
+}
+.app-problem .hz-row-main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.app-problem .hz-row-name,
+.app-wizard .hz-row-name {
+  white-space: normal;
+}
+.app-wizard {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }

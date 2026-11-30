@@ -1,0 +1,55 @@
+{
+  "id": "open-webui",
+  "name": "Open WebUI",
+  "description": "Chat-Oberfläche für lokale Sprachmodelle im Stil von ChatGPT, mit eigenem Ollama, Dokumenten und Benutzern.",
+  "category": "ki",
+  "version": "0.11.4",
+  "website": "https://openwebui.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 4096,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 3005,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "SECRET_KEY",
+      "label": "Sitzungs-Schlüssel",
+      "generate": true,
+      "minLength": 32,
+      "length": 32
+    }
+  ],
+  "hints": [
+    "Bringt ein eigenes Ollama mit (ohne Port nach außen). Modelle in den Einstellungen von Open WebUI laden.",
+    "Das erste Konto wird Admin."
+  ],
+  "keywords": [
+    "ki",
+    "ai",
+    "chat",
+    "chatgpt",
+    "llm",
+    "sprachmodell",
+    "ollama"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Kleines Modell laden (zum Beispiel llama3.2)",
+    "Registrierung für weitere Benutzer regeln"
+  ],
+  "related": [
+    "ollama",
+    "whisper"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

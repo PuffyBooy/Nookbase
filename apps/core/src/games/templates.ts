@@ -1,12 +1,15 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  checkSettingValue,
   gameTemplateSchema,
   templateSettingsProblems,
+  WORLD_TYPE_VALUE,
   type GameTemplate,
   type TemplateField,
 } from '@hz/shared';
 import { isSafeText } from './safe-text.js';
+import { validateValues, ValueError } from './render.js';
 
 /**
  * Game templates (SPEC 6.2): templates/games/<id>/template.json + compose.yml.
@@ -234,6 +237,8 @@ export function checkTemplate(t: GameTemplate, tokens: ComposeToken[]): Map<stri
     }
   }
 
+  checkPresetsAndWorlds(t);
+
   const vars = templateVars(t);
   const used = new Set<string>();
   for (const tok of tokens) {
@@ -264,6 +269,57 @@ export function checkTemplate(t: GameTemplate, tokens: ComposeToken[]): Map<stri
     }
   }
   return vars;
+}
+
+/**
+ * M27: every preset value must be a valid value of its field (never a secret),
+ * every preset setting a valid value of its M24 setting; the worlds fields must
+ * exist (level: text, type: the select with the itzg LEVEL_TYPE values).
+ */
+function checkPresetsAndWorlds(t: GameTemplate): void {
+  const ids = new Set<string>();
+  for (const p of t.presets ?? []) {
+    if (ids.has(p.id)) throw new TemplateError(`preset ${p.id} twice`);
+    ids.add(p.id);
+    const keys = new Set(Object.keys(p.values));
+    for (const f of t.fields) {
+      if (keys.has(f.key) && f.type === 'text' && f.secret) {
+        throw new TemplateError(`preset ${p.id}: secret field ${f.key}`);
+      }
+    }
+    try {
+      validateValues({ ...t, fields: t.fields.filter((f) => keys.has(f.key)) }, p.values);
+    } catch (err) {
+      const why = err instanceof ValueError ? err.message : 'invalid';
+      throw new TemplateError(`preset ${p.id}: ${why}`);
+    }
+    for (const [key, v] of Object.entries(p.settings ?? {})) {
+      const s = t.settings?.find((x) => x.key === key);
+      if (!s || checkSettingValue(s, v) === null) {
+        throw new TemplateError(`preset ${p.id}: setting ${key}`);
+      }
+    }
+    if (p.backup && new Set(p.backup.days).size !== p.backup.days.length) {
+      throw new TemplateError(`preset ${p.id}: backup day twice`);
+    }
+  }
+  if (t.worlds) {
+    const field = (key: string | undefined) => t.fields.find((f) => f.key === key);
+    const level = field(t.worlds.levelField);
+    if (level?.type !== 'text' || level.default !== 'world') {
+      throw new TemplateError('worlds.levelField must be a text field with default "world"');
+    }
+    if (t.worlds.seedField !== undefined && field(t.worlds.seedField)?.type !== 'text') {
+      throw new TemplateError('worlds.seedField must be a text field');
+    }
+    if (t.worlds.typeField !== undefined) {
+      const tf = field(t.worlds.typeField);
+      const want = Object.values(WORLD_TYPE_VALUE);
+      if (tf?.type !== 'select' || want.some((v) => !tf.options.includes(v))) {
+        throw new TemplateError('worlds.typeField must offer every world type');
+      }
+    }
+  }
 }
 
 /** Parses one template folder. Throws TemplateError. */

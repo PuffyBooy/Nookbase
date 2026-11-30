@@ -1,0 +1,44 @@
+{
+  "id": "trilium",
+  "name": "Trilium Notes",
+  "description": "Hierarchische Notizen mit Verknüpfungen, Notiz-Karte, Skripten und Verschlüsselung einzelner Notizen.",
+  "category": "produktivitaet",
+  "version": "0.108.0",
+  "website": "https://triliumnotes.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8098,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf ein Passwort festlegen."
+  ],
+  "keywords": [
+    "notizen",
+    "notes",
+    "wissen",
+    "wiki",
+    "mindmap",
+    "knowledge base"
+  ],
+  "steps": [
+    "Passwort festlegen",
+    "Erste Notiz anlegen"
+  ],
+  "related": [
+    "joplin-server",
+    "bookstack"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

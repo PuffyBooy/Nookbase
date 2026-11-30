@@ -1,0 +1,58 @@
+{
+  "id": "mattermost",
+  "name": "Mattermost",
+  "description": "Team-Chat im Stil von Slack mit Kanälen, Threads, Dateien, Suche und Integrationen.",
+  "category": "kommunikation",
+  "version": "12.1.0",
+  "website": "https://mattermost.com",
+  "arch": [
+    "amd64"
+  ],
+  "minRamMb": 2048,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8065,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "SITE_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "Läuft nur auf amd64.",
+    "Das erste Konto wird Systemadmin."
+  ],
+  "keywords": [
+    "chat",
+    "team",
+    "slack",
+    "messenger",
+    "kanaele",
+    "teams"
+  ],
+  "steps": [
+    "Erstes Konto anlegen (Systemadmin)",
+    "Team anlegen und einladen"
+  ],
+  "related": [
+    "matrix"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

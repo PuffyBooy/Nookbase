@@ -1,0 +1,14 @@
+# Calibre-Web (templates/apps/README.md).
+services:
+  calibre-web:
+    image: linuxserver/calibre-web:0.6.27-ls412
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8083'
+    volumes:
+      - ./data/config:/config
+      - ./data/books:/books

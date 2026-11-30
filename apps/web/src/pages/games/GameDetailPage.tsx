@@ -48,6 +48,9 @@ import { GameSettingsTab } from './GameSettingsTab.js';
 import { GameModpackTab } from './GameModpackTab.js';
 import { GameSuggestionsTab } from './GameSuggestionsTab.js';
 import { GameWishesTab } from './GameWishesTab.js';
+import { GameWorldsTab } from './GameWorldsTab.js';
+import { GameAutoscaleTab } from './GameAutoscaleTab.js';
+import { useModules } from '../../lib/useModules.js';
 
 const SETUP_PARAM = 'setup';
 const TAB_PARAM = 'tab';
@@ -58,13 +61,27 @@ const TABS = [
   { id: 'vorschlaege', label: 'Vorschläge' },
   { id: 'wuensche', label: 'Wünsche' },
   { id: 'modpack', label: 'Modpack' },
+  // M27
+  { id: 'welten', label: 'Welten' },
+  { id: 'skalierung', label: 'Auto-Skalierung' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 type TabDef = (typeof TABS)[number];
 
-/** The modpack tab only where mods or plugins can be installed. */
-function tabsFor(game: Pick<GameSummary, 'modsKind'>): readonly TabDef[] {
-  return TABS.filter((t) => t.id !== 'modpack' || game.modsKind != null);
+/**
+ * The modpack tab only where mods or plugins can be installed; worlds only where
+ * the template supports several; auto scaling only with the cloud module.
+ */
+function tabsFor(
+  game: Pick<GameSummary, 'modsKind'>,
+  opts: { worlds: boolean; cloud: boolean },
+): readonly TabDef[] {
+  return TABS.filter(
+    (t) =>
+      (t.id !== 'modpack' || game.modsKind != null) &&
+      (t.id !== 'welten' || opts.worlds) &&
+      (t.id !== 'skalierung' || opts.cloud),
+  );
 }
 
 const tabId = (id: TabId): string => `game-tab-${id}`;
@@ -163,6 +180,7 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
   });
   const servers = useServers();
   const templates = useTemplates();
+  const modules = useModules();
   const now = useNow(30_000);
   const [params, setParams] = useSearchParams();
   const { hash } = useLocation();
@@ -177,7 +195,8 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
   const state = setupState(list);
   const showSetup = params.get(SETUP_PARAM) === '1' || state === 'running' || state === 'error';
   const tabParam = params.get(TAB_PARAM);
-  const tabs = tabsFor(game);
+  const tpl = templates.data?.find((t) => t.id === game.templateId);
+  const tabs = tabsFor(game, { worlds: tpl?.worlds === true, cloud: modules.cloud });
   const tab: TabId =
     hash === '#konsole' ? 'overview' : (tabs.find((x) => x.id === tabParam)?.id ?? 'overview');
   const setTab = (id: TabId): void =>
@@ -190,7 +209,6 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
       },
       { replace: true },
     );
-  const tpl = templates.data?.find((t) => t.id === game.templateId);
   const server = servers.data?.find((s) => s.id === game.serverId);
   const ports = gamePorts(game, tpl);
 
@@ -232,6 +250,10 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
             <GameWishesTab game={game} />
           ) : tab === 'modpack' ? (
             <GameModpackTab game={game} />
+          ) : tab === 'welten' ? (
+            <GameWorldsTab game={game} />
+          ) : tab === 'skalierung' ? (
+            <GameAutoscaleTab game={game} />
           ) : (
             <GameSuggestionsTab game={game} />
           )}

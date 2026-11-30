@@ -1,0 +1,11 @@
+# Actual Budget (templates/apps/README.md).
+services:
+  actual:
+    image: actualbudget/actual-server:26.11.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:5006'
+    volumes:
+      - ./data/data:/data

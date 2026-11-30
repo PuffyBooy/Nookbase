@@ -68,5 +68,29 @@
     "Trusted Domains: Nextcloud antwortet nur unter den eingetragenen Adressen. Trag den Tailnet-Namen oder die IP des Servers ein (ohne http:// und ohne Port).",
     "Für HTTPS per tailscale serve oder Reverse-Proxy danach in config.php overwriteprotocol auf https setzen.",
     "Der erste Start richtet die Datenbank ein und dauert ein paar Minuten."
-  ]
+  ],
+  "keywords": [
+    "cloud",
+    "dateien",
+    "files",
+    "sync",
+    "kalender",
+    "kontakte",
+    "office",
+    "dropbox",
+    "google drive"
+  ],
+  "steps": [
+    "Mit dem Admin-Konto anmelden",
+    "Apps wie Kalender und Kontakte einschalten",
+    "Desktop- und Handy-App verbinden",
+    "Backup der App einplanen"
+  ],
+  "related": [
+    "immich",
+    "paperless-ngx",
+    "radicale"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

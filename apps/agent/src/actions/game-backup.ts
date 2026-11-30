@@ -87,8 +87,12 @@ export function tarArgs(archive: string, gameDir: string): string[] {
 }
 
 /** Creates (if needed) and checks /opt/homelab/backups/<name>/. Returns its path. */
-export async function ensureBackupDir(root: string, name: string): Promise<string> {
-  const base = path.join(root, 'backups');
+export async function ensureBackupDir(
+  root: string,
+  name: string,
+  folder = 'backups',
+): Promise<string> {
+  const base = path.join(root, folder);
   const dir = path.join(base, name);
   // One level at a time and never through a symlink (mkdir -p would follow one).
   for (const p of [base, dir]) {
