@@ -59,6 +59,8 @@ export function errorText(err: unknown): string {
       return 'Azure nicht erreichbar oder hat abgelehnt. Details auf der Seite Cloud.';
     case 'ai_error':
       return 'KI-Anbieter nicht erreichbar oder Antwort verworfen. Die Regel-Vorschläge laufen weiter.';
+    case 'switchbot_error':
+      return 'SwitchBot nicht erreichbar oder hat abgelehnt. Details auf der Seite SwitchBot.';
     case 'bad_response':
       return err.request
         ? `Antwort der Zentrale unerwartet (${err.request}). Seite neu laden; bleibt es, Versionen von Core und Web prüfen.`

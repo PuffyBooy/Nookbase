@@ -73,3 +73,4 @@ export * from './api/friend-portal.js';
 export * from './api/invites.js';
 export * from './api/file-requests.js';
 export * from './api/oneclick.js';
+export * from './api/switchbot.js';

@@ -47,6 +47,7 @@ export const ALL_MODULES_ON: Modules = {
   door: false,
   projects: false,
   filerequest: false,
+  switchbot: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -79,6 +80,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   door: 'Tür und Gegensprechanlage',
   projects: 'Projekte hosten',
   filerequest: 'Datei-Sammel-Links',
+  switchbot: 'SwitchBot',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -122,6 +124,8 @@ export const MODULE_HINT: Record<ModuleId, string> = {
     'Eigene Repos per Link auf einem Server bauen und betreiben, mit Rollback. Standard nur im Tailnet.',
   filerequest:
     'Öffentlicher Link, über den dir andere Dateien schicken (z. B. 3MF/STL). Nur Hochladen, mit Virenscan und Quarantäne. Braucht das Share-Gateway.',
+  switchbot:
+    'Smart Lock, Bot, Vorhang, Steckdosen und Sensoren über die SwitchBot-Cloud oder Home Assistant. Aufsperren nur mit Code, Push bei jedem Aufsperren.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -155,6 +159,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   door: 'Tür',
   projects: 'Projekte',
   filerequest: 'Sammel-Links',
+  switchbot: 'SwitchBot',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -187,6 +192,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   door: 'door',
   projects: 'git',
   filerequest: 'link',
+  switchbot: 'lock',
 };
 
 /**
@@ -210,6 +216,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   door: ['door'],
   projects: ['projects'],
   files: ['filerequest'],
+  switchbot: ['switchbot'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -229,6 +236,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   door: ['door'],
   projects: ['projects'],
   files: ['filerequest'],
+  switchbot: ['switchbot'],
 };
 
 /** First module of a nav item, if any. */

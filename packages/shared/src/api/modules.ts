@@ -42,6 +42,8 @@ export const MODULES = [
   'projects',
   // M40: public upload-only links through the share gateway.
   'filerequest',
+  // SwitchBot Smart Lock and devices (api/switchbot.ts).
+  'switchbot',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -92,6 +94,8 @@ export const modulesSchema = z.strictObject({
   projects: z.boolean(),
   /** M40 Datei-Sammel-Links (api/file-requests.ts): public upload links. Off by default. */
   filerequest: z.boolean(),
+  /** SwitchBot (api/switchbot.ts): Smart Lock and devices over the cloud API or HA. Off by default. */
+  switchbot: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -125,6 +129,7 @@ export const MODULE_DEFAULTS: Modules = {
   door: false,
   projects: false,
   filerequest: false,
+  switchbot: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -160,6 +165,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'projects',
   // Opens a public upload surface (through the share gateway).
   'filerequest',
+  // Unlocks the apartment door (SwitchBot token and secret).
+  'switchbot',
 ];
 
 // GET /api/settings/modules -> Modules

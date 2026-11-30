@@ -37,6 +37,8 @@ export const navItems: NavItem[] = [
   { id: 'projects', label: 'Projekte', icon: 'git', href: '/projects', key: 'p' },
   // M40, module filerequest (off by default).
   { id: 'files', label: 'Sammel-Links', icon: 'link', href: '/files', key: 'u' },
+  // Module switchbot (off by default).
+  { id: 'switchbot', label: 'SwitchBot', icon: 'lock', href: '/switchbot', key: 'b' },
 ];
 
 /**
@@ -64,7 +66,7 @@ export const navGroups: readonly NavGroup[] = [
     items: ['apps', 'games', 'projects', 'github', 'files'],
   },
   { id: 'network', label: 'Netzwerk und Web', items: ['network', 'internet', 'websites'] },
-  { id: 'home', label: 'Zuhause', items: ['home', 'door', 'printer', 'finance'] },
+  { id: 'home', label: 'Zuhause', items: ['home', 'door', 'switchbot', 'printer', 'finance'] },
   {
     id: 'tools',
     label: 'Werkzeuge',

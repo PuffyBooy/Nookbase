@@ -83,6 +83,11 @@ const storedSchema = z.object({
   accessUntil: z.number().nullable(),
   firstUsedAt: z.number().nullable(),
   opens: z.number().int().min(0),
+  /**
+   * Door links: the SwitchBot guest lock chosen when the link was made (`source:id`), or
+   * null. Fixed per link: choosing a guest lock later never widens a link already out.
+   */
+  lockKey: z.string().max(100).nullable().optional().catch(null),
 });
 type Stored = z.infer<typeof storedSchema>;
 
@@ -95,7 +100,8 @@ export interface InviteServiceDeps {
   modules: Pick<ModuleService, 'enabled'>;
   printJobs?: PrintJobService | undefined;
   projects?: (() => ProjectService | null) | undefined;
-  door?: Pick<DoorService, 'guestOpen' | 'settings'> | undefined;
+  door?:
+    Pick<DoorService, 'guestOpen' | 'canGuestOpen' | 'guestTarget' | 'guestLockKey'> | undefined;
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -268,14 +274,15 @@ export class InviteService implements PortalExtras {
         return { target: p.name, gameId: null, perms: [], projectId: p.id };
       }
       case 'door': {
-        // The owner's explicit exception: only with module door and an opener set.
+        // The owner's explicit exception: only with module door and an opener (HA opener
+        // or the SwitchBot guest lock) set.
         if (!this.deps.door || !this.deps.modules.enabled('door')) {
           throw new HttpError(404, 'module_disabled');
         }
-        if (this.deps.door.settings().openerEntity === null) {
+        if (!this.deps.door.canGuestOpen()) {
           throw this.conflict('Kein Türöffner eingestellt');
         }
-        return { target: 'Haustür', gameId: null, perms: [], projectId: null };
+        return { target: this.deps.door.guestTarget(), gameId: null, perms: [], projectId: null };
       }
     }
   }
@@ -308,6 +315,7 @@ export class InviteService implements PortalExtras {
       accessUntil: null,
       firstUsedAt: null,
       opens: 0,
+      lockKey: door ? (this.deps.door?.guestLockKey() ?? null) : null,
     };
     this.save([...list, x]);
     this.audit(door ? 'door.guest_link_created' : 'invite.created', 'admin', x.id, {
@@ -610,7 +618,11 @@ export class InviteService implements PortalExtras {
           this.stateOf(cur, this.deps.now()) === 'redeemed'
         );
       };
-      const opened = await door.guestOpen({ id: x.id, name: x.label }, stillValid);
+      const opened = await door.guestOpen(
+        { id: x.id, name: x.label },
+        stillValid,
+        x.lockKey ?? null,
+      );
       if (opened === null) gone = true;
       else at = opened.at;
     } catch (err) {

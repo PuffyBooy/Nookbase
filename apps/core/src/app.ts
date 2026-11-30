@@ -1077,9 +1077,12 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       modules,
       integrations,
       ha,
+      push,
     },
     deps.features,
   );
+  // SwitchBot: a guest door link may also unlock the lock the admin picked (step-up).
+  door.service.setGuestLock(() => features.switchbot.service.guestLock());
   // M15 relay DNS through the domains module: immediately when it is switched on
   // (its own listener in setupDomains ran first), else every minute (relay/service.ts).
   relay.setDns(relayDnsFrom(features.domains.service));

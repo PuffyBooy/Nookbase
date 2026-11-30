@@ -186,6 +186,8 @@ export const errorCodeSchema = z.enum([
   'cloud_error',
   /** M24: the AI provider failed or its answer was discarded (502); `message` is a fixed German text. */
   'ai_error',
+  /** SwitchBot cloud refused or did not answer (502); `message` is a fixed German text. */
+  'switchbot_error',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 export const errorResponseSchema = z.strictObject({

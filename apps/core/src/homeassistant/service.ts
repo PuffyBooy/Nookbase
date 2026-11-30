@@ -785,6 +785,22 @@ export class HaService {
     return call;
   }
 
+  /**
+   * SwitchBot module: `lock.lock` / `lock.unlock` of a `lock.*` entity the admin chose
+   * there (with step-up). Fixed services only, the same rate limit as `press`. The
+   * caller checks step-up and confirm for unlock.
+   */
+  async lockAction(entityId: string, action: 'lock' | 'unlock'): Promise<void> {
+    if (haDomain(entityId) !== 'lock') {
+      throw new HttpError(400, 'invalid_input', undefined, 'Kein Schloss');
+    }
+    this.requireUsable(entityId);
+    // Own bucket: locking many times never blocks the door opener.
+    const wait = this.pressLimiter.hit(`lock:${action}`);
+    if (wait !== null) throw new HttpError(429, 'rate_limited', wait);
+    await this.run(entityId, { domain: 'lock', service: action });
+  }
+
   /** friendly_name and availability of any entity HA reported (door module). */
   entityInfo(entityId: string): { label: string; available: boolean } | null {
     if (!this.ready) return null;

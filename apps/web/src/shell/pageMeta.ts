@@ -512,6 +512,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/switchbot') {
+    return {
+      title: plain('SwitchBot'),
+      sub: 'SwitchBot · Schloss und Geräte · Aufsperren nur mit Code',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/security') {
     return {
       title: plain('Sicherheit'),

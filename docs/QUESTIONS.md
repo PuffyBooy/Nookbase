@@ -387,3 +387,9 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - 2026-11-30, M34: **Annahme:** Die Erst-Einrichtung von Home Assistant und AdGuard Home ist bis zum ersten Konto ohne Anmeldung offen (so bauen es beide Projekte). Die Zentrale richtet sie direkt nach dem Start ein; wer vorher die Adresse im Tailnet aufruft, könnte zuvorkommen. Dann meldet die Zentrale „War schon eingerichtet“ und überschreibt nichts.
 - 2026-11-30, M34: **Annahme:** Das Verbindungsziel ist `http://<Tailscale-IP des Servers>:<Web-Port>` (die Zentrale erreicht Server über Tailscale). Nach Review: nur eine Tailscale-IPv4 (100.64.0.0/10, wie M24/Previews), nie LAN, öffentlich oder Loopback; `127.0.0.1` nur mit `HZ_DEMO=1` (Tests, E2E). Passwörter der Rezepte mindestens 16 Zeichen. Apps mit Erreichbarkeit „nur localhost“ werden nicht angeboten. Für die FRITZ!Box muss ein DNS-Filter „Auch im Heimnetz“ erreichbar sein (Standard bei Pi-hole/AdGuard im Assistenten); die Zentrale ändert den Router nie.
 - 2026-11-30, M34: **Offen:** Menüpfad FRITZ!Box für FRITZ!OS 7.5x/8.x (Heimnetz → Netzwerk → Netzwerkeinstellungen → weitere Einstellungen → IPv4-Einstellungen → „Lokaler DNS-Server“). Bei älteren Versionen kann er abweichen.
+
+## SwitchBot (2026-11-30)
+
+- Der Gast-Türlink darf zusätzlich ein SwitchBot-Schloss aufsperren (Wunsch über den Koordinator, „Freunde nie, außer über den Gast-Türlink“). Angenommen, sicherste Variante: nur ein vom Admin mit Step-up gewähltes Gast-Schloss, fest pro Link beim Erstellen gespeichert, nie nachträglich erweitert.
+- Kein Webhook der SwitchBot-Cloud (bräuchte eine öffentliche Adresse); stattdessen Abfrage. Bei mehr als etwa 6 Cloud-Schlössern reicht das Tageslimit der API nicht mehr; dann lokal über Home Assistant.
+
