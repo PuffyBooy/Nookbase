@@ -190,4 +190,4 @@ The design system with every component: [`design/README.md`](design/README.md).
 
 ## License
 
-This repository does not contain a license file yet, so no license is granted beyond what GitHub's terms allow. If you want to use or redistribute it, ask the owner. A license will be added in a later release.
+Nookbase is free software under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You may use, change and share it. If you run a modified version for other people over a network, you must offer them its source code.
