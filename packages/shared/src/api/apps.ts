@@ -219,6 +219,15 @@ export const appTemplateMetaSchema = z
     params: z.array(appParamSchema).max(30),
     /** German hints shown before install ("Braucht HTTPS: ..."), short. */
     hints: z.array(z.string().max(300)).max(6).default([]),
+    /**
+     * M36: the only bind addresses this template may be installed with (e.g.
+     * Ollama has no login: tailnet only). Missing = all of appBindSchema.
+     */
+    binds: z
+      .array(z.enum(['tailnet', 'localhost', 'all']))
+      .min(1)
+      .max(3)
+      .optional(),
   })
   .refine((t) => new Set(t.params.map((p) => p.key)).size === t.params.length, {
     message: 'duplicate param key',

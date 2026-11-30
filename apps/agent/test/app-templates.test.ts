@@ -28,7 +28,11 @@ const REQUIRED_IDS = [
   // M43 Finanzen
   'firefly-iii',
   'ghostfolio',
+  // M36 Lokale KI
+  'ollama',
 ] as const;
+/** Templates without a web UI (no port with web: true). */
+const API_ONLY = new Set(['ollama']);
 
 const ids = readdirSync(APPS).filter((d) => statSync(path.join(APPS, d)).isDirectory());
 
@@ -133,7 +137,10 @@ describe('app templates', () => {
       expect(new Set(meta.arch).size).toBe(meta.arch.length);
       expect(meta.minRamMb).toBeGreaterThanOrEqual(64);
       expect(meta.hints.length).toBeGreaterThan(0);
-      expect(meta.params.filter((p) => p.type === 'port' && p.web)).toHaveLength(1);
+      // API-only templates (M36 Ollama) have no web UI to open.
+      expect(meta.params.filter((p) => p.type === 'port' && p.web)).toHaveLength(
+        API_ONLY.has(id) ? 0 : 1,
+      );
       // German texts: no English UI words where a German one is expected.
       expect(meta.description).not.toMatch(/\b(the|and|with|server for)\b/i);
     });
