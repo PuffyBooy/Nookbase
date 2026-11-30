@@ -298,3 +298,10 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Offen: Ein einmal gesetztes optionales Geheimnis lässt sich über „Werte ändern“ nicht wieder leeren (leer heißt „unverändert“). Vorerst durch Ersetzen lösen.
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
+
+## M29 App-Store 2.0
+- Umbrel-Apps (`getumbrel/umbrel-apps`) hat keine LICENSE-Datei. Annahme: ohne Lizenz nicht einlesen; der Katalog ist eingebaut, lässt sich aber nicht einschalten (`licenseOk: false`). Freigeben, sobald eine Lizenz vorliegt oder der Admin das ausdrücklich will.
+- Importierte Images werden nicht auf Digests gepinnt (das bräuchte Registry-Abfragen beim Import). Annahme: ein fester Tag mit Ziffer reicht, `latest`, `stable` und Co. sperren die App.
+- Gemeinsame Medienordner zwischen Apps (z. B. Jellyfin und Sonarr auf denselben Filmen) gibt es nicht: jede App sieht nur ihr eigenes `./data/`. Offen, ob ein freigegebener Ordner pro Server kommen soll.
+- App-Backups liegen auf dem Server unter `/opt/homelab/app-backups/<app>/`; ein Abgleich auf das NAS (wie bei Gameservern) fehlt noch. Wiederherstellen kennt nur Ordner und Dateien, Symlinks im Archiv werden abgelehnt.
+- Apps, die vor M29 installiert wurden, haben keine gespeicherte Vorversion; die erste Aktualisierung legt den Verlauf an.
