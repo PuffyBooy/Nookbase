@@ -114,9 +114,11 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   domains: ['/api/domains'],
   apps: ['/api/apps'],
   cloud: ['/api/cloud'],
+  ai: ['/api/ai'],
   finance: ['/api/finance'],
   // M31: the door page API and the wall ring tile.
   door: ['/api/door', '/api/wall/door'],
+  projects: ['/api/projects'],
 };
 
 /** Module routes below another prefix (decoded path or route pattern). */

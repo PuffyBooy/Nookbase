@@ -14,7 +14,12 @@ import {
   shareStatusResponseSchema,
   WORLD_DOWNLOAD_MAX_BYTES,
   shareTokenSchema,
+  shareWishesResponseSchema,
+  shareWishModSearchResponseSchema,
+  WISH_OPEN_MAX,
   type ShareLink,
+  type ShareWishesResponse,
+  type WishTarget,
   type SharePerm,
   type ShareStatus,
 } from '@hz/shared';
@@ -30,6 +35,8 @@ import { readSetting, writeSetting } from '../db/settings.js';
 import { HttpError } from '../http/errors.js';
 import type { GameService } from '../games/service.js';
 import type { WhitelistRequests } from '../games/whitelist-requests.js';
+import type { GameModsService } from '../games/mods.js';
+import type { WishService } from './wishes.js';
 import type { AgentHub } from '../agents/hub.js';
 import { openWorldExport, type WorldStream } from './world.js';
 
@@ -223,6 +230,9 @@ export interface ShareServiceDeps {
   whitelist?: WhitelistRequests;
   /** M12: game.export for the world download. */
   hub?: Pick<AgentHub, 'stream' | 'sendTransfer' | 'isConnected'>;
+  /** M24: Wunschliste (right wish) and its Modrinth search. */
+  wishes?: WishService;
+  mods?: Pick<GameModsService, 'search'>;
 }
 
 /**
@@ -975,6 +985,73 @@ export class ShareService {
       details: { player, requestId: r.request.id },
     });
     return this.statusOf(ctx);
+  }
+
+  // ---- M24: Wunschliste (right `wish`) ----------------------------------------------
+
+  private wishService(ctx: ShareContext, what: string): WishService {
+    this.require(ctx, ['wish'], what);
+    if (!this.deps.wishes) throw new ShareError(404, 'not_found');
+    return this.deps.wishes;
+  }
+
+  private wishesOf(ctx: ShareContext, w: WishService): ShareWishesResponse {
+    return strictOut(shareWishesResponseSchema, {
+      wishes: w.friendList(ctx.link.gameId, ctx.link.id),
+      options: w.options(ctx.link.gameId),
+      openMax: WISH_OPEN_MAX,
+    });
+  }
+
+  /** The game's wishes, the link's own marked (no names of other friends). */
+  wishes(ctx: ShareContext): ShareWishesResponse {
+    return this.wishesOf(ctx, this.wishService(ctx, 'wish'));
+  }
+
+  async wishCreate(
+    ctx: ShareContext,
+    target: WishTarget,
+    note: string,
+  ): Promise<ShareWishesResponse> {
+    const w = this.wishService(ctx, 'wish');
+    const r = await w.create(ctx.link, target, note);
+    // The note stays out of the audit (free text); the label is built by the core.
+    this.record(ctx, r.isNew ? 'wish' : 'wish_vote', r.wish.label, {
+      action: r.isNew ? 'share.wish' : 'share.wish_vote',
+      details: { wishId: r.wish.id, kind: r.wish.target.kind },
+    });
+    return this.wishesOf(ctx, w);
+  }
+
+  wishVote(ctx: ShareContext, wishId: string): ShareWishesResponse {
+    const w = this.wishService(ctx, 'wish');
+    const wish = w.vote(ctx.link, wishId);
+    this.record(ctx, 'wish_vote', wish.label, {
+      action: 'share.wish_vote',
+      details: { wishId },
+    });
+    return this.wishesOf(ctx, w);
+  }
+
+  /** Modrinth search for this game's loader and version (through the core). */
+  async wishModSearch(ctx: ShareContext, q: string) {
+    this.wishService(ctx, 'wish');
+    if (!this.deps.mods) throw new ShareError(404, 'not_found');
+    let r: Awaited<ReturnType<GameModsService['search']>>;
+    try {
+      r = await this.deps.mods.search(ctx.link.gameId, q);
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 409)
+        throw new ShareError(400, 'invalid_input');
+      throw new ShareError(503, 'unavailable');
+    }
+    return strictOut(shareWishModSearchResponseSchema, {
+      hits: r.hits.slice(0, 10).map((h) => ({
+        projectId: h.projectId,
+        title: h.title.slice(0, 100),
+        description: h.description.slice(0, 200),
+      })),
+    });
   }
 
   /**

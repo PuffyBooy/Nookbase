@@ -139,8 +139,10 @@ describe('VMs page', () => {
         domains: false,
         apps: false,
         cloud: false,
+        ai: false,
         finance: false,
         door: false,
+        projects: false,
       },
     });
     expect(off.title.rest).toBe('Proxmox ist ausgeschaltet.');

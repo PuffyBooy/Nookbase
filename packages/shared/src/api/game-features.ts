@@ -53,7 +53,8 @@ export const discordWebhookUrlSchema = z
     /^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{1,20}\/[A-Za-z0-9_-]{1,100}$/,
   );
 
-export const gameNotifyEventSchema = z.enum(['online', 'offline', 'sleep', 'wake']);
+/** M24 `wish`: a friend added a wish (the message never carries the wish text). */
+export const gameNotifyEventSchema = z.enum(['online', 'offline', 'sleep', 'wake', 'wish']);
 
 // GET /api/games/:id/notify -> GameNotify (never the URL)
 export const gameNotifySchema = z.strictObject({
@@ -130,7 +131,15 @@ export const gameModsResponseSchema = z.strictObject({
   restartNeeded: z.boolean(),
 });
 
-const modrinthIdSchema = z.string().regex(/^[A-Za-z0-9]{8}$/);
+export const modrinthIdSchema = z.string().regex(/^[A-Za-z0-9]{8}$/);
+/**
+ * M24: a Modrinth project id or slug (`lithium`, `ferrite-core`); the core resolves
+ * a slug to the project id before anything is installed.
+ */
+export const modrinthRefSchema = z.union([
+  modrinthIdSchema,
+  z.string().regex(/^[a-z0-9][a-z0-9_-]{2,63}$/),
+]);
 
 // GET /api/games/:id/mods/search?q= -> Modrinth search, filtered by loader and version
 export const gameModSearchQuerySchema = z.strictObject({
@@ -155,7 +164,7 @@ export const gameModSearchResponseSchema = z.strictObject({
 // POST /api/games/:id/mods { projectId } -> GameModsResponse
 // The core picks the newest version for loader + game version (primary file, jar),
 // passes only cdn.modrinth.com URLs with sha512 to the agent. 404 when none fits.
-export const gameModInstallRequestSchema = z.strictObject({ projectId: modrinthIdSchema });
+export const gameModInstallRequestSchema = z.strictObject({ projectId: modrinthRefSchema });
 // DELETE /api/games/:id/mods/:fileName -> GameModsResponse
 export const gameModFileParamsSchema = z.strictObject({
   id: idSchema,

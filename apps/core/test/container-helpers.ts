@@ -90,11 +90,14 @@ export async function withAgent(
     reply?: (rpc: Received) => Record<string, unknown> | null | 'silent';
     /** Collect the core log lines in `t.logs`. */
     captureLogs?: boolean;
+    /** M24: fake image registry. */
+    registryFetch?: NonNullable<Parameters<typeof makeApp>[0]>['registryFetch'];
   } = {},
 ): Promise<AgentSetup> {
   const t = await makeApp({
     liveOptions: { throttleMs: 10, appendThrottleMs: 5 },
     ...(opts.captureLogs ? { captureLogs: true } : {}),
+    ...(opts.registryFetch ? { registryFetch: opts.registryFetch } : {}),
   });
   const admin = await completeSetup(t);
   const url = await listen(t);

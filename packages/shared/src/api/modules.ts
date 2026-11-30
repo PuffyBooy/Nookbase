@@ -30,8 +30,10 @@ export const MODULES = [
   'domains',
   'apps',
   'cloud',
+  'ai',
   'finance',
   'door',
+  'projects',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -65,10 +67,14 @@ export const modulesSchema = z.strictObject({
   apps: z.boolean(),
   /** M22 Cloud-Server (api/cloud.ts): orders VMs at a cloud provider (Azure), off by default. */
   cloud: z.boolean(),
+  /** M24 KI (api/ai.ts): sends a redacted snapshot to an AI provider, off by default. */
+  ai: z.boolean(),
   /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
   finance: z.boolean(),
   /** M31 Tür und Gegensprechanlage (api/door.ts): needs Home Assistant. Off by default. */
   door: z.boolean(),
+  /** M28 Projekte hosten (api/projects.ts): builds and runs repos on servers. Off by default. */
+  projects: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -92,8 +98,10 @@ export const MODULE_DEFAULTS: Modules = {
   domains: false,
   apps: false,
   cloud: false,
+  ai: false,
   finance: false,
   door: false,
+  projects: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -112,10 +120,14 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'domains',
   // Orders VMs that cost money with the admin's cloud credentials.
   'cloud',
+  // M24: sends data to an outside AI provider with the admin's key.
+  'ai',
   // Bank data (account balances, transactions) of the admin.
   'finance',
   // Opens the front door (through Home Assistant).
   'door',
+  // Builds and runs code from repositories on the servers.
+  'projects',
 ];
 
 // GET /api/settings/modules -> Modules

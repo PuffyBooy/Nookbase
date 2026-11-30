@@ -187,6 +187,57 @@ export class ContainerLogs {
     return { lines: lines.reverse(), ended: t.ended };
   }
 
+  /**
+   * M24 "Warum?": the last `lines` lines of a container, from the live buffer if
+   * someone watches, else one short `container.logs` call without follow.
+   * Empty when the agent is offline or does not answer within `timeoutMs`.
+   */
+  async tail(containerId: string, lines: number, timeoutMs = 5_000): Promise<string[]> {
+    const t = this.topics.get(containerLogsTopic(containerId));
+    if (t && t.lines.length > 0) return t.lines.slice(-lines).map((l) => l.text);
+    const row = this.deps.containers.row(containerId);
+    if (!row) return [];
+    if (!this.deps.hub.isConnected(row.serverId)) {
+      return (this.fallback?.(row.id) ?? []).slice(-lines).map(cut);
+    }
+    let stream: RpcStream;
+    try {
+      stream = this.deps.hub.stream(row.serverId, 'container.logs', {
+        id: row.dockerId,
+        tail: lines,
+        follow: false,
+      });
+    } catch {
+      return [];
+    }
+    return new Promise((resolve) => {
+      let buf = '';
+      let finished = false;
+      const done = (): void => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        resolve(
+          buf
+            .split('\n')
+            .map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
+            .filter((l) => l !== '')
+            .slice(-lines)
+            .map(cut),
+        );
+      };
+      const timer = setTimeout(() => {
+        if (!stream.isEnded) stream.cancel();
+        done();
+      }, timeoutMs);
+      timer.unref();
+      stream.on('data', (c: StreamChunk) => {
+        if (buf.length < LOG_SNAPSHOT_MAX_CHARS) buf += c.chunk;
+      });
+      stream.on('end', done);
+    });
+  }
+
   private start(topic: string, t: Topic, tail: number): void {
     const row = this.deps.containers.row(t.containerId);
     if (!row || !this.deps.hub.isConnected(row.serverId)) {

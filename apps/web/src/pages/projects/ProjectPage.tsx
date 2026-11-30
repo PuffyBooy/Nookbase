@@ -1,0 +1,540 @@
+import type { Project } from '@hz/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent, type ReactElement } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import {
+  Alert,
+  Button,
+  CommitRow,
+  ServiceRow,
+  Terminal,
+  Tile,
+  Toggle,
+  type TerminalLine,
+} from '@hz/ui';
+import { shownError } from '../../components/ConfirmDialog.js';
+import { Dialog } from '../../components/Dialog.js';
+import { Field } from '../../components/Field.js';
+import { FormError } from '../../components/FormError.js';
+import { NameConfirmDialog } from '../../components/NameConfirmDialog.js';
+import { TextareaField } from '../../components/TextareaField.js';
+import { errorText } from '../../lib/errors.js';
+import { formatWhen } from '../../lib/format.js';
+import {
+  REVISION_STATUS,
+  REVISION_TEXT,
+  TRIGGER_TEXT,
+  deployProject,
+  domainStatus,
+  domainText,
+  fetchProject,
+  fetchProjectLog,
+  fetchRuntimeLog,
+  kindText,
+  parseVars,
+  projectAction,
+  projectErrorText,
+  projectKey,
+  projectLogKey,
+  projectStatus,
+  projectStatusText,
+  projectsKey,
+  removeProject,
+  resourcesText,
+  rollbackProject,
+  shortSha,
+  updateProjectConfig,
+  updateProjectEnv,
+  varsText,
+  type ProjectAction,
+} from '../../lib/projects.js';
+
+const text = (err: unknown): string => projectErrorText(err, errorText);
+
+/** /projects/:id: status, revisions with rollback, logs, variables and secrets. */
+export function ProjectPage(): ReactElement {
+  const { id = '' } = useParams();
+  const qc = useQueryClient();
+  const project = useQuery({
+    queryKey: projectKey(id),
+    queryFn: ({ signal }) => fetchProject(id, signal),
+    refetchInterval: (q) => (q.state.data?.status === 'deploying' ? 2_000 : 15_000),
+  });
+  const set = (p: Project) => {
+    qc.setQueryData(projectKey(p.id), p);
+    void qc.invalidateQueries({ queryKey: projectsKey });
+    void qc.invalidateQueries({ queryKey: projectLogKey(p.id) });
+  };
+  if (project.error && !project.data) return <FormError title={errorText(project.error)} />;
+  const p = project.data;
+  if (!p) return <p className="app-empty app-pad">Lädt …</p>;
+  return (
+    <div className="hz-grid app-grid">
+      <StatusTile project={p} onChange={set} />
+      <RevisionsTile project={p} onChange={set} />
+      <LogTile project={p} />
+      <EnvTile project={p} onChange={set} />
+    </div>
+  );
+}
+
+function StatusTile({
+  project: p,
+  onChange,
+}: {
+  project: Project;
+  onChange: (p: Project) => void;
+}): ReactElement {
+  const navigate = useNavigate();
+  const [removing, setRemoving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const act = useMutation({
+    mutationFn: (a: ProjectAction | 'deploy') =>
+      a === 'deploy' ? deployProject(p.id) : projectAction(p.id, a),
+    onSuccess: onChange,
+  });
+  const remove = useMutation({
+    mutationFn: () => removeProject(p.id, p.name),
+    onSuccess: () => void navigate('/projects'),
+  });
+  const busy = act.isPending || p.status === 'deploying' || p.status === 'removing';
+  const err = shownError(act.error, text);
+  return (
+    <Tile
+      title={p.name}
+      icon="git"
+      status={projectStatus(p)}
+      span={4}
+      actions={
+        <>
+          <Button
+            size="sm"
+            variant="primary"
+            icon="refresh"
+            disabled={busy}
+            onClick={() => act.mutate('deploy')}
+          >
+            Jetzt deployen
+          </Button>
+          {p.liveSha ? (
+            <>
+              <Button
+                size="sm"
+                icon="refresh"
+                disabled={busy}
+                onClick={() => act.mutate('restart')}
+              >
+                Neu starten
+              </Button>
+              {p.status === 'stopped' ? (
+                <Button size="sm" icon="play" disabled={busy} onClick={() => act.mutate('start')}>
+                  Starten
+                </Button>
+              ) : (
+                <Button size="sm" icon="stop" disabled={busy} onClick={() => act.mutate('stop')}>
+                  Stoppen
+                </Button>
+              )}
+            </>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+            Einstellungen
+          </Button>
+          <Button size="sm" variant="danger" disabled={busy} onClick={() => setRemoving(true)}>
+            Entfernen
+          </Button>
+        </>
+      }
+    >
+      <div className="app-stack">
+        {err ? <FormError title={err} /> : null}
+        {p.lastError ? (
+          <Alert tone={p.liveSha ? 'warn' : 'crit'} title="Letzter Deploy fehlgeschlagen">
+            <p className="app-alert-line">{p.lastError}</p>
+            {p.liveSha ? (
+              <p className="app-alert-line">
+                Die alte Revision {shortSha(p.liveSha)} läuft weiter.
+              </p>
+            ) : null}
+          </Alert>
+        ) : null}
+        <dl className="app-kv">
+          <dt>Status</dt>
+          <dd>{projectStatusText(p)}</dd>
+          <dt>Repo</dt>
+          <dd>
+            {p.repoUrl} · {p.branch}
+          </dd>
+          <dt>Server</dt>
+          <dd>{p.serverName}</dd>
+          <dt>Art</dt>
+          <dd>{kindText(p.config)}</dd>
+          <dt>Live</dt>
+          <dd>{p.liveSha ? shortSha(p.liveSha) : 'noch keine Revision'}</dd>
+          <dt>Tailnet</dt>
+          <dd>
+            {p.tailnetUrl ? (
+              <a href={p.tailnetUrl} target="_blank" rel="noopener noreferrer">
+                {p.tailnetUrl}
+              </a>
+            ) : (
+              '—'
+            )}
+          </dd>
+          <dt>Domain</dt>
+          <dd>
+            {p.domain ? (
+              <>
+                <a href={p.domain.url} target="_blank" rel="noopener noreferrer">
+                  {p.domain.url}
+                </a>
+                {` · ${p.domain.public ? 'öffentlich' : 'nur Tailnet'}`}
+              </>
+            ) : (
+              'keine (nur Tailnet-Port)'
+            )}
+          </dd>
+          <dt>Ressourcen</dt>
+          <dd>{resourcesText(p.containers)}</dd>
+          <dt>Auto-Deploy</dt>
+          <dd>{p.config.autoDeploy ? 'neue Commits automatisch' : 'nur per Knopf'}</dd>
+        </dl>
+        {p.domain ? (
+          <ServiceRow
+            name={p.domain.name}
+            host={domainText(p.domain)}
+            status={domainStatus(p.domain)}
+            meta={p.domain.lastError ?? undefined}
+          />
+        ) : null}
+        <p className="app-foot-text">
+          <Link to="/projects">Alle Projekte</Link>
+        </p>
+      </div>
+      {editing ? (
+        <ConfigDialog project={p} onChange={onChange} onClose={() => setEditing(false)} />
+      ) : null}
+      {removing ? (
+        <NameConfirmDialog
+          title={`${p.name} entfernen`}
+          name={p.name}
+          label="Projektname"
+          action="Entfernen"
+          busy={remove.isPending}
+          error={remove.error}
+          errorTextOf={text}
+          onConfirm={() => remove.mutate()}
+          onClose={() => setRemoving(false)}
+        >
+          Container, Images, Quellcode und Daten unter /opt/homelab/projects/{p.name}/ werden
+          gelöscht. DNS-Eintrag und Zertifikat des Projekts werden entfernt.
+        </NameConfirmDialog>
+      ) : null}
+    </Tile>
+  );
+}
+
+function ConfigDialog({
+  project: p,
+  onChange,
+  onClose,
+}: {
+  project: Project;
+  onChange: (p: Project) => void;
+  onClose: () => void;
+}): ReactElement {
+  const [port, setPort] = useState(p.config.containerPort ? String(p.config.containerPort) : '');
+  const [healthPath, setHealthPath] = useState(p.config.healthPath);
+  const [domain, setDomain] = useState(p.config.domain?.name ?? '');
+  const [pub, setPub] = useState(p.config.domain?.public ?? false);
+  const [autoDeploy, setAutoDeploy] = useState(p.config.autoDeploy);
+  const save = useMutation({
+    mutationFn: () =>
+      updateProjectConfig(p.id, {
+        ...p.config,
+        containerPort: p.config.worker ? null : Number(port),
+        healthPath,
+        autoDeploy,
+        domain: domain.trim() === '' ? null : { name: domain.trim().toLowerCase(), public: pub },
+      }),
+    onSuccess: (next) => {
+      onChange(next);
+      onClose();
+    },
+  });
+  const err = shownError(save.error, text);
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate();
+  };
+  return (
+    <Dialog open onClose={onClose} title={`${p.name}: Einstellungen`} dismissable={false}>
+      <form className="hz-dialog-body hz-form" onSubmit={onSubmit}>
+        <div className="app-fields">
+          <Field
+            label="Port im Container"
+            mono
+            inputMode="numeric"
+            value={port}
+            disabled={p.config.worker}
+            onChange={(e) => setPort(e.target.value)}
+          />
+          <Field
+            label="Prüfpfad"
+            mono
+            value={healthPath}
+            disabled={p.config.worker}
+            onChange={(e) => setHealthPath(e.target.value)}
+          />
+          <Field
+            label="Domain"
+            mono
+            value={domain}
+            disabled={p.config.worker}
+            placeholder="app.example.com"
+            onChange={(e) => setDomain(e.target.value)}
+          />
+        </div>
+        <Toggle
+          label="Neue Commits automatisch deployen"
+          checked={autoDeploy}
+          onChange={setAutoDeploy}
+        />
+        <Toggle
+          label="Öffentlich im Internet"
+          hint="Verlangt den Code. Der Agent braucht HZ_AGENT_ALLOW_PUBLIC_PROXY=1."
+          checked={pub}
+          disabled={p.config.worker || domain.trim() === ''}
+          onChange={setPub}
+        />
+        {err ? <FormError title={err} /> : null}
+        <div className="hz-dialog-foot">
+          <Button type="button" onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button type="submit" variant="primary" disabled={save.isPending}>
+            {save.isPending ? 'Speichert …' : 'Speichern'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function RevisionsTile({
+  project: p,
+  onChange,
+}: {
+  project: Project;
+  onChange: (p: Project) => void;
+}): ReactElement {
+  const rollback = useMutation({
+    mutationFn: (sha: string) => rollbackProject(p.id, sha),
+    onSuccess: onChange,
+  });
+  const busy = rollback.isPending || p.status === 'deploying';
+  const err = shownError(rollback.error, text);
+  return (
+    <Tile title="Revisionen" icon="git" count={String(p.revisions.length)} span={2} flush>
+      {err ? <FormError title={err} /> : null}
+      {p.revisions.length === 0 ? (
+        <p className="app-empty app-pad">Noch keine Revision.</p>
+      ) : (
+        p.revisions.map((r) => (
+          <CommitRow
+            key={`${r.sha}-${r.startedAt}`}
+            message={r.summary ?? REVISION_TEXT[r.status]}
+            repo={TRIGGER_TEXT[r.trigger]}
+            branch={p.branch}
+            hash={shortSha(r.sha)}
+            time={formatWhen(new Date(r.startedAt))}
+            status={REVISION_STATUS[r.status]}
+            statusLabel={REVISION_TEXT[r.status]}
+            live={r.status === 'live'}
+            action={
+              r.status === 'previous' ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => rollback.mutate(r.sha)}
+                >
+                  Zurück auf {shortSha(r.sha)}
+                </Button>
+              ) : undefined
+            }
+          />
+        ))
+      )}
+    </Tile>
+  );
+}
+
+function LogTile({ project: p }: { project: Project }): ReactElement {
+  const [runtime, setRuntime] = useState<string | null>(null);
+  const log = useQuery({
+    queryKey: projectLogKey(p.id),
+    queryFn: ({ signal }) => fetchProjectLog(p.id, signal),
+    refetchInterval: (q) => (q.state.data?.running || p.status === 'deploying' ? 2_000 : false),
+  });
+  const rt = useMutation({ mutationFn: () => fetchRuntimeLog(p.id), onSuccess: setRuntime });
+  const lines: TerminalLine[] =
+    runtime !== null
+      ? runtime
+          .split('\n')
+          .slice(-300)
+          .map((t) => ({ text: t }))
+      : (log.data?.chunks ?? []).flatMap((c) =>
+          c.text
+            .replace(/\n$/, '')
+            .split('\n')
+            .map((t) => ({
+              text: t,
+              kind:
+                c.channel === 'progress'
+                  ? ('cmd' as const)
+                  : c.channel === 'stderr'
+                    ? ('warn' as const)
+                    : undefined,
+            })),
+        );
+  const err = shownError(rt.error, text);
+  return (
+    <Tile
+      title={runtime !== null ? 'Laufzeit-Logs' : 'Build und Deploy'}
+      icon="terminal"
+      span={2}
+      actions={
+        runtime !== null ? (
+          <Button size="sm" variant="ghost" onClick={() => setRuntime(null)}>
+            Build-Log
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={rt.isPending || !p.liveSha}
+            onClick={() => rt.mutate()}
+          >
+            Laufzeit-Logs
+          </Button>
+        )
+      }
+      footer={<span className="app-foot-text">Secrets sind geschwärzt (***)</span>}
+    >
+      {err ? <FormError title={err} /> : null}
+      <Terminal
+        title={p.name}
+        host={p.serverName}
+        lines={lines.length > 0 ? lines : [{ text: 'Noch kein Log.', kind: 'dim' }]}
+        height={320}
+      />
+    </Tile>
+  );
+}
+
+function EnvTile({
+  project: p,
+  onChange,
+}: {
+  project: Project;
+  onChange: (p: Project) => void;
+}): ReactElement {
+  const [vars, setVars] = useState(varsText(p.vars));
+  const [secretKey, setSecretKey] = useState('');
+  const [secretValue, setSecretValue] = useState('');
+  const [restart, setRestart] = useState(true);
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (body: Parameters<typeof updateProjectEnv>[1]) => updateProjectEnv(p.id, body),
+    onSuccess: (next) => {
+      setSecretKey('');
+      setSecretValue('');
+      onChange(next);
+    },
+  });
+  const submit = (secrets: Record<string, string | null>) => {
+    const parsed = parseVars(vars);
+    if (!parsed) {
+      setProblem('Eine Zeile pro Variable: NAME=wert (Großbuchstaben, Ziffern, _)');
+      return;
+    }
+    setProblem(null);
+    save.mutate({ vars: parsed, secrets, restart: restart && p.liveSha !== null });
+  };
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const key = secretKey.trim();
+    submit(key !== '' && secretValue !== '' ? { [key]: secretValue } : {});
+  };
+  const err = shownError(save.error, text);
+  return (
+    <Tile title="Variablen und Secrets" icon="lock" span={4}>
+      <form className="hz-form app-stack" onSubmit={onSubmit}>
+        <TextareaField
+          label="Variablen (sichtbar)"
+          value={vars}
+          rows={5}
+          spellCheck={false}
+          onChange={(e) => setVars(e.target.value)}
+          hint="NAME=wert, eine pro Zeile. Kein $, kein ' und kein Backslash."
+        />
+        <div className="app-fields">
+          <Field
+            label="Secret-Name"
+            mono
+            value={secretKey}
+            placeholder="API_TOKEN"
+            onChange={(e) => setSecretKey(e.target.value)}
+          />
+          <Field
+            label="Secret-Wert"
+            type="password"
+            autoComplete="off"
+            value={secretValue}
+            onChange={(e) => setSecretValue(e.target.value)}
+            hint="Nur schreibbar. Verschlüsselt gespeichert, in Logs geschwärzt."
+          />
+        </div>
+        {p.secretKeys.length > 0 ? (
+          <div className="app-stack">
+            {p.secretKeys.map((k) => (
+              <ServiceRow
+                key={k}
+                name={k}
+                host="gesetzt"
+                status="ok"
+                actions={
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={save.isPending}
+                    onClick={() =>
+                      // Only the secret: the saved variables, not unsaved edits in the box.
+                      save.mutate({ vars: p.vars, secrets: { [k]: null }, restart: false })
+                    }
+                  >
+                    Löschen
+                  </Button>
+                }
+              />
+            ))}
+          </div>
+        ) : null}
+        <Toggle
+          label="Danach neu starten"
+          hint="Startet die Live-Revision mit den neuen Werten (mit Prüfung)."
+          checked={restart}
+          onChange={setRestart}
+        />
+        {problem ? <FormError title={problem} /> : null}
+        {err ? <FormError title={err} /> : null}
+        <div>
+          <Button type="submit" disabled={save.isPending}>
+            {save.isPending ? 'Speichert …' : 'Speichern (Code nötig)'}
+          </Button>
+        </div>
+      </form>
+    </Tile>
+  );
+}

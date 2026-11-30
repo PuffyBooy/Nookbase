@@ -91,7 +91,7 @@ const LABEL_PROJECT = 'com.docker.compose.project';
 const LABEL_FILES = 'com.docker.compose.project.config_files';
 
 /** Checks one compose file path: below the root, a regular file. Returns the real path. */
-async function checkComposeFile(file: string, root: string): Promise<string> {
+export async function checkComposeFile(file: string, root: string): Promise<string> {
   const check = await resolveHomelabPath(file, root);
   if (!check.ok) throw new ActionError('bad_path', `${path.basename(file)}: ${check.reason}`);
   const real = await lstat(check.path).catch(() => null);

@@ -380,6 +380,744 @@
           }
         ]
       }
+    },
+    "settings": {
+      "maxItems": 60,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9-]{0,47}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "properties"
+                      },
+                      "file": {
+                        "type": "string",
+                        "enum": [
+                          "server.properties"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "enum": [
+                          "difficulty",
+                          "pvp",
+                          "view-distance",
+                          "simulation-distance",
+                          "motd",
+                          "spawn-protection",
+                          "allow-flight",
+                          "allow-nether",
+                          "spawn-monsters",
+                          "spawn-npcs",
+                          "spawn-animals",
+                          "gamemode",
+                          "force-gamemode",
+                          "hardcore",
+                          "player-idle-timeout",
+                          "enforce-whitelist"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "file",
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "field"
+                      },
+                      "field": {
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "field"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "gamerule"
+                      },
+                      "rule": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "rule",
+                      "modernRule"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "live": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "restart"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rcon": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[a-z][A-Za-z0-9_ -]*\\{value\\}$"
+                      },
+                      "values": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,20}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "rcon"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "stepUp": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "const": "boolean"
+              },
+              "default": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "description",
+              "group",
+              "target",
+              "live",
+              "type",
+              "default"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9-]{0,47}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "properties"
+                      },
+                      "file": {
+                        "type": "string",
+                        "enum": [
+                          "server.properties"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "enum": [
+                          "difficulty",
+                          "pvp",
+                          "view-distance",
+                          "simulation-distance",
+                          "motd",
+                          "spawn-protection",
+                          "allow-flight",
+                          "allow-nether",
+                          "spawn-monsters",
+                          "spawn-npcs",
+                          "spawn-animals",
+                          "gamemode",
+                          "force-gamemode",
+                          "hardcore",
+                          "player-idle-timeout",
+                          "enforce-whitelist"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "file",
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "field"
+                      },
+                      "field": {
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "field"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "gamerule"
+                      },
+                      "rule": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "rule",
+                      "modernRule"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "live": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "restart"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rcon": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[a-z][A-Za-z0-9_ -]*\\{value\\}$"
+                      },
+                      "values": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,20}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "rcon"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "stepUp": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "const": "number"
+              },
+              "default": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "min": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "max": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "description",
+              "group",
+              "target",
+              "live",
+              "type",
+              "default",
+              "min",
+              "max"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9-]{0,47}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "properties"
+                      },
+                      "file": {
+                        "type": "string",
+                        "enum": [
+                          "server.properties"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "enum": [
+                          "difficulty",
+                          "pvp",
+                          "view-distance",
+                          "simulation-distance",
+                          "motd",
+                          "spawn-protection",
+                          "allow-flight",
+                          "allow-nether",
+                          "spawn-monsters",
+                          "spawn-npcs",
+                          "spawn-animals",
+                          "gamemode",
+                          "force-gamemode",
+                          "hardcore",
+                          "player-idle-timeout",
+                          "enforce-whitelist"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "file",
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "field"
+                      },
+                      "field": {
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "field"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "gamerule"
+                      },
+                      "rule": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "rule",
+                      "modernRule"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "live": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "restart"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rcon": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[a-z][A-Za-z0-9_ -]*\\{value\\}$"
+                      },
+                      "values": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,20}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "rcon"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "stepUp": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "const": "select"
+              },
+              "options": {
+                "minItems": 1,
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_-]{1,20}$"
+                }
+              },
+              "optionLabels": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              },
+              "default": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{1,20}$"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "description",
+              "group",
+              "target",
+              "live",
+              "type",
+              "options",
+              "default"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9-]{0,47}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "group": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "properties"
+                      },
+                      "file": {
+                        "type": "string",
+                        "enum": [
+                          "server.properties"
+                        ]
+                      },
+                      "key": {
+                        "type": "string",
+                        "enum": [
+                          "difficulty",
+                          "pvp",
+                          "view-distance",
+                          "simulation-distance",
+                          "motd",
+                          "spawn-protection",
+                          "allow-flight",
+                          "allow-nether",
+                          "spawn-monsters",
+                          "spawn-npcs",
+                          "spawn-animals",
+                          "gamemode",
+                          "force-gamemode",
+                          "hardcore",
+                          "player-idle-timeout",
+                          "enforce-whitelist"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "file",
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "field"
+                      },
+                      "field": {
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "field"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "gamerule"
+                      },
+                      "rule": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                      },
+                      "modernRule": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{1,47}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "rule",
+                      "modernRule"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "live": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "restart"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rcon": {
+                        "type": "string",
+                        "maxLength": 60,
+                        "pattern": "^[a-z][A-Za-z0-9_ -]*\\{value\\}$"
+                      },
+                      "values": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_-]{1,20}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "rcon"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "stepUp": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "const": "text"
+              },
+              "default": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^[\\p{L}\\p{N} .,:!?()_+*#§&@%/-]*$"
+              },
+              "maxLength": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "description",
+              "group",
+              "target",
+              "live",
+              "type",
+              "default",
+              "maxLength"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
     }
   },
   "required": [

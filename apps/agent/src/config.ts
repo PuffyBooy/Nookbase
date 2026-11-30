@@ -76,6 +76,8 @@ export const configSchema = z.object({
   HZ_AGENT_ALLOW_SHARE: boolFlag,
   /** M26: tag of the image build (baked in by images.yml), pins the share gateway image. */
   HZ_AGENT_IMAGE_VERSION: z.string().max(64).optional(),
+  /** M28: the project proxy may serve public routes (listen on every address). Default off. */
+  HZ_AGENT_ALLOW_PUBLIC_PROXY: boolFlag,
   /** M13: read SMART with smartctl (needs deploy/docker-compose.agent.smart.yml). */
   HZ_AGENT_SMART: boolFlag,
   HZ_AGENT_DATA: z.string().min(1).default('/data'),
@@ -109,6 +111,7 @@ export interface AgentConfig {
   allowRelay: boolean;
   allowShare: boolean;
   imageVersion: string | undefined;
+  allowPublicProxy: boolean;
   smart: boolean;
   dataDir: string;
   hostExec: 'nsenter' | 'direct' | 'none';
@@ -195,6 +198,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     allowRelay: c.HZ_AGENT_ALLOW_RELAY,
     allowShare: c.HZ_AGENT_ALLOW_SHARE,
     imageVersion: c.HZ_AGENT_IMAGE_VERSION || undefined,
+    allowPublicProxy: c.HZ_AGENT_ALLOW_PUBLIC_PROXY,
     smart: c.HZ_AGENT_SMART,
     dataDir: c.HZ_AGENT_DATA,
     hostExec: c.HZ_AGENT_HOST_EXEC,
