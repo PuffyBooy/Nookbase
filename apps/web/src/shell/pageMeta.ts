@@ -455,6 +455,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/door') {
+    return {
+      title: plain('Tür'),
+      sub: 'Tür · Gegensprechanlage über Home Assistant · Öffnen nur mit Code',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/security') {
     return {
       title: plain('Sicherheit'),

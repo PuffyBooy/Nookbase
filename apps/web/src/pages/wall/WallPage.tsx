@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button, Metric, StatusDot, Tile, cx } from '@hz/ui';
 import { Brand } from '../../components/Brand.js';
+import { WallDoor } from './WallDoor.js';
 import { isApiError } from '../../lib/api.js';
 import { formatTime } from '../../lib/format.js';
 import { forceTheme } from '../../lib/theme.js';
@@ -117,6 +118,7 @@ function WallBoard({ state }: { state: WallState }): ReactElement {
   const tiles = sortWallTiles(state.tiles);
   return (
     <>
+      <WallDoor />
       <div className="app-wall-grid">
         {tiles.map((t) => (
           <Tile

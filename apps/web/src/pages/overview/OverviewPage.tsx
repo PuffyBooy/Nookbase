@@ -26,6 +26,7 @@ import { useModules } from '../../lib/useModules.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { consumersOf, fetchTopConsumers, topConsumersKey } from '../../lib/throttle.js';
 import { ContainersTile } from '../containers/ContainersTile.js';
+import { DoorRingAlert } from '../door/DoorRingAlert.js';
 import { GamesTile } from '../games/GamesTile.js';
 import { GithubTile } from '../github/GithubTile.js';
 import { HomeTile } from '../home/HomeTile.js';
@@ -95,6 +96,7 @@ export function OverviewPage(): ReactElement | null {
 
   return (
     <>
+      {modules.door ? <DoorRingAlert /> : null}
       {shown.length ? (
         <div className="app-stack" aria-label="Offene Probleme">
           {shown.map((a) => (
