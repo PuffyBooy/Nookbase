@@ -833,6 +833,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       games: () => games.list(),
       ha: () => ha.state(),
       briefing: () => briefing.wall(),
+      language: () => appearance.get().language,
     },
     // Only the error class: a message could carry data.
     onError: (err) =>

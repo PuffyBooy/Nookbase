@@ -4,6 +4,11 @@ import { Button } from '@hz/ui';
 import { galleryCards } from './cards.js';
 import { tr, useT } from '../../i18n/dict.js';
 import { devUiDict } from './i18n.js';
+import { previewLanguage } from '../../i18n/lang.js';
+
+// The gallery mirrors design/reference/previews, which are German: the cards render in
+// German regardless of the device (this module only loads for /dev/ui, in dev builds).
+previewLanguage('de');
 
 const tt = tr(devUiDict);
 

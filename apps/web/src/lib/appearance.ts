@@ -10,7 +10,8 @@ import {
   type PublicAppearance,
   type StartLayout,
 } from '@hz/shared';
-import { useEffect } from 'react';
+import { createElement, useEffect, type ReactElement } from 'react';
+import { useLocation } from 'react-router';
 import { api } from './api.js';
 import { setInstanceTheme } from './theme.js';
 import { useAuthState } from './useAuthState.js';
@@ -82,11 +83,26 @@ export function previewPublicUi(ui: PublicAppearance | null, withLanguage = true
 }
 
 /** Keeps the page in line with the auth state (mounted once in App). */
-export function InstanceUiSync(): null {
+/**
+ * Pages that run without the admin app: the wall tablet (only the wall cookie, talks to
+ * /api/wall/* only) and the dev gallery (no core behind it). They never load the auth state.
+ */
+const STANDALONE_PATHS = ['/wall', '/dev/ui'];
+
+export function isStandalonePath(pathname: string): boolean {
+  return STANDALONE_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+function SyncFromAuthState(): null {
   const state = useAuthState();
   const ui = state.data?.ui;
   useEffect(() => applyPublicUi(ui), [ui]);
   return null;
+}
+
+export function InstanceUiSync(): ReactElement | null {
+  const { pathname } = useLocation();
+  return isStandalonePath(pathname) ? null : createElement(SyncFromAuthState);
 }
 
 export interface InstanceName {

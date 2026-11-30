@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button, Metric, StatusDot, Tile, cx } from '@hz/ui';
-import { Brand } from '../../components/Brand.js';
+import { BrandMark } from '../../components/Brand.js';
 import { WallDoor } from './WallDoor.js';
 import { isApiError } from '../../lib/api.js';
+import { authStateKey, fetchAuthState } from '../../lib/auth.js';
 import { briefingStatusLabel } from '../../lib/briefing.js';
 import { formatTime } from '../../lib/format.js';
 import { forceTheme } from '../../lib/theme.js';
@@ -19,6 +20,7 @@ import {
   wallTokenFrom,
 } from '../../lib/wall.js';
 import { WallPrinters } from './WallPrinters.js';
+import { setInstallLanguage } from '../../i18n/lang.js';
 import { tr, useT } from '../../i18n/dict.js';
 import { wallDict } from './i18n.js';
 
@@ -78,6 +80,20 @@ export function WallPage(): ReactElement {
 
   const unauthorized = session === 'invalid' || isApiError(state.error, 'unauthorized');
   const data = state.data;
+  // M42: the tablet has no admin session, so the installation's language comes with the
+  // wall state (the device's own choice still wins, see i18n/lang.ts).
+  // A tablet that is not (or no longer) connected has no wall state; it asks the public
+  // auth state for the language only then (a connected tablet talks to /api/wall/* only).
+  const publicState = useQuery({
+    queryKey: authStateKey,
+    queryFn: ({ signal }) => fetchAuthState(signal),
+    enabled: unauthorized,
+    staleTime: 60_000,
+  });
+  const language = data?.language ?? (unauthorized ? publicState.data?.ui?.language : undefined);
+  useEffect(() => {
+    if (language) setInstallLanguage(language);
+  }, [language]);
 
   return (
     <div className={cx('app-wall', data?.night && 'app-wall-night')} data-testid="wall">
@@ -114,7 +130,7 @@ export function WallPage(): ReactElement {
       <main className="app-wall-main">
         {unauthorized ? (
           <div className="app-wall-note">
-            <Brand />
+            <BrandMark />
             <p className="app-text">{t('invalidLink')}</p>
           </div>
         ) : data ? (

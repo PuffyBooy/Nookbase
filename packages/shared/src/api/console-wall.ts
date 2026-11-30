@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { alertSchema } from './alerts.js';
+import { languageSchema } from './appearance.js';
 import { wallBriefingSchema } from './briefing.js';
 
 /**
@@ -190,6 +191,8 @@ export const wallStateSchema = z.strictObject({
   briefing: wallBriefingSchema.nullable().optional(),
   /** M31: door module on. Only then the wall asks /api/wall/door for the ring tile. */
   door: z.boolean().optional(),
+  /** M42: the installation's language; the tablet has no admin session for the auth state. */
+  language: languageSchema.optional(),
 });
 export type WallState = z.infer<typeof wallStateSchema>;
 
