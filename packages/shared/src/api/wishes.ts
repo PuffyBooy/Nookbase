@@ -157,6 +157,3 @@ export const wishAcceptResponseSchema = z.strictObject({
 // POST /api/games/:id/wishes/:wishId/reject { reply? } -> { wish }
 export const wishRejectRequestSchema = z.strictObject({ reply: wishNoteSchema.default('') });
 export const wishResponseSchema = z.strictObject({ wish: wishSchema });
-
-// GET/PUT /api/settings/wishes { discord } : new wishes go to the game's Discord webhook.
-export const wishSettingsSchema = z.strictObject({ discord: z.boolean() });

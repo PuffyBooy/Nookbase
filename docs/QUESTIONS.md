@@ -321,8 +321,9 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 
 
 ## M24 Zusatzpakete
-- 2026-11-30, M24: **„Warum?“ nur an Meldungen.** Fehlgeschlagene Deploys und CI-Läufe (M25) gibt es auf diesem Stand noch nicht; der Knopf kommt dorthin, sobald M25 da ist (gleiche Route mit eigenem Ziel).
-- 2026-11-30, M24: **Rezept lässt bewusst weg:** Stacks (nur als Liste „wird nicht angelegt“), Website-Checks, Check-Verknüpfungen der Selbstheilung, live gesetzte Spielregeln (nur Feldwerte der Vorlage) und App-Tokens ohne `generate` (müssen am Ziel neu eingetragen werden). Bitte sagen, ob etwas davon mit soll.
+- 2026-11-30, M24: **„Warum?“ nur an Meldungen.** Fehlgeschlagene Deploys und CI-Läufe (M25) gibt es auf diesem Stand noch nicht; der Knopf kommt dorthin, sobald M25 gemergt ist (eigenes Folgepaket).
+- 2026-11-30, M24: **Rezept lässt bewusst weg:** Stacks (nur als Liste „wird nicht angelegt“), Website-Checks, Check-Verknüpfungen der Selbstheilung, live gesetzte Spielregeln (nur Feldwerte der Vorlage) und App-Tokens ohne `generate` (müssen am Ziel neu eingetragen werden). Für jetzt bestätigt (30.11.2026), kommt später.
 - 2026-11-30, M24: **Speicher ohne Migration.** Wünsche unter `settings` (`wishes.<spiel>`, höchstens 60 pro Spiel), Vorschläge aus „Warum?“ unter `ai.explain.suggestions` (höchstens 30).
 - 2026-11-30, M24: **Modpack-RAM** ist eine Schätzung von 48 MB pro Mod; Bausteine stehen in `apps/core/src/games/modpacks.ts`.
+- 2026-11-30, M24: **Rezept-Export eigener App-Vorlagen** leert wörtliche Werte geheimer Schlüssel (gleicher Schwärzer wie die Stack-Versionen), `${VAR}`-Verweise bleiben.
 - 2026-11-30, M24 (Web): **Keine neue Komponente in `packages/ui`.** Listen für Rezept-Schritte, Wünsche und Modpack sind `hz-row`-Listen (`app-recipe-steps`, `app-wish-list`, `app-modpack-list`). In der Palette hat „KI fragen“ kein Icon (kein KI-Icon im Set), nur den Hinweis „KI“.

@@ -28,7 +28,9 @@ afterEach(async () => {
   t = undefined;
 });
 
-async function setup(ai = false): Promise<{ s: GameSetup; gameId: string }> {
+async function setup(
+  ai = false,
+): Promise<{ s: GameSetup; gameId: string; m: ReturnType<typeof fakeModrinth> }> {
   const m = fakeModrinth(CATALOGUE);
   const s = await withGames(clients, {
     templatesDir: REPO_TEMPLATES,
@@ -37,7 +39,7 @@ async function setup(ai = false): Promise<{ s: GameSetup; gameId: string }> {
   });
   t = s.t;
   const g = await readyGame(s, { values: { TYPE: 'FABRIC', VERSION: '1.21' } });
-  return { s, gameId: g.id };
+  return { s, gameId: g.id, m };
 }
 
 const modWish = (note = '') => ({
@@ -190,7 +192,7 @@ describe('Wunschliste (share right wish)', () => {
   });
 
   it('limits: 280 characters, rate limit per link, at most 20 open wishes per game', async () => {
-    const { s, gameId } = await setup();
+    const { s, gameId, m } = await setup();
     const a = await createShare(s, gameId, { perms: ['wish'] });
     const long = await friend(s, 'POST', 'wishes', {
       token: a.token,
@@ -213,6 +215,11 @@ describe('Wunschliste (share right wish)', () => {
       });
       expect(r.statusCode, `${target.key} ${r.body}`).toBe(i < 5 ? 200 : 429);
     }
+    // A limited link causes no Modrinth lookup.
+    const calls = m.calls.length;
+    const limited = await friend(s, 'POST', 'wishes', { token: a.token, payload: modWish() });
+    expect(limited.statusCode).toBe(429);
+    expect(m.calls).toHaveLength(calls);
     // At most 20 open wishes per game: with 20 open ones a new wish is refused (409).
     const now = s.t.clock.t;
     writeSetting(

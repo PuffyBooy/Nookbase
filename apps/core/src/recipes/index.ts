@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { eq } from 'drizzle-orm';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { isAlias, isNode, parseDocument, stringify as stringifyYaml, visit } from 'yaml';
 import {
   gameModInstallRequestSchema,
   recipeApplyRequestSchema,
@@ -9,6 +9,8 @@ import {
   recipePreviewRequestSchema,
   recipePreviewSchema,
   recipeSchema,
+  redactSecretText,
+  STACK_SECRET_PLACEHOLDER,
   RECIPE_KIND,
   RECIPE_VERSION,
   serverIdParamsSchema,
@@ -47,6 +49,41 @@ import type { ThrottleService } from '../throttle/service.js';
 
 const PASSWORD_KEY = /(?:PASS|SECRET|TOKEN|KEY)/;
 
+/**
+ * An own app template in the export: literal values of secret-looking keys (and
+ * known token formats) are blanked, `${VAR}` references stay (their values are
+ * params, regenerated on the target). Same redactor as the stack versions.
+ */
+export function exportCompose(compose: string): string {
+  return redactSecretText(compose).split(STACK_SECRET_PLACEHOLDER).join('');
+}
+
+const invalid = (message: string) => new HttpError(400, 'invalid_input', undefined, message);
+
+/** YAML text to a plain value: no aliases, no tags, no duplicate keys, no warnings. */
+function parseStrictYaml(text: string): unknown {
+  const doc = parseDocument(text, { uniqueKeys: true, prettyErrors: false });
+  if (doc.errors.length > 0 || doc.warnings.length > 0) {
+    throw invalid('Rezept ist kein gültiges YAML.');
+  }
+  let tagged = false;
+  visit(doc, (_key, node) => {
+    if (isAlias(node) || (isNode(node) && node.tag !== undefined && node.tag !== null)) {
+      tagged = true;
+      return visit.BREAK;
+    }
+    return undefined;
+  });
+  if (tagged || (doc.contents && isNode(doc.contents) && doc.contents.tag)) {
+    throw invalid('Rezept darf keine YAML-Tags oder Aliase enthalten.');
+  }
+  try {
+    return doc.toJS({ maxAliasCount: 0 });
+  } catch {
+    throw invalid('Rezept ist kein gültiges YAML.');
+  }
+}
+
 export interface RecipeDeps {
   db: Db;
   now: Clock;
@@ -76,12 +113,7 @@ export function parseRecipe(text: string): Recipe {
   if (/(^|[\s{,])["']?__proto__["']?\s*:/m.test(text)) {
     throw new HttpError(400, 'invalid_input', undefined, 'Rezept ungültig.');
   }
-  let raw: unknown;
-  try {
-    raw = parseYaml(text, { maxAliasCount: 0, uniqueKeys: true, prettyErrors: false });
-  } catch {
-    throw new HttpError(400, 'invalid_input', undefined, 'Rezept ist kein gültiges YAML.');
-  }
+  const raw = parseStrictYaml(text);
   const p = recipeSchema.safeParse(raw);
   if (!p.success) {
     const v = (raw as { version?: unknown } | null)?.version;
@@ -151,7 +183,7 @@ export class RecipeService {
         );
         apps.push({ templateId: a.templateId, appId: a.appId, name: a.name, bind: a.bind, params });
         if (a.source === 'custom' && t && !templates.has(t.meta.id)) {
-          templates.set(t.meta.id, { meta: t.meta, compose: t.compose });
+          templates.set(t.meta.id, { meta: t.meta, compose: exportCompose(t.compose) });
         }
       }
     }

@@ -230,21 +230,24 @@ export class WishService {
     note: string,
   ): Promise<{ wish: Stored; isNew: boolean }> {
     const row = this.row(link.gameId);
-    const c = await this.checked(row, target);
+    // The per-link limit comes first: a limited link causes no Modrinth lookup.
     const now = this.deps.now();
+    const recent = this.read(link.gameId).filter(
+      (w) => w.shareId === link.id && now - w.createdAt < HOUR,
+    );
+    if (recent.length >= WISH_PER_HOUR) {
+      const oldest = Math.min(...recent.map((w) => w.createdAt));
+      throw new ShareError(429, 'rate_limited', {
+        retryAfter: Math.max(1, Math.ceil((oldest + HOUR - now) / 1000)),
+      });
+    }
+    const c = await this.checked(row, target);
     const list = this.read(link.gameId);
     const same = list.find((w) => w.state === 'open' && this.sameTarget(w.target, c.target));
     if (same) {
       if (!same.voters.includes(link.id)) same.voters.push(link.id);
       this.write(link.gameId, list);
       return { wish: same, isNew: false };
-    }
-    const recent = list.filter((w) => w.shareId === link.id && now - w.createdAt < HOUR);
-    if (recent.length >= WISH_PER_HOUR) {
-      const oldest = Math.min(...recent.map((w) => w.createdAt));
-      throw new ShareError(429, 'rate_limited', {
-        retryAfter: Math.max(1, Math.ceil((oldest + HOUR - now) / 1000)),
-      });
     }
     if (list.filter((w) => w.state === 'open').length >= WISH_OPEN_MAX) {
       throw new ShareError(409, 'busy');
