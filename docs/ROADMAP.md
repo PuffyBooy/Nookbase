@@ -353,3 +353,14 @@ Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.
 Wunsch des Admins vom 27.11.2026. Ganz oben in der Übersicht steht, was seit dem letzten Besuch passiert ist (Meldungen, Neustarts, Selbstheilung, Updates, Backups, Aufgaben, Deploys, Spieler, Websites, Speedtest-Ausreißer), wie es jetzt steht und was offen ist. Kein Push, Text aus Regeln ohne KI. Details: `docs/M35-BRIEFING-PLAN.md`.
 
 **Abnahme:** Der letzte Besuch wird pro Admin im Core gemerkt; „Gelesen“ klappt das Briefing ein, bis etwas Neues passiert; der Wandmodus zeigt eine kompakte Zeile; ausgeschaltete Module fehlen. Status immer mit Form und Text. Sicherheitstests: ohne Session 401, Wand-Cookie bekommt kein `/api/briefing`, fremde Felder im Body 400, `at` in der Zukunft wird gekappt, keine Werte aus `audit_log.details_json` in Antwort oder Wandzustand.
+
+---
+
+## M39: Komfort (Teil 1)
+Wünsche des Admins vom 27.11.2026, ohne die Einladungslinks (kommen nach M26). Keine Migration, keine neue Agent-Aktion, kein neuer Menüpunkt; Einstieg über Übersicht, Serverseite und Befehlspalette. KI überall optional. Schema: `packages/shared/src/api/comfort.ts`. Details: `docs/M39-KOMFORT-PLAN.md`.
+
+- **WP Schema** (`packages/shared`): Probleme, neue Geräte, Aufräumen (Vorschau und Auswahl).
+- **WP Core** (`apps/core/src/comfort`): `GET /api/problems`, `GET /api/devices/new`, `POST /api/devices/new/:id/dismiss`, `POST /api/tidy/:serverId/preview`, `POST /api/tidy/:serverId` (Step-up).
+- **WP Web** (`apps/web`): „Was ist kaputt?“, Kachel „Neues Gerät“, Seite „Aufräumen“, Update-Assistent über die vorhandenen Routen aus M17, M24 und M25.
+
+**Abnahme:** „Was ist kaputt?“ zeigt gegen simulierte Agents einen ausgefallenen Server, einen ungesunden Container und eine Website mit ablaufendem Zertifikat in fester Reihenfolge mit Erklärung, nächstem Schritt und Link; Einträge mit Meldung öffnen „Warum?“, die KI nur mit Modul `ai` und Vorschau. Ein neues FRITZ!Box-Gerät erscheint als Hinweis, „Anbinden“ öffnet den Dialog aus M11, „Ignorieren“ blendet es dauerhaft aus. Aufräumen zeigt ungenutzte Images, freie Volumes, gestoppte Container und System-Reste mit Größe und entfernt nur die Auswahl. Der Update-Assistent zeigt vor jedem Schritt, was passiert. Sicherheitstests: ohne Session 401, Aufräumen ohne Step-up 403, ein benutzt gewordenes Volume oder Image wird nicht gelöscht, geschützte und Gameserver-Container werden abgelehnt, ausgeschaltete Module liefern keine Einträge oder Geräte, die Geräte-Routen legen keinen Anmeldecode an, `/api/problems` ruft nie die KI, keine Tokens, URLs oder Agent-Texte in den Antworten.
