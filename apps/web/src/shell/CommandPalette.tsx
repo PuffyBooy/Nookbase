@@ -1,12 +1,16 @@
-import type {
-  ContainerSummary,
-  GameSummary,
-  HaState,
-  Modules,
-  RepoSummary,
-  ServerSummary,
+import {
+  isPaletteQuestion,
+  parsePaletteIntent,
+  type ContainerSummary,
+  type GameSummary,
+  type HaState,
+  type Modules,
+  type PaletteVerb,
+  type RepoSummary,
+  type ServerSummary,
+  type Suggestion,
 } from '@hz/shared';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useId, useMemo, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { Button, Icon, type IconName } from '@hz/ui';
 import { Dialog } from '../components/Dialog.js';
@@ -20,6 +24,9 @@ import { reposKey, startDeploy } from '../lib/github.js';
 import { haStateKey, isOn, itemUsable, withPending } from '../lib/ha.js';
 import { pendingToggles, runToggle } from '../lib/haActions.js';
 import { ALL_MODULES_ON, visibleNavItems } from '../lib/modules.js';
+import { askPalette } from '../lib/suggestions.js';
+import { ApplyDialog } from '../pages/suggestions/SuggestionRow.js';
+import { aiErrorText } from '../pages/suggestions/SuggestionsPage.js';
 import { showErrorToast } from './AlertToasts.js';
 import { navItems, settingsItem, shortcutLabel } from '../nav.js';
 
@@ -266,6 +273,49 @@ export function filterCommands(commands: PaletteCommand[], query: string): Palet
   });
 }
 
+/** Command id prefixes per fixed-command verb ("starte minecraft" -> game-start:…). */
+const VERB_PREFIXES: Record<PaletteVerb, readonly string[]> = {
+  start: ['game-start:'],
+  stop: ['game-stop:'],
+  restart: ['game-restart:', 'container-restart:'],
+  logs: ['container-logs:'],
+  console: ['console:'],
+  open: ['game:', 'server:', 'repo:'],
+};
+
+/**
+ * The fixed-command parser (no AI, no request): "starte minecraft" puts the matching
+ * action first, also when the plain word search finds nothing ("starte neu valheim").
+ */
+export function intentCommands(commands: PaletteCommand[], query: string): PaletteCommand[] {
+  const intent = parsePaletteIntent(query);
+  if (!intent) return [];
+  const words = intent.subject.split(' ').filter(Boolean);
+  return commands.filter((c) => {
+    if (!VERB_PREFIXES[intent.verb].some((p) => c.id.startsWith(p))) return false;
+    const label = c.label.toLowerCase();
+    return words.every((w) => label.includes(w));
+  });
+}
+
+/** Results: fixed commands from the parser first, then the word search. */
+export function paletteResults(commands: PaletteCommand[], query: string): PaletteCommand[] {
+  const fixed = intentCommands(commands, query);
+  const seen = new Set(fixed.map((c) => c.id));
+  return [...fixed, ...filterCommands(commands, query).filter((c) => !seen.has(c.id))];
+}
+
+/** Id of the "KI fragen" row; picking it asks the AI, nothing else. */
+export const AI_ASK_ID = 'ai:ask';
+
+/** "KI fragen" shows up for questions and when nothing else matches (module ai only). */
+export function showAiRow(query: string, hits: number, aiOn: boolean): boolean {
+  if (!aiOn) return false;
+  const q = query.trim();
+  if (q.length < 3 || parsePaletteIntent(q) !== null) return false;
+  return isPaletteQuestion(q) || hits === 0;
+}
+
 export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
@@ -325,11 +375,25 @@ function PaletteBody({
     ],
     [qc, servers.data, containers.data, gameList, repoList, ha],
   );
-  const results = useMemo(
-    () =>
-      filterCommands(query.trim() ? [...pages, ...actions] : pages, query).slice(0, MAX_RESULTS),
-    [query, actions, pages],
-  );
+  const results = useMemo(() => {
+    const hits = (query.trim() ? paletteResults([...pages, ...actions], query) : pages).slice(
+      0,
+      MAX_RESULTS,
+    );
+    if (!showAiRow(query, hits.length, modules.ai)) return hits;
+    const ai: PaletteCommand = {
+      id: AI_ASK_ID,
+      label: `KI fragen: „${query.trim()}“`,
+      to: '',
+      hint: 'KI',
+    };
+    // A question goes first, otherwise the AI row is the last resort.
+    return isPaletteQuestion(query) ? [ai, ...hits] : [...hits, ai];
+  }, [query, actions, pages, modules.ai]);
+  // The AI is only asked on a click (or Enter) on the "KI fragen" row.
+  const ask = useMutation({ mutationFn: askPalette });
+  const [asked, setAsked] = useState<string | null>(null);
+  const [applying, setApplying] = useState<Suggestion | null>(null);
   const current = Math.min(index, Math.max(results.length - 1, 0));
   const active = results[current];
 
@@ -358,6 +422,12 @@ function PaletteBody({
 
   function pick(cmd: PaletteCommand | undefined): void {
     if (!cmd) return;
+    if (cmd.id === AI_ASK_ID) {
+      const text = query.trim();
+      setAsked(text);
+      ask.mutate(text);
+      return;
+    }
     if (cmd.run && cmd.confirm) {
       setConfirm(cmd);
       setError(null);
@@ -397,6 +467,44 @@ function PaletteBody({
           </Button>
           <Button variant="danger" disabled={busy} onClick={() => void execute(confirm)}>
             {busy ? 'Läuft …' : c.action}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (applying) return <ApplyDialog s={applying} onClose={() => setApplying(null)} />;
+
+  if (asked !== null) {
+    const a = ask.data;
+    return (
+      <div className="hz-dialog-body app-stack" data-testid="palette-ai">
+        <h2 className="hz-dialog-head">{asked}</h2>
+        {ask.isPending ? (
+          <p className="app-empty" role="status">
+            Die KI denkt nach …
+          </p>
+        ) : null}
+        {ask.error ? <FormError title={aiErrorText(ask.error)} /> : null}
+        {a ? <p className="app-text">{a.answer}</p> : null}
+        {a?.suggestions.length ? (
+          <div className="app-actions" aria-label="Vorgeschlagene Aktionen">
+            {a.suggestions.map((sug) => (
+              <Button key={sug.id} size="sm" onClick={() => setApplying(sug)}>
+                {sug.title} …
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        <div className="hz-dialog-foot">
+          <Button
+            onClick={() => {
+              setAsked(null);
+              ask.reset();
+            }}
+            data-autofocus=""
+          >
+            Zurück
           </Button>
         </div>
       </div>

@@ -9,6 +9,8 @@ import {
   gameCommands,
   haCommands,
   paletteCommands,
+  paletteResults,
+  showAiRow,
   repoCommands,
   serverCommands,
   staticActions,
@@ -141,5 +143,31 @@ describe('palette HA commands', () => {
     } finally {
       off();
     }
+  });
+});
+
+describe('palette fixed commands and the AI row (M24 extra)', () => {
+  const cmds = [
+    ...paletteCommands,
+    ...gameCommands(qc, [
+      game({ name: 'minecraft', status: 'off' }),
+      game({ name: 'valheim', status: 'ok' }),
+    ]),
+  ];
+
+  it('"starte minecraft" puts the start action first, without asking the AI', () => {
+    expect(paletteResults(cmds, 'starte minecraft')[0]?.label).toBe('minecraft starten');
+    expect(paletteResults(cmds, 'starte neu valheim')[0]?.label).toBe('valheim neu starten');
+    expect(paletteResults(cmds, 'stoppe valheim')[0]?.label).toBe('valheim stoppen');
+    expect(showAiRow('starte minecraft', 0, true)).toBe(false);
+  });
+
+  it('offers "KI fragen" only for questions or no hits, and only with the ai module', () => {
+    expect(showAiRow('warum ist der pi langsam', 0, true)).toBe(true);
+    expect(showAiRow('warum ist der pi langsam', 3, true)).toBe(true);
+    expect(showAiRow('warum ist der pi langsam', 0, false)).toBe(false);
+    expect(showAiRow('pi', 0, true)).toBe(false);
+    expect(showAiRow('nextcloud', 2, true)).toBe(false);
+    expect(showAiRow('nextclod', 0, true)).toBe(true);
   });
 });

@@ -11,6 +11,11 @@ import {
   shareTokenSchema,
   shareWhitelistAskSchema,
   shareWhitelistRequestSchema,
+  shareWishCreateSchema,
+  shareWishesResponseSchema,
+  shareWishModSearchQuerySchema,
+  shareWishModSearchResponseSchema,
+  shareWishVoteSchema,
   WORLD_DOWNLOAD_MAX_BYTES,
 } from '@hz/shared';
 
@@ -19,7 +24,16 @@ export type ShareErrorBody = z.infer<typeof shareErrorResponseSchema>;
 /** The only API routes of the gateway. Each maps to `${core}/api/share-gateway/<name>`. */
 export interface ApiRoute {
   method: 'GET' | 'POST';
-  name: 'status' | 'action' | 'console' | 'whitelist' | 'whitelist-request' | 'world';
+  name:
+    | 'status'
+    | 'action'
+    | 'console'
+    | 'whitelist'
+    | 'whitelist-request'
+    | 'world'
+    | 'wishes'
+    | 'wishes/vote'
+    | 'wishes/mods';
   request?: z.ZodType;
   query?: z.ZodType;
   response: z.ZodType;
@@ -78,6 +92,40 @@ export const API_ROUTES: readonly ApiRoute[] = [
     request: shareWhitelistAskSchema,
     response: shareStatusResponseSchema,
     freeText: false,
+    budget: 'api',
+  },
+  // M24 Wunschliste: the notes are friend text, shown as text only (freeText masks
+  // tailnet addresses instead of refusing the answer).
+  {
+    method: 'GET',
+    name: 'wishes',
+    query: z.strictObject({}),
+    response: shareWishesResponseSchema,
+    freeText: true,
+    budget: 'api',
+  },
+  {
+    method: 'POST',
+    name: 'wishes',
+    request: shareWishCreateSchema,
+    response: shareWishesResponseSchema,
+    freeText: true,
+    budget: 'api',
+  },
+  {
+    method: 'POST',
+    name: 'wishes/vote',
+    request: shareWishVoteSchema,
+    response: shareWishesResponseSchema,
+    freeText: true,
+    budget: 'api',
+  },
+  {
+    method: 'GET',
+    name: 'wishes/mods',
+    query: shareWishModSearchQuerySchema,
+    response: shareWishModSearchResponseSchema,
+    freeText: true,
     budget: 'api',
   },
   {
