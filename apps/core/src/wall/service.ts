@@ -90,6 +90,14 @@ export function wallSentence(
 
 /** Wall devices (SPEC 12) and the read-only wall state. */
 export class WallService {
+  private readonly relinkListeners = new Set<(id: string) => void>();
+
+  /** Called after a device got a fresh link (M31: the door permission is removed). */
+  onRelink(fn: (id: string) => void): () => void {
+    this.relinkListeners.add(fn);
+    return () => this.relinkListeners.delete(fn);
+  }
+
   constructor(
     private readonly deps: {
       db: Db;
@@ -151,6 +159,7 @@ export class WallService {
       .where(eq(wallDevices.id, id))
       .run().changes;
     if (changed === 0) return null;
+    for (const fn of this.relinkListeners) fn(id);
     const device = this.get(id);
     return device ? { device, token } : null;
   }

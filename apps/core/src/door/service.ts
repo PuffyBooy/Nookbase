@@ -47,6 +47,9 @@ export const DOOR_CAMERA_TIMEOUT_MS = 5_000;
 /** Wall open attempts (right or wrong code) per device and 5 minutes. */
 export const DOOR_WALL_ATTEMPTS = 5;
 export const DOOR_WALL_WINDOW_MS = 5 * 60_000;
+/** Wrong codes of all wall devices together before every wall open is blocked (15 min). */
+export const DOOR_WALL_GLOBAL_FAILURES = 10;
+export const DOOR_WALL_GLOBAL_WINDOW_MS = 15 * 60_000;
 export const DOOR_RING_TITLE = 'Es klingelt an der Haustür';
 export const DOOR_ARRIVAL_TITLE = 'Tür öffnen?';
 
@@ -106,6 +109,11 @@ export interface DoorDeps {
   wallDevice: (id: string) => { id: string; name: string } | null;
   /** Fresh TOTP code of the admin, with replay protection (AuthService.consumeAdminTotp). */
   consumeTotp: (code: string) => boolean;
+  /**
+   * Subscribes to "Neuer Link" of a wall device (WallService.onRelink). A relinked
+   * device loses its door permission: the admin has to allow it again (step-up).
+   */
+  onWallRelink?: (fn: (deviceId: string) => void) => () => void;
 }
 
 function parseJson(text: string | null): unknown {
@@ -138,9 +146,12 @@ export class DoorService {
   private lastRingAt: number | null = null;
   private lastArrivalAt: number | null = null;
   private lastOpenAt: number | null = null;
-  private readonly openLimiter: WindowLimiter;
+  /** No open before this time (DOOR_OPEN_INTERVAL_MS after the last attempt that reached HA). */
+  private openBlockedUntil = 0;
   private readonly wallAttempts: WindowLimiter;
   private readonly wallFailures: FailureLimiter;
+  /** Wrong codes of all wall devices together (someone tries several tablets). */
+  private readonly wallFailuresAll: FailureLimiter;
   private readonly cameraLimiter: WindowLimiter;
   private readonly background = new Set<Promise<unknown>>();
   private readonly unsubscribe: (() => void)[] = [];
@@ -148,7 +159,6 @@ export class DoorService {
 
   constructor(private readonly deps: DoorDeps) {
     this.images = new DoorImages(deps.dataDir);
-    this.openLimiter = new WindowLimiter(1, DOOR_OPEN_INTERVAL_MS, deps.now);
     this.wallAttempts = new WindowLimiter(DOOR_WALL_ATTEMPTS, DOOR_WALL_WINDOW_MS, deps.now);
     // Three wrong codes in 5 minutes block that device for 15 minutes (then doubling).
     this.wallFailures = new FailureLimiter(
@@ -161,7 +171,20 @@ export class DoorService {
       },
       deps.now,
     );
+    this.wallFailuresAll = new FailureLimiter(
+      {
+        max: DOOR_WALL_GLOBAL_FAILURES,
+        windowMs: DOOR_WALL_GLOBAL_WINDOW_MS,
+        baseBlockMs: DOOR_WALL_GLOBAL_WINDOW_MS,
+        maxBlockMs: 24 * 60 * 60_000,
+        forgetMs: 24 * 60 * 60_000,
+      },
+      deps.now,
+    );
     this.cameraLimiter = new WindowLimiter(DOOR_CAMERA_PER_MIN, 60_000, deps.now);
+    if (deps.onWallRelink) {
+      this.unsubscribe.push(deps.onWallRelink((id) => this.revokeWall(id, 'relink')));
+    }
     this.unsubscribe.push(
       deps.ha.onEntityState((id, state) => this.onEntity(id, state)),
       deps.ha.onChange(() => {
@@ -442,14 +465,19 @@ export class DoorService {
     if (s.openerEntity === null) {
       throw new HttpError(409, 'conflict', undefined, 'Kein Türöffner eingestellt');
     }
-    const wait = this.openLimiter.hit('open');
-    if (wait !== null) {
+    const now = this.deps.now();
+    if (now < this.openBlockedUntil) {
       this.audit('door.open_failed', actor, { ...base, reason: 'Zu schnell hintereinander' });
+      const wait = Math.max(1, Math.ceil((this.openBlockedUntil - now) / 1000));
       throw new HttpError(429, 'rate_limited', wait, 'Die Tür wurde gerade erst geöffnet');
     }
+    const previous = this.openBlockedUntil;
+    this.openBlockedUntil = now + DOOR_OPEN_INTERVAL_MS;
     try {
       await this.deps.ha.pressOpener(s.openerEntity);
     } catch (err) {
+      // The door did not open (HA down, timeout, refused): the slot is given back.
+      this.openBlockedUntil = previous;
       const reason =
         err instanceof HttpError && err.userMessage ? err.userMessage : 'Öffnen fehlgeschlagen';
       this.audit('door.open_failed', actor, { ...base, reason: reason.slice(0, 120) });
@@ -469,23 +497,52 @@ export class DoorService {
     );
   }
 
+  /**
+   * Removes a wall device from the open permission (relinked device). Writes
+   * `door.wall_revoked` to the audit log when it had the permission.
+   */
+  revokeWall(deviceId: string, reason: 'relink'): boolean {
+    const s = this.settings();
+    if (!s.wallOpenDevices.includes(deviceId)) return false;
+    writeSetting(
+      this.deps.db,
+      DOOR_SETTINGS_KEY,
+      { ...s, wallOpenDevices: s.wallOpenDevices.filter((id) => id !== deviceId) },
+      this.deps.now(),
+    );
+    this.cache = null;
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'admin',
+      action: 'door.wall_revoked',
+      target: deviceId,
+      details: { device: this.deps.wallDevice(deviceId)?.name ?? null, reason },
+    });
+    return true;
+  }
+
+  /**
+   * The ring tile for a wall device (deviceId) or an admin session (null). The
+   * snapshot is only for allowed devices: the others see "Es klingelt" without image.
+   */
   wallState(deviceId: string | null): WallDoorState {
     const r = this.activeRing();
     const s = this.settings();
+    const allowed = deviceId !== null && this.wallAllowed(deviceId);
     return {
       ring: r
         ? {
             at: new Date(r.at).toISOString(),
             until: new Date(r.at + DOOR_RING_WINDOW_MS).toISOString(),
-            image: r.imageId !== null,
+            image: r.imageId !== null && (deviceId === null || allowed),
           }
         : null,
-      canOpen: deviceId !== null && s.openerEntity !== null && this.wallAllowed(deviceId),
+      canOpen: allowed && s.openerEntity !== null,
     };
   }
 
-  /** Snapshot of the current ring for the wall tile (only inside the ring window). */
-  async wallImage(): Promise<{ data: Buffer; type: DoorImageType } | null> {
+  /** Snapshot of the current ring (ring window; for a wall device only if allowed). */
+  async wallImage(deviceId: string | null): Promise<{ data: Buffer; type: DoorImageType } | null> {
+    if (deviceId !== null && !this.wallAllowed(deviceId)) return null;
     const r = this.activeRing();
     if (!r || r.imageId === null) return null;
     return this.images.read(r.imageId);
@@ -501,6 +558,10 @@ export class DoorService {
     const actor = `wall:${deviceId}`;
     const fail = (reason: string): void =>
       this.audit('door.open_failed', actor, { source: 'wall', device: device.name, reason });
+    const all = this.wallFailuresAll.check('all');
+    if (all.blocked) {
+      throw new HttpError(429, 'rate_limited', all.retryAfter, 'Öffnen an der Wand gesperrt');
+    }
     const blocked = this.wallFailures.check(deviceId);
     if (blocked.blocked) {
       throw new HttpError(429, 'rate_limited', blocked.retryAfter, 'Zu viele falsche Codes');
@@ -517,11 +578,32 @@ export class DoorService {
     }
     if (!this.deps.consumeTotp(code)) {
       this.wallFailures.fail(deviceId);
+      this.wallFailuresAll.fail('all');
       fail('Falscher Code');
+      if (this.wallFailuresAll.check('all').blocked) this.onWallLockout();
       throw new HttpError(403, 'invalid_credentials', undefined, 'Falscher Code');
     }
     this.wallFailures.reset(deviceId);
     return this.open('wall', device);
+  }
+
+  /** Too many wrong codes on all wall devices: every wall open is blocked, the admin is told. */
+  private onWallLockout(): void {
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'system',
+      action: 'door.wall_locked',
+      target: 'door',
+      details: { minutes: DOOR_WALL_GLOBAL_WINDOW_MS / 60_000 },
+    });
+    this.track(
+      this.deps.push.sendUrgent({
+        title: 'Tür: zu viele falsche Codes',
+        body: `Öffnen an Wandgeräten ist für ${DOOR_WALL_GLOBAL_WINDOW_MS / 60_000} Min gesperrt.`,
+        level: 'crit',
+        url: '/door',
+        tag: 'door:wall-locked',
+      }),
+    );
   }
 
   // ---- images --------------------------------------------------------------------------

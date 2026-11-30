@@ -108,7 +108,7 @@ export const doorRoutes: FastifyPluginAsync<DoorRoutesOptions> = async (app, o) 
 
   app.get('/wall/door/image', noStore, async (request, reply) => {
     if (!request.auth && !request.wallDevice) throw new HttpError(401, 'unauthorized');
-    const img = await door.wallImage();
+    const img = await door.wallImage(request.wallDevice?.id ?? null);
     if (!img) throw new HttpError(404, 'not_found');
     return sendImage(reply, img);
   });

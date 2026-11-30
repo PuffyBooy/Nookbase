@@ -81,7 +81,14 @@ describe('ring', () => {
     const ws = wallDoorStateSchema.parse(
       (await s.t.app.inject({ method: 'GET', url: '/api/wall/door', headers: wall.cookie })).json(),
     );
-    expect(ws.ring?.image).toBe(true);
+    // Not allowed to open: the ring tile, but never the snapshot.
+    expect(ws.ring?.image).toBe(false);
+    const hidden = await s.t.app.inject({
+      method: 'GET',
+      url: '/api/wall/door/image',
+      headers: wall.cookie,
+    });
+    expect(hidden.statusCode).toBe(404);
     // The tile goes away after the window.
     s.t.clock.advance(DOOR_RING_WINDOW_MS + 1);
     const later = wallDoorStateSchema.parse(

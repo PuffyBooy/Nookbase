@@ -216,6 +216,85 @@ describe('door: wall open', () => {
   });
 });
 
+describe('door: review fixes', () => {
+  it('"Neuer Link" for a wall device removes its door permission', async () => {
+    s = await withDoor();
+    const wall = await wallDevice(s);
+    await stepUp(s.t, s.secret, s.cookie);
+    await s.req('PUT', '/api/door/settings', { ...FULL_SETTINGS, wallOpenDevices: [wall.id] });
+    await stepUp(s.t, s.secret, s.cookie);
+    const relink = await s.req('POST', `/api/settings/wall-devices/${wall.id}/link`, {});
+    expect(relink.statusCode).toBe(200);
+    const settings = await s.req('GET', '/api/door/settings');
+    expect(settings.json()).toMatchObject({ wallOpenDevices: [] });
+    const revoked = s.t.db.sqlite
+      .prepare("SELECT target, details_json AS d FROM audit_log WHERE action = 'door.wall_revoked'")
+      .all() as { target: string; d: string }[];
+    expect(revoked).toEqual([{ target: wall.id, d: expect.stringContaining('relink') as string }]);
+    // Paired again with the new link: ring tile without button and without image.
+    const token = new URL(relink.json<{ url: string }>().url).searchParams.get('t') ?? '';
+    const paired = await s.t.app.inject({
+      method: 'POST',
+      url: '/api/wall/session',
+      headers: SAME_ORIGIN,
+      payload: { token },
+    });
+    const c = paired.cookies.find((x) => x.name === 'hz_wall');
+    const cookie = { ...SAME_ORIGIN, cookie: `hz_wall=${c?.value ?? ''}` };
+    await ring(s);
+    const st = await s.t.app.inject({ method: 'GET', url: '/api/wall/door', headers: cookie });
+    expect(st.json()).toMatchObject({ canOpen: false, ring: { image: false } });
+    expect((await wallOpen(s, cookie, freshCode(s))).statusCode).toBe(403);
+    expect(openCalls(s)).toHaveLength(0);
+  });
+
+  it('a failed HA call gives the 10 s open slot back', async () => {
+    s = await withDoor();
+    await stepUp(s.t, s.secret, s.cookie);
+    s.ha.failing.add('lock.open');
+    const failed = await s.req('POST', '/api/door/open', { confirm: true });
+    expect(failed.statusCode).toBe(502);
+    s.ha.failing.delete('lock.open');
+    const ok = await s.req('POST', '/api/door/open', { confirm: true });
+    expect(ok.statusCode).toBe(200);
+    expect((await s.req('POST', '/api/door/open', { confirm: true })).statusCode).toBe(429);
+  });
+
+  it('10 wrong codes over all wall devices block every wall open and tell the admin', async () => {
+    s = await withDoor();
+    const walls = [];
+    for (let i = 0; i < 5; i += 1) walls.push(await wallDevice(s, `Tablet ${i}`));
+    await stepUp(s.t, s.secret, s.cookie);
+    await s.req('PUT', '/api/door/settings', {
+      ...FULL_SETTINGS,
+      wallOpenDevices: walls.map((w) => w.id),
+    });
+    await ring(s);
+    const before = s.push.hits.length;
+    let wrong = 0;
+    for (const w of walls.slice(0, 4)) {
+      for (let i = 0; i < 3 && wrong < 10; i += 1) {
+        expect((await wallOpen(s, w.cookie, '000000')).statusCode).toBe(403);
+        wrong += 1;
+      }
+    }
+    expect(wrong).toBe(10);
+    await s.t.app.hzCore.door.idle();
+    await s.t.app.hzCore.push.idle();
+    const last = walls[4];
+    if (!last) throw new Error('no wall');
+    const blocked = await wallOpen(s, last.cookie, freshCode(s));
+    expect(blocked.statusCode).toBe(429);
+    expect(openCalls(s)).toHaveLength(0);
+    expect(s.push.hits.length).toBe(before + 1);
+    const p = s.phone.decrypt(s.push.hits.at(-1)?.body ?? Buffer.alloc(0));
+    expect(p).toMatchObject({ title: 'Tür: zu viele falsche Codes', level: 'crit' });
+    // The phone still opens (step-up).
+    await stepUp(s.t, s.secret, s.cookie);
+    expect((await s.req('POST', '/api/door/open', { confirm: true })).statusCode).toBe(200);
+  });
+});
+
 describe('door: nobody else can open', () => {
   it('no friend, gateway, voice, automation or agent path leads to a door action', async () => {
     s = await withDoor();

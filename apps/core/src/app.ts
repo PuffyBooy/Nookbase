@@ -802,6 +802,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     notifySettings: () => readNotifySettings(db.db),
     wallDevice: (id) => wall.get(id),
     consumeTotp: (code) => auth.consumeAdminTotp(code),
+    onWallRelink: (fn) => wall.onRelink(fn),
     modules,
     scheduler,
   });
