@@ -311,12 +311,19 @@ export function nextRunText(next: string | null | undefined, now: Date): string 
 
 // ---- Discord ----------------------------------------------------------------------------
 
-export const NOTIFY_EVENTS: readonly GameNotifyEvent[] = ['online', 'offline', 'sleep', 'wake'];
+export const NOTIFY_EVENTS: readonly GameNotifyEvent[] = [
+  'online',
+  'offline',
+  'sleep',
+  'wake',
+  'wish',
+];
 export const NOTIFY_EVENT_TEXT: Record<GameNotifyEvent, string> = {
   online: 'Server ist online',
   offline: 'Server ist offline',
   sleep: 'Server schläft',
   wake: 'Server wurde aufgeweckt',
+  wish: 'Neuer Wunsch von Freunden',
 };
 
 const DISCORD_RE =

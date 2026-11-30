@@ -1,5 +1,6 @@
 import {
   aiContextSchema,
+  foreignText,
   type AiContext,
   type ContainerSummary,
   type GameSummary,
@@ -58,6 +59,8 @@ export interface ContextSources {
   games: readonly GameSummary[];
   findings: readonly Suggestion[];
   pseudonymize: boolean;
+  /** M24: open friend wishes; the note is foreign text and always wrapped. */
+  wishes?: readonly { gameId: string; label: string; votes: number; note: string }[];
 }
 
 export function buildContext(src: ContextSources): { context: AiContext; refs: RefMap } {
@@ -161,11 +164,27 @@ export function buildContext(src: ContextSources): { context: AiContext; refs: R
       targetRef: f.target ? (refs.refOf.get(`${f.target.kind}:${f.target.id}`) ?? null) : null,
     }));
 
+  const friendWishes: AiContext['friendWishes'] = (src.wishes ?? [])
+    .flatMap((w) => {
+      const gameRef = refs.refOf.get(`game:${w.gameId}`);
+      if (!gameRef) return [];
+      return [
+        {
+          gameRef,
+          label: pseudonymizeText(w.label, refs).slice(0, 160),
+          votes: w.votes,
+          note: w.note === '' ? '' : foreignText(pseudonymizeText(w.note, refs)),
+        },
+      ];
+    })
+    .slice(0, 50);
+
   const context = aiContextSchema.parse({
     generatedAt: new Date(src.now).toISOString(),
     servers,
     games,
     findings,
+    friendWishes,
   });
   return { context, refs };
 }

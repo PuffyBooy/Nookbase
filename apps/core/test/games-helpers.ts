@@ -102,6 +102,8 @@ export async function withGames(
     /** M15 relay DNS: domains module state and its fake providers (domains-helpers.ts). */
     modules?: Partial<Modules>;
     features?: AppDeps['features'];
+    /** M24 extras: a fake model for the AI module. */
+    aiProvider?: AppDeps['aiProvider'];
   } = {},
 ): Promise<GameSetup> {
   const t = await makeApp({
@@ -111,6 +113,7 @@ export async function withGames(
     ...(opts.modules ? { modules: opts.modules } : {}),
     ...(opts.features ? { features: opts.features } : {}),
     ...(opts.captureLogs ? { captureLogs: true } : {}),
+    ...(opts.aiProvider ? { aiProvider: opts.aiProvider } : {}),
   });
   const admin = await completeSetup(t);
   const url = await listen(t);

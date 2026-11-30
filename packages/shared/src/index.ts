@@ -49,4 +49,8 @@ export * from './api/briefing.js';
 export * from './api/map.js';
 export * from './api/portforward.js';
 export * from './api/finance.js';
+export * from './api/wishes.js';
+export * from './api/ai-extras.js';
+export * from './api/modpacks.js';
+export * from './api/recipes.js';
 export * from './api/door.js';

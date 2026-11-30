@@ -1,6 +1,9 @@
 import {
   aiAnalyzeResponseSchema,
   aiAskResponseSchema,
+  aiExplainResponseSchema,
+  aiPaletteResponseSchema,
+  alertExplainResponseSchema,
   aiHistoryResponseSchema,
   aiPreviewSchema,
   aiSettingsSchema,
@@ -12,6 +15,9 @@ import {
   suggestionResponseSchema,
   type AiAnalyzeResponse,
   type AiAskResponse,
+  type AiExplainResponse,
+  type AiPaletteResponse,
+  type AlertExplainResponse,
   type AiPreview,
   type AiProvider,
   type AiSettings,
@@ -132,6 +138,39 @@ export function analyzeAi(): Promise<AiAnalyzeResponse> {
 
 export function askAi(question: string): Promise<AiAskResponse> {
   return api('/api/ai/ask', { method: 'POST', body: { question }, schema: aiAskResponseSchema });
+}
+
+// M24 extras: "Warum?" on alerts and the AI row in the command palette.
+
+/** Stage 1 (no key): hints, next step and the next step as a suggestion. */
+export function fetchAlertExplain(id: string, signal?: AbortSignal): Promise<AlertExplainResponse> {
+  return api(`/api/alerts/${enc(id)}/explain`, { schema: alertExplainResponseSchema, signal });
+}
+
+/** "Was geht raus?" for the explain request: exactly what would leave the core. */
+export function previewExplain(id: string): Promise<AiPreview> {
+  return api(`/api/ai/explain/${enc(id)}/preview`, {
+    method: 'POST',
+    body: {},
+    schema: aiPreviewSchema,
+  });
+}
+
+export function explainAi(id: string): Promise<AiExplainResponse> {
+  return api(`/api/ai/explain/${enc(id)}`, {
+    method: 'POST',
+    body: {},
+    schema: aiExplainResponseSchema,
+  });
+}
+
+/** Only on a click in the palette; the answer's buttons open the normal preview. */
+export function askPalette(text: string): Promise<AiPaletteResponse> {
+  return api('/api/ai/palette', {
+    method: 'POST',
+    body: { text },
+    schema: aiPaletteResponseSchema,
+  });
 }
 
 // ---------------------------------------------------------------------------
