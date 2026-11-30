@@ -1,0 +1,26 @@
+# Optional virus scanner for the Datei-Sammel-Links (M40, docs/M40-DATEI-SAMMEL-LINK-PLAN.md).
+# Run it on the same host as the core:
+#   docker compose -f deploy/docker-compose.clamav.yml up -d
+# and set in .env of the core:
+#   HZ_CLAMAV_ADDR=127.0.0.1:3310
+# clamd listens on loopback only (never forward this port). It needs about 1.5 GB RAM and
+# loads its signatures for a few minutes after the first start. Files larger than clamd's
+# StreamMaxLength (default 100 MB) cannot be scanned: they stay in quarantine until the
+# admin releases them.
+name: homelab-clamav
+
+services:
+  clamav:
+    image: ${HZ_CLAMAV_IMAGE:-clamav/clamav:1.4.2}
+    restart: unless-stopped
+    labels:
+      hz.role: scanner
+    ports:
+      - '127.0.0.1:3310:3310'
+    volumes:
+      - clamav-db:/var/lib/clamav
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  clamav-db:

@@ -46,6 +46,7 @@ export const ALL_MODULES_ON: Modules = {
   cloudoracle: false,
   door: false,
   projects: false,
+  filerequest: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -77,6 +78,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   cloudoracle: 'Cloud: Oracle (OCI)',
   door: 'Tür und Gegensprechanlage',
   projects: 'Projekte hosten',
+  filerequest: 'Datei-Sammel-Links',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -118,6 +120,8 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   door: 'Klingeln mit Bild aufs Handy und an die Wand, Öffnen mit Code. Braucht Home Assistant.',
   projects:
     'Eigene Repos per Link auf einem Server bauen und betreiben, mit Rollback. Standard nur im Tailnet.',
+  filerequest:
+    'Öffentlicher Link, über den dir andere Dateien schicken (z. B. 3MF/STL). Nur Hochladen, mit Virenscan und Quarantäne. Braucht das Share-Gateway.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -150,6 +154,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   cloudoracle: 'Cloud',
   door: 'Tür',
   projects: 'Projekte',
+  filerequest: 'Sammel-Links',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -181,6 +186,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   cloudoracle: 'cloud',
   door: 'door',
   projects: 'git',
+  filerequest: 'link',
 };
 
 /**
@@ -203,6 +209,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   finance: ['finance'],
   door: ['door'],
   projects: ['projects'],
+  files: ['filerequest'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -221,6 +228,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   finance: ['finance'],
   door: ['door'],
   projects: ['projects'],
+  files: ['filerequest'],
 };
 
 /** First module of a nav item, if any. */

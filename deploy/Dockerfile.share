@@ -18,7 +18,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 RUN pnpm --filter @hz/share... build \
   && pnpm --filter @hz/share run --if-present build:ui \
   && test -f apps/share/dist/index.js \
-  && test -f apps/share/dist/ui/index.html
+  && test -f apps/share/dist/ui/index.html && test -f apps/share/dist/ui/upload.html
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
   pnpm --filter @hz/share --prod deploy --legacy /out \
   && rm -rf /out/dist /out/src /out/test /out/ui \
