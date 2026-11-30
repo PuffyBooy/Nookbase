@@ -52,12 +52,15 @@ describe('navigation', () => {
       'Tür',
       'Projekte',
       'Sammel-Links',
+      'Freunde',
     ]);
   });
 
   it('marks the matching item active', () => {
     expect(activeNavId('/')).toBe('overview');
     expect(activeNavId('/servers/heimserver')).toBe('servers');
+    expect(activeNavId('/games/friends')).toBe('friends');
+    expect(activeNavId('/games/abc')).toBe('games');
     expect(activeNavId('/alerts')).toBe('alerts');
     expect(activeNavId('/vms')).toBe('vms');
     expect(activeNavId('/network')).toBe('network');
@@ -110,11 +113,13 @@ describe('shortcuts', () => {
       't',
       'p',
       'u',
+      'g',
     ]);
     expect(shortcutLabel({ id: 'x', label: 'X', icon: 'bell' }, 9)).toBe('');
     // Same targets with the keyed items as NavRail shows them.
     expect(shortcutTarget('9', keyed)).toBe('/home');
     expect(shortcutTarget('`', keyed)).toBe('/console');
+    expect(shortcutTarget('g', keyed)).toBe('/games/friends');
     expect(shortcutTarget('', keyed)).toBeUndefined();
     expect(shortcutTarget('\u00a0', keyed)).toBeUndefined();
   });
@@ -192,6 +197,7 @@ describe('shortcuts', () => {
       'console',
       'suggestions',
       'map',
+      'friends',
     ]);
     expect(shortcutTarget('5', items)).toBe('/websites');
     expect(shortcutTarget('v', items)).toBe('/suggestions');
@@ -260,14 +266,14 @@ describe('navigation sections', () => {
   it('groups the visible items and drops empty sections', () => {
     const all = groupNavItems(navItems);
     expect(all.map((s) => s.label)).toEqual([
-      null,
+      'Übersicht',
       'Server',
-      'Apps und Spiele',
-      'Netzwerk und Web',
+      'Spiele und Freunde',
+      'Apps und Projekte',
       'Zuhause',
       'Werkzeuge',
     ]);
-    expect(all[0]?.items.map((i) => i.label)).toEqual(['Übersicht', 'Meldungen']);
+    expect(all[0]?.items.map((i) => i.label)).toEqual(['Übersicht', 'Meldungen', 'Karte']);
     // Fresh install: only the always-on items.
     const fresh = groupNavItems(
       visibleNavItems(navItems, {
@@ -291,7 +297,12 @@ describe('navigation sections', () => {
         projects: false,
       }),
     );
-    expect(fresh.map((s) => s.label)).toEqual([null, 'Server', 'Netzwerk und Web', 'Werkzeuge']);
+    expect(fresh.map((s) => s.label)).toEqual([
+      'Übersicht',
+      'Server',
+      'Apps und Projekte',
+      'Werkzeuge',
+    ]);
   });
 
   it('keeps an unknown item visible under Werkzeuge', () => {

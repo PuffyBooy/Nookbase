@@ -37,17 +37,20 @@ export const navItems: NavItem[] = [
   { id: 'projects', label: 'Projekte', icon: 'git', href: '/projects', key: 'p' },
   // M40, module filerequest (off by default).
   { id: 'files', label: 'Sammel-Links', icon: 'link', href: '/files', key: 'u' },
+  // Friends of the game servers (module games), own entry since the six-group rail.
+  { id: 'friends', label: 'Freunde', icon: 'users', href: '/games/friends', key: 'g' },
 ];
 
 /**
- * Sections of the side navigation (2026-11-30, "Oberfläche ordnen"). The flat `navItems`
+ * Sections of the side navigation: six groups by what the admin wants to do (2026-11-30,
+ * "Oberfläche ordnen", regrouped after the design mockups the same day). The flat `navItems`
  * order above stays the source of the shortcut keys (1–9 by position), so muscle memory
  * and the digits keep working; the rail only shows the items grouped. Items of
  * switched-off modules are left out, empty sections disappear.
  */
 export interface NavGroup {
   id: string;
-  /** Section title; null for the top block (Übersicht, Meldungen) without a heading. */
+  /** Section title; null would render the block without a heading (none uses it now). */
   label: string | null;
   /** Item ids in display order. */
   items: readonly string[];
@@ -56,19 +59,24 @@ export interface NavGroup {
 }
 
 export const navGroups: readonly NavGroup[] = [
-  { id: 'top', label: null, items: ['overview', 'alerts'] },
+  { id: 'overview', label: 'Übersicht', items: ['overview', 'alerts', 'map'] },
   { id: 'servers', label: 'Server', items: ['servers', 'containers', 'vms', 'cloud'] },
-  {
-    id: 'apps',
-    label: 'Apps und Spiele',
-    items: ['apps', 'games', 'projects', 'github', 'files'],
-  },
-  { id: 'network', label: 'Netzwerk und Web', items: ['network', 'internet', 'websites'] },
+  { id: 'games', label: 'Spiele und Freunde', items: ['games', 'friends'] },
+  { id: 'apps', label: 'Apps und Projekte', items: ['apps', 'projects', 'github', 'websites'] },
   { id: 'home', label: 'Zuhause', items: ['home', 'door', 'printer', 'finance'] },
   {
     id: 'tools',
     label: 'Werkzeuge',
-    items: ['console', 'logs', 'security', 'automation', 'suggestions', 'map'],
+    items: [
+      'console',
+      'logs',
+      'network',
+      'internet',
+      'automation',
+      'security',
+      'files',
+      'suggestions',
+    ],
     folded: true,
   },
 ];
@@ -138,10 +146,13 @@ export function activeNavId(pathname: string): string {
   if (pathname === settingsItem.href || pathname.startsWith(`${settingsItem.href}/`)) {
     return settingsItem.id;
   }
-  const match = navItems.find((it) => {
+  // Longest match wins: /games/friends is Freunde, not Gameserver.
+  let match: NavItem | undefined;
+  for (const it of navItems) {
     const href = hrefOf(it);
-    return href !== '/' && (pathname === href || pathname.startsWith(`${href}/`));
-  });
+    if (href === '/' || !(pathname === href || pathname.startsWith(`${href}/`))) continue;
+    if (!match || href.length > hrefOf(match).length) match = it;
+  }
   return match?.id ?? 'overview';
 }
 

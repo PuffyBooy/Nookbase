@@ -53,6 +53,8 @@ Linke Navigation (`NavRail`). Die Tastenkürzel `1`–`9` gehen nach Position de
 10. Meldungen
 11. Konsole (`` ` ``)
 
+Die Leiste zeigt die Punkte in sechs Gruppen mit Überschrift, die sich einklappen lassen: Übersicht (Übersicht, Meldungen, Karte), Server (Server, Container, VMs, Cloud), Spiele und Freunde (Gameserver, Freunde mit Taste `g`), Apps und Projekte (Apps, Projekte, GitHub, Websites), Zuhause (Wohnung, Tür, 3D-Drucker, Finanzen) und Werkzeuge (Konsole, Log-Suche, Netzwerk, Internet, Automatik, Sicherheit, Sammel-Links, Vorschläge; am Anfang eingeklappt). Die Gruppe der offenen Seite ist immer aufgeklappt.
+
 Dazu kommen die Einstellungen (Zahnrad unten in der Navigation) und eine **Befehlspalette** (`Strg/⌘+K`): Suche über Server, Container, Repos, Gameserver und Aktionen wie „minecraft neu starten“ oder „my-app deployen“.
 
 Am Handy wird die Navigation zur unteren Leiste mit Übersicht, Server, Gameserver und Meldungen sowie „Mehr“ für den Rest.
