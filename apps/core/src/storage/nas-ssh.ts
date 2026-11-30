@@ -58,8 +58,18 @@ export interface SshKeyPair {
 }
 
 export function generateSshKey(): SshKeyPair {
-  const pair = ssh2.utils.generateKeyPairSync('ed25519', { comment: 'homelab-zentrale' });
-  return { privateKey: pair.private, publicKey: pair.public.trim() };
+  // ssh2 occasionally (a few in a thousand) emits an ed25519 private key that its
+  // own parser rejects ("Malformed OpenSSH private key"). Such a key would never
+  // connect, so only hand out a pair that parses.
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const pair = ssh2.utils.generateKeyPairSync('ed25519', { comment: 'homelab-zentrale' });
+    const priv = ssh2.utils.parseKey(pair.private);
+    const pub = ssh2.utils.parseKey(pair.public);
+    if (!(priv instanceof Error) && !(pub instanceof Error)) {
+      return { privateKey: pair.private, publicKey: pair.public.trim() };
+    }
+  }
+  throw new Error('ssh key generation failed');
 }
 
 /** Placeholder the admin replaces with the LAN IP of the Zentrale. */

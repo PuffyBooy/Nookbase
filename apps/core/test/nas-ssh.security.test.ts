@@ -29,7 +29,8 @@ afterEach(async () => {
 });
 
 async function fakeNas(clientPublicKey: string, reply: (cmd: string) => string): Promise<FakeNas> {
-  const host = ssh2.utils.generateKeyPairSync('ed25519');
+  const hostPair = generateSshKey();
+  const host = { private: hostPair.privateKey, public: hostPair.publicKey };
   const parsedHost = ssh2.utils.parseKey(host.private);
   if (parsedHost instanceof Error) throw parsedHost;
   const allowed = ssh2.utils.parseKey(clientPublicKey);
@@ -168,5 +169,15 @@ describe('parsers', () => {
     expect(
       parseSmart({ code: 8, stdout: '{"smart_status":{"passed":false}}', stderr: '' }).smart,
     ).toBe('failed');
+  });
+});
+
+describe('generateSshKey', () => {
+  it('every generated pair parses (ssh2 sometimes emits a malformed private key)', () => {
+    for (let i = 0; i < 1500; i++) {
+      const pair = generateSshKey();
+      expect(ssh2.utils.parseKey(pair.privateKey)).not.toBeInstanceOf(Error);
+      expect(ssh2.utils.parseKey(pair.publicKey)).not.toBeInstanceOf(Error);
+    }
   });
 });
