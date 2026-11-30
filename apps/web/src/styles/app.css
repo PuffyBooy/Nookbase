@@ -3015,6 +3015,8 @@ a.hz-btn {
 @media (max-width: 640px) {
   .app-filter-row > * {
     flex-basis: 100%;
+  }
+}
 /* ---- M31 Tür (module door) ---------------------------------------------------- */
 .app-door-img {
   display: block;
