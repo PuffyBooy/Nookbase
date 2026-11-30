@@ -156,6 +156,8 @@ export const friendOverviewResponseSchema = z.strictObject({
         game: friendGameSchema,
         /** Minecraft name of the friend on this game's whitelist request, if any. */
         whitelist: z.enum(['none', 'pending', 'approved', 'rejected']),
+        /** M26c: the friend created this server (may invite players to it). */
+        own: z.boolean(),
       }),
     )
     .max(FRIEND_GRANTS_MAX),

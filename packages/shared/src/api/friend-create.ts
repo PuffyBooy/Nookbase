@@ -62,6 +62,26 @@ export const friendCreateQuotaSchema = z.strictObject({
     .refine(unique, { message: 'Jeder Server nur einmal' }),
   /** confirm: the admin approves every new server (push). auto: created at once. */
   approval: z.enum(['confirm', 'auto']).default('confirm'),
+  /**
+   * M26c: how players reach a friend's server. Applied on approval:
+   * - ingressServerId (M15): relay through that ingress, ports picked inside its range;
+   *   the friend sees the ingress address.
+   * - else address (DDNS name or public IPv4) as the game's external address, and with
+   *   portForward (M32, module fritzbox) the ports open on the router while it runs.
+   * Never a tailnet address (rejected).
+   */
+  connect: z
+    .strictObject({
+      address: z
+        .string()
+        .trim()
+        .max(253)
+        .regex(/^$|^[A-Za-z0-9.-]+$/, { message: 'Nur ein Name oder eine IPv4-Adresse' })
+        .default(''),
+      ingressServerId: serverIdSchema.nullable().default(null),
+      portForward: z.boolean().default(false),
+    })
+    .default({ address: '', ingressServerId: null, portForward: false }),
 });
 export type FriendCreateQuota = z.infer<typeof friendCreateQuotaSchema>;
 export type FriendCreateQuotaInput = z.input<typeof friendCreateQuotaSchema>;
