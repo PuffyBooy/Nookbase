@@ -80,6 +80,8 @@ import { Scheduler } from './scheduler.js';
 import { serverRoutes } from './servers/routes.js';
 import { serverAdminRoutes } from './servers/admin-routes.js';
 import { setupUpdates } from './updates/index.js';
+import { briefingRoutes } from './briefing/routes.js';
+import { BriefingService } from './briefing/service.js';
 import { installScriptRoutes, onboardingRoutes } from './servers/onboarding-routes.js';
 import { OnboardingService } from './servers/onboarding.js';
 import { tailscaleApiBase, TailscaleJoin, type TailscaleFetch } from './servers/tailscale.js';
@@ -678,6 +680,14 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   const closedConsoles = consoles.recover();
   if (closedConsoles > 0) app.log.warn({ n: closedConsoles }, 'closed console sessions left open');
+  // M35: briefing on the overview; `updates` is wired below (called only after ready).
+  const briefing = new BriefingService({
+    db: db.db,
+    now,
+    modules,
+    servers: () => servers.list(),
+    updates: () => updates.response(),
+  });
   const wall = new WallService({
     db: db.db,
     now,
@@ -686,7 +696,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       servers: () => servers.list(),
       games: () => games.list(),
       ha: () => ha.state(),
+      briefing: () => briefing.wall(),
     },
+    // Only the error class: a message could carry data.
+    onError: (err) =>
+      app.log.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'wall briefing failed'),
   });
   auth.wallDevices = (token) => wall.resolve(token);
 
@@ -1121,6 +1135,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(installScriptRoutes, { onboarding });
   await app.register(portRoutes, { prefix: '/api', db: db.db, now, servers, ports });
   await app.register(moduleRoutes, { prefix: '/api', db: db.db, now, modules });
+  await app.register(briefingRoutes, { prefix: '/api', briefing });
   await app.register(storageRoutes, { prefix: '/api', storage });
   await registerFeatureRoutes(app, features);
   await app.register(backupTargetRoutes, { prefix: '/api', backupTarget, now });
