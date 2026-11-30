@@ -386,6 +386,8 @@ export function MapPage(): ReactElement {
   const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<number | null>(null);
+  /** Set while a pointer presses a node: that focus is a click, not a Tab. */
+  const pointerFocus = useRef(false);
 
   const map = q.data;
   const ready = map !== undefined;
@@ -438,24 +440,48 @@ export function MapPage(): ReactElement {
   useEffect(() => {
     live.current = { layout, size, asList };
   }, [layout, size, asList]);
-  const select = useCallback((id: string) => {
-    setSelected(id);
-    const { layout: l, size: sz, asList: list } = live.current;
-    const b = l?.boxes.get(id);
-    if (b && sz.w > 0 && !list) setView((v) => centerOn(v, b, sz.w, sz.h));
+  /**
+   * The viewport clips with overflow: hidden, but the browser still scrolls it to
+   * show a focused node. Pan and zoom live in `view` only, so undo that scroll
+   * before the view is moved, or the node ends up off by the scroll offset.
+   */
+  const unscroll = useCallback(() => {
+    const el = viewport.current;
+    if (!el) return;
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
   }, []);
+  const select = useCallback(
+    (id: string) => {
+      setSelected(id);
+      const { layout: l, size: sz, asList: list } = live.current;
+      const b = l?.boxes.get(id);
+      if (!b || sz.w === 0 || list) return;
+      unscroll();
+      setView((v) => centerOn(v, b, sz.w, sz.h));
+    },
+    [unscroll],
+  );
   /** Tab onto a node outside the visible part: bring it into view. */
-  const focusNode = useCallback((id: string) => {
-    const { layout: l, size: sz } = live.current;
-    const b = l?.boxes.get(id);
-    if (!b || sz.w === 0) return;
-    setView((v) => {
-      const x = v.x + b.x * v.k;
-      const y = v.y + b.y * v.k;
-      const inside = x >= 0 && y >= 0 && x + b.w * v.k <= sz.w && y + b.h * v.k <= sz.h;
-      return inside ? v : centerOn(v, b, sz.w, sz.h);
-    });
-  }, []);
+  const focusNode = useCallback(
+    (id: string) => {
+      // A click on a node at the edge focuses it on pointerdown. Moving the view now
+      // would pull the node from under the pointer, the pointerup would land elsewhere
+      // and the click (which selects and centres it) would be lost.
+      if (pointerFocus.current) return;
+      const { layout: l, size: sz } = live.current;
+      const b = l?.boxes.get(id);
+      if (!b || sz.w === 0) return;
+      unscroll();
+      setView((v) => {
+        const x = v.x + b.x * v.k;
+        const y = v.y + b.y * v.k;
+        const inside = x >= 0 && y >= 0 && x + b.w * v.k <= sz.w && y + b.h * v.k <= sz.h;
+        return inside ? v : centerOn(v, b, sz.w, sz.h);
+      });
+    },
+    [unscroll],
+  );
   const setMode = (list: boolean) => {
     const next = new URLSearchParams(params);
     if (list) next.set('ansicht', 'liste');
@@ -568,7 +594,10 @@ export function MapPage(): ReactElement {
             onPointerDown={(e) => {
               const ps = pointers.current;
               // A tap on a node is a click; a second finger always starts a pinch.
-              if (ps.size === 0 && (e.target as Element).closest('[data-node]')) return;
+              if (ps.size === 0 && (e.target as Element).closest('[data-node]')) {
+                pointerFocus.current = true;
+                return;
+              }
               ps.set(e.pointerId, { x: e.clientX, y: e.clientY });
               e.currentTarget.setPointerCapture(e.pointerId);
               if (ps.size === 1) {
@@ -599,11 +628,13 @@ export function MapPage(): ReactElement {
               setView((v) => ({ ...v, x: d.vx + e.clientX - d.x, y: d.vy + e.clientY - d.y }));
             }}
             onPointerUp={(e) => {
+              pointerFocus.current = false;
               pointers.current.delete(e.pointerId);
               if (pointers.current.size < 2) pinch.current = null;
               drag.current = null;
             }}
             onPointerCancel={(e) => {
+              pointerFocus.current = false;
               pointers.current.delete(e.pointerId);
               pinch.current = null;
               drag.current = null;

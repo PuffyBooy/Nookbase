@@ -16,6 +16,14 @@ const SUFFIX = Date.now().toString(36);
 const HOME = `heim-m37-${SUFFIX}`;
 const NAS = `nas-m37-${SUFFIX}`;
 const HOME_IP = '100.88.37.11';
+// The shared core keeps what a failed attempt created: on a retry beforeAll runs
+// again, so stack and container names carry a short per-attempt tag too (short,
+// so the labels are not clipped in the boxes).
+const TAG = SUFFIX.slice(-4);
+const STACK = `mapcloud-${TAG}`;
+const DB = `mapc-db-${TAG}`;
+const APP = `mapc-app-${TAG}`;
+const PIHOLE = `pihole-${TAG}`;
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -72,7 +80,7 @@ test.beforeAll(async ({ browser }) => {
     name: HOME,
     token: e1.data.token,
     tailscaleIp: HOME_IP,
-    containers: [ctr('mapc-db', 'mapcloud'), ctr('mapc-app', 'mapcloud'), ctr('pihole')],
+    containers: [ctr(DB, STACK), ctr(APP, STACK), ctr(PIHOLE)],
   });
   await home.connect();
   homeId = home.serverId ?? '';
@@ -105,9 +113,9 @@ test('map shows servers, stacks, containers and the NAS; click opens details', a
   await expect(page.getByTestId('map-svg')).toBeVisible({ timeout: 15_000 });
   await expect(node(page, 'Zentrale')).toBeVisible();
   await expect(node(page, HOME)).toBeVisible();
-  await expect(node(page, 'mapcloud')).toBeVisible();
-  await expect(node(page, 'mapc-db')).toBeVisible();
-  await expect(node(page, 'pihole')).toBeVisible();
+  await expect(node(page, STACK)).toBeVisible();
+  await expect(node(page, DB)).toBeVisible();
+  await expect(node(page, PIHOLE)).toBeVisible();
   await expect(node(page, NAS)).toHaveAccessibleName(/, NAS, (Warnung|Läuft)/, {
     timeout: 20_000,
   });
@@ -116,7 +124,7 @@ test('map shows servers, stacks, containers and the NAS; click opens details', a
   await node(page, HOME).click();
   const details = page.getByTestId('map-details');
   await expect(details).toContainText('Tailscale · verbunden');
-  await expect(details).toContainText('mapcloud');
+  await expect(details).toContainText(STACK);
   await expect(page.getByRole('link', { name: 'Server öffnen' })).toHaveAttribute(
     'href',
     `/servers/${homeId}`,
@@ -125,14 +133,42 @@ test('map shows servers, stacks, containers and the NAS; click opens details', a
   await axe(page, 'map-dark');
 
   // Keyboard: focus a node and press Enter.
-  await node(page, 'pihole').focus();
+  await node(page, PIHOLE).focus();
   await page.keyboard.press('Enter');
   await expect(details).toContainText('Container');
-  await expect(node(page, 'pihole')).toHaveAttribute('aria-pressed', 'true');
+  await expect(node(page, PIHOLE)).toHaveAttribute('aria-pressed', 'true');
 
   const api = await page.evaluate(async () => (await fetch('/api/map')).text());
   expect(api).toContain(HOME);
   expect(api).not.toContain(HOME_IP);
+});
+
+test('a node half outside the viewport opens on click', async () => {
+  // With many servers on the map some boxes sit at the edge of the viewport. Its
+  // focus on pointerdown must not re-centre the view, or the click is lost.
+  await page.goto('/map');
+  const vp = page.locator('.app-map-viewport');
+  await expect(node(page, HOME)).toBeVisible({ timeout: 15_000 });
+  await vp.focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('+');
+  let placed = false;
+  for (let i = 0; i < 120 && !placed; i++) {
+    const v = await vp.boundingBox();
+    const b = await node(page, HOME).boundingBox();
+    if (!v || !b) break;
+    const right = v.x + v.width;
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    if (cy < v.y + 20) await page.keyboard.press('ArrowUp');
+    else if (cy > v.y + v.height - 20) await page.keyboard.press('ArrowDown');
+    else if (cx >= right - 8) await page.keyboard.press('ArrowRight');
+    else if (b.x + b.width <= right + 4) await page.keyboard.press('ArrowLeft');
+    else placed = true;
+  }
+  expect(placed).toBe(true);
+  await node(page, HOME).click();
+  await expect(page.getByTestId('map-details')).toContainText('Tailscale · verbunden');
+  await expect(node(page, HOME)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('an agent that drops: its link turns down live', async () => {
@@ -158,7 +194,7 @@ test('list view and wall view', async () => {
   await page.getByRole('button', { name: 'Liste' }).click();
   const list = page.getByRole('list', { name: 'Alle Geräte und Dienste' });
   await expect(list).toContainText(HOME);
-  await expect(list).toContainText('mapc-app');
+  await expect(list).toContainText(APP);
   await axe(page, 'map-list');
 
   await page.goto('/map?wand=1');
