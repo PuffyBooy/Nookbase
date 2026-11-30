@@ -60,6 +60,7 @@ export async function makeApp(
     registryFetch?: AppDeps['registryFetch'];
     /** M41: fake SSH to the NAS. */
     nasSsh?: AppDeps['nasSsh'];
+    gameSleep?: AppDeps['gameSleep'];
     haOptions?: AppDeps['haOptions'];
     consoleOptions?: AppDeps['consoleOptions'];
     /**
@@ -115,6 +116,7 @@ export async function makeApp(
     aiReleaseFetch: opts.aiReleaseFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     registryFetch: opts.registryFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     ...(opts.nasSsh ? { nasSsh: opts.nasSsh } : {}),
+    ...(opts.gameSleep ? { gameSleep: opts.gameSleep } : {}),
     pushTransport: opts.pushTransport ?? {
       send: () => Promise.reject(new Error('no network in tests')),
     },

@@ -3,9 +3,11 @@ import {
   shareActionRequestSchema,
   shareCommandRequestSchema,
   shareCommandResponseSchema,
+  shareConsoleBlocksResponseSchema,
   shareConsoleQuerySchema,
   shareConsoleResponseSchema,
   shareErrorResponseSchema,
+  shareModpackResponseSchema,
   sharePinSchema,
   shareStatusResponseSchema,
   shareTokenSchema,
@@ -33,7 +35,9 @@ export interface ApiRoute {
     | 'world'
     | 'wishes'
     | 'wishes/vote'
-    | 'wishes/mods';
+    | 'wishes/mods'
+    | 'console/blocks'
+    | 'modpack';
   request?: z.ZodType;
   query?: z.ZodType;
   response: z.ZodType;
@@ -125,6 +129,23 @@ export const API_ROUTES: readonly ApiRoute[] = [
     name: 'wishes/mods',
     query: shareWishModSearchQuerySchema,
     response: shareWishModSearchResponseSchema,
+    freeText: true,
+    budget: 'api',
+  },
+  // M27: building blocks of the restricted console and the friends' modpack info.
+  {
+    method: 'GET',
+    name: 'console/blocks',
+    query: z.strictObject({}),
+    response: shareConsoleBlocksResponseSchema,
+    freeText: false,
+    budget: 'api',
+  },
+  {
+    method: 'GET',
+    name: 'modpack',
+    query: z.strictObject({}),
+    response: shareModpackResponseSchema,
     freeText: true,
     budget: 'api',
   },

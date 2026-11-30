@@ -114,6 +114,8 @@ export async function withGames(
     ...(opts.features ? { features: opts.features } : {}),
     ...(opts.captureLogs ? { captureLogs: true } : {}),
     ...(opts.aiProvider ? { aiProvider: opts.aiProvider } : {}),
+    // M27: long game jobs (modpack start check, world switch) do not wait in tests.
+    gameSleep: () => Promise.resolve(),
   });
   const admin = await completeSetup(t);
   const url = await listen(t);
@@ -288,6 +290,19 @@ export async function withGames(
         ok(f);
         return;
       }
+      case 'game.mods.install_cf': {
+        const f = {
+          fileName: String(params.fileName),
+          sizeBytes: Number(params.sizeBytes),
+          sha512: 'c'.repeat(128),
+        };
+        behaviour.mods.push(f);
+        ok(f);
+        return;
+      }
+      case 'game.world.remove':
+        ok({ removed: true });
+        return;
       case 'game.mods.remove':
         behaviour.mods = behaviour.mods.filter((m) => m.fileName !== params.fileName);
         ok(null);

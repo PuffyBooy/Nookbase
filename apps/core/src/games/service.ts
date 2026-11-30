@@ -662,6 +662,7 @@ export class GameService {
       wake: t.wake !== 'none',
       mods: t.mods !== undefined,
       arch: t.arch,
+      ...(t.worlds ? { worlds: true } : {}),
     }));
   }
 

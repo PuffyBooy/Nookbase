@@ -51,6 +51,9 @@ import { seedDemoUpdates } from './demo/updates.js';
 import { migrateRoutes } from './games/migrate-routes.js';
 import { GameService } from './games/service.js';
 import { gameSettingsRoutes } from './games/settings-routes.js';
+import type { MigrationService } from './games/migrate.js';
+import { plusRoutes } from './games/plus.js';
+import { setupGamePlus, type GamePlus } from './games/plus-setup.js';
 import { GameSettingsService } from './games/settings.js';
 import { GameSuggestionService } from './games/suggestions.js';
 import { loadTemplates } from './games/templates.js';
@@ -197,6 +200,8 @@ export interface AppDeps {
   registryFetch?: FetchLike;
   /** M41: SSH to the NAS (tests: a fake). */
   nasSsh?: SshClient;
+  /** M27: pauses of long game jobs (modpack start check, autoscale waits); tests: none. */
+  gameSleep?: (ms: number) => Promise<void>;
 }
 
 /** Core services, decorated on the app as `hzCore` (routes, tests). */
@@ -254,6 +259,8 @@ export interface CoreServices {
   stacks: { store: RevisionStore; setAdvisor(fn: StackUpdateAdvisor | null): void };
   /** M41 NAS-Integration. */
   nas: NasService;
+  /** M27 Gameserver Plus: modpack import, worlds, auto scaling. */
+  gamePlus: GamePlus;
   db: DbHandle;
 }
 
@@ -1008,7 +1015,31 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     },
   };
 
+  // ---- M27: Gameserver Plus -----------------------------------------------------
+  let migrationService: MigrationService | null = null;
+  const gamePlus = setupGamePlus({
+    db: db.db,
+    now,
+    box,
+    log: app.log.child({ mod: 'games' }),
+    hub,
+    games,
+    servers,
+    cloud,
+    modules,
+    ai,
+    shares,
+    scheduler,
+    gameNotifier,
+    gameSchedules,
+    gameSettings,
+    migration: () => migrationService,
+    ...(deps.gameFetch ? { fetch: deps.gameFetch } : {}),
+    ...(deps.gameSleep ? { sleep: deps.gameSleep } : {}),
+  });
+
   app.decorate('hzCore', {
+    gamePlus,
     backupTarget,
     stacks,
     nas,
@@ -1347,7 +1378,12 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     scheduler,
     log: app.log.child({ mod: 'migrate' }),
     onMoved: (id) => throttle.forgetGame(id),
+    onService: (s) => {
+      migrationService = s;
+    },
   });
+  // M27: catalog, presets, modpack import, worlds, console blocks, auto scaling.
+  await app.register(plusRoutes, { prefix: '/api', ...gamePlus.routeOptions });
   await app.register(shareRoutes, {
     prefix: '/api',
     db: db.db,

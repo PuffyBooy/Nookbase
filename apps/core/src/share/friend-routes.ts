@@ -15,8 +15,10 @@ import {
   shareCommandRequestSchema,
   shareCommandResponseSchema,
   shareConsoleQuerySchema,
+  shareConsoleBlocksResponseSchema,
   shareConsoleResponseSchema,
   shareErrorResponseSchema,
+  shareModpackResponseSchema,
   shareStatusResponseSchema,
   shareWhitelistAskSchema,
   shareWhitelistRequestSchema,
@@ -266,6 +268,20 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
     const ctx = await ctxOf(request);
     const { q } = shareWishModSearchQuerySchema.parse(request.query ?? {});
     return strictOut(shareWishModSearchResponseSchema, await o.shares.wishModSearch(ctx, q));
+  });
+
+  // M27: building blocks of the restricted console (right `console`).
+  app.get('/console/blocks', async (request) => {
+    const ctx = await ctxOf(request);
+    shareEmptyQuerySchema.parse(request.query ?? {});
+    return strictOut(shareConsoleBlocksResponseSchema, o.shares.consoleBlocks(ctx));
+  });
+
+  // M27: the modpack friends need on their side (name, version, Modrinth link).
+  app.get('/modpack', async (request) => {
+    const ctx = await ctxOf(request);
+    shareEmptyQuerySchema.parse(request.query ?? {});
+    return strictOut(shareModpackResponseSchema, o.shares.modpack(ctx));
   });
 
   // Nothing else exists under this API.
