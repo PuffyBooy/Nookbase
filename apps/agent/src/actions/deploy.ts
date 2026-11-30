@@ -170,7 +170,7 @@ function stepName(file: string, shown: readonly string[]): string {
 }
 
 /** Lines -> chunks -> sink, like container.logs. */
-class OutputPipe {
+export class OutputPipe {
   private readonly chunker: LogChunker;
   private readonly lines: Record<LogChannel, LineBuffer>;
 

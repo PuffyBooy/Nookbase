@@ -183,6 +183,7 @@ export type ModuleSwitches = Partial<
     | 'domains'
     | 'apps'
     | 'ai',
+    | 'projects',
     boolean
   >
 >;

@@ -57,6 +57,8 @@ export const CHILD_ENV: Readonly<Record<string, string>> = Object.freeze({
 export const EXTRA_ENV_KEYS = [
   'DOCKER_HOST',
   'DOCKER_CONFIG',
+  // M28 project.build: classic builder, so --memory/--memory-swap apply (actions/project.ts).
+  'DOCKER_BUILDKIT',
   // deploy.run (actions/deploy.ts): git without prompts, system/global config or upward
   // repository discovery, ssh with the deploy key; DEPLOY_SHA/HOME for deploy.sh.
   'GIT_TERMINAL_PROMPT',
