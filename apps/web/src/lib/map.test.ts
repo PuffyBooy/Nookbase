@@ -11,8 +11,10 @@ import {
   neighbours,
   statusShape,
   zoomAt,
+  ZOOM_FIT_MIN,
   ZOOM_MAX,
   ZOOM_MIN,
+  type View,
 } from './map.js';
 
 function node(id: string, over: Partial<MapNode> = {}): MapNode {
@@ -153,6 +155,58 @@ describe('view', () => {
     expect(clampZoom(0)).toBe(ZOOM_MIN);
     const c = centerOn({ x: 0, y: 0, k: 1 }, { x: 100, y: 100, w: 20, h: 20 }, 200, 200);
     expect(c).toEqual({ k: 1, x: -10, y: -10 });
+  });
+});
+
+describe('fit with many servers', () => {
+  const W = 1000;
+  const H = 640;
+  const onScreen = (v: View, b: { x: number; y: number; w: number; h: number }): boolean =>
+    v.x + b.x * v.k >= -0.001 &&
+    v.y + b.y * v.k >= -0.001 &&
+    v.x + (b.x + b.w) * v.k <= W + 0.001 &&
+    v.y + (b.y + b.h) * v.k <= H + 0.001;
+  const many = (servers: number, containersEach: number): MapNode[] => {
+    const out: MapNode[] = [node('core:zentrale', { kind: 'core', label: 'Zentrale' })];
+    for (let i = 0; i < servers; i++) {
+      out.push(node(`server:s${i}`));
+      for (let c = 0; c < containersEach; c++) {
+        out.push(node(`container:s${i}c${c}`, { kind: 'container', parent: `server:s${i}` }));
+      }
+    }
+    return out;
+  };
+
+  it('puts every server box of 30 servers on screen, under ZOOM_MIN if needed', () => {
+    const nodes = many(30, 2);
+    const l = layoutMap(nodes);
+    const v = fitView(l, W, H);
+    expect(v.k).toBeLessThan(ZOOM_MIN);
+    expect(v.k).toBeGreaterThanOrEqual(ZOOM_FIT_MIN);
+    for (const n of nodes) {
+      const b = l.boxes.get(n.id);
+      if (!b) throw new Error(`no box for ${n.id}`);
+      expect(onScreen(v, b), n.id).toBe(true);
+    }
+  });
+
+  it('long columns run on below, the server row and the core stay on screen', () => {
+    const nodes = many(6, 80);
+    const l = layoutMap(nodes);
+    const v = fitView(l, W, H);
+    expect(v.k).toBe(ZOOM_MIN);
+    for (const n of nodes.filter((x) => x.kind !== 'container')) {
+      const b = l.boxes.get(n.id);
+      if (!b) throw new Error(`no box for ${n.id}`);
+      expect(onScreen(v, b), n.id).toBe(true);
+    }
+  });
+
+  it('zooming out stops at a fit below ZOOM_MIN, zooming in works', () => {
+    const v = { x: 0, y: 0, k: 0.1 };
+    expect(zoomAt(v, 0.5, 0, 0).k).toBe(0.1);
+    expect(zoomAt(v, 2, 0, 0).k).toBeCloseTo(0.2);
+    expect(zoomAt({ x: 0, y: 0, k: 0.3 }, 0.5, 0, 0).k).toBe(ZOOM_MIN);
   });
 });
 
