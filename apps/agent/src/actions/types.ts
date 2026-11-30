@@ -67,6 +67,11 @@ export interface ActionContext {
   printers?: PrinterManager;
   /** M26: HZ_AGENT_ALLOW_SHARE=1, share.* may install the gateway node. Missing = off. */
   allowShare?: boolean;
+  /**
+   * 2026-11-30: switches the share capability from the Zentrale (share.allow). Missing in
+   * tests and old setups: share.allow answers `fixed`.
+   */
+  setShareAllowed?: (allow: boolean) => Promise<{ share: boolean; fixed: boolean }>;
   /** M26: tag of this agent's image build (HZ_AGENT_IMAGE_VERSION), pins the gateway image. */
   imageVersion?: string;
   /** M28 HZ_AGENT_ALLOW_PUBLIC_PROXY=1: proxy.set may serve public routes. Missing = off. */

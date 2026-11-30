@@ -103,10 +103,14 @@ describe('M26 share setup and agent share schemas', () => {
     }
   });
 
-  it('the agent allowlist has exactly the three share actions, all strict', () => {
+  it('the agent allowlist has exactly the four share actions, all strict', () => {
     const share = Object.keys(rpcParamsByAction).filter((a) => a.startsWith('share.'));
-    expect(share.sort()).toEqual(['share.install', 'share.remove', 'share.status']);
+    expect(share.sort()).toEqual(['share.allow', 'share.install', 'share.remove', 'share.status']);
     expect(rpcParamsByAction['share.status'].safeParse({ command: 'id' }).success).toBe(false);
+    // share.allow takes a boolean and nothing else (no other capability rides along).
+    expect(rpcParamsByAction['share.allow'].safeParse({ allow: true, tasks: true }).success).toBe(
+      false,
+    );
   });
 
   it('setup start takes only a server id and the ACL mode', () => {
