@@ -175,6 +175,29 @@ describe('speedtest.run', () => {
     }
   }, 15_000);
 
+  it('a request that ignores the abort cannot keep a direction running', async () => {
+    const fake = await startFake();
+    try {
+      // Latency and colo answer normally; every transfer hangs and ignores its signal.
+      const hanging: typeof fetch = (input, init) => {
+        const url = new URL(String(input instanceof Request ? input.url : input));
+        const transfer =
+          url.pathname === '/__up' ||
+          (url.pathname === '/__down' && url.searchParams.get('bytes') !== '0');
+        if (transfer) return new Promise<Response>(() => undefined);
+        return fetch(input, init);
+      };
+      const started = Date.now();
+      await expect(
+        runSpeedtest({ maxSeconds: 1, maxBytes: MiB }, { baseUrl: fake.base, fetch: hanging }),
+      ).rejects.toMatchObject({ code: 'failed' });
+      // two directions of 1 s + grace each, plus latency samples
+      expect(Date.now() - started).toBeLessThan(8000);
+    } finally {
+      await fake.close();
+    }
+  }, 15_000);
+
   it('a redirect is refused and the target is never contacted', async () => {
     const target = await startFake();
     const redirecting = await startFake({ redirectTo: target.base });
