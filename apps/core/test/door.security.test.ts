@@ -301,10 +301,19 @@ describe('door: nobody else can open', () => {
     const routes = s.t.app.hzRoutes;
     const doorRoutes = routes.filter((r) => /door/i.test(r.url));
     expect(doorRoutes.length).toBeGreaterThan(0);
+    // The only exception (M39 Teil 2): the guest door link's state and open calls, which
+    // take a guest door token only (door-guest.security.test.ts).
+    const guestOnly = new Set([
+      '/s/api/door',
+      '/s/api/door/open',
+      '/api/share-gateway/door',
+      '/api/share-gateway/door/open',
+    ]);
     for (const r of doorRoutes) {
+      if (guestOnly.has(r.url)) continue;
       expect(r.url.startsWith('/api/door') || r.url.startsWith('/api/wall/door'), r.url).toBe(true);
     }
-    // Share gateway and friend pages: no door route at all.
+    // Share gateway and friend pages: no door route without a guest door token.
     const gw = await s.t.app.inject({
       method: 'POST',
       url: '/api/share-gateway/door/open',

@@ -17,8 +17,15 @@ import {
 } from './proxy.js';
 import { RateLimiter } from './rate-limit.js';
 import type { UiFiles } from './static.js';
+import { createUploadProxy, isUploadRoute, UPLOAD_PAGE_PATH } from './upload.js';
 
 export const MAX_BODY = 4 * 1024;
+/**
+ * Hard cap per request (M40 uploads take long). Every other request must be received
+ * within REQUEST_BODY_MS (the former server-wide requestTimeout), see `bodyDeadline`.
+ */
+export const REQUEST_TIMEOUT_MS = 3 * 60 * 60_000;
+export const REQUEST_BODY_MS = 15_000;
 const MAX_CORE_BODY = 4 * 1024 * 1024;
 const CORE_TIMEOUT_MS = 10_000;
 const MAX_IN_FLIGHT = 32;
@@ -39,6 +46,8 @@ export const LIMITS = {
   poll: 30,
   /** Page and assets. */
   page: 120,
+  /** M39 Teil 2: guest door page API (state and presses) per IP. */
+  door: 10,
   /** All IPs together, protects the core. */
   global: 600,
 } as const;
@@ -67,6 +76,9 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 };
 
 const PAGE_PATH = /^\/s\/[A-Za-z0-9_-]{43}$/;
+/** M39 Teil 2: invitation page (same UI) and guest door page (door.html). */
+const INVITE_PAGE_PATH = /^\/s\/e\/[A-Za-z0-9_-]{43}$/;
+const DOOR_PAGE_PATH = /^\/s\/d\/[A-Za-z0-9_-]{43}$/;
 const ASSET_PATH = /^\/s\/assets\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 /** Raw request path: plain characters only, no percent-encoding, no dot segments. */
 const SAFE_PATH = /^\/[A-Za-z0-9/._-]*$/;
@@ -175,6 +187,21 @@ function headerValue(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? undefined : v;
 }
 
+/**
+ * Every request except an M40 upload must be fully received within REQUEST_BODY_MS
+ * (slow bodies), like the former server-wide requestTimeout. Responses (world
+ * downloads) are not limited by this.
+ */
+function bodyDeadline(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const path = (req.url ?? '').split('?')[0] ?? '';
+  if (isUploadRoute(path) && req.method === 'POST') return;
+  const timer = setTimeout(() => {
+    if (!req.complete) req.destroy();
+  }, REQUEST_BODY_MS);
+  timer.unref();
+  res.once('close', () => clearTimeout(timer));
+}
+
 export function createGateway(deps: GatewayDeps): http.Server {
   const { config, logger, ui } = deps;
   const doFetch = deps.fetch ?? fetch;
@@ -185,11 +212,19 @@ export function createGateway(deps: GatewayDeps): http.Server {
     api: new RateLimiter(LIMITS.api, 60_000),
     poll: new RateLimiter(LIMITS.poll, 60_000),
     page: new RateLimiter(LIMITS.page, 60_000),
+    door: new RateLimiter(LIMITS.door, 60_000),
     global: new RateLimiter(LIMITS.global, 60_000, 1),
     world: new RateLimiter(WORLD_PER_IP_HOUR, 60 * 60_000),
   };
   let inFlight = 0;
   let downloads = 0;
+  const uploads = createUploadProxy({
+    config,
+    logger,
+    fetch: doFetch,
+    now,
+    headers: SECURITY_HEADERS,
+  });
 
   /**
    * GET /s/api/world: the core's file answer is piped to the friend chunk by
@@ -316,7 +351,11 @@ export function createGateway(deps: GatewayDeps): http.Server {
     const pin = sharePinFrom(req.headers['x-share-pin']);
     if (pin === null) return sendError(res, 400, { ok: false, error: 'invalid_input' });
     const game = shareGameFrom(req.headers['x-share-game']);
-    if (game === null || (route.friend && game !== undefined)) {
+    if (game === null || ((route.friend || route.token) && game !== undefined)) {
+      return sendError(res, 400, { ok: false, error: 'invalid_input' });
+    }
+    // Invitations and guest door links have no PIN.
+    if (route.token && pin !== undefined) {
       return sendError(res, 400, { ok: false, error: 'invalid_input' });
     }
 
@@ -439,6 +478,14 @@ export function createGateway(deps: GatewayDeps): http.Server {
     }
     const t = now();
 
+    // M40 Datei-Sammel-Link: info and streamed upload (own limits in upload.ts).
+    if (isUploadRoute(pathname)) {
+      ctx.route = `${method} ${pathname}`;
+      const g = limiters.global.hit('*', t);
+      if (!g.ok) return limited(res, g.retryAfter, true);
+      return uploads.handle(req, res, pathname, search, ctx);
+    }
+
     if (pathname.startsWith('/s/api/')) {
       const route = findRoute(method, pathname);
       ctx.route = route ? `${method} ${pathname}` : 'unmatched';
@@ -453,11 +500,37 @@ export function createGateway(deps: GatewayDeps): http.Server {
 
     if (method !== 'GET') return notFound(res);
     const asset = ASSET_PATH.exec(pathname);
-    const isPage = PAGE_PATH.test(pathname);
-    if (!asset && !isPage) return notFound(res);
-    ctx.route = isPage ? 'GET /s/:token' : `GET /s/assets/${asset?.[1] ?? ''}`;
+    const isDoor = DOOR_PAGE_PATH.test(pathname);
+    const isPage = PAGE_PATH.test(pathname) || INVITE_PAGE_PATH.test(pathname);
+    const isUploadPage = UPLOAD_PAGE_PATH.test(pathname);
+    if (!asset && !isPage && !isDoor && !isUploadPage) return notFound(res);
+    ctx.route = isDoor
+      ? 'GET /s/d/:token'
+      : isPage
+        ? 'GET /s/:token'
+        : isUploadPage
+          ? 'GET /s/u/:token'
+          : `GET /s/assets/${asset?.[1] ?? ''}`;
     const r = limiters.page.hit(rateLimitKey(ctx.ip), t);
     if (!r.ok) return limited(res, r.retryAfter, false);
+
+    if (isDoor) {
+      if (!ui.door) {
+        return send(res, 503, 'Nicht verfügbar', 'text/plain; charset=utf-8', {
+          'Cache-Control': 'no-store',
+        });
+      }
+      return send(res, 200, ui.door, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+    }
+    if (isUploadPage) {
+      // Same page for every token; the API decides.
+      if (!ui.upload) {
+        return send(res, 503, 'Nicht verfügbar', 'text/plain; charset=utf-8', {
+          'Cache-Control': 'no-store',
+        });
+      }
+      return send(res, 200, ui.upload, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+    }
 
     if (isPage) {
       // The page never checks the token; the API does. So the answer is the same for all.
@@ -476,13 +549,14 @@ export function createGateway(deps: GatewayDeps): http.Server {
   }
 
   const server = http.createServer(
-    { maxHeaderSize: 8 * 1024, requestTimeout: 15_000, headersTimeout: 10_000 },
+    { maxHeaderSize: 8 * 1024, requestTimeout: REQUEST_TIMEOUT_MS, headersTimeout: 10_000 },
     (req, res) => {
       const started = now();
       const ctx: Ctx = {
         route: 'unmatched',
         ip: clientIp(req.socket.remoteAddress, req.headers['x-forwarded-for']),
       };
+      bodyDeadline(req, res);
       res.on('finish', () => {
         // Never the raw URL or headers: tokens and PINs stay out of the log.
         logger.info('request', {

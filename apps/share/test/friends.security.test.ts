@@ -35,6 +35,10 @@ describe('friend routes on the gateway', () => {
     expect(API_ROUTES.filter((r) => r.friend).map((r) => `${r.method} ${r.name}`)).toEqual([
       'GET friend',
       'POST friend/minecraft',
+      // M38 Freunde-Portal (portal.security.test.ts)
+      'GET friend/portal',
+      // M39 Teil 2: redeem an invitation (invites.security.test.ts)
+      'POST friend/invite',
     ]);
   });
 
