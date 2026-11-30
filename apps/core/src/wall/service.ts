@@ -57,7 +57,7 @@ export function maskAddresses(text: string): string {
 
 interface Sources {
   /** Optional modules that are on; switched-off modules have no tiles. Default: all on. */
-  modules?: () => { games: boolean; homeassistant: boolean };
+  modules?: () => { games: boolean; homeassistant: boolean; door?: boolean };
   servers: () => ServerSummary[];
   games: () => GameSummary[];
   ha: () => HaState;
@@ -283,6 +283,7 @@ export class WallService {
       sentence: wallSentence(servers, open),
       night: isNight(now),
       updatedAt: new Date(now).toISOString(),
+      door: mods.door === true,
     });
   }
 }

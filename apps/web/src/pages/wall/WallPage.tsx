@@ -118,7 +118,8 @@ function WallBoard({ state }: { state: WallState }): ReactElement {
   const tiles = sortWallTiles(state.tiles);
   return (
     <>
-      <WallDoor />
+      {/* Only with the door module on: a plain wall asks nothing beyond its state. */}
+      {state.door ? <WallDoor /> : null}
       <div className="app-wall-grid">
         {tiles.map((t) => (
           <Tile
