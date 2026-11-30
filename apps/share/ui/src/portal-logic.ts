@@ -8,6 +8,10 @@ import {
   type Failure,
   type GameStatus,
 } from './logic.js';
+import { lazyRecord, tr } from './i18n.js';
+import { portalDict } from './texts.js';
+
+const tp = tr(portalDict);
 
 /**
  * M38 Freunde-Portal: pure logic of the friend's page (no DOM). The core checks every
@@ -76,24 +80,24 @@ export function safeProjectUrl(url: string): string | null {
   }
 }
 
-const RIGHT_TEXT: Partial<Record<SharePerm, string>> = {
-  power: 'Starten und Stoppen',
-  restart: 'Neu starten',
-  console_read: 'Konsole lesen',
-  console_write: 'Konsole',
-  whitelist: 'Whitelist',
-  whitelist_request: 'Whitelist-Anfrage',
-  world_download: 'Welt herunterladen',
-  print: '3D-Druck',
-  wish: 'Wünsche',
-};
+const RIGHT_TEXT: Partial<Record<SharePerm, string>> = lazyRecord(() => ({
+  power: tp('power'),
+  restart: tp('restart'),
+  console_read: tp('consoleRead'),
+  console_write: tp('console'),
+  whitelist: tp('whitelist'),
+  whitelist_request: tp('whitelistRequest'),
+  world_download: tp('world'),
+  print: tp('print'),
+  wish: tp('wish'),
+}));
 
 /** "Starten und Stoppen · Konsole · Wünsche" (console_write hides console_read). */
 export function rightsText(perms: readonly SharePerm[]): string {
   const set = new Set(perms);
   if (set.has('console_write')) set.delete('console_read');
   const parts = [...set].flatMap((p) => RIGHT_TEXT[p] ?? []);
-  return parts.length ? parts.join(' · ') : 'Nur ansehen';
+  return parts.length ? parts.join(' · ') : tp('viewOnly');
 }
 
 /** The portal offers "Starten" right on the tile when the friend may and the game is off. */
@@ -113,16 +117,17 @@ export const PROJECT_DOT: Record<FriendPortal['projects'][number]['status'], Gam
   off: 'off',
 };
 
-export const INVITE_KIND_TEXT: Record<FriendPortal['invitations'][number]['kind'], string> = {
-  game: 'Gameserver',
-  print: '3D-Drucker',
-  project: 'Projekt',
-};
+export const INVITE_KIND_TEXT: Record<FriendPortal['invitations'][number]['kind'], string> =
+  lazyRecord(() => ({
+    game: tp('kindGame'),
+    print: tp('kindPrint'),
+    project: tp('kindProject'),
+  }));
 
 /** "Diese Woche 1 von 3 Aufträgen." */
 export function quotaText(p: NonNullable<FriendPortal['print']>): string {
-  if (!p.available) return 'Der 3D-Drucker nimmt gerade keine Aufträge an.';
-  return `Diese Woche ${p.usedThisWeek} von ${p.perWeek} Aufträgen.`;
+  if (!p.available) return tp('printOff');
+  return tp('quota', { used: p.usedThisWeek, max: p.perWeek });
 }
 
 /** "bis 05.12., 18:00" / "ohne Ende" / "abgelaufen". */
@@ -131,9 +136,9 @@ export function untilText(
   active: boolean,
   now: Date = new Date(),
 ): string {
-  if (!active) return 'beendet';
-  if (expiresAt === null) return 'ohne Ende';
-  return `bis ${formatWhen(new Date(expiresAt), now)}`;
+  if (!active) return tp('ended');
+  if (expiresAt === null) return tp('noEnd');
+  return tp('until', { when: formatWhen(new Date(expiresAt), now) });
 }
 
 // ---- M39 Teil 2: invitation page -------------------------------------------------------
@@ -169,31 +174,31 @@ export function isInviteAccepted(x: unknown): x is { token: string } {
   return isObj(x) && isStr(x.token) && /^[A-Za-z0-9_-]{43}$/.test(x.token);
 }
 
-const ACCESS_TEXT: Record<InviteInfo['access'], string> = {
-  '1d': '1 Tag',
-  '7d': '7 Tage',
-  '14d': '14 Tage',
-  '30d': '30 Tage',
-  never: 'ohne Ende',
-};
+const ACCESS_TEXT: Record<InviteInfo['access'], string> = lazyRecord(() => ({
+  '1d': tp('day1'),
+  '7d': tp('days7'),
+  '14d': tp('days14'),
+  '30d': tp('days30'),
+  never: tp('noEnd'),
+}));
 
 /** "Gameserver survival: Starten und Stoppen · Wünsche" */
 export function inviteWhat(i: InviteInfo): string {
-  if (i.kind === 'game') return `Gameserver ${i.target}: ${rightsText(i.perms)}`;
-  if (i.kind === 'print') return 'Druckaufträge an den 3D-Drucker (der Admin gibt jeden frei).';
-  return `Projekt ${i.target}: Status ansehen.`;
+  if (i.kind === 'game') return tp('whatGame', { target: i.target, rights: rightsText(i.perms) });
+  if (i.kind === 'print') return tp('whatPrint');
+  return tp('whatProject', { target: i.target });
 }
 
 export function inviteTerms(i: InviteInfo, now: Date = new Date()): string {
-  const dur = i.access === 'never' ? 'ohne Ende' : `für ${ACCESS_TEXT[i.access]}`;
-  return `Einlösbar einmal, bis ${formatWhen(new Date(i.expiresAt), now)}. Das Recht gilt ${dur}.`;
+  const dur = i.access === 'never' ? tp('noEnd') : tp('forDur', { dur: ACCESS_TEXT[i.access] });
+  return tp('terms', { when: formatWhen(new Date(i.expiresAt), now), dur });
 }
 
 /** Same rule as the core (sharePersonSchema). */
 export function personError(name: string): string | null {
-  if (!name) return 'Name eingeben.';
+  if (!name) return tp('nameEnter');
   if (name.length > 40 || !/^[\p{L}\p{N} ._'-]+$/u.test(name)) {
-    return "Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ ' -";
+    return tp('nameRule');
   }
   return null;
 }
@@ -209,27 +214,27 @@ export function inviteFailure(f: Failure): InviteMessage {
     case 'not_found':
       return {
         final: true,
-        title: 'Einladung ungültig.',
-        text: 'Prüf, ob der Link vollständig ist.',
+        title: tp('invalidTitle'),
+        text: tp('invalidText'),
       };
     case 'expired':
     case 'revoked':
       return {
         final: true,
-        title: 'Diese Einladung gilt nicht mehr.',
-        text: 'Sie wurde schon eingelöst, ist abgelaufen oder wurde widerrufen.',
+        title: tp('goneTitle'),
+        text: tp('goneText'),
       };
     case 'busy':
       return {
         final: false,
-        title: 'Das ging gerade nicht.',
-        text: 'Vielleicht gibt es schon zu viele Freunde. Frag den Admin.',
+        title: tp('failTitle'),
+        text: tp('busyText'),
       };
     case 'invalid_input':
-      return { final: false, title: 'Eingabe ungültig.', text: 'Bitte prüfen.' };
+      return { final: false, title: tp('inputTitle'), text: tp('inputText') };
     case 'rate_limited':
-      return { final: false, title: 'Bitte kurz warten.', text: errorLine(f) };
+      return { final: false, title: tp('waitTitle'), text: errorLine(f) };
     default:
-      return { final: false, title: 'Das ging gerade nicht.', text: errorLine(f) };
+      return { final: false, title: tp('failTitle'), text: errorLine(f) };
   }
 }

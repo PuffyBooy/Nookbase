@@ -1,6 +1,10 @@
 import { ICON_PATHS } from '../../../../packages/ui/src/icon-paths.js';
 import type { IconName } from '../../../../packages/ui/src/types.js';
 import { STATUS_TAG, type GameStatus } from './logic.js';
+import { tr } from './i18n.js';
+import { domDict } from './texts.js';
+
+const t = tr(domDict);
 
 /**
  * Tiny DOM builders with the same markup and hz- classes as packages/ui (Icon, Button,
@@ -80,20 +84,12 @@ export function button(b: ButtonSpec): HTMLButtonElement {
   return el;
 }
 
-const STATUS_LONG: Record<GameStatus, string> = {
-  ok: 'Läuft',
-  warn: 'Warnung',
-  crit: 'Ausgefallen',
-  off: 'Gestoppt',
-  busy: 'Startet',
-};
-
-/** Shape + short tag; the German long form is the tooltip. */
+/** Shape + short tag; the long form is the tooltip. */
 export function statusDot(status: GameStatus, title?: string, label?: string): HTMLSpanElement {
   const pulse = status === 'crit' || status === 'busy';
   return h(
     'span',
-    { class: `hz-status hz-status-${status}`, title: title ?? STATUS_LONG[status] },
+    { class: `hz-status hz-status-${status}`, title: title ?? t(status) },
     h('span', { class: pulse ? 'hz-dot hz-dot-pulse' : 'hz-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'hz-status-label' }, label ?? STATUS_TAG[status]),
   );

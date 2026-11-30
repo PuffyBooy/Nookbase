@@ -28,6 +28,8 @@ export default defineConfig({
           include: ['{src,test,ui}/**/*.test.{ts,tsx}'],
           // M42: apps/web tests run with the German UI (src/test-setup.ts).
           ...(dir === 'apps/web' ? { setupFiles: ['./src/test-setup.ts'] } : {}),
+          // M42: so do the public share pages (apps/share/ui).
+          ...(dir === 'apps/share' ? { setupFiles: ['./ui/src/test-setup.ts'] } : {}),
         },
       })),
     ],
