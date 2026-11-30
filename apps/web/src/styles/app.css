@@ -3383,3 +3383,119 @@ a.hz-btn {
   margin: 0;
   padding: 0;
 }
+
+/* ---------- Side navigation with sections (2026-11-30) ---------- */
+.app-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.app-nav .hz-nav-brand {
+  padding-bottom: var(--space-2);
+}
+.app-nav-section {
+  display: grid;
+  gap: 1px;
+}
+.app-nav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  text-align: left;
+}
+.app-nav-head:hover {
+  color: var(--ink);
+  background: var(--bg-200);
+}
+.app-nav-head:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.app-nav-fold {
+  letter-spacing: 0;
+}
+.app-nav-section > ul[hidden] {
+  display: none;
+}
+.app-sheet-head {
+  margin: var(--space-3) 0 var(--space-1);
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* ---------- App install wizard (2026-11-30) ---------- */
+.app-wizard-list {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: grid;
+  gap: var(--space-1);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+.app-wizard-more {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+.app-wizard-more > summary {
+  cursor: pointer;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.app-wizard-more > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+.app-wizard-step:focus {
+  outline: none;
+}
+.app-wizard-more[open] > summary {
+  margin-bottom: var(--space-3);
+}
+.app-howto {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+.app-howto li {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink);
+}
+.app-expert-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.app-expert {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-4);
+}

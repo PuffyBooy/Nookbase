@@ -58,6 +58,24 @@ sudo ./deploy/install.sh --yes --timezone Europe/Vienna --modules github=0,homea
 
 `--yes` nimmt überall den Standard und installiert fehlendes Docker/Tailscale. Ist Tailscale noch nicht angemeldet, braucht es ohne Terminal einen Auth-Key in `HZ_TS_AUTHKEY` (geht als 0600-Datei an `tailscale up`, nie als Argument). Weitere Optionen: `sudo ./deploy/install.sh --help`.
 
+## Freunde-Zugang über Tailscale Funnel (optional, M26)
+
+Freunde öffnen ihren Link ohne Tailscale. Öffentlich wird dabei nur ein eigener Tailscale-Knoten `hz-share` mit der Link-Seite `/s/…`. Die Zentrale, ihr `tailscale serve` und alle Agents bleiben ohne Funnel. Keine Portweiterleitung, keine Domain.
+
+1. **Tailscale-Policy** (Tailscale-Konsole → Access controls). Ein neues Tailnet erlaubt allen alles und Funnel für alle Mitglieder; beides muss weg, sonst bricht der Assistent ab:
+   - In `grants` bzw. `acls` jedes `"src": ["*"]` ersetzen durch `"src": ["autogroup:member", "tag:homelab-server"]` (den Tag aus Einstellungen → Tailscale; ohne ihn verlieren per Code angebundene Server die Verbindung zur Zentrale).
+   - Den Eintrag `{"target": ["autogroup:member"], "attr": ["funnel"]}` aus `nodeAttrs` löschen.
+   - Den Ausschnitt aus der Zentrale einfügen (Einstellungen → Freunde-Zugang → **ACL ansehen**). Er gibt nur `tag:homelab-share` Funnel, erlaubt diesem Tag nur `hz-core:443` und macht den Tag der Tailscale-Anbindung zum Besitzer von `tag:homelab-share`, damit die Zentrale den Schlüssel erzeugen darf.
+   Unter DNS müssen MagicDNS und HTTPS-Zertifikate an sein (für `tailscale serve` ohnehin).
+2. **Tailscale-Anbindung** in der Zentrale (Einstellungen → Tailscale): OAuth-Client mit Scope *Auth Keys* (Schreiben) und dem Tag `tag:homelab-server`. Mit zusätzlich *Policy File* (Schreiben) kann die Zentrale Schritt 1 (Ausschnitt) selbst eintragen.
+3. **Agent darf das Gateway starten** auf dem Server, der es tragen soll (auch der Heimserver):
+   - Agent schon installiert: im Checkout `sudo ./deploy/install-agent.sh --share` (Adresse und Token bleiben).
+   - Neuer Server: den Einzeiler aus „Server hinzufügen“ mit `--share` am Ende.
+4. **Einrichten:** Einstellungen → Freunde-Zugang, Server wählen, „ACL eintragen“ wählen, **Freunde-Zugang einrichten** (fragt den Code). Bei „Ich trage sie selbst ein“ wartet der Assistent, bis du **ACL ist eingetragen, weiter** drückst. Danach: Schlüssel, Gateway-Container, Prüfung, **AN** mit der Adresse `https://hz-share.<tailnet>.ts.net`.
+5. **Ersten Freund einladen:** Freunde → **Freund einladen**, Gameserver und Rechte wählen, Link kopieren oder per QR/Teilen schicken.
+
+Abbauen: Einstellungen → Freunde-Zugang → **Abbauen**; danach den Knoten `hz-share` in der Tailscale-Konsole löschen. `install.sh` und `install.sh update` schalten Funnel am Server selbst weiterhin aus; den Knoten `hz-share` (eigener Container) berührt das nicht.
+
 ## Share-Gateway (optional)
 
 Damit Freunde ohne Tailscale einen Gameserver über einen öffentlichen Namen steuern können, läuft auf einem **anderen, öffentlichen** Server (z. B. einer Cloud-VM) das kleine Share-Gateway. Die Zentrale bleibt dabei im Tailnet.

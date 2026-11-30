@@ -3,7 +3,10 @@ import { visibleNavItems } from './lib/modules.js';
 import { ALL_MODULES_ON } from './lib/modules.js';
 import {
   activeNavId,
+  groupNavItems,
+  isSectionOpen,
   isTypingTarget,
+  navGroups,
   navItems,
   shortcutAction,
   shortcutLabel,
@@ -244,5 +247,68 @@ describe('shortcuts', () => {
       'games',
     ]);
     expect(shortcutTarget('4', withVms)).toBe('/vms');
+  });
+});
+
+describe('navigation sections', () => {
+  it('puts every item into exactly one section', () => {
+    const named = navGroups.flatMap((g) => g.items);
+    expect(new Set(named).size).toBe(named.length);
+    for (const it of navItems) expect(named).toContain(it.id);
+  });
+
+  it('groups the visible items and drops empty sections', () => {
+    const all = groupNavItems(navItems);
+    expect(all.map((s) => s.label)).toEqual([
+      null,
+      'Server',
+      'Apps und Spiele',
+      'Netzwerk und Web',
+      'Zuhause',
+      'Werkzeuge',
+    ]);
+    expect(all[0]?.items.map((i) => i.label)).toEqual(['Übersicht', 'Meldungen']);
+    // Fresh install: only the always-on items.
+    const fresh = groupNavItems(
+      visibleNavItems(navItems, {
+        ...ALL_MODULES_ON,
+        ...NONE_EXTRA,
+        github: false,
+        homeassistant: false,
+        games: false,
+        apps: false,
+        logsearch: false,
+        vulnscan: false,
+        fail2ban: false,
+        speedtest: false,
+        domains: false,
+        tasks: false,
+        selfheal: false,
+        cloud: false,
+        printer: false,
+        finance: false,
+        door: false,
+        projects: false,
+      }),
+    );
+    expect(fresh.map((s) => s.label)).toEqual([null, 'Server', 'Netzwerk und Web', 'Werkzeuge']);
+  });
+
+  it('keeps an unknown item visible under Werkzeuge', () => {
+    const extra = { id: 'new', label: 'Neu', icon: 'plus' as const, href: '/new' };
+    const s = groupNavItems([...navItems, extra]);
+    expect(s.at(-1)?.items.at(-1)?.id).toBe('new');
+  });
+
+  it('folds Werkzeuge by default, the open page and the user choice win', () => {
+    const tools = groupNavItems(navItems).find((s) => s.id === 'tools');
+    const servers = groupNavItems(navItems).find((s) => s.id === 'servers');
+    if (!tools || !servers) throw new Error('missing section');
+    expect(isSectionOpen(tools, 'overview', {})).toBe(false);
+    expect(isSectionOpen(tools, 'console', {})).toBe(true);
+    expect(isSectionOpen(tools, 'overview', { tools: true })).toBe(true);
+    expect(isSectionOpen(servers, 'overview', {})).toBe(true);
+    expect(isSectionOpen(servers, 'overview', { servers: false })).toBe(false);
+    expect(isSectionOpen(servers, 'containers', { servers: false })).toBe(true);
   });
 });

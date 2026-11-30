@@ -1,3 +1,4 @@
+import { REPO_APP_TEMPLATES_DIR } from '../src/appstore/templates.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   appPreviewResponseSchema,
@@ -347,6 +348,35 @@ describe('preview', () => {
       'Port 8222/tcp ist auf dem Server belegt',
     ]);
     expect(bad.env).toBe('');
+    // The wizard takes the next free port without asking.
+    expect(bad.freePorts).toEqual({ WEB_PORT: 8223 });
+
+    s.behaviour.listening.push({ proto: 'tcp', address: '0.0.0.0', port: 8223 });
+    await s.sendInventory();
+    const next = appPreviewResponseSchema.parse(
+      (
+        await appRequest(s, 'POST', '/api/apps/templates/vaultwarden/preview', installBody(s))
+      ).json(),
+    );
+    expect(next.freePorts).toEqual({ WEB_PORT: 8224 });
+  });
+
+  it('suggests no other port for a fixed one (Ollama 11434)', async () => {
+    const s = await setup({ templatesDir: REPO_APP_TEMPLATES_DIR });
+    s.behaviour.listening.push({ proto: 'tcp', address: '0.0.0.0', port: 11434 });
+    await s.sendInventory();
+    const res = appPreviewResponseSchema.parse(
+      (
+        await appRequest(
+          s,
+          'POST',
+          '/api/apps/templates/ollama/preview',
+          installBody(s, { templateId: 'ollama', appId: 'ollama', name: 'Ollama' }),
+        )
+      ).json(),
+    );
+    expect(res.problems).toContain('Port 11434/tcp ist auf dem Server belegt');
+    expect(res.freePorts).toEqual({});
   });
 });
 

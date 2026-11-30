@@ -39,6 +39,7 @@ const KEY = 'share.setup';
 const STEPS = shareSetupStepIdSchema.options;
 const INSTALL_TIMEOUT_MS = 11 * 60_000;
 const KEY_EXPIRY_S = 15 * 60;
+const PROBE_TRIES = 6;
 
 const E = {
   oauth: 'Tailscale-Anbindung fehlt. Erst unter Einstellungen → Tailscale eintragen.',
@@ -110,7 +111,8 @@ export interface ShareSetupDeps {
   db: Db;
   now: Clock;
   log: FastifyBaseLogger;
-  tailscale: Pick<TailscaleJoin, 'configured' | 'mintTagged' | 'changePolicy' | 'readPolicy'>;
+  tailscale: Pick<TailscaleJoin, 'configured' | 'mintTagged' | 'changePolicy' | 'readPolicy'> &
+    Partial<Pick<TailscaleJoin, 'clientTag'>>;
   hub: Pick<AgentHub, 'call' | 'isConnected' | 'capabilities'>;
   servers: () => { id: string; name: string }[];
   shares: Pick<ShareService, 'newGatewayToken' | 'setGateway'>;
@@ -137,7 +139,7 @@ async function defaultProbe(publicUrl: string): Promise<boolean> {
   try {
     const res = await fetch(`${publicUrl}/s/api/status`, {
       redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(20_000),
     });
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
     return res.status === 404 && body?.error === 'not_found';
@@ -237,6 +239,11 @@ export class ShareSetupService {
     return ip;
   }
 
+  /** Tag of the OAuth client: it must own tag:homelab-share to mint the gateway key. */
+  private ownerTag(): string | undefined {
+    return this.deps.tailscale.clientTag?.();
+  }
+
   /** The ACL snippet for the preview, plus warnings when the policy can be read. */
   async aclPreview(
     coreUrl: string,
@@ -253,7 +260,7 @@ export class ShareSetupService {
     } catch {
       warnings = [];
     }
-    return { snippet: shareAclSnippet(ip), coreIp: ip, warnings };
+    return { snippet: shareAclSnippet(ip, this.ownerTag()), coreIp: ip, warnings };
   }
 
   isBusy(): boolean {
@@ -426,7 +433,7 @@ export class ShareSetupService {
               open = true;
               throw new Error('policy too open');
             }
-            return mergeShareAcl(p, ip);
+            return mergeShareAcl(p, ip, this.ownerTag());
           });
         } catch {
           throw new StepFailed(open ? E.aclOpen : E.acl);
@@ -491,8 +498,14 @@ export class ShareSetupService {
         const next = this.stored();
         next.publicUrl = publicUrl;
         this.write(next);
-        if (!(await (this.deps.probe ?? defaultProbe)(publicUrl))) throw new StepFailed(E.probe);
-        return;
+        // The first HTTPS request makes Tailscale fetch the node's certificate, and
+        // public DNS for a new Funnel name needs a moment: try for about two minutes.
+        const probe = this.deps.probe ?? defaultProbe;
+        for (let i = 0; i < PROBE_TRIES; i++) {
+          if (await probe(publicUrl)) return;
+          if (i < PROBE_TRIES - 1) await sleep(10_000);
+        }
+        throw new StepFailed(E.probe);
       }
       case 'activate': {
         if (s.publicUrl === null) throw new StepFailed(E.probe);

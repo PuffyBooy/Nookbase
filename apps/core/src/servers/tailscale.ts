@@ -286,6 +286,11 @@ export class TailscaleJoin {
     return this.credentials().kind !== 'missing';
   }
 
+  /** M26: the tag of the OAuth client (it owns tag:homelab-share in the share ACL). */
+  clientTag(): string {
+    return this.stored().tag;
+  }
+
   view(): TailscaleSettings {
     const s = this.stored();
     const st = this.status();
