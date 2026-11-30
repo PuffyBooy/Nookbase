@@ -31,6 +31,11 @@ export const MODULES = [
   'apps',
   'cloud',
   'finance',
+  // M33: cloud providers next to Azure (need `cloud`).
+  'cloudhetzner',
+  'clouddigitalocean',
+  'cloudvultr',
+  'cloudoracle',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -66,6 +71,11 @@ export const modulesSchema = z.strictObject({
   cloud: z.boolean(),
   /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
   finance: z.boolean(),
+  /** M33 Cloud-Ausbau (api/cloud-providers.ts): one module per provider, off by default, needs `cloud`. */
+  cloudhetzner: z.boolean(),
+  clouddigitalocean: z.boolean(),
+  cloudvultr: z.boolean(),
+  cloudoracle: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -90,6 +100,10 @@ export const MODULE_DEFAULTS: Modules = {
   apps: false,
   cloud: false,
   finance: false,
+  cloudhetzner: false,
+  clouddigitalocean: false,
+  cloudvultr: false,
+  cloudoracle: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -110,6 +124,11 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'cloud',
   // Bank data (account balances, transactions) of the admin.
   'finance',
+  // M33: order machines that cost money with the admin's provider keys.
+  'cloudhetzner',
+  'clouddigitalocean',
+  'cloudvultr',
+  'cloudoracle',
 ];
 
 // GET /api/settings/modules -> Modules

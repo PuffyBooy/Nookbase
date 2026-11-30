@@ -156,6 +156,10 @@ describe('shortcuts', () => {
       apps: false,
       cloud: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
     });
     expect(items.map((i) => i.id)).toEqual([
       'overview',
@@ -191,6 +195,10 @@ describe('shortcuts', () => {
       apps: false,
       cloud: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
     });
     expect(shortcutTarget('9', items)).toBe('/console');
   });
