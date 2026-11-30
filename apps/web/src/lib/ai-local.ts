@@ -106,6 +106,18 @@ export function mbText(mb: number | null): string {
   return mb === null ? 'unbekannt' : `${formatNumber(mb / 1024, 1)} GB`;
 }
 
+/**
+ * Where the snapshot goes, honestly: only "im Heimnetz" when the cloud can
+ * never get it (local_only, or no cloud key).
+ */
+export function dataLine(s: Pick<LocalAiStatus, 'routing' | 'cloudReady' | 'cloudHost'>): string {
+  if (s.routing === 'cloud_only') return `an die Cloud (${s.cloudHost ?? 'kein Key'})`;
+  if (s.routing === 'local_then_cloud' && s.cloudReady) {
+    return `im Heimnetz, bei Ausfall an die Cloud (${s.cloudHost ?? '—'})`;
+  }
+  return 'bleiben im Heimnetz';
+}
+
 /** True while the core works in the background (poll the status). */
 export function localBusy(state: LocalAiState): boolean {
   return state === 'installing' || state === 'pulling' || state === 'removing';

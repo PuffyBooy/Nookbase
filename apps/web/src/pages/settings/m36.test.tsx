@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import {
+  dataLine,
   localAiKey,
   localBusy,
   localStateStatus,
@@ -46,6 +47,7 @@ function status(over: Partial<LocalAiStatus> = {}): LocalAiStatus {
     pulled: [],
     routing: 'local_then_cloud',
     cloudReady: true,
+    cloudHost: 'api.anthropic.com',
     host: null,
     benchmark: null,
     lastError: null,
@@ -79,6 +81,18 @@ describe('M36 Lokale KI helpers', () => {
     expect(mbText(null)).toBe('unbekannt');
     const m = models.find((x) => x.id === 'qwen2.5:3b-instruct-q4_K_M');
     expect(m && modelLine(m)).toBe('Qwen 2.5 3B · 1,8 GB · 3,5 GB RAM');
+  });
+});
+
+describe('M36 data line', () => {
+  it('claims "Heimnetz" only when the cloud never gets the text', () => {
+    const c = { cloudReady: true, cloudHost: 'api.anthropic.com' };
+    expect(dataLine({ routing: 'local_only', ...c })).toBe('bleiben im Heimnetz');
+    expect(dataLine({ routing: 'local_then_cloud', cloudReady: false, cloudHost: null })).toBe(
+      'bleiben im Heimnetz',
+    );
+    expect(dataLine({ routing: 'local_then_cloud', ...c })).toContain('bei Ausfall an die Cloud');
+    expect(dataLine({ routing: 'cloud_only', ...c })).toBe('an die Cloud (api.anthropic.com)');
   });
 });
 
@@ -119,7 +133,7 @@ describe('M36 Einstellungen → KI → Lokale KI', () => {
     expect(out).toContain('BEREIT');
     expect(out).toContain('hz-status-ok');
     expect(out).toContain('100.64.0.5:11434');
-    expect(out).toContain('bleiben im Heimnetz');
+    expect(out).toContain('im Heimnetz, bei Ausfall an die Cloud (api.anthropic.com)');
     expect(out).toContain('8,4 Tokens/s');
     expect(out).toContain('Lokal, dann Cloud');
     expect(out).toContain('Nur lokal');

@@ -19,6 +19,7 @@ import {
   benchmarkLocalAi,
   benchStatus,
   checkLocalAi,
+  dataLine,
   fetchLocalAi,
   installLocalAi,
   localAiKey,
@@ -214,7 +215,7 @@ function LocalInstalled({ s }: { s: LocalAiStatus }): ReactElement {
         <dt>Modell</dt>
         <dd className="hz-mono">{s.model ?? '—'}</dd>
         <dt>Daten</dt>
-        <dd>bleiben im Heimnetz</dd>
+        <dd>{dataLine(s)}</dd>
       </dl>
       {s.lastError ? <Alert tone="crit" title={s.lastError} /> : null}
       {b ? (
