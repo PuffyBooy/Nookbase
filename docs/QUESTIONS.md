@@ -299,3 +299,10 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
+
+## M37: Live-Karte
+- Neue Komponente „Karte“ (SVG-Knoten mit Statusform und Mono-Tag, Kanten, Detail-Panel) als Vorschlag in `apps/web/src/styles/app.css` (`.app-map-*`), nur aus Tokens; nicht in `design/`. Bitte bei Gelegenheit in das Designsystem übernehmen oder anpassen.
+- Container → Netzwerk/Volume fehlt auf der Karte: das Inventar enthält keine Netzwerke und Mounts. Annahme: kein `container.inspect` für jeden Container bei jedem Laden (Last auf den Agents); die Details verlinken auf die Container-Seite.
+- Ein getrennter Agent macht nur die Verbindung „getrennt“; der Server-Status selbst folgt den bestehenden Offline-Regeln (wie auf der Server-Seite).
+- Wandansicht: `/map?wand=1` mit Admin-Sitzung. Wandgeräte (Gerätecookie) sehen die Karte nicht, weil `/api/map` nur die Admin-Sitzung annimmt.
+- Navigation „Karte“ nutzt das Icon `link` (Verbindungen); das Icon-Set in `design/assets/Icons` hat kein Karten-Icon. Bitte bei Bedarf ein eigenes ergänzen.
