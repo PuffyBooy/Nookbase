@@ -58,6 +58,8 @@ export async function withApps(
     ramPct?: number;
     /** Report no Tailscale IP in the inventory. */
     noTailscaleIp?: boolean;
+    /** M34: report this Tailscale IP (e.g. 127.0.0.1, where the fake apps listen). */
+    tailscaleIp?: string;
     arch?: string;
     /** M29 feature hooks (e.g. a fake catalog download). */
     features?: AppDeps['features'];
@@ -94,6 +96,7 @@ export async function withApps(
     });
     const system = { ...base.system, ...(opts.arch ? { arch: opts.arch } : {}) };
     if (opts.noTailscaleIp) delete system.tailscaleIp;
+    if (opts.tailscaleIp !== undefined) system.tailscaleIp = opts.tailscaleIp;
     return { ...base, system };
   };
   e.agent.ws.on('message', (data) => {

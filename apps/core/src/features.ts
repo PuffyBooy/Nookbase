@@ -8,6 +8,7 @@ import type { ContainerService } from './containers/service.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db/index.js';
 import type { GameService } from './games/service.js';
+import type { HaService } from './homeassistant/service.js';
 import type { Integrations } from './integrations/index.js';
 import type { ModuleService } from './modules/service.js';
 import type { Scheduler } from './scheduler.js';
@@ -26,6 +27,7 @@ import { setupSelfheal, type SelfhealDeps, type SelfhealHandle } from './selfhea
 import { setupSpeedtest, type SpeedtestDeps, type SpeedtestHandle } from './speedtest/index.js';
 import { setupTasks, type TasksDeps, type TasksHandle } from './tasks/index.js';
 import { setupProjects, type ProjectsFeatureDeps, type ProjectsHandle } from './projects/index.js';
+import { setupOneClick, type OneClickFeatureDeps, type OneClickHandle } from './oneclick/index.js';
 
 /**
  * M20/M21/M43 optional modules (tasks, selfheal, speedtest, domains, apps, finance). Each lives in
@@ -52,6 +54,8 @@ export interface FeatureContext {
   modules: ModuleService;
   /** M14 integrations (M32 port forwarding uses the FRITZ!Box connection). */
   integrations: Integrations;
+  /** M8 Home Assistant (M34 connects a one-click install to it). */
+  ha?: HaService;
 }
 
 /** Common part of every handle. */
@@ -74,6 +78,7 @@ export interface FeatureDeps {
   portforward?: PortForwardDeps;
   finance?: FinanceDeps;
   projects?: ProjectsFeatureDeps;
+  oneclick?: OneClickFeatureDeps;
 }
 
 export interface Features {
@@ -85,6 +90,7 @@ export interface Features {
   portforward: PortForwardHandle;
   finance: FinanceHandle;
   projects: ProjectsHandle;
+  oneclick: OneClickHandle;
 }
 
 export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Features {
@@ -102,6 +108,8 @@ export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Feat
     finance: setupFinance(child('finance'), apps.service, deps.finance),
     // M28: DNS records and certificates of project domains through the domains module.
     projects: setupProjects(child('projects'), domains.service, deps.projects),
+    // M34: one-click installs through the App-Store, connected to their integration.
+    oneclick: setupOneClick(child('oneclick'), apps.service, deps.oneclick),
   };
 }
 
@@ -115,6 +123,7 @@ function handles(f: Features): FeatureHandle[] {
     f.portforward,
     f.finance,
     f.projects,
+    f.oneclick,
   ];
 }
 

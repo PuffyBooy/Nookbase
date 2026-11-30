@@ -313,6 +313,23 @@ export class AppService {
     return null;
   }
 
+  /** M34: a free app folder for a template on a server (<id>, <id>-2 … <id>-9), or null. */
+  suggestAppId(serverId: string, templateId: string): string | null {
+    return this.freeAppId(serverId, templateId);
+  }
+
+  /**
+   * M34: one stored secret value of an installed app (e.g. the Pi-hole password
+   * the connect step needs). Internal only: no route returns it, nothing is audited
+   * because nothing leaves the core.
+   */
+  secretValue(id: string, key: string): string | null {
+    const row = this.row(id);
+    if (!row) return null;
+    const v = this.secretsOf(row)[key];
+    return typeof v === 'string' && v !== '' ? v : null;
+  }
+
   /**
    * Installs every app of a bundle with its defaults. All apps are checked
    * first (values, ports among each other, summed RAM); nothing starts when one

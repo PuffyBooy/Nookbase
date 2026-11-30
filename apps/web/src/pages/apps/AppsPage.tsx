@@ -6,6 +6,7 @@ import { errorText } from '../../lib/errors.js';
 import { CatalogTile } from './CatalogTile.js';
 import { InstallDialog } from './InstallDialog.js';
 import { InstalledAppsTile } from './InstalledAppsTile.js';
+import { OneClickTile } from './OneClickTile.js';
 import { BundlesTile, ImportTile } from './StoreExtrasTiles.js';
 import { TemplatesTile } from './TemplatesTile.js';
 
@@ -23,6 +24,8 @@ export function AppsPage(): ReactElement {
     <div className="hz-grid app-grid">
       {error && !(apps.data && templates.data) ? <FormError title={errorText(error)} /> : null}
       {apps.data ? <InstalledAppsTile apps={apps.data} /> : null}
+      {/* M34: install the apps behind the integrations and connect them. */}
+      <OneClickTile servers={servers.data ?? []} apps={apps.data ?? []} />
       {templates.data ? (
         <CatalogTile
           templates={templates.data}

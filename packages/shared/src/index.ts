@@ -62,3 +62,4 @@ export * from './api/recipes.js';
 export * from './api/door.js';
 export * from './agent-projects.js';
 export * from './api/projects.js';
+export * from './api/oneclick.js';
