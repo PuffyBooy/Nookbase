@@ -20,6 +20,10 @@ import {
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatWhen } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { filesDict } from '../pages/files/i18n.js';
+
+const t = tr(filesDict);
 
 /** M40 Datei-Sammel-Links (packages/shared/src/api/file-requests.ts). */
 
@@ -59,24 +63,39 @@ export async function uploadAction(id: string, action: UploadAction): Promise<Fi
 
 // ---- texts -------------------------------------------------------------------------
 
-export const EXPIRY_OPTIONS: { value: FileRequestExpiry; label: string }[] = [
-  { value: '1h', label: '1 Stunde' },
-  { value: '1d', label: '1 Tag' },
-  { value: '7d', label: '7 Tage' },
-  { value: '30d', label: '30 Tage' },
-];
+export function expiryOptions(): { value: FileRequestExpiry; label: string }[] {
+  return [
+    { value: '1h', label: t('exp1h') },
+    { value: '1d', label: t('exp1d') },
+    { value: '7d', label: t('exp7d') },
+    { value: '30d', label: t('exp30d') },
+  ];
+}
 
 export const SIZE_OPTIONS: { value: string; label: string }[] = [10, 50, 100, 250, 500, 1024].map(
   (mb) => ({ value: String(mb), label: mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB` }),
 );
 
-export const TYPE_OPTIONS: { id: FileTypeId; label: string; exts: string }[] = FILE_TYPE_IDS.map(
-  (id) => ({
+const TYPE_KEY: Record<FileTypeId, keyof typeof filesDict.en> = {
+  '3mf': 'type3mf',
+  stl: 'typeStl',
+  obj: 'typeObj',
+  step: 'typeStep',
+  gcode: 'typeGcode',
+  pdf: 'typePdf',
+  png: 'typePng',
+  jpg: 'typeJpg',
+  zip: 'typeZip',
+  txt: 'typeTxt',
+};
+
+export function typeOptions(): { id: FileTypeId; label: string; exts: string }[] {
+  return FILE_TYPE_IDS.map((id) => ({
     id,
-    label: FILE_TYPES[id].label,
+    label: t(TYPE_KEY[id]),
     exts: FILE_TYPES[id].exts.map((e) => `.${e}`).join(', '),
-  }),
-);
+  }));
+}
 
 /** ".3mf, .stl" */
 export function typesText(types: readonly FileTypeId[]): string {
@@ -93,58 +112,52 @@ export function linkState(l: FileRequestLink, now: Date = new Date()): StateView
   if (l.state === 'revoked') {
     return {
       status: 'off',
-      tag: 'WIDERRUFEN',
-      when: l.revokedAt ? `widerrufen ${formatWhen(new Date(l.revokedAt), now)}` : 'widerrufen',
+      tag: t('tagRevoked'),
+      when: l.revokedAt
+        ? t('revokedAt', { when: formatWhen(new Date(l.revokedAt), now) })
+        : t('revoked'),
     };
   }
   if (l.state === 'expired') {
     return {
       status: 'off',
-      tag: 'ABGELAUFEN',
-      when: `abgelaufen ${formatWhen(new Date(l.expiresAt), now)}`,
+      tag: t('tagExpired'),
+      when: t('expiredAt', { when: formatWhen(new Date(l.expiresAt), now) }),
     };
   }
-  const when = `läuft ab ${formatWhen(new Date(l.expiresAt), now)}`;
-  if (l.state === 'full') return { status: 'off', tag: 'VOLL', when };
-  return { status: 'ok', tag: 'AKTIV', when };
+  const when = t('expiresAt', { when: formatWhen(new Date(l.expiresAt), now) });
+  if (l.state === 'full') return { status: 'off', tag: t('tagFull'), when };
+  return { status: 'ok', tag: t('tagActive'), when };
 }
 
 /** Scan and place of an upload, shape plus text (never only colour). */
 export function uploadState(u: FileUpload): { status: Status; tag: string; text: string } {
-  if (u.state === 'deleted') return { status: 'off', tag: 'GELÖSCHT', text: 'gelöscht' };
+  if (u.state === 'deleted') return { status: 'off', tag: t('tagDeleted'), text: t('deleted') };
   if (u.state === 'released') {
     return {
       status: 'ok',
-      tag: 'FREI',
+      tag: t('tagReleased'),
       text: u.queued
-        ? `abgelegt in ${u.path ?? ''} · in der Druck-Warteschlange`
-        : `abgelegt in ${u.path ?? ''}`,
+        ? t('filedQueued', { path: u.path ?? '' })
+        : t('filed', { path: u.path ?? '' }),
     };
   }
   switch (u.scan) {
     case 'pending':
-      return { status: 'busy', tag: 'PRÜFT', text: 'Quarantäne · Virenscan läuft' };
+      return { status: 'busy', tag: t('tagScanning'), text: t('scanning') };
     case 'infected':
       return {
         status: 'crit',
-        tag: 'VIRUS',
-        text: `Quarantäne · Fund: ${u.scanDetail ?? 'unbekannt'}`,
+        tag: t('tagVirus'),
+        text: t('infected', { name: u.scanDetail ?? t('unknown') }),
       };
     case 'failed':
-      return { status: 'warn', tag: 'FEHLER', text: 'Quarantäne · Virenscan fehlgeschlagen' };
+      return { status: 'warn', tag: t('tagError'), text: t('scanFailed') };
     case 'unscanned':
-      return {
-        status: 'warn',
-        tag: 'QUARANTÄNE',
-        text: 'Quarantäne · nicht geprüft (kein Scanner)',
-      };
+      return { status: 'warn', tag: t('tagQuarantine'), text: t('unscanned') };
     case 'clean':
       // Normally released at once; still here means no room on the target yet.
-      return {
-        status: 'warn',
-        tag: 'SAUBER',
-        text: 'Quarantäne · sauber, wartet auf Platz am Ziel',
-      };
+      return { status: 'warn', tag: t('tagClean'), text: t('cleanWaiting') };
   }
 }
 
@@ -227,20 +240,19 @@ export function validateDraft(d: FileRequestDraft): {
 } {
   const errors: DraftErrors = {};
   const label = d.label.trim();
-  if (label === '') errors.label = 'Bitte einen Titel angeben.';
-  else if (label.length > 60) errors.label = 'Höchstens 60 Zeichen.';
+  if (label === '') errors.label = t('errLabel');
+  else if (label.length > 60) errors.label = t('errLabelLong');
   if (!fileRequestFolderSchema.safeParse(d.folder).success) {
-    errors.folder =
-      'Nur Buchstaben, Ziffern, Leerzeichen, - und _ (höchstens 48), am Anfang ein Buchstabe oder eine Ziffer.';
+    errors.folder = t('errFolder');
   }
-  if (d.types.length === 0) errors.types = 'Mindestens einen Dateityp wählen.';
+  if (d.types.length === 0) errors.types = t('errTypes');
   const maxMb = Number(d.maxMb);
   if (!Number.isInteger(maxMb) || maxMb < 1 || maxMb > FILE_REQUEST_MAX_MB) {
-    errors.maxMb = `1 bis ${FILE_REQUEST_MAX_MB} MB.`;
+    errors.maxMb = t('errMaxMb', { max: FILE_REQUEST_MAX_MB });
   }
   const maxUploads = Number(d.maxUploads);
   if (!/^\d+$/.test(d.maxUploads) || maxUploads < 1 || maxUploads > FILE_REQUEST_MAX_UPLOADS) {
-    errors.maxUploads = `1 bis ${FILE_REQUEST_MAX_UPLOADS}.`;
+    errors.maxUploads = t('errMaxUploads', { max: FILE_REQUEST_MAX_UPLOADS });
   }
   if (Object.keys(errors).length > 0) return { errors, body: null };
   const parsed = fileRequestCreateSchema.safeParse({
@@ -252,6 +264,6 @@ export function validateDraft(d: FileRequestDraft): {
     expires: d.expires,
     printQueue: d.printQueue,
   });
-  if (!parsed.success) return { errors: { label: 'Ungültige Eingabe.' }, body: null };
+  if (!parsed.success) return { errors: { label: t('errInvalid') }, body: null };
   return { errors, body: parsed.data };
 }

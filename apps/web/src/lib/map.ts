@@ -16,6 +16,11 @@ import { containersKey } from './containers.js';
 import { gamesKey } from './games.js';
 import { useLiveTopic } from './live.js';
 import { serversKey } from './servers.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { mapDict } from '../pages/map/i18n.js';
+
+const t = tr(mapDict);
 
 /** M37 Live-Karte (packages/shared/src/api/map.ts, docs/M37-LIVE-KARTE-PLAN.md). */
 
@@ -103,39 +108,39 @@ export function useMap(gamesOn: boolean): UseQueryResult<MapResponse> {
 
 // ---- texts ------------------------------------------------------------------------
 
-export const KIND_LABEL: Record<MapNodeKind, string> = {
-  core: 'Zentrale',
-  server: 'Server',
-  cloud: 'Cloud-Server',
-  nas: 'NAS',
-  stack: 'Stack',
-  container: 'Container',
-  game: 'Gameserver',
-  ingress: 'Relay-Eingang',
-  integration: 'Integration',
-  homeassistant: 'Wohnung',
-  backup: 'Backup-Ziel',
-  check: 'Website',
-};
+export const KIND_LABEL: Readonly<Record<MapNodeKind, string>> = trRecord(mapDict, {
+  core: 'kCore',
+  server: 'kServer',
+  cloud: 'kCloud',
+  nas: 'kNas',
+  stack: 'kStack',
+  container: 'kContainer',
+  game: 'kGame',
+  ingress: 'kIngress',
+  integration: 'kIntegration',
+  homeassistant: 'kHome',
+  backup: 'kBackup',
+  check: 'kCheck',
+});
 
-export const EDGE_LABEL: Record<MapEdgeKind, string> = {
-  tailscale: 'Tailscale',
-  relay: 'Relay',
-  backup: 'Backup',
-  integration: 'Abfrage',
-  check: 'Prüfung',
-};
+export const EDGE_LABEL: Readonly<Record<MapEdgeKind, string>> = trRecord(mapDict, {
+  tailscale: 'eTailscale',
+  relay: 'eRelay',
+  backup: 'eBackup',
+  integration: 'eIntegration',
+  check: 'eCheck',
+});
 
 /** One sentence for the page head; problems first. */
 export function mapSentence(map: MapResponse | undefined): string {
-  if (!map) return 'Karte';
+  if (!map) return t('sentenceNone');
   const bad = map.nodes.filter((n) => n.status === 'crit').length;
   const warn = map.nodes.filter((n) => n.status === 'warn').length;
   const down = map.edges.filter((e) => !e.up).length;
-  if (bad > 0) return `${bad} ${bad === 1 ? 'Gerät ausgefallen' : 'Geräte ausgefallen'}`;
-  if (warn > 0) return `${warn} ${warn === 1 ? 'Warnung' : 'Warnungen'} auf der Karte`;
-  if (down > 0) return `${down} ${down === 1 ? 'Verbindung getrennt' : 'Verbindungen getrennt'}`;
-  return 'Alles verbunden.';
+  if (bad > 0) return t(bad === 1 ? 'downOne' : 'downMany', { n: bad });
+  if (warn > 0) return t(warn === 1 ? 'warnOne' : 'warnMany', { n: warn });
+  if (down > 0) return t(down === 1 ? 'linkDownOne' : 'linkDownMany', { n: down });
+  return t('allConnected');
 }
 
 /**

@@ -14,9 +14,12 @@ import {
   fetchSuggestionPreview,
   severityStatus,
 } from '../../lib/suggestions.js';
+import { useT } from '../../i18n/dict.js';
+import { suggestionsDict } from './i18n.js';
 
 /** One suggestion: what + where, severity (shape and text), why, evidence, actions. */
 export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
+  const t = useT(suggestionsDict);
   const qc = useQueryClient();
   const [applying, setApplying] = useState(false);
   const change = useMutation({
@@ -33,15 +36,15 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
         <div className="hz-row-main">
           <span className="hz-row-name">{s.title}</span>
           <span className="hz-row-sub">
-            {where || 'alle Server'}
-            {s.source === 'ai' ? ' · von der KI' : ''}
+            {where || t('allServers')}
+            {s.source === 'ai' ? t('fromAi') : ''}
           </span>
         </div>
         <div className="hz-row-meta app-meta-gap">
           {s.state === 'snoozed' && s.snoozedUntil ? (
-            <Badge>bis {formatDateTime(new Date(s.snoozedUntil))}</Badge>
+            <Badge>{t('until', { when: formatDateTime(new Date(s.snoozedUntil)) })}</Badge>
           ) : s.state === 'dismissed' ? (
-            <Badge>ausgeblendet</Badge>
+            <Badge>{t('hidden')}</Badge>
           ) : null}
           <StatusDot status={sev.status} label={sev.label} pulse={false} />
         </div>
@@ -49,7 +52,7 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
       <div className="app-suggestion-body">
         <p className="app-text">{s.why}</p>
         {s.evidence.length ? (
-          <ul className="app-suggestion-evidence" aria-label="Belege">
+          <ul className="app-suggestion-evidence" aria-label={t('evidence')}>
             {s.evidence.map((e) => (
               <li key={e}>{e}</li>
             ))}
@@ -60,7 +63,7 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
             <>
               {s.action ? (
                 <Button size="sm" onClick={() => setApplying(true)}>
-                  Anwenden …
+                  {t('apply')}
                 </Button>
               ) : null}
               <Button
@@ -69,7 +72,7 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
                 disabled={change.isPending}
                 onClick={() => change.mutate('snooze')}
               >
-                Später
+                {t('later')}
               </Button>
               <Button
                 size="sm"
@@ -77,7 +80,7 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
                 disabled={change.isPending}
                 onClick={() => change.mutate('dismiss')}
               >
-                Ausblenden
+                {t('dismiss')}
               </Button>
             </>
           ) : (
@@ -87,7 +90,7 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
               disabled={change.isPending}
               onClick={() => change.mutate('restore')}
             >
-              Wieder zeigen
+              {t('restore')}
             </Button>
           )}
         </div>
@@ -100,6 +103,7 @@ export function SuggestionRow({ s }: { s: Suggestion }): ReactElement {
 
 /** Diff preview first, then "Anwenden" (the one amber action). Reboot: type the name. */
 export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void }): ReactElement {
+  const t = useT(suggestionsDict);
   const qc = useQueryClient();
   const preview = useQuery({
     // Not under ['suggestions']: refreshing the list after "Anwenden" must not refetch
@@ -117,26 +121,24 @@ export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void
     if (apply.isSuccess) void qc.invalidateQueries({ queryKey: ['suggestions'] });
     onClose();
   };
-  const done = apply.isSuccess
-    ? 'Angewendet. Der Vorschlag verschwindet, sobald der Server den neuen Stand meldet.'
-    : null;
+  const done = apply.isSuccess ? t('applied') : null;
   const p = preview.data;
 
   return (
-    <Dialog open onClose={close} title={p ? p.label : 'Vorschau'} dismissable={false}>
+    <Dialog open onClose={close} title={p ? p.label : t('preview')} dismissable={false}>
       {preview.isError ? (
         <div className="hz-dialog-body">
           <FormError title={errorText(preview.error)} />
           <div className="hz-dialog-foot">
             <Button onClick={close} data-autofocus="">
-              Schließen
+              {t('close')}
             </Button>
           </div>
         </div>
       ) : !p ? (
         <div className="hz-dialog-body">
           <p className="app-empty" role="status">
-            Lade Vorschau …
+            {t('loadingPreview')}
           </p>
         </div>
       ) : (
@@ -145,12 +147,12 @@ export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void
             <p className="hz-dialog-text">{s.title}</p>
             {p.changes.length ? (
               <div className="app-scroll-x">
-                <table className="app-cves" aria-label="Änderungen">
+                <table className="app-cves" aria-label={t('changes')}>
                   <thead>
                     <tr>
-                      <th scope="col">Was</th>
-                      <th scope="col">vorher</th>
-                      <th scope="col">nachher</th>
+                      <th scope="col">{t('what')}</th>
+                      <th scope="col">{t('before')}</th>
+                      <th scope="col">{t('after')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -168,30 +170,28 @@ export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void
             <p className="app-steps">
               {p.method} {p.path}
             </p>
-            {p.stepUp ? (
-              <Alert tone="info" title="Bestätigung mit Code nötig, wie bei der Aktion von Hand." />
-            ) : null}
+            {p.stepUp ? <Alert tone="info" title={t('stepUp')} /> : null}
           </div>
           {p.confirmName !== null ? (
             <NameConfirmBody
               title={p.label}
               name={p.confirmName}
-              label="Servername"
-              action="Anwenden"
+              label={t('serverName')}
+              action={t('applyAction')}
               busy={apply.isPending}
               error={apply.error}
               done={done}
               onConfirm={() => apply.mutate(p.confirmName ?? undefined)}
               onClose={close}
             >
-              Zum Bestätigen den Namen des Servers eintippen.
+              {t('typeName')}
             </NameConfirmBody>
           ) : done ? (
             <div className="hz-dialog-body">
               <Alert tone="ok" title={done} />
               <div className="hz-dialog-foot">
                 <Button variant="primary" onClick={close} data-autofocus="">
-                  Fertig
+                  {t('done')}
                 </Button>
               </div>
             </div>
@@ -200,14 +200,14 @@ export function ApplyDialog({ s, onClose }: { s: Suggestion; onClose: () => void
               {shownError(apply.error) ? <FormError title={shownError(apply.error) ?? ''} /> : null}
               <div className="hz-dialog-foot">
                 <Button onClick={close} disabled={apply.isPending} data-autofocus="">
-                  Abbrechen
+                  {t('cancel')}
                 </Button>
                 <Button
                   variant="primary"
                   disabled={apply.isPending}
                   onClick={() => apply.mutate(undefined)}
                 >
-                  {apply.isPending ? 'Läuft …' : 'Anwenden'}
+                  {apply.isPending ? t('running') : t('applyAction')}
                 </Button>
               </div>
             </div>

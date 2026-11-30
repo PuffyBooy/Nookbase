@@ -34,6 +34,8 @@ import {
 } from '../../lib/map.js';
 import { forceTheme } from '../../lib/theme.js';
 import { useModules } from '../../lib/useModules.js';
+import { useT } from '../../i18n/dict.js';
+import { mapDict } from './i18n.js';
 
 const PAN_STEP = 60;
 const ZOOM_STEP = 1.25;
@@ -212,8 +214,9 @@ export function MapCanvas({
   onSelect: (id: string) => void;
   onFocusNode?: (id: string) => void;
 }): ReactElement {
+  const t = useT(mapDict);
   return (
-    <svg className="app-map-svg" role="group" aria-label="Karte des Homelabs" data-testid="map-svg">
+    <svg className="app-map-svg" role="group" aria-label={t('svgLabel')} data-testid="map-svg">
       <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
         <MapScene
           map={map}
@@ -238,6 +241,7 @@ export function MapList({
   selected: string | null;
   onSelect: (id: string) => void;
 }): ReactElement {
+  const t = useT(mapDict);
   const children = new Map<string, MapNode[]>();
   for (const n of map.nodes) {
     if (!n.parent) continue;
@@ -268,7 +272,7 @@ export function MapList({
     );
   };
   return (
-    <ul className="app-map-list app-map-list-root" aria-label="Alle Geräte und Dienste">
+    <ul className="app-map-list app-map-list-root" aria-label={t('listLabel')}>
       {map.nodes.filter((n) => !n.parent).map(item)}
     </ul>
   );
@@ -285,6 +289,7 @@ export function MapDetails({
   onSelect: (id: string) => void;
   onClose: () => void;
 }): ReactElement | null {
+  const t = useT(mapDict);
   const node = map.nodes.find((n) => n.id === id);
   if (!node) return null;
   const parent = node.parent ? map.nodes.find((n) => n.id === node.parent) : undefined;
@@ -306,46 +311,47 @@ export function MapDetails({
       status={node.status}
       statusLabel={STATUS_TAG[node.status]}
       actions={
-        <Button variant="ghost" size="sm" onClick={onClose} aria-label="Details schließen">
-          Schließen
+        <Button variant="ghost" size="sm" onClick={onClose} aria-label={t('closeDetails')}>
+          {t('close')}
         </Button>
       }
       footer={
         node.href ? (
           <Link className="hz-btn hz-btn-secondary hz-btn-sm" to={node.href}>
-            {KIND_LABEL[node.kind]} öffnen
+            {t('open', { kind: KIND_LABEL[node.kind] })}
           </Link>
         ) : null
       }
     >
       <section className="app-stack" data-testid="map-details">
         <dl className="app-kv">
-          <dt>Art</dt>
+          <dt>{t('kind')}</dt>
           <dd>{KIND_LABEL[node.kind]}</dd>
-          <dt>Zustand</dt>
+          <dt>{t('state')}</dt>
           <dd aria-live="polite">{node.statusText}</dd>
           {node.sub ? (
             <>
-              <dt>Info</dt>
+              <dt>{t('info')}</dt>
               <dd>{node.sub}</dd>
             </>
           ) : null}
           {parent ? (
             <>
-              <dt>Auf</dt>
+              <dt>{t('on')}</dt>
               <dd>{parent.label}</dd>
             </>
           ) : null}
         </dl>
         {links.length > 0 ? (
           <>
-            <h3 className="hz-label">Verbindungen</h3>
+            <h3 className="hz-label">{t('links')}</h3>
             <ul className="app-map-list">
               {links.map(({ edge, node: other }) => (
                 <li key={edge.id}>
                   {go(other)}
                   <span className="app-map-edge-text">
-                    {edge.label ?? EDGE_LABEL[edge.kind]} · {edge.up ? 'verbunden' : 'getrennt'}
+                    {edge.label ?? EDGE_LABEL[edge.kind]} ·{' '}
+                    {edge.up ? t('connected') : t('disconnected')}
                   </span>
                 </li>
               ))}
@@ -354,7 +360,7 @@ export function MapDetails({
         ) : null}
         {kids.length > 0 ? (
           <>
-            <h3 className="hz-label">Darauf</h3>
+            <h3 className="hz-label">{t('onIt')}</h3>
             <ul className="app-map-list">
               {kids.map((k) => (
                 <li key={k.id}>{go(k)}</li>
@@ -373,6 +379,7 @@ export function MapDetails({
  * `?wand=1` is the wall variant: wall theme, no panel, larger text.
  */
 export function MapPage(): ReactElement {
+  const t = useT(mapDict);
   const modules = useModules();
   const q = useMap(modules.games);
   const [params, setParams] = useSearchParams();
@@ -518,30 +525,35 @@ export function MapPage(): ReactElement {
   if (q.isError && !map) {
     return (
       <div className="app-pad" role="alert">
-        Karte konnte nicht geladen werden: {errorText(q.error)}
+        {t('loadFailed', { error: errorText(q.error) })}
       </div>
     );
   }
-  if (!map || !layout) return <div className="app-pad">Karte lädt …</div>;
+  if (!map || !layout) return <div className="app-pad">{t('loading')}</div>;
 
   const toolbar = (
-    <div className="app-map-tools" role="toolbar" aria-label="Karte">
+    <div className="app-map-tools" role="toolbar" aria-label={t('toolbar')}>
       <span className="app-map-sentence">{mapSentence(map)}</span>
       {!asList ? (
         <>
-          <Button size="sm" variant="ghost" onClick={() => zoom(ZOOM_STEP)} aria-label="Vergrößern">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => zoom(ZOOM_STEP)}
+            aria-label={t('zoomIn')}
+          >
             +
           </Button>
           <Button
             size="sm"
             variant="ghost"
             onClick={() => zoom(1 / ZOOM_STEP)}
-            aria-label="Verkleinern"
+            aria-label={t('zoomOut')}
           >
             −
           </Button>
           <Button size="sm" variant="ghost" onClick={fit}>
-            Einpassen
+            {t('fit')}
           </Button>
         </>
       ) : null}
@@ -553,7 +565,7 @@ export function MapPage(): ReactElement {
             aria-pressed={!asList}
             onClick={() => setMode(false)}
           >
-            Karte
+            {t('map')}
           </Button>
           <Button
             size="sm"
@@ -561,15 +573,15 @@ export function MapPage(): ReactElement {
             aria-pressed={asList}
             onClick={() => setMode(true)}
           >
-            Liste
+            {t('list')}
           </Button>
           <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/map?wand=1" onClick={refit}>
-            Wandansicht
+            {t('wall')}
           </Link>
         </>
       ) : (
         <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/map" onClick={refit}>
-          Wandansicht beenden
+          {t('wallEnd')}
         </Link>
       )}
     </div>
@@ -589,7 +601,7 @@ export function MapPage(): ReactElement {
             className="app-map-viewport"
             role="application"
             tabIndex={0}
-            aria-label="Karte: Pfeiltasten verschieben, Plus und Minus zoomen, 0 passt ein. Tab springt von Gerät zu Gerät, Eingabe zeigt Details."
+            aria-label={t('viewport')}
             onKeyDown={onKey}
             onPointerDown={(e) => {
               const ps = pointers.current;

@@ -10,9 +10,12 @@ import { askAi, usageLine } from '../../lib/suggestions.js';
 import { AiPreviewDialog } from '../settings/AiTile.js';
 import { SuggestionRow } from './SuggestionRow.js';
 import { aiErrorText } from './SuggestionsPage.js';
+import { useT } from '../../i18n/dict.js';
+import { suggestionsDict } from './i18n.js';
 
 /** "Frag die Zentrale" (module ai): a free question about the current snapshot. */
 export function AskPage(): ReactElement {
+  const t = useT(suggestionsDict);
   const qc = useQueryClient();
   const [question, setQuestion] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export function AskPage(): ReactElement {
     e.preventDefault();
     const q = question.trim();
     if (!q) {
-      setError('Frage eintragen, z. B. „Warum ist heimserver langsam?“');
+      setError(t('askEmpty'));
       return;
     }
     setError(null);
@@ -40,45 +43,45 @@ export function AskPage(): ReactElement {
   return (
     <div className="hz-grid app-grid">
       <Tile
-        title="Frag die Zentrale"
+        title={t('askTitle')}
         icon="check"
         span={4}
         actions={
           <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/suggestions">
-            Zu den Vorschlägen
+            {t('toSuggestions')}
           </Link>
         }
       >
         <form className="hz-form" onSubmit={submit} noValidate>
           <TextareaField
-            label="Frage"
+            label={t('question')}
             rows={3}
             maxLength={AI_LIMITS.maxQuestionChars}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Warum ist heimserver langsam?"
-            hint="Geht mit einem geschwärzten Schnappschuss an den KI-Anbieter. Keine Aktion ohne „Anwenden“."
+            placeholder={t('questionPlaceholder')}
+            hint={t('questionHint')}
             error={error}
           />
           {ask.error ? <FormError title={aiErrorText(ask.error)} /> : null}
           <div className="hz-form-actions">
             <Button type="button" variant="ghost" onClick={() => setPreview(true)}>
-              Was geht raus?
+              {t('whatGoesOut')}
             </Button>
             <Button type="submit" variant="primary" disabled={ask.isPending}>
-              {ask.isPending ? 'KI denkt …' : 'Fragen'}
+              {ask.isPending ? t('thinking') : t('ask')}
             </Button>
           </div>
         </form>
       </Tile>
       {a ? (
         <Tile
-          title="Antwort"
+          title={t('answer')}
           span={4}
           flush
           footer={
             <span className="app-steps">
-              {a.cached ? 'aus dem Zwischenspeicher · ' : ''}
+              {a.cached ? t('fromCache') : ''}
               {usageLine(a.usage)}
             </span>
           }
@@ -88,7 +91,9 @@ export function AskPage(): ReactElement {
             {a.discarded ? (
               <Alert
                 tone="warn"
-                title={`${plural(a.discarded, 'Vorschlag', 'Vorschläge')} der KI verworfen: Aktion nicht erlaubt.`}
+                title={t('discarded', {
+                  n: plural(a.discarded, t('suggestionOne'), t('suggestionMany')),
+                })}
               />
             ) : null}
           </div>
