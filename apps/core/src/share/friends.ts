@@ -434,10 +434,17 @@ export class FriendService {
    */
   private async verifyPin(
     f: StoredFriend,
-    pin: string,
+    pin: string | undefined,
     ip: string | null,
     via: ShareVia,
-  ): Promise<void> {
+  ): Promise<string> {
+    // No PIN given: ask for it (no failed attempt is counted).
+    if (pin === undefined || pin.length === 0) {
+      const lockOver = f.lockedUntil !== null && f.lockedUntil <= this.deps.now();
+      throw new ShareError(401, 'pin_required', {
+        triesLeft: lockOver ? PIN_MAX_FAILURES : Math.max(0, PIN_MAX_FAILURES - f.pinFailures),
+      });
+    }
     const now = this.deps.now();
     let attempt = 0;
     const reserved = this.change(f.id, (cur) => {
@@ -459,7 +466,7 @@ export class FriendService {
     }
     if (ok) {
       this.change(f.id, (cur) => ({ ...cur, pinFailures: 0, lockedUntil: null }));
-      return;
+      return pin;
     }
     if (attempt >= PIN_MAX_FAILURES) {
       this.change(f.id, (cur) => ({
@@ -492,17 +499,10 @@ export class FriendService {
     this.checkState(f);
     this.checkLock(f);
     if (f.pinHash !== null) {
-      if (pin === undefined || pin === '') {
-        const lockOver = f.lockedUntil !== null && f.lockedUntil <= this.deps.now();
-        throw new ShareError(401, 'pin_required', {
-          triesLeft: lockOver ? PIN_MAX_FAILURES : Math.max(0, PIN_MAX_FAILURES - f.pinFailures),
-        });
-      }
-      const grant = this.grantId(f, pin);
-      if (!this.hasGrant(grant)) {
-        await this.verifyPin(f, pin, ip, via);
-        this.addGrant(grant);
-      }
+      // A remembered grant (same friend, same PIN, recently verified) skips the hash check;
+      // everything else goes through verifyPin, which also rejects a missing PIN.
+      const remembered = pin !== undefined && pin.length > 0 && this.hasGrant(this.grantId(f, pin));
+      if (!remembered) this.addGrant(this.grantId(f, await this.verifyPin(f, pin, ip, via)));
     }
     // Re-read: revoked, renewed or locked while the PIN was checked.
     const fresh = this.byToken(token);
