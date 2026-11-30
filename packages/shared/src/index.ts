@@ -46,3 +46,4 @@ export * from './api/finance.js';
 export * from './agent-share.js';
 export * from './api/friends.js';
 export * from './api/share-setup.js';
+export * from './api/door.js';
