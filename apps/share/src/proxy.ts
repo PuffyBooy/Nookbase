@@ -35,7 +35,7 @@ export interface ApiRoute {
     | 'whitelist-request'
     | 'world'
     | 'friend'
-    | 'friend/minecraft';
+    | 'friend/minecraft'
     | 'wishes'
     | 'wishes/vote'
     | 'wishes/mods';
