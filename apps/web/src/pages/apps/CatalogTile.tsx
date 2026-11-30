@@ -76,57 +76,64 @@ export function CatalogTile({
             ]}
             onChange={(e) => set({ category: e.target.value as StoreFilterState['category'] })}
           />
-          <SelectField
-            label={t('arch')}
-            value={f.arch}
-            options={[
-              { value: '', label: t('all') },
-              {
-                value: 'own',
-                label: own.length ? t('myServersOf', { list: own.join(', ') }) : t('myServers'),
-                disabled: own.length === 0,
-              },
-              { value: 'amd64', label: 'amd64' },
-              { value: 'arm64', label: 'arm64' },
-            ]}
-            onChange={(e) => set({ arch: e.target.value as StoreFilterState['arch'] })}
-          />
-          <SelectField
-            label={t('ram')}
-            value={f.maxRamMb === null ? '' : String(f.maxRamMb)}
-            options={RAM_OPTIONS}
-            onChange={(e) => set({ maxRamMb: e.target.value ? Number(e.target.value) : null })}
-          />
-          <SelectField
-            label={t('sort')}
-            value={f.sort}
-            options={SORT_OPTIONS}
-            onChange={(e) => set({ sort: e.target.value as AppSort })}
-          />
-          {sources.length > 1 ? (
-            <SelectField
-              label={t('source')}
-              value={f.source}
-              options={[
-                { value: '', label: t('all') },
-                ...sources.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
-              ]}
-              onChange={(e) => set({ source: e.target.value as AppTemplateSource | '' })}
-            />
-          ) : null}
         </div>
-        <div className="app-filter-row">
-          <Toggle
-            label={t('onlyInstalled')}
-            checked={f.installed}
-            onChange={(v) => set({ installed: v })}
-          />
-          <Toggle
-            label={t('noExceptions')}
-            checked={f.noExceptions}
-            onChange={(v) => set({ noExceptions: v })}
-          />
-        </div>
+        <details className="app-wizard-more">
+          <summary>{t('moreFilters')}</summary>
+          <div className="hz-form">
+            <div className="app-filter-row">
+              <SelectField
+                label={t('arch')}
+                value={f.arch}
+                options={[
+                  { value: '', label: t('all') },
+                  {
+                    value: 'own',
+                    label: own.length ? t('myServersOf', { list: own.join(', ') }) : t('myServers'),
+                    disabled: own.length === 0,
+                  },
+                  { value: 'amd64', label: 'amd64' },
+                  { value: 'arm64', label: 'arm64' },
+                ]}
+                onChange={(e) => set({ arch: e.target.value as StoreFilterState['arch'] })}
+              />
+              <SelectField
+                label={t('ram')}
+                value={f.maxRamMb === null ? '' : String(f.maxRamMb)}
+                options={RAM_OPTIONS}
+                onChange={(e) => set({ maxRamMb: e.target.value ? Number(e.target.value) : null })}
+              />
+              <SelectField
+                label={t('sort')}
+                value={f.sort}
+                options={SORT_OPTIONS}
+                onChange={(e) => set({ sort: e.target.value as AppSort })}
+              />
+              {sources.length > 1 ? (
+                <SelectField
+                  label={t('source')}
+                  value={f.source}
+                  options={[
+                    { value: '', label: t('all') },
+                    ...sources.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
+                  ]}
+                  onChange={(e) => set({ source: e.target.value as AppTemplateSource | '' })}
+                />
+              ) : null}
+            </div>
+            <div className="app-filter-row">
+              <Toggle
+                label={t('onlyInstalled')}
+                checked={f.installed}
+                onChange={(v) => set({ installed: v })}
+              />
+              <Toggle
+                label={t('noExceptions')}
+                checked={f.noExceptions}
+                onChange={(v) => set({ noExceptions: v })}
+              />
+            </div>
+          </div>
+        </details>
         {grouped ? (
           groups.length === 0 ? (
             <p className="app-empty" role="status">

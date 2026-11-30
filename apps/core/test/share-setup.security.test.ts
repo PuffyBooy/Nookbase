@@ -97,7 +97,7 @@ async function build(
   o: {
     ts?: ReturnType<typeof fakeTailscale>;
     hub?: ReturnType<typeof fakeHub>;
-    probe?: boolean;
+    probe?: boolean | (() => boolean);
     onProbe?: () => void;
     acl?: 'auto' | 'manual';
     oauth?: boolean;
@@ -138,7 +138,7 @@ async function build(
     probe: async (url) => {
       probes.push(url);
       o.onProbe?.();
-      return o.probe ?? true;
+      return typeof o.probe === 'function' ? o.probe() : (o.probe ?? true);
     },
     sleep: async () => undefined,
     statusTries: 2,
@@ -173,6 +173,52 @@ describe('ACL snippet', () => {
     expect(() => mergeShareAcl([], CORE_IP)).toThrow();
   });
 
+  it('the OAuth client tag owns the share tag (else no key can be minted)', () => {
+    expect(shareAcl(CORE_IP, 'tag:homelab-server').tagOwners).toEqual({
+      'tag:homelab-server': ['autogroup:admin'],
+      [SHARE_NODE_TAG]: ['autogroup:admin', 'tag:homelab-server'],
+    });
+    // Invalid or self-owning tags are left out.
+    expect(shareAcl(CORE_IP, 'tag:Evil"').tagOwners[SHARE_NODE_TAG]).toEqual(['autogroup:admin']);
+    expect(shareAcl(CORE_IP, SHARE_NODE_TAG).tagOwners[SHARE_NODE_TAG]).toEqual([
+      'autogroup:admin',
+    ]);
+    expect(shareAclSnippet(CORE_IP, 'tag:homelab-server')).toContain('"tag:homelab-server"');
+    // An existing entry keeps its owners and gets the missing one, once.
+    const before = { tagOwners: { [SHARE_NODE_TAG]: ['autogroup:admin'] } };
+    const once = mergeShareAcl(before, CORE_IP, 'tag:homelab-server');
+    expect(mergeShareAcl(once, CORE_IP, 'tag:homelab-server')).toEqual(once);
+    // The owner tag is defined too (else "tag not found").
+    expect((once['tagOwners'] as Record<string, unknown>)['tag:homelab-server']).toEqual([
+      'autogroup:admin',
+    ]);
+    expect((once['tagOwners'] as Record<string, unknown>)[SHARE_NODE_TAG]).toEqual([
+      'autogroup:admin',
+      'tag:homelab-server',
+    ]);
+  });
+
+  it('names where the policy is too open, short enough for the schema', () => {
+    const w = aclWarnings({
+      grants: [{ src: ['*'], dst: ['*'], ip: ['*'] }],
+      nodeAttrs: [{ target: ['autogroup:member', 'x'.repeat(300)], attr: ['funnel'] }],
+    });
+    expect(w).toHaveLength(2);
+    expect(w[0]).toContain('"grants"');
+    expect(w[1]).toContain('autogroup:member');
+    for (const x of w) expect(x.length).toBeLessThanOrEqual(200);
+    // The recommended policy passes.
+    expect(
+      aclWarnings({
+        acls: [
+          { action: 'accept', src: ['autogroup:member', 'tag:homelab-server'], dst: ['*:*'] },
+          ...shareAcl(CORE_IP).acls,
+        ],
+        nodeAttrs: shareAcl(CORE_IP).nodeAttrs,
+      }),
+    ).toEqual([]);
+  });
+
   it('warns about src "*" and funnel for other devices', () => {
     expect(aclWarnings({ acls: [{ action: 'accept', src: ['*'], dst: ['*:*'] }] })).toHaveLength(1);
     expect(
@@ -183,6 +229,15 @@ describe('ACL snippet', () => {
 });
 
 describe('share setup (Weg A)', () => {
+  it('waits for the first certificate: a probe that fails at first still ends active', async () => {
+    let n = 0;
+    const b = await build({ probe: () => ++n >= 3 });
+    b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
+    await b.setup.settled();
+    expect(b.setup.view().state).toBe('active');
+    expect(b.probes).toHaveLength(3);
+  });
+
   it('one click: key, ACL, install, check, active', async () => {
     const b = await build();
     b.setup.start('srv-oracle-a1', 'auto', CORE_URL);

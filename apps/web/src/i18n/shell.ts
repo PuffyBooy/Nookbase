@@ -78,3 +78,25 @@ export const shellDict = defineDict({
     more: 'Mehr',
   },
 });
+
+/** Sections of the side navigation and the "More" sheet (nav.ts, SideNav, BottomBar). */
+export const navGroupDict = defineDict({
+  en: {
+    mainNav: 'Main navigation',
+    servers: 'Servers',
+    apps: 'Apps and games',
+    network: 'Network and web',
+    home: 'Home',
+    tools: 'Tools',
+    general: 'General',
+  },
+  de: {
+    mainNav: 'Hauptnavigation',
+    servers: 'Server',
+    apps: 'Apps und Spiele',
+    network: 'Netzwerk und Web',
+    home: 'Zuhause',
+    tools: 'Werkzeuge',
+    general: 'Allgemein',
+  },
+});

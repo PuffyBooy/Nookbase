@@ -734,3 +734,148 @@ export function useAppTemplates(enabled = true): UseQueryResult<AppTemplateSumma
     staleTime: 60_000,
   });
 }
+
+// ---- install wizard (2026-11-30): fill in what the Zentrale can know itself ----------
+
+/**
+ * The server the wizard picks: connected, right architecture, lowest RAM use in
+ * percent (unknown counts as half full). The check step still verifies the RAM
+ * reserve. '' when none fits.
+ */
+export function bestServer(
+  servers: readonly Pick<ServerSummary, 'id' | 'name' | 'arch' | 'connected' | 'ramPct'>[],
+  tpl: Pick<AppTemplateMeta, 'arch'>,
+): string {
+  const fit = servers.filter((s) => !serverChoice(s, tpl).disabled);
+  fit.sort((a, b) => (a.ramPct ?? 50) - (b.ramPct ?? 50));
+  return fit[0]?.id ?? '';
+}
+
+/** Keys of address parameters the wizard fills with the app's own address. */
+const SELF_URL_KEYS = new Set([
+  'APP_URL',
+  'BASE_URL',
+  'SITE_URL',
+  'SITE_ROOT',
+  'PUBLIC_URL',
+  'DOMAIN',
+  'FIREFLY_URL',
+  'WOODPECKER_HOST',
+]);
+
+/** Address of the app as the browser will see it, null while unknown (no IPv4). */
+export function selfUrl(
+  params: readonly AppParam[],
+  values: Readonly<Record<string, ParamValue>>,
+  tailscaleIp: string | null,
+): string | null {
+  if (!tailscaleIp || !/^\d{1,3}(\.\d{1,3}){3}$/.test(tailscaleIp)) return null;
+  const web = params.find((p) => p.type === 'port' && p.web);
+  const port = web ? String(values[web.key] ?? '') : '';
+  return /^\d{1,5}$/.test(port) ? `http://${tailscaleIp}:${port}` : `http://${tailscaleIp}`;
+}
+
+/**
+ * Values the wizard fills in itself: the app's own address (only where the template
+ * allows http://) and Nextcloud's trusted domains. Keyed by parameter.
+ */
+export function autoValues(
+  params: readonly AppParam[],
+  values: Readonly<Record<string, ParamValue>>,
+  tailscaleIp: string | null,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const url = selfUrl(params, values, tailscaleIp);
+  if (!url || !tailscaleIp) return out;
+  for (const p of params) {
+    if (p.type !== 'string') continue;
+    if (SELF_URL_KEYS.has(p.key) && (p.pattern ?? '').includes('https?://')) out[p.key] = url;
+    if (p.key === 'TRUSTED_DOMAINS') out[p.key] = `localhost ${tailscaleIp}`;
+  }
+  return out;
+}
+
+/**
+ * Applies `autoValues` after a change: a value the user left empty or untouched
+ * (still the old automatic one, or the template default) follows the new one.
+ */
+export function refreshAuto(
+  params: readonly AppParam[],
+  before: Readonly<Record<string, ParamValue>>,
+  after: Record<string, ParamValue>,
+  ipBefore: string | null,
+  ipAfter: string | null,
+): Record<string, ParamValue> {
+  const old = autoValues(params, before, ipBefore);
+  const next = autoValues(params, after, ipAfter);
+  const out = { ...after };
+  for (const p of params) {
+    const v = next[p.key];
+    const cur = out[p.key];
+    const dflt = p.type === 'string' ? (p.default ?? '') : '';
+    if (v === undefined) {
+      // No address known any more (server without IPv4): drop the stale automatic one.
+      if (old[p.key] !== undefined && cur === old[p.key]) out[p.key] = dflt;
+      continue;
+    }
+    if (cur === '' || cur === old[p.key] || cur === dflt) out[p.key] = v;
+  }
+  return out;
+}
+
+/**
+ * Parameters the user has to answer in the wizard's short form: required text
+ * without a value and passwords the Zentrale cannot make up (pasted keys, tokens).
+ * Everything else sits under "Erweitert".
+ */
+export function needsAnswer(p: AppParam, value: ParamValue | undefined): boolean {
+  switch (p.type) {
+    case 'string':
+      return p.required && (typeof value !== 'string' || value.trim() === '');
+    case 'password':
+      return !passwordGenerated(p) && !p.optional;
+    default:
+      return false;
+  }
+}
+
+/** Port values from the preview's free ports, as form values. */
+export function withFreePorts(
+  values: Readonly<Record<string, ParamValue>>,
+  free: Readonly<Record<string, number>> | undefined,
+): Record<string, ParamValue> {
+  const out = { ...values };
+  for (const [k, port] of Object.entries(free ?? {})) {
+    if (Object.hasOwn(out, k)) out[k] = String(port);
+  }
+  return out;
+}
+
+/** "Port 8222 war belegt, nimmt jetzt 8223." per moved port. */
+export function movedPortsText(
+  params: readonly AppParam[],
+  before: Readonly<Record<string, ParamValue>>,
+  free: Readonly<Record<string, number>> | undefined,
+): string[] {
+  return Object.entries(free ?? {}).flatMap(([k, port]) => {
+    const p = params.find((x) => x.key === k);
+    if (!p) return [];
+    return [t('portMoved', { label: p.label, before: String(before[k]), port })];
+  });
+}
+
+/** True when every problem of a preview is a taken port (the wizard fixes those). */
+export function onlyPortProblems(problems: readonly string[]): boolean {
+  return problems.length > 0 && problems.every((p) => /^Port \d+\/(tcp|udp) ist/.test(p));
+}
+
+/** A check problem of the core in plain words, with what to do about it. */
+export function plainProblem(p: string): string {
+  // The problem texts come from the core (German); only the hint is translated.
+  if (p === 'Agent offline') return t('probOffline');
+  if (p === 'Tailscale-IP unbekannt') return t('probNoIp');
+  if (p.startsWith('Zu wenig RAM')) return t('probRam', { p });
+  if (p.startsWith('Läuft nicht auf')) return t('probArch', { p });
+  if (/^Port \d+\/(tcp|udp) ist/.test(p)) return t('probPort', { p });
+  return p;
+}

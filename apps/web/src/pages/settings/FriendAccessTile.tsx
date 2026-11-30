@@ -50,6 +50,14 @@ const STATE_TAG: Record<ShareSetupView['state'], { status: TagStatus; tag: strin
   removing: stateTag('busy', 'tagRemoving'),
 };
 
+/** Waiting for the manual ACL, or the ACL step failed: show snippet and policy warnings. */
+function aclStuck(v: ShareSetupView | undefined): boolean {
+  return (
+    v?.state === 'waiting' ||
+    (v?.state === 'failed' && v.steps.some((s) => s.id === 'acl' && s.status === 'failed'))
+  );
+}
+
 /**
  * Settings → Freunde-Zugang (M26, Weg A): one click sets up the share gateway as its own
  * Tailscale node with Funnel on a server whose agent allows it (--share). Core and agents
@@ -70,10 +78,11 @@ export function FriendAccessTile(): ReactElement {
   const aclQ = useQuery({
     queryKey: [...shareSetupKey, 'acl'],
     queryFn: ({ signal }) => fetchShareSetupAcl(signal),
-    enabled: showAcl || view.data?.state === 'waiting',
+    enabled: showAcl || aclStuck(view.data),
   });
   const onView = (v: ShareSetupView): void => {
     qc.setQueryData(shareSetupKey, v);
+    void qc.invalidateQueries({ queryKey: [...shareSetupKey, 'acl'] });
     void qc.invalidateQueries({ queryKey: shareGatewayKey });
   };
   const start = useMutation({ mutationFn: startShareSetup, onSuccess: onView });
@@ -164,7 +173,7 @@ export function FriendAccessTile(): ReactElement {
                 )}
               </>
             ) : null}
-            {showAcl || v.state === 'waiting' ? (
+            {showAcl || aclStuck(v) ? (
               aclQ.data ? (
                 <>
                   <CopyBlock label={t('aclSnippet')} text={aclQ.data.snippet} />

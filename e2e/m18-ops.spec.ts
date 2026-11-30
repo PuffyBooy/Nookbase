@@ -179,6 +179,9 @@ test('modules switch on: Log-Suche and Sicherheit appear in the navigation', asy
   });
   await page.goto('/settings#module');
   const nav = page.getByRole('navigation').first();
+  // Both sit in the section "Werkzeuge", folded on first visit (2026-11-30).
+  const tools = nav.getByRole('button', { name: /Werkzeuge/ });
+  if ((await tools.getAttribute('aria-expanded')) === 'false') await tools.click();
   await expect(nav.getByRole('link', { name: /Log-Suche/ })).toBeVisible();
   await expect(nav.getByRole('link', { name: /Sicherheit/ })).toBeVisible();
 });

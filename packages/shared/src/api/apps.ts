@@ -485,6 +485,11 @@ export const appPreviewResponseSchema = z.strictObject({
   env: z.string(),
   /** German problems; empty = installable. */
   problems: z.array(z.string().max(300)),
+  /**
+   * Port parameter key -> next free port, for each port that is taken on the server
+   * (2026-11-30). The install wizard takes these without asking. Missing = none.
+   */
+  freePorts: z.record(z.string().max(64), z.number().int().min(1).max(65535)).optional(),
 });
 export type AppPreviewResponse = z.infer<typeof appPreviewResponseSchema>;
 
