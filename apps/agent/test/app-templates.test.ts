@@ -33,6 +33,8 @@ const REQUIRED_IDS = [
   // M43 Finanzen
   'firefly-iii',
   'ghostfolio',
+  // M36 Lokale KI
+  'ollama',
   // M29 App-Store 2.0
   'immich',
   'photoprism',
@@ -40,6 +42,7 @@ const REQUIRED_IDS = [
   'home-assistant',
   'adguard-home',
 ] as const;
+/** Templates without a web UI (no port with web: true). */
 
 const ids = readdirSync(APPS).filter((d) => statSync(path.join(APPS, d)).isDirectory());
 

@@ -229,6 +229,8 @@ export const systemInfoSchema = z.strictObject({
   arch: z.string().max(20),
   cpuModel: z.string().max(160).optional(),
   cpuCores: z.number().int().positive().optional(),
+  /** M36: the CPU has AVX2 (/proc/cpuinfo flags; x86 only). Missing on old agents and non-x86. */
+  cpuAvx2: z.boolean().optional(),
   tailscaleIp: z.string().max(64).optional(),
   publicIp: z.string().max(64).optional(),
   dockerVersion: z.string().max(40).optional(),

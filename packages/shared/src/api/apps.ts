@@ -179,6 +179,11 @@ export const appParamSchema = z.discriminatedUnion('type', [
     protocol: z.enum(['tcp', 'udp']).default('tcp'),
     /** This port serves the app's web UI (link "Öffnen"). At most one per template. */
     web: z.boolean().default(false),
+    /**
+     * M36: always `default`, never changeable (install or later), e.g. Ollama
+     * 11434: the core calls exactly this port.
+     */
+    fixed: z.boolean().optional(),
   }),
   z
     .strictObject({
@@ -305,6 +310,15 @@ export const appTemplateMetaSchema = z
     params: z.array(appParamSchema).max(30),
     /** German hints shown before install ("Braucht HTTPS: ..."), short. */
     hints: z.array(z.string().max(300)).max(6).default([]),
+    /**
+     * M36: the only bind addresses this template may be installed with (e.g.
+     * Ollama has no login: tailnet only). Missing = all of appBindSchema.
+     */
+    binds: z
+      .array(z.enum(['tailnet', 'localhost', 'all']))
+      .min(1)
+      .max(3)
+      .optional(),
     /** M29 search words, German and English ("passwort", "password"). */
     keywords: z.array(appKeywordSchema).max(24).default([]),
     /** M29 "Erste Schritte" checklist after the install (German). */

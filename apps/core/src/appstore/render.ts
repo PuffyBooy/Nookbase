@@ -156,6 +156,10 @@ function resolveOne(
       return { value: v };
     }
     case 'port': {
+      if (p.fixed) {
+        if (has && input !== p.default) return { problem: `${label}: fest auf ${p.default}` };
+        return { value: p.default };
+      }
       const v = has ? input : (prev ?? p.default);
       // Below 1024 only the ports of a low_port exception (built-in templates, M29).
       if (

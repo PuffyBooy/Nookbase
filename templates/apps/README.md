@@ -35,6 +35,7 @@ Der Core liefert die Vorlagen im Image unter `/app/templates/apps` aus (`HZ_APP_
 | `mealie`         | `ghcr.io/mealie-recipes/mealie:v3.31.0`                         | 512 MB  | 9925                   |
 | `firefly-iii`    | `fireflyiii/core:version-6.7.14`, `fireflyiii/data-importer:version-2.3.7`, `mariadb:11.8.9`, `redis:7.4.12-alpine` (Cron) | 1024 MB | 8380, Importer 8381 (braucht HTTPS für Enable Banking) |
 | `ghostfolio`     | `ghostfolio/ghostfolio:3.100.0`, `postgres:17.12-alpine`, `redis:7.4.12-alpine` | 768 MB | 3333 |
+| `ollama`         | `ollama/ollama:0.40.19` (M36, nur CPU, nur Bind `tailnet`, `binds` in `template.json`; eingerichtet unter Einstellungen → KI) | 2048 MB | API 11434 (kein Web) |
 | `2fauth` | `2fauth/2fauth:9.1.0` | 128 MB | 8003 |
 | `actual` | `actualbudget/actual-server:26.11.0` | 128 MB | 5006 |
 | `adguard-home` | `adguard/adguardhome:v0.107.80` | 128 MB | 3004, 53, 53/udp (Ausnahme: low_port) |
@@ -73,7 +74,6 @@ Der Core liefert die Vorlagen im Image unter `/app/templates/apps` aus (`HZ_APP_
 | `nginx-proxy-manager` | `jc21/nginx-proxy-manager:2.17.1` | 256 MB | 8181, 80, 443 (Ausnahme: low_port) |
 | `node-red` | `nodered/node-red:5.0.10` | 256 MB | 1880 |
 | `ntfy` | `binwiederhier/ntfy:v2.38.3` | 64 MB | 8093 |
-| `ollama` | `ollama/ollama:0.40.19` | 4096 MB | 11434 |
 | `open-webui` | `ghcr.io/open-webui/open-webui:v0.11.4`, `ollama/ollama:0.40.19` | 4096 MB | 3005 |
 | `photoprism` | `photoprism/photoprism:261029` | 2048 MB | 2342 |
 | `pihole` | `pihole/pihole:2026.11.0` | 256 MB | 8089, 53, 53/udp (Ausnahme: low_port) |
