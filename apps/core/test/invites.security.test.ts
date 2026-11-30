@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   friendCreateResponseSchema,
   friendPortalSchema,
@@ -199,7 +199,7 @@ describe('redeeming', () => {
     expect(friends.friends).toHaveLength(1);
   });
 
-  it('an existing friend redeems on the portal; same game: rights are merged', async () => {
+  it('an existing friend redeems on the portal: an own grant, never merged', async () => {
     const s = await setup();
     const g = await readyGame(s, { name: 'survival' });
     const max = await createFriend(s, g.id, ['power']);
@@ -214,14 +214,91 @@ describe('redeeming', () => {
     });
     expect(r.statusCode, r.body).toBe(200);
     const p = friendPortalSchema.parse(r.json());
-    expect(p.games).toHaveLength(1);
-    expect(p.games[0]?.perms).toEqual(['power', 'restart', 'wish']);
+    expect(p.games.map((x) => x.perms)).toEqual([['power'], ['restart', 'wish']]);
     // Once only, also for the same friend.
     const again = await friend(s, 'POST', 'friend/invite', {
       token: max.token,
       payload: { invite: token },
     });
     expect(again.statusCode).toBe(410);
+  });
+
+  it('revoking a redeemed invitation takes only its own right; the earlier grant stays', async () => {
+    const s = await setup();
+    const g = await readyGame(s, { name: 'survival' });
+    const max = await createFriend(s, g.id, ['power']);
+    const inv = await createInvite(s, {
+      kind: 'game',
+      gameId: g.id,
+      perms: ['restart'],
+      access: '1d',
+    });
+    const redeem = await friend(s, 'POST', 'friend/invite', {
+      token: max.token,
+      payload: { invite: inv.token },
+    });
+    expect(redeem.statusCode).toBe(200);
+    const portal = async () =>
+      friendPortalSchema.parse(
+        (await friend(s, 'GET', 'friend/portal', { token: max.token })).json(),
+      );
+    // Editing the friend leaves the invitation's grant alone.
+    await stepUp(s.t, s.secret, s.cookie);
+    const put = await gameRequest(s, 'PUT', `/api/friends/${max.id}`, {
+      autoWhitelist: false,
+      grants: [{ gameId: g.id, perms: ['power'] }],
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    expect((await portal()).games.map((x) => x.perms)).toEqual([['power'], ['restart']]);
+
+    const rv = await gameRequest(s, 'POST', `/api/invites/${inv.id}/revoke`, {});
+    expect(rv.statusCode).toBe(200);
+    const after = await portal();
+    expect(after.games.map((x) => x.perms)).toEqual([['power']]);
+    expect(after.games.flatMap((x) => x.perms)).not.toContain('restart');
+    expect(after.invitations[0]).toMatchObject({ kind: 'game', active: false });
+  });
+
+  it("the invitation's right ends with its own access time, the earlier grant stays", async () => {
+    const s = await setup();
+    const g = await readyGame(s, { name: 'survival' });
+    const max = await createFriend(s, g.id, ['power']);
+    const inv = await createInvite(s, {
+      kind: 'game',
+      gameId: g.id,
+      perms: ['restart'],
+      access: '1d',
+    });
+    await friend(s, 'POST', 'friend/invite', { token: max.token, payload: { invite: inv.token } });
+    s.t.clock.advance(2 * 24 * 3_600_000);
+    const p = friendPortalSchema.parse(
+      (await friend(s, 'GET', 'friend/portal', { token: max.token })).json(),
+    );
+    expect(p.games.map((x) => x.perms)).toEqual([['power']]);
+  });
+
+  it('revoked while the grant is being created: the new grant is taken away at once', async () => {
+    const s = await setup();
+    const g = await readyGame(s, { name: 'survival' });
+    const max = await createFriend(s, g.id, ['power']);
+    const inv = await createInvite(s, { kind: 'game', gameId: g.id, perms: ['restart'] });
+    const friends = s.t.app.hzCore.friends;
+    const original = friends.addInviteGrant.bind(friends);
+    const spy = vi.spyOn(friends, 'addInviteGrant').mockImplementation(async (...args) => {
+      const key = await original(...args);
+      await gameRequest(s, 'POST', `/api/invites/${inv.id}/revoke`, {});
+      return key;
+    });
+    const r = await friend(s, 'POST', 'friend/invite', {
+      token: max.token,
+      payload: { invite: inv.token },
+    });
+    spy.mockRestore();
+    expect(r.statusCode).toBe(410);
+    const p = friendPortalSchema.parse(
+      (await friend(s, 'GET', 'friend/portal', { token: max.token })).json(),
+    );
+    expect(p.games.map((x) => x.perms)).toEqual([['power']]);
   });
 
   it('expired or revoked before redeeming: 410; revoked after: the right is gone at once', async () => {
@@ -329,6 +406,27 @@ describe('print access', () => {
     expect(viaGw.print?.canUpload).toBe(false);
   });
 
+  it('module printer off: no own print access; revoking withdraws waiting jobs', async () => {
+    const s = await setup();
+    s.t.app.hzCore.modules.set({ printer: true });
+    const first = await createInvite(s, { kind: 'print' });
+    const ft = inviteAcceptResponseSchema.parse((await accept(s, first.token)).json()).token;
+    s.t.app.hzCore.modules.set({ printer: false });
+    expect((await friend(s, 'GET', 'friend/print', { token: ft })).statusCode).toBe(403);
+    s.t.app.hzCore.modules.set({ printer: true });
+    expect((await friend(s, 'GET', 'friend/print', { token: ft })).statusCode).toBe(200);
+
+    const jobs = s.t.app.hzCore.features.printer.jobs;
+    if (!jobs) throw new Error('no print jobs');
+    const spy = vi.spyOn(jobs, 'withdrawPending').mockResolvedValue(0);
+    const rv = await gameRequest(s, 'POST', `/api/invites/${first.id}/revoke`, {});
+    expect(rv.statusCode).toBe(200);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]?.[0].id).toMatch(/^fp-/);
+    expect((await friend(s, 'GET', 'friend/print', { token: ft })).statusCode).toBe(403);
+    spy.mockRestore();
+  });
+
   it('a friend without print access gets 403 on friend/print', async () => {
     const s = await setup();
     const g = await readyGame(s);
@@ -346,6 +444,18 @@ describe('project links', () => {
       'https://100.64.1.2:21000/',
       'https://user:pw@blog.example.org/',
       'https://[fd7a:115c:a1e0::1]/',
+      'https://localhost/',
+      'https://intranet/',
+      'https://192.168.1.10/',
+      'https://10.0.0.5/',
+      'https://172.20.1.1/',
+      'https://127.0.0.1/',
+      'https://169.254.1.1/',
+      'https://nas.local/',
+      'https://nas.lan/',
+      'https://router.home.arpa/',
+      'https://app.corp.internal/',
+      'https://app.localhost./',
       'not a url',
     ]) {
       expect(publicProjectUrl(bad), bad).toBeNull();

@@ -44,6 +44,35 @@ export interface InviteApiOptions {
   printJobs?: PrintJobService | undefined;
 }
 
+interface InviteLimits {
+  failures: FailureLimiter;
+  ipLimit: WindowLimiter;
+  tokenLimit: WindowLimiter;
+  doorIp: WindowLimiter;
+  doorPress: WindowLimiter;
+}
+
+const LIMITS = new WeakMap<InviteService, InviteLimits>();
+
+/**
+ * One set of limiters per InviteService, shared by both mounts (tailnet `/s/api` and
+ * gateway `/api/share-gateway`): a link gets its budget once, not once per way in.
+ */
+export function inviteLimits(inv: InviteService, now: Clock): InviteLimits {
+  let l = LIMITS.get(inv);
+  if (!l) {
+    l = {
+      failures: new FailureLimiter(loginLimits, now),
+      ipLimit: new WindowLimiter(SHARE_IP_LIMIT, SHARE_LIMIT_WINDOW_MS, now),
+      tokenLimit: new WindowLimiter(SHARE_TOKEN_LIMIT, SHARE_LIMIT_WINDOW_MS, now),
+      doorIp: new WindowLimiter(SHARE_IP_LIMIT, SHARE_LIMIT_WINDOW_MS, now),
+      doorPress: new WindowLimiter(DOOR_GUEST_PER_MIN, SHARE_LIMIT_WINDOW_MS, now),
+    };
+    LIMITS.set(inv, l);
+  }
+  return l;
+}
+
 /**
  * M39 Teil 2 routes of the friend API (tailnet `/s/api`, gateway `/api/share-gateway`):
  * redeeming invitations, the friend's own print access and the guest door link. Each
@@ -52,11 +81,7 @@ export interface InviteApiOptions {
  */
 export async function inviteApi(app: FastifyInstance, o: InviteApiOptions): Promise<void> {
   const inv = o.invites;
-  const failures = new FailureLimiter(loginLimits, o.now);
-  const ipLimit = new WindowLimiter(SHARE_IP_LIMIT, SHARE_LIMIT_WINDOW_MS, o.now);
-  const tokenLimit = new WindowLimiter(SHARE_TOKEN_LIMIT, SHARE_LIMIT_WINDOW_MS, o.now);
-  const doorIp = new WindowLimiter(SHARE_IP_LIMIT, SHARE_LIMIT_WINDOW_MS, o.now);
-  const doorPress = new WindowLimiter(DOOR_GUEST_PER_MIN, SHARE_LIMIT_WINDOW_MS, o.now);
+  const { failures, ipLimit, tokenLimit, doorIp, doorPress } = inviteLimits(inv, o.now);
 
   /** Limits per IP and token, and the guessing guard; then runs `fn`. */
   async function guarded<T>(
@@ -107,13 +132,14 @@ export async function inviteApi(app: FastifyInstance, o: InviteApiOptions): Prom
     if (blocked.blocked) {
       throw new ShareError(429, 'rate_limited', { retryAfter: blocked.retryAfter });
     }
+    let fresh: StoredFriend;
     try {
-      await inv.redeemFor(friend, invite, ip);
+      fresh = await inv.redeemFor(friend, invite, ip);
     } catch (err) {
       if (err instanceof ShareError && err.code === 'not_found') failures.fail(ip);
       throw err;
     }
-    return strictOut(friendPortalSchema, o.portal.portal(friend, ip, o.via));
+    return strictOut(friendPortalSchema, o.portal.portal(fresh, ip, o.via));
   });
 
   const jobs = o.printJobs;

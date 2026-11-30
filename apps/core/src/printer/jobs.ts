@@ -275,6 +275,23 @@ export class PrintJobService {
     await this.dropFile(j.id);
   }
 
+  /**
+   * M39 Teil 2: the friend's print access was taken away (invitation revoked): their
+   * waiting jobs are withdrawn and the files dropped. Jobs being sent stay. Returns the
+   * number withdrawn.
+   */
+  async withdrawPending(link: FriendLink): Promise<number> {
+    const now = this.ctx.now();
+    const open = this.list().filter(
+      (x) => x.shareId === link.id && x.state === 'pending' && !this.sending.has(x.id),
+    );
+    for (const j of open) {
+      this.patch(j.id, { state: 'withdrawn', decidedAt: now });
+      await this.dropFile(j.id);
+    }
+    return open.length;
+  }
+
   // ---- admin ---------------------------------------------------------------------
 
   adminList(): PrintJobListResponse {

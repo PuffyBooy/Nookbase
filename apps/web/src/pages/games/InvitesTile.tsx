@@ -15,6 +15,7 @@ import {
   DOOR_HOUR_OPTIONS,
   emptyInviteDraft,
   fetchInvites,
+  DOOR_HINT,
   inviteActive,
   invitesKey,
   inviteShareText,
@@ -53,7 +54,7 @@ export function InvitesTile({ games }: { games: GameSummary[] }): ReactElement {
   return (
     <>
       <Tile
-        title="Einladungslinks"
+        title="Einladungen"
         icon="link"
         span={4}
         count={list.filter(inviteActive).length || undefined}
@@ -269,8 +270,7 @@ function CreateDialog({
         {draft.kind === 'door' ? (
           <>
             <Alert tone="warn" title="Ausnahme: Dieser Link öffnet die Haustür.">
-              Ohne Anmeldung, einmal, danach noch 5 Minuten. Jedes Öffnen schickt dir eine Push mit
-              Bild und steht im Verlauf der Tür.
+              {DOOR_HINT}
             </Alert>
             <SelectField
               label="Gilt für"

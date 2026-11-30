@@ -1,12 +1,17 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { Invite } from '@hz/shared';
 import {
+  DOOR_HINT,
   emptyInviteDraft,
   inviteActive,
   inviteState,
   inviteSub,
   validateInvite,
 } from '../../lib/invites.js';
+import { InvitesTile } from './InvitesTile.js';
 
 /* M39 Teil 2: invitation links on the page Freunde (form and texts). */
 
@@ -82,5 +87,21 @@ describe('invite texts', () => {
     expect(inviteState({ ...base, kind: 'game', state: 'redeemed', friend: 'Lena' }).when).toBe(
       'von Lena',
     );
+  });
+});
+
+describe('invites tile', () => {
+  it('is called Einladungen (ROADMAP), the door hint names the camera condition', () => {
+    const out = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <InvitesTile games={[]} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(out).toContain('Einladungen');
+    expect(out).not.toContain('Einladungslinks');
+    expect(DOOR_HINT).toContain('mit Bild, wenn eine Kamera eingestellt ist');
+    expect(DOOR_HINT).not.toContain('Push mit Bild');
   });
 });

@@ -185,3 +185,7 @@ export function inviteShareText(c: InviteCreated): string {
     ? `Hallo ${c.invite.label}, mit diesem Link kannst du einmal die Haustür öffnen.`
     : `Hallo ${c.invite.label}, hier ist deine Einladung: ${c.invite.target}.`;
 }
+
+/** Hint in the create dialog of a guest door link (the picture needs a camera). */
+export const DOOR_HINT =
+  'Ohne Anmeldung, einmal, danach noch 5 Minuten. Jedes Öffnen schickt dir eine Push und steht im Verlauf der Tür, mit Bild, wenn eine Kamera eingestellt ist.';

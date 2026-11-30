@@ -11,6 +11,7 @@ import {
 import { stepUp } from './agent-helpers.js';
 import {
   CAMERA,
+  JPEG,
   OPENER,
   audit,
   closeDoor,
@@ -77,6 +78,11 @@ function guest(
 
 const press = (d: DoorSetup, token: string, ip?: string) =>
   guest(d, 'POST', 'door/open', token, ip);
+
+async function waitFor(cond: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 5));
+  if (!cond()) throw new Error('waitFor timed out');
+}
 
 async function settle(d: DoorSetup): Promise<void> {
   await d.t.app.hzCore.door.idle();
@@ -243,6 +249,61 @@ describe('using a guest door link', () => {
     expect(audit(d, 'door.guest_link_revoked')).toHaveLength(1);
   });
 
+  it('revoked while the camera snapshot runs: the door is not pressed', async () => {
+    const d = await setup();
+    const { id, token } = await createLink(d);
+    // Hold the camera so the revoke lands between the checks and the press.
+    d.ha.cameras.set(CAMERA, { body: JPEG, delayMs: 400 });
+    const cams = () => d.ha.httpRequests.filter((r) => r.url.includes('camera_proxy')).length;
+    const before = cams();
+    const pending = press(d, token);
+    await waitFor(() => cams() > before);
+    expect((await d.req('POST', `/api/invites/${id}/revoke`, {})).statusCode).toBe(200);
+    const r = await pending;
+    expect(r.statusCode).toBe(410);
+    expect(shareErrorResponseSchema.parse(r.json()).error).toBe('revoked');
+    expect(openCalls(d)).toHaveLength(0);
+    await settle(d);
+    expect(pushes(d).filter((x) => x.title === 'Gast-Link: Tür geöffnet')).toHaveLength(0);
+    expect(audit(d, 'door.open_failed').at(-1)).toMatchObject({
+      source: 'guest',
+      reason: 'Link nicht mehr gültig',
+    });
+  });
+
+  it('module door switched off during the snapshot: no press', async () => {
+    const d = await setup();
+    const { token } = await createLink(d);
+    d.ha.cameras.set(CAMERA, { body: JPEG, delayMs: 400 });
+    const cams = () => d.ha.httpRequests.filter((r) => r.url.includes('camera_proxy')).length;
+    const before = cams();
+    const pending = press(d, token);
+    await waitFor(() => cams() > before);
+    d.t.app.hzCore.modules.set({ door: false });
+    expect((await pending).statusCode).toBe(410);
+    expect(openCalls(d)).toHaveLength(0);
+  });
+
+  it('a press inside the door interval: 429 at once, no snapshot, no press, audited', async () => {
+    const d = await setup();
+    const { token } = await createLink(d);
+    expect((await press(d, token)).statusCode).toBe(200);
+    const cams = () => d.ha.httpRequests.filter((r) => r.url.includes('camera_proxy')).length;
+    const before = cams();
+    d.t.clock.advance(3_000);
+    const r = await press(d, token);
+    expect(r.statusCode).toBe(429);
+    expect(cams()).toBe(before);
+    expect(openCalls(d)).toHaveLength(1);
+    expect(audit(d, 'door.open_failed').at(-1)).toMatchObject({
+      actor: expect.stringMatching(/^guest:/),
+      source: 'guest',
+      reason: 'Zu schnell hintereinander',
+    });
+    await settle(d);
+    expect(pushes(d).filter((x) => x.title === 'Gast-Link: Tür geöffnet')).toHaveLength(1);
+  });
+
   it('HA refusing the open: 503, and the window still started (no second first press)', async () => {
     const d = await setup();
     const { token } = await createLink(d);
@@ -268,6 +329,43 @@ describe('rate limits', () => {
     expect(openCalls(d)).toHaveLength(DOOR_GUEST_PER_MIN);
     // The link's own limit answered: the door service never saw the extra press.
     expect(audit(d, 'door.open_failed')).toHaveLength(0);
+  });
+
+  it('the press budget per link is shared by the tailnet and the gateway way in', async () => {
+    const d = await setup();
+    const { token } = await createLink(d);
+    d.t.app.hzCore.modules.set({ games: true });
+    await stepUp(d.t, d.secret, d.cookie);
+    const put = await d.req('PUT', '/api/settings/share-gateway', {
+      enabled: true,
+      publicUrl: 'https://spiel.example.org',
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    const gw = (await d.req('POST', '/api/settings/share-gateway/token')).json<{ token: string }>()
+      .token;
+    const viaGateway = () =>
+      d.t.app.inject({
+        method: 'POST',
+        url: '/api/share-gateway/door/open',
+        headers: {
+          host: HOST,
+          authorization: `Bearer ${gw}`,
+          'x-share-token': token,
+          'x-share-client-ip': nextIp(),
+        },
+        payload: { confirm: true },
+      });
+    const codes: number[] = [];
+    for (let i = 0; i < DOOR_GUEST_PER_MIN + 1; i++) {
+      codes.push((i % 2 === 0 ? await press(d, token) : await viaGateway()).statusCode);
+      d.t.clock.advance(11_000);
+    }
+    expect(
+      codes.slice(0, DOOR_GUEST_PER_MIN).every((c) => c === 200),
+      codes.join(),
+    ).toBe(true);
+    expect(codes.at(-1)).toBe(429);
+    expect(openCalls(d)).toHaveLength(DOOR_GUEST_PER_MIN);
   });
 
   it('per IP: 10 door calls per minute; unknown tokens block the IP (guessing)', async () => {

@@ -105,7 +105,10 @@ const isoOrNull = (ms: number | null): string | null => (ms === null ? null : is
 export const ownPrintId = (friendId: string): string => `fp-${friendId}`;
 
 export class InviteService implements PortalExtras {
-  constructor(private readonly deps: InviteServiceDeps) {}
+  constructor(private readonly deps: InviteServiceDeps) {
+    // Grants given by an invitation are taken away only by revoking the invitation.
+    deps.friends.setInviteGrants((key) => this.all().some((x) => x.grantKey === key));
+  }
 
   // ---- storage -----------------------------------------------------------------------
 
@@ -324,11 +327,21 @@ export class InviteService implements PortalExtras {
     }));
     if (!next) return null;
     if (next.kind === 'game' && next.grantKey !== null) this.deps.shares.revoke(next.grantKey);
+    if (next.kind === 'print' && next.friendId !== null) this.withdrawPrints(next.friendId);
     this.audit(next.kind === 'door' ? 'door.guest_link_revoked' : 'invite.revoked', 'admin', id, {
       kind: next.kind,
       label: next.label,
     });
     return this.view(next);
+  }
+
+  /** Without any print access left, the friend's waiting jobs are withdrawn. */
+  private withdrawPrints(friendId: string): void {
+    const jobs = this.deps.printJobs;
+    const f = this.deps.friends.stored(friendId);
+    if (!jobs || !f || this.mine(f, 'print').length > 0) return;
+    const link = { id: ownPrintId(f.id), person: f.name };
+    void jobs.withdrawPending(link).catch(() => undefined);
   }
 
   // ---- invitation page ---------------------------------------------------------------
@@ -393,12 +406,17 @@ export class InviteService implements PortalExtras {
       grantKey = await this.deps.friends.addInviteGrant(f.id, x.gameId, x.perms, access);
     }
     const ttl = ACCESS_MS[access];
-    this.change(x.id, (cur) => ({
+    const next = this.change(x.id, (cur) => ({
       ...cur,
       friendId: f.id,
       grantKey,
       accessUntil: x.kind === 'game' || ttl === null ? null : now + ttl,
     }));
+    // Revoked while the grant was being created (await above): the right goes at once.
+    if (!next || next.revokedAt !== null) {
+      if (grantKey !== null) this.deps.shares.revoke(grantKey);
+      throw new ShareError(410, 'revoked');
+    }
   }
 
   private redeemFailed(err: unknown): never {
@@ -444,7 +462,7 @@ export class InviteService implements PortalExtras {
   }
 
   /** An existing friend redeems on the portal: the right is added to the friend. */
-  async redeemFor(f: StoredFriend, token: string, ip: string | null): Promise<void> {
+  async redeemFor(f: StoredFriend, token: string, ip: string | null): Promise<StoredFriend> {
     const x = this.claim(token);
     try {
       await this.attach(x, f);
@@ -458,6 +476,8 @@ export class InviteService implements PortalExtras {
       newFriend: false,
       ip,
     });
+    // The friend with the new grant (the caller's copy is from before the redeem).
+    return this.deps.friends.stored(f.id) ?? f;
   }
 
   // ---- portal extras (M38) -----------------------------------------------------------
@@ -470,7 +490,7 @@ export class InviteService implements PortalExtras {
   }
 
   ownPrint(f: StoredFriend): FriendLink | null {
-    if (!this.deps.printJobs) return null;
+    if (!this.deps.printJobs || !this.deps.modules.enabled('printer')) return null;
     return this.mine(f, 'print').length > 0 ? { id: ownPrintId(f.id), person: f.name } : null;
   }
 
@@ -577,14 +597,34 @@ export class InviteService implements PortalExtras {
     const st = this.stateOf(claimed, this.deps.now());
     if (st === 'revoked') throw new ShareError(410, 'revoked');
     if (st !== 'redeemed') throw new ShareError(410, 'expired');
-    let at: number;
+    let at = 0;
+    let gone = false;
     try {
-      at = (await door.guestOpen({ id: x.id, name: x.label })).at;
+      // Checked again right before the press (after the camera snapshot): a revoke, the
+      // module switched off, or the end of the window or link in between means no open.
+      const stillValid = (): boolean => {
+        const cur = this.all().find((y) => y.id === x.id);
+        return (
+          cur !== undefined &&
+          this.deps.modules.enabled('door') &&
+          this.stateOf(cur, this.deps.now()) === 'redeemed'
+        );
+      };
+      const opened = await door.guestOpen({ id: x.id, name: x.label }, stillValid);
+      if (opened === null) gone = true;
+      else at = opened.at;
     } catch (err) {
       if (err instanceof HttpError && err.status === 429) {
         throw new ShareError(429, 'rate_limited', { retryAfter: err.retryAfter ?? 10 });
       }
       throw new ShareError(503, 'unavailable');
+    }
+    if (gone) {
+      const cur = this.all().find((y) => y.id === x.id);
+      throw new ShareError(
+        410,
+        cur !== undefined && cur.revokedAt !== null ? 'revoked' : 'expired',
+      );
     }
     const next = this.change(x.id, (cur) => ({ ...cur, opens: cur.opens + 1 })) ?? claimed;
     this.audit('door.guest_open', `guest:${x.id}`, x.id, { label: x.label, ip });
@@ -604,13 +644,34 @@ const PROJECT_STATUS: Record<
   removing: { status: 'off', text: 'Wird entfernt' },
 };
 
-/** Only a plain public https URL; never a tailnet name or address. */
+/** Host names that never point to the public internet. */
+const PRIVATE_SUFFIXES = ['.ts.net', '.local', '.lan', '.home.arpa', '.internal', '.localhost'];
+
+/** True for loopback, RFC1918, CGNAT (tailnet), link-local and unspecified IPv4. */
+function privateIpv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+/** Only a plain public https URL; never a tailnet, LAN or local name or address. */
 export function publicProjectUrl(url: string): string | null {
   try {
     const u = new URL(url);
     if (u.protocol !== 'https:' || u.username || u.password) return null;
-    const host = u.hostname.toLowerCase();
-    if (host.endsWith('.ts.net') || /^100\./.test(host) || host.includes(':')) return null;
+    const host = u.hostname.toLowerCase().replace(/\.$/, '');
+    if (host === 'localhost' || !host.includes('.') || host.includes(':')) return null;
+    if (host.startsWith('[') || privateIpv4(host)) return null;
+    if (PRIVATE_SUFFIXES.some((x) => host.endsWith(x))) return null;
     return u.href;
   } catch {
     return null;

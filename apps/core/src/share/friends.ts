@@ -272,9 +272,14 @@ export class FriendService {
     const keep: string[] = [];
     const drop: string[] = [];
     const seen = new Set<string>();
+    const fromInvites: string[] = [];
     for (const key of f.grants) {
       const row = this.deps.shares.row(key);
       if (!row) continue;
+      if (this.inviteGrant(key)) {
+        fromInvites.push(key);
+        continue;
+      }
       const perms = byGame.get(row.gameId);
       if (perms === undefined || seen.has(row.gameId) || row.revokedAt !== null) {
         drop.push(key);
@@ -301,7 +306,7 @@ export class FriendService {
     const next = this.change(id, (cur) => ({
       ...cur,
       autoWhitelist: req.autoWhitelist,
-      grants: [...keep, ...added],
+      grants: [...keep, ...fromInvites, ...added],
     }));
     this.audit('friend.updated', id, {
       games: req.grants.map((g) => ({ gameId: g.gameId, perms: g.perms })),
@@ -311,8 +316,19 @@ export class FriendService {
   }
 
   /**
-   * M39 Teil 2: a redeemed invitation adds a game to the friend. A game the friend has
-   * already gets the union of both rights; a new one becomes a grant with its own expiry.
+   * M39 Teil 2: grants that belong to a redeemed invitation. The admin takes them away by
+   * revoking the invitation; editing the friend (update) leaves them as they are.
+   */
+  private inviteGrant: (key: string) => boolean = () => false;
+
+  setInviteGrants(fn: (key: string) => boolean): void {
+    this.inviteGrant = fn;
+  }
+
+  /**
+   * M39 Teil 2: a redeemed invitation becomes its own grant (own share row, own rights,
+   * own expiry), never merged into an existing one: revoking the invitation then takes
+   * away exactly what it gave. 409 only when the friend has FRIEND_GRANTS_MAX grants.
    * Returns the grant key.
    */
   async addInviteGrant(
@@ -324,14 +340,6 @@ export class FriendService {
     const f = this.stored(id);
     if (!f || this.stateOf(f) !== 'active') throw new HttpError(409, 'conflict');
     const clean = z.array(sharePermSchema).parse(perms);
-    for (const key of f.grants) {
-      const row = this.deps.shares.row(key);
-      if (!row || row.gameId !== gameId || this.deps.shares.linkState(row) !== 'active') continue;
-      const merged = [...new Set([...this.deps.shares.toLink(row).perms, ...clean])];
-      this.deps.shares.setPerms(key, merged);
-      this.audit('friend.updated', id, { games: [{ gameId, perms: merged }], via: 'invite' });
-      return key;
-    }
     if (f.grants.length >= FRIEND_GRANTS_MAX) throw new HttpError(409, 'conflict');
     const { share } = await this.deps.shares.create(gameId, {
       person: f.name,

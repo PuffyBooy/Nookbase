@@ -498,19 +498,32 @@ export class DoorService {
    * single-use window and the rate limits; this is the same open path as the phone and
    * the wall (one open per DOOR_OPEN_INTERVAL_MS, HA opener limit). A snapshot of the
    * camera goes into the history entry, and every opening sends a push to the admin.
+   * `stillValid` is checked synchronously right before the press; null means the link
+   * ended meanwhile (revoked, module off, window or expiry over) and nothing was pressed.
    */
-  async guestOpen(guest: {
-    id: string;
-    name: string;
-  }): Promise<{ at: number; imageId: string | null }> {
+  async guestOpen(
+    guest: { id: string; name: string },
+    stillValid: () => boolean,
+  ): Promise<{ at: number; imageId: string | null } | null> {
     if (this.settings().openerEntity === null) {
       throw new HttpError(409, 'conflict', undefined, 'Kein Türöffner eingestellt');
     }
-    // A press inside the interval is refused by open() without a snapshot.
-    if (this.deps.now() < this.openBlockedUntil) {
-      await this.open('guest', guest);
+    const actor = `guest:${guest.id}`;
+    const base = { source: 'guest', device: guest.name };
+    // A press inside the interval is refused here, before the snapshot, and never reaches
+    // the opener.
+    const now = this.deps.now();
+    if (now < this.openBlockedUntil) {
+      this.audit('door.open_failed', actor, { ...base, reason: 'Zu schnell hintereinander' });
+      const wait = Math.max(1, Math.ceil((this.openBlockedUntil - now) / 1000));
+      throw new HttpError(429, 'rate_limited', wait, 'Die Tür wurde gerade erst geöffnet');
     }
-    const imageId = await this.snapshot(this.deps.now());
+    const imageId = await this.snapshot(now);
+    // The snapshot took time: revoked, module off or window over in between means no open.
+    if (!stillValid()) {
+      this.audit('door.open_failed', actor, { ...base, imageId, reason: 'Link nicht mehr gültig' });
+      return null;
+    }
     const at = await this.open('guest', guest, { imageId });
     const time = clockTime(at);
     this.track(
