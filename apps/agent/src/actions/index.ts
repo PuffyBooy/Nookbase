@@ -61,7 +61,7 @@ import { gameWakeArm, gameWakeDisarm } from './game-wake.js';
 import { gameRemove } from './game-remove.js';
 import { gameRcon, gameStatus } from './games.js';
 import { relaySet } from './relay.js';
-import { shareInstall, shareRemove, shareStatus } from './share.js';
+import { shareAllow, shareInstall, shareRemove, shareStatus } from './share.js';
 import { ptyClose, ptyInput, ptyOpen, ptyResize } from './pty.js';
 import { cleanup, cleanupPreview } from './system-cleanup.js';
 import { speedtestInstall, speedtestRun, speedtestUninstall } from './speedtest.js';
@@ -180,6 +180,7 @@ export const handlers: ActionHandlers = {
   'share.install': shareInstall,
   'share.remove': shareRemove,
   'share.status': shareStatus,
+  'share.allow': shareAllow,
   // M28 Projekte hosten
   'project.inspect': (p, ctx) => projectInspect(p, ctx),
   'project.build': (p, ctx, id) => projectBuild(p, ctx, id),

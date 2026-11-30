@@ -367,3 +367,15 @@ export async function shareStatus(
   if (fs.error === undefined && fs.code === 0) out.funnel = funnelOn(parseJson(fs.stdout));
   return shareStatusDataSchema.parse(out);
 }
+
+/**
+ * share.allow (2026-11-30): stores the admin's choice for the share capability. Allowed
+ * without HZ_AGENT_ALLOW_SHARE (that is its point); the env flag keeps it on.
+ */
+export async function shareAllow(
+  p: RpcParams<'share.allow'>,
+  ctx: ActionContext,
+): Promise<{ share: boolean; fixed: boolean }> {
+  if (!ctx.setShareAllowed) return { share: ctx.allowShare === true, fixed: true };
+  return ctx.setShareAllowed(p.allow);
+}

@@ -4,6 +4,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import { z } from 'zod';
 import {
   SHARE_NODE_TAG,
+  shareAllowDataSchema,
+  type ShareAllowResponse,
   shareCoreUrlSchema,
   shareSetupErrorSchema,
   shareSetupStepIdSchema,
@@ -17,6 +19,7 @@ import {
   type ShareStatusData,
 } from '@hz/shared';
 import type { AgentHub } from '../agents/hub.js';
+import type { AlertService } from '../alerts/service.js';
 import { RpcError } from '../agents/hub.js';
 import type { Clock } from '../clock.js';
 import { writeAudit } from '../db/audit.js';
@@ -113,9 +116,12 @@ export interface ShareSetupDeps {
   log: FastifyBaseLogger;
   tailscale: Pick<TailscaleJoin, 'configured' | 'mintTagged' | 'changePolicy' | 'readPolicy'> &
     Partial<Pick<TailscaleJoin, 'clientTag'>>;
-  hub: Pick<AgentHub, 'call' | 'isConnected' | 'capabilities'>;
+  hub: Pick<AgentHub, 'call' | 'isConnected' | 'capabilities'> &
+    Partial<Pick<AgentHub, 'setShareCapability'>>;
   servers: () => { id: string; name: string }[];
   shares: Pick<ShareService, 'newGatewayToken' | 'setGateway'>;
+  /** Push and alert log for "Freunde-Zugang freigegeben/entzogen" (2026-11-30). */
+  alerts?: Pick<AlertService, 'log'>;
   /** Tailnet IP of the core node (default: DNS of the core URL's host). */
   resolveCoreIp?: (host: string) => Promise<string | null>;
   /** Checks that the gateway answers at its public address (default: fetch). */
@@ -547,6 +553,60 @@ export class ShareSetupService {
     this.write(after);
     this.audit('share_setup.removed', { serverId, agentRemoved });
     return { view: this.view(), agentRemoved };
+  }
+
+  /**
+   * Switches the share capability of a server from the Zentrale (step-up in the route),
+   * instead of install-agent.sh --share on the server. Switching off is refused while
+   * the gateway is (or may still be) on that server. Logged as an alert, so it is pushed.
+   */
+  async allowServer(serverId: string, allow: boolean): Promise<ShareAllowResponse> {
+    const server = this.deps.servers().find((sv) => sv.id === serverId);
+    if (!server) throw new HttpError(404, 'not_found');
+    if (!allow && this.stored().serverId === serverId) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Auf diesem Server läuft der Freunde-Zugang. Erst unter Einstellungen → Freunde-Zugang abbauen.',
+      );
+    }
+    if (!this.deps.hub.isConnected(serverId)) {
+      throw new HttpError(409, 'conflict', undefined, 'Server ist offline');
+    }
+    let res: ShareAllowResponse;
+    try {
+      const raw = await this.deps.hub.call(
+        serverId,
+        'share.allow',
+        { allow },
+        { timeoutMs: 30_000 },
+      );
+      res = shareAllowDataSchema.parse(raw);
+    } catch (err) {
+      // Agents before 2026-11-30 do not know share.allow: the allowlist says not_allowed.
+      if (err instanceof RpcError && err.code === 'not_allowed') {
+        throw new HttpError(409, 'conflict', undefined, 'Agent zu alt, bitte zuerst aktualisieren');
+      }
+      throw new HttpError(502, 'agent_error', undefined, 'Der Server hat nicht geantwortet');
+    }
+    this.deps.hub.setShareCapability?.(serverId, res.share);
+    this.audit('share.capability', { serverId, allow, share: res.share, fixed: res.fixed });
+    if (!res.fixed) {
+      this.deps.alerts?.log(
+        `share:capability:${serverId}`,
+        'info',
+        res.share
+          ? `Freunde-Zugang auf ${server.name} erlaubt`
+          : `Freunde-Zugang auf ${server.name} entzogen`,
+        res.share
+          ? 'Die Zentrale darf auf diesem Server jetzt das Freunde-Gateway einrichten. Warst du das nicht, sofort wieder abschalten.'
+          : 'Auf diesem Server kann kein Freunde-Gateway mehr eingerichtet werden.',
+        serverId,
+        'system',
+      );
+    }
+    return res;
   }
 }
 

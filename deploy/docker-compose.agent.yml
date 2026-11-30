@@ -76,6 +76,11 @@
 # (>= 1024) and forwards TCP/UDP byte for byte to the game's server, targets only inside the
 # tailnet (100.64.0.0/10, fd7a:115c:a1e0::/48). It needs no extra right (ports >= 1024,
 # network_mode: host above). Never set it on the home server: friends would reach it directly.
+#
+# Friends gateway (HZ_AGENT_ALLOW_SHARE, install-agent.sh --share): can also be allowed from the
+# Zentrale (Einstellungen -> Freunde-Zugang or the server page, with your code); the choice is
+# kept in /data/capabilities.json and only unlocks share.*. HZ_AGENT_NO_REMOTE_CAPABILITIES=1
+# in agent.env forbids that remote switch on this server.
 name: homelab-agent
 
 services:
