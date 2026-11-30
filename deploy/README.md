@@ -120,6 +120,10 @@ Was der Agent dabei macht:
 
 **Erreichbarkeit des NAS** prüfst du mit den normalen Checks (Websites → Check hinzufügen, ausgeführt vom Agent im selben Netz): ein HTTP-Check auf die Adresse der UGOS-Weboberfläche, so wie du sie im Browser öffnest, und ein TCP-Check auf `<nas-ip>:445` (SMB). Die Freigabe nie ins Internet weiterleiten.
 
+### NAS-Freigabe vom Agent einbinden (M41)
+
+Statt von Hand kann der Agent eine SMB-Freigabe selbst einbinden: Einstellungen → Backup → „NAS“. Er bindet sie unter `/opt/homelab/nas/<name>` ein (Zugangsdaten in `/opt/homelab/nas/.credentials/<name>`, 0600), prüft sie alle 5 Minuten und bindet sie bei Bedarf neu ein. Voraussetzungen am Server: `cifs-utils` (`sudo apt install cifs-utils`) und Host-Befehle für den Agent (Standard `HZ_AGENT_HOST_EXEC=nsenter`). Den Pfad kann man in Compose-Dateien als Bind-Mount verwenden und unter „NAS als Backup-Ziel“ als Ziel wählen.
+
 ### Rechte des Containers
 
 Alles, was nicht gebraucht wird, ist weg (`cap_drop: ALL`, schreibgeschütztes Dateisystem, `no-new-privileges`). Warum der Rest nötig ist, steht als Kommentar in `deploy/docker-compose.agent.yml`. Kurz:

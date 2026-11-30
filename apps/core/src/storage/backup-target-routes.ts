@@ -27,7 +27,10 @@ export const backupTargetRoutes: FastifyPluginAsync<BackupTargetRoutesOptions> =
     try {
       o.backupTarget.update(body);
     } catch (err) {
-      if (err instanceof Error && err.message === 'unknown_server') {
+      if (
+        err instanceof Error &&
+        (err.message === 'unknown_server' || err.message === 'unknown_mount')
+      ) {
         throw new HttpError(400, 'invalid_input');
       }
       throw err;

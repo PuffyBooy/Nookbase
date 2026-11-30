@@ -501,7 +501,7 @@ describe('deploy.run lock (shared with compose)', () => {
   });
 
   it('a running compose action blocks deploy.run', async () => {
-    let release: (r: RunResult) => void = () => undefined;
+    let release: ((r: RunResult) => void) | undefined;
     const { ctx, call, fallbackCalls } = setup();
     ctx.run = (file) =>
       file === 'docker'
@@ -509,11 +509,14 @@ describe('deploy.run lock (shared with compose)', () => {
         : Promise.resolve({ code: 0, stdout: `${URL_HTTPS}\n`, stderr: '' });
     const dir = path.join(root, 'apps', 'repo');
     const up = call('compose.up', { dir }, 'rpc_lockc001');
-    await new Promise((r) => setTimeout(r, 20));
+    // Wait until compose.up really runs docker (holds the lock), not a fixed delay:
+    // under CI load 20 ms was sometimes too short and the test hung.
+    for (let i = 0; i < 500 && !release; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(release).toBeDefined();
     const res = await call('deploy.run', params(), 'rpc_lockc002');
     expect(fallbackCalls).toHaveLength(0);
     expect(res).toMatchObject({ ok: false, error: { code: 'busy' } });
-    release({ code: 0, stdout: '', stderr: '' });
+    release?.({ code: 0, stdout: '', stderr: '' });
     expect((await up).ok).toBe(true);
   });
 });
