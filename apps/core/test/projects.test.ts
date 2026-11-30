@@ -83,7 +83,8 @@ describe('M28 acceptance', () => {
     const live = await get(s, p.id);
     expect(live.status).toBe('running');
     expect(live.liveSha).toBe(sha(1));
-    expect(live.tailnetUrl).toMatch(new RegExp(`^http://${TS_IP.replace(/\./g, '\\.')}:21\\d{3}$`));
+    expect(live.tailnetUrl?.startsWith(`http://${TS_IP}:`)).toBe(true);
+    expect(live.tailnetUrl?.slice(`http://${TS_IP}:`.length)).toMatch(/^21\d{3}$/);
 
     // Built with the node template, no repo command in the build parameters.
     const build = rpcsOf(s, 'project.build')[0]?.params as {
