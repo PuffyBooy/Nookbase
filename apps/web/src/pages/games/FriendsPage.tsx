@@ -39,7 +39,10 @@ import {
   type FriendDraft,
   type FriendDraftErrors,
 } from '../../lib/friends.js';
+import { isModuleOn } from '../../lib/modules.js';
 import { encodeQr, qrPath } from '../../lib/qr.js';
+import { fetchIngresses, ingressesKey } from '../../lib/relay.js';
+import { useModules } from '../../lib/useModules.js';
 import { CreateQuotaFields, CreateRequestsTile } from './FriendCreateParts.js';
 import { InvitesTile } from './InvitesTile.js';
 import {
@@ -271,6 +274,12 @@ function InviteDialog({
   const [errors, setErrors] = useState<FriendDraftErrors>({});
   const templates = useTemplates();
   const servers = useServers();
+  const modules = useModules();
+  const ingresses = useQuery({
+    queryKey: ingressesKey,
+    queryFn: ({ signal }) => fetchIngresses(signal),
+    enabled: draft.canCreate,
+  });
   const create = useMutation({
     mutationFn: createFriend,
     onSuccess: (res) => {
@@ -289,12 +298,18 @@ function InviteDialog({
   };
   const setQuota = (q: FriendDraft['quota']): void => {
     setDraft((d) => ({ ...d, quota: q }));
-    setErrors((e) => ({ ...e, maxRamGb: undefined, templateIds: undefined, serverIds: undefined }));
+    setErrors((e) => ({
+      ...e,
+      maxRamGb: undefined,
+      templateIds: undefined,
+      serverIds: undefined,
+      address: undefined,
+    }));
   };
 
   function submit(e: FormEvent): void {
     e.preventDefault();
-    const { errors: errs, body } = validateFriend(draft);
+    const { errors: errs, body } = validateFriend(draft, isModuleOn(modules, 'fritzbox'));
     setErrors(errs);
     if (body && !create.isPending) create.mutate(body);
   }
@@ -342,6 +357,8 @@ function InviteDialog({
           errors={errors}
           templates={templates.data ?? []}
           servers={servers.data ?? []}
+          ingresses={ingresses.data}
+          fritzbox={isModuleOn(modules, 'fritzbox')}
           onToggle={(on) => set('canCreate', on)}
           onQuota={setQuota}
         />
@@ -478,6 +495,12 @@ function EditDialog({
   const [errors, setErrors] = useState<FriendDraftErrors>({});
   const templates = useTemplates();
   const servers = useServers();
+  const modules = useModules();
+  const ingresses = useQuery({
+    queryKey: ingressesKey,
+    queryFn: ({ signal }) => fetchIngresses(signal),
+    enabled: draft.canCreate,
+  });
   const requests = useQuery({
     queryKey: friendCreateRequestsKey,
     queryFn: ({ signal }) => fetchCreateRequests(signal),
@@ -501,12 +524,22 @@ function EditDialog({
   };
   const setQuota = (q: FriendDraft['quota']): void => {
     setDraft((d) => ({ ...d, quota: q }));
-    setErrors((e) => ({ ...e, maxRamGb: undefined, templateIds: undefined, serverIds: undefined }));
+    setErrors((e) => ({
+      ...e,
+      maxRamGb: undefined,
+      templateIds: undefined,
+      serverIds: undefined,
+      address: undefined,
+    }));
   };
 
   function submit(e: FormEvent): void {
     e.preventDefault();
-    const { errors: errs, body } = validateFriendUpdate(draft, friend.hasPin);
+    const { errors: errs, body } = validateFriendUpdate(
+      draft,
+      friend.hasPin,
+      isModuleOn(modules, 'fritzbox'),
+    );
     setErrors(errs);
     if (body && !save.isPending) save.mutate(body);
   }
@@ -536,6 +569,8 @@ function EditDialog({
           errors={errors}
           templates={templates.data ?? []}
           servers={servers.data ?? []}
+          ingresses={ingresses.data}
+          fritzbox={isModuleOn(modules, 'fritzbox')}
           disabledHint={noPin}
           onToggle={(on) => set('canCreate', on)}
           onQuota={setQuota}

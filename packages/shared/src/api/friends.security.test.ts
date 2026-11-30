@@ -70,7 +70,7 @@ describe('M26 friends schemas', () => {
       person: 'Max',
       expiresAt: null,
       minecraftName: null,
-      games: [{ key: 'Grant_key-0001', perms: ['power'], game, whitelist: 'none' }],
+      games: [{ key: 'Grant_key-0001', perms: ['power'], game, whitelist: 'none', own: false }],
     };
     expect(friendOverviewResponseSchema.safeParse(ov).success).toBe(true);
     expect(friendOverviewResponseSchema.safeParse({ ...ov, friends: [] }).success).toBe(false);

@@ -260,6 +260,10 @@ export interface QuotaDraft {
   /** In the order the admin ticked them (= order of preference). */
   serverIds: string[];
   approval: 'confirm' | 'auto';
+  /** M26c: how players reach the friend's servers. '' = no ingress (address below). */
+  ingressServerId: string;
+  address: string;
+  portForward: boolean;
 }
 
 export const emptyQuotaDraft = (): QuotaDraft => ({
@@ -268,6 +272,9 @@ export const emptyQuotaDraft = (): QuotaDraft => ({
   templateIds: [],
   serverIds: [],
   approval: 'confirm',
+  ingressServerId: '',
+  address: '',
+  portForward: false,
 });
 
 export function quotaDraftOf(q: FriendCreateQuota | null): QuotaDraft {
@@ -278,6 +285,9 @@ export function quotaDraftOf(q: FriendCreateQuota | null): QuotaDraft {
     templateIds: [...q.templateIds],
     serverIds: [...q.serverIds],
     approval: q.approval,
+    ingressServerId: q.connect.ingressServerId ?? '',
+    address: q.connect.address,
+    portForward: q.connect.portForward,
   };
 }
 
@@ -292,10 +302,13 @@ export const APPROVAL_OPTIONS = [
 ] as const;
 
 export type QuotaErrors = Partial<
-  Record<'maxRamGb' | 'templateIds' | 'serverIds', string | undefined>
+  Record<'maxRamGb' | 'templateIds' | 'serverIds' | 'address', string | undefined>
 >;
 
-export function validateQuota(q: QuotaDraft): {
+export function validateQuota(
+  q: QuotaDraft,
+  fritzbox = false,
+): {
   errors: QuotaErrors;
   quota: FriendCreateQuota | null;
 } {
@@ -308,6 +321,9 @@ export function validateQuota(q: QuotaDraft): {
   }
   if (q.templateIds.length === 0) errors.templateIds = 'Mindestens ein Spiel wählen.';
   if (q.serverIds.length === 0) errors.serverIds = 'Mindestens einen Server wählen.';
+  const { connect, approval } = connectOf(q, fritzbox);
+  const addrErr = connectAddressError(connect.address);
+  if (addrErr) errors.address = addrErr;
   if (Object.keys(errors).length) return { errors, quota: null };
   return {
     errors,
@@ -316,9 +332,80 @@ export function validateQuota(q: QuotaDraft): {
       maxRamGb,
       templateIds: [...new Set(q.templateIds)],
       serverIds: [...new Set(q.serverIds)],
-      approval: q.approval,
+      approval,
+      connect,
     },
   };
+}
+
+/**
+ * Address players use (DDNS name or public IPv4), empty is allowed. Never a tailnet
+ * address: friends of the friend are not in the tailnet (the core rejects it too).
+ */
+export function connectAddressError(address: string): string | null {
+  if (!address) return null;
+  if (address.length > 253 || !HOSTNAME_RE.test(address)) {
+    return 'Nur ein Name (z. B. spiele.example.at) oder eine IPv4-Adresse.';
+  }
+  const lower = address.toLowerCase().replace(/\.$/, '');
+  if (lower.endsWith('.ts.net')) return TAILNET_TEXT;
+  if (lower === 'localhost' || /\.(local|lan|internal|home\.arpa)$/.test(lower)) return HOME_TEXT;
+  const ip = ipv4(lower);
+  if (ip === null) {
+    return /[a-z]/.test(lower) && lower.includes('.')
+      ? null
+      : 'Ganzer Name mit Punkt nötig, z. B. spiele.example.at.';
+  }
+  const [x = 0, y = 0] = ip;
+  if (x === 100 && y >= 64 && y <= 127) return TAILNET_TEXT;
+  if (
+    x === 0 ||
+    x === 10 ||
+    x === 127 ||
+    x >= 224 ||
+    (x === 169 && y === 254) ||
+    (x === 172 && y >= 16 && y <= 31) ||
+    (x === 192 && y === 168)
+  ) {
+    return HOME_TEXT;
+  }
+  return null;
+}
+
+// Same rules as friendAddressOk in apps/core/src/share/friend-create.ts.
+const HOSTNAME_RE =
+  /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+const TAILNET_TEXT = 'Keine Tailnet-Adresse: Mitspieler sind nicht im Tailnet.';
+const HOME_TEXT = 'Keine Heimnetz-Adresse: nur ein öffentlicher Name oder eine öffentliche IPv4.';
+
+function ipv4(a: string): number[] | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  return parts.every((n) => n <= 255) ? parts : null;
+}
+
+/**
+ * What the core accepts: port forward only with module fritzbox and an address; an
+ * ingress or a port forward only with approval "confirm" (the admin sees each server).
+ */
+export function connectOf(
+  q: QuotaDraft,
+  fritzbox: boolean,
+): { connect: FriendCreateQuota['connect']; approval: FriendCreateQuota['approval'] } {
+  const ingress = q.ingressServerId || null;
+  const address = ingress ? '' : q.address.trim();
+  const portForward = !ingress && fritzbox && address !== '' && q.portForward;
+  return {
+    connect: { address, ingressServerId: ingress, portForward },
+    approval: ingress || portForward ? 'confirm' : q.approval,
+  };
+}
+
+/** True when the Freigabe must be "Ich bestätige" (ingress or router port forward). */
+export function mustConfirm(q: QuotaDraft, fritzbox: boolean): boolean {
+  const { connect } = connectOf(q, fritzbox);
+  return connect.ingressServerId !== null || connect.portForward;
 }
 
 export const emptyFriendDraft = (): FriendDraft => ({
@@ -348,7 +435,10 @@ function grantsOf(d: FriendDraft): FriendGrantInput[] {
     .filter((g) => g.perms.length > 0);
 }
 
-export function validateFriend(d: FriendDraft): {
+export function validateFriend(
+  d: FriendDraft,
+  fritzbox = false,
+): {
   errors: FriendDraftErrors;
   body: FriendCreateInput | null;
 } {
@@ -374,7 +464,7 @@ export function validateFriend(d: FriendDraft): {
     errors.grants =
       'Mindestens einen Gameserver mit einem Recht wählen oder „Darf Server erstellen“.';
   }
-  const q = d.canCreate ? validateQuota(d.quota) : null;
+  const q = d.canCreate ? validateQuota(d.quota, fritzbox) : null;
   if (q) Object.assign(errors, q.errors);
   if (Object.keys(errors).length || !name.success) return { errors, body: null };
   return {
@@ -409,6 +499,7 @@ export function draftOfFriend(f: Friend): FriendDraft {
 export function validateFriendUpdate(
   d: FriendDraft,
   hasPin: boolean,
+  fritzbox = false,
 ): { errors: FriendDraftErrors; body: FriendUpdateInput | null } {
   const errors: FriendDraftErrors = {};
   const grants = grantsOf(d);
@@ -417,7 +508,7 @@ export function validateFriendUpdate(
     errors.grants =
       'Mindestens einen Gameserver mit einem Recht wählen oder „Darf Server erstellen“.';
   }
-  const q = d.canCreate ? validateQuota(d.quota) : null;
+  const q = d.canCreate ? validateQuota(d.quota, fritzbox) : null;
   if (q) Object.assign(errors, q.errors);
   if (Object.keys(errors).length) return { errors, body: null };
   return {

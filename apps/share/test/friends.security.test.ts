@@ -14,7 +14,7 @@ const overview = {
   person: 'Max',
   expiresAt: null,
   minecraftName: null,
-  games: [{ key: KEY, perms: ['power'], game: okStatus.game, whitelist: 'none' }],
+  games: [{ key: KEY, perms: ['power'], game: okStatus.game, whitelist: 'none', own: false }],
 };
 
 let h: Harness;

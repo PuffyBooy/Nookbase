@@ -17,6 +17,7 @@ const game: PortalGame = {
   key: 'Grant_key-0001',
   perms: ['power'],
   whitelist: 'none',
+  own: false,
   game: {
     name: 'survival',
     game: 'Minecraft Java',
@@ -35,6 +36,7 @@ const portal: FriendPortal = {
   expiresAt: null,
   minecraftName: null,
   games: [game],
+  quota: null,
   print: {
     available: true,
     perWeek: 3,

@@ -4,6 +4,7 @@ import type { AdminFriendCreateRequest, Friend } from '@hz/shared';
 import { bodyOf, json, mockFetch } from '../../test-m14.js';
 import { configureApi } from '../../lib/api.js';
 import {
+  connectAddressError,
   createFriend,
   decideCreateRequest,
   draftOfFriend,
@@ -17,8 +18,8 @@ import {
   validateFriendUpdate,
   type FriendDraft,
 } from '../../lib/friends.js';
-import { game } from '../../test-fixtures.js';
-import { CreateQuotaFields, toggleId } from './FriendCreateParts.js';
+import { game, ingress } from '../../test-fixtures.js';
+import { ConnectFields, CreateQuotaFields, toggleId } from './FriendCreateParts.js';
 import { GrantsFieldset } from './FriendsPage.js';
 
 /* M26b: friends may create own game servers (invite/edit dialog and approvals). */
@@ -65,6 +66,7 @@ const quota: NonNullable<Friend['create']> = {
   templateIds: ['minecraft-java'],
   serverIds: ['srv_heim0001'],
   approval: 'confirm',
+  connect: { address: '', ingressServerId: null, portForward: false },
 };
 
 const friend: Friend = {
@@ -100,6 +102,7 @@ describe('invite with "Darf Server erstellen"', () => {
         templateIds: ['minecraft-java'],
         serverIds: ['srv_heim0001', 'srv_cloud001'],
         approval: 'confirm',
+        connect: { address: '', ingressServerId: null, portForward: false },
       },
     });
     const fetchMock = mockFetch(json(403, { ok: false, error: 'step_up_required' }));
@@ -152,6 +155,138 @@ describe('invite with "Darf Server erstellen"', () => {
     expect(html(false)).not.toContain('Höchstens Server');
     expect(html(true)).toContain('Höchstens Server');
     expect(html(true)).toContain('Ich bestätige jeden neuen Server');
+  });
+});
+
+describe('connect: how players reach friend servers', () => {
+  it('ingress wins over address and port forward', () => {
+    const d = withCreate();
+    const viaIngress = validateFriend({
+      ...d,
+      quota: {
+        ...d.quota,
+        ingressServerId: 'srv-oracle1',
+        address: 'x.example.at',
+        portForward: true,
+      },
+    });
+    expect(viaIngress.body?.create?.connect).toEqual({
+      address: '',
+      ingressServerId: 'srv-oracle1',
+      portForward: false,
+    });
+    expect(viaIngress.body?.create?.approval).toBe('confirm');
+    const pf = { ...d, quota: { ...d.quota, address: ' spiele.example.at ', portForward: true } };
+    expect(validateFriend(pf, true).body?.create?.connect).toEqual({
+      address: 'spiele.example.at',
+      ingressServerId: null,
+      portForward: true,
+    });
+  });
+
+  it('port forward only with module fritzbox and an address; forces confirm', () => {
+    const d = withCreate();
+    const auto = { ...d.quota, approval: 'auto' as const, portForward: true };
+    // Module off: no port forward, "Sofort" stays.
+    const off = validateFriend({ ...d, quota: { ...auto, address: 'spiele.example.at' } }, false);
+    expect(off.body?.create?.connect.portForward).toBe(false);
+    expect(off.body?.create?.approval).toBe('auto');
+    // No address: no port forward.
+    const noAddr = validateFriend({ ...d, quota: auto }, true);
+    expect(noAddr.body?.create?.connect.portForward).toBe(false);
+    expect(noAddr.body?.create?.approval).toBe('auto');
+    // Module on and address: port forward, approval forced to confirm.
+    const on = validateFriend({ ...d, quota: { ...auto, address: 'spiele.example.at' } }, true);
+    expect(on.body?.create?.connect.portForward).toBe(true);
+    expect(on.body?.create?.approval).toBe('confirm');
+  });
+
+  it('Freigabe "Sofort" is disabled with an ingress', () => {
+    const html = (ingressServerId: string): string =>
+      renderToStaticMarkup(
+        <CreateQuotaFields
+          canCreate
+          quota={{ ...withCreate().quota, approval: 'auto', ingressServerId }}
+          errors={{}}
+          templates={[]}
+          servers={[]}
+          ingresses={[ingress()]}
+          onToggle={() => undefined}
+          onQuota={() => undefined}
+        />,
+      );
+    expect(html('srv-oracle1')).toContain('<option value="auto" disabled="">');
+    expect(html('srv-oracle1')).toContain('bestätigst du jeden neuen Server selbst');
+    expect(html('')).not.toContain('<option value="auto" disabled="">');
+  });
+
+  it('rejects tailnet and odd addresses', () => {
+    expect(connectAddressError('')).toBeNull();
+    expect(connectAddressError('203.0.113.7')).toBeNull();
+    expect(connectAddressError('box.tail1234.ts.net')).toMatch(/Keine Tailnet-Adresse/);
+    expect(connectAddressError('100.101.1.2')).toMatch(/Keine Tailnet-Adresse/);
+    expect(connectAddressError('http://x')).toMatch(/Nur ein Name/);
+    for (const home of [
+      '192.168.1.10',
+      '10.0.0.5',
+      '172.20.1.1',
+      '127.0.0.1',
+      '169.254.3.4',
+      '0.0.0.0',
+      'nas.local',
+      'box.lan',
+      'srv.internal',
+      'fritz.home.arpa',
+      'localhost',
+    ]) {
+      expect(connectAddressError(home)).toMatch(/Keine Heimnetz-Adresse/);
+    }
+    expect(connectAddressError('minecraft')).toMatch(/Ganzer Name/);
+    expect(connectAddressError('172.32.0.1')).toBeNull();
+    expect(connectAddressError('spiele.example.at.')).toMatch(/Nur ein Name/);
+    const d = withCreate();
+    expect(
+      validateFriend({ ...d, quota: { ...d.quota, address: 'a.ts.net' } }).errors.address,
+    ).toBeDefined();
+  });
+
+  it('edit keeps the connect settings', () => {
+    const f = {
+      ...friend,
+      create: {
+        ...quota,
+        connect: { address: 'spiele.example.at', ingressServerId: null, portForward: true },
+      },
+    };
+    expect(validateFriendUpdate(draftOfFriend(f), true, true).body?.create?.connect).toEqual(
+      f.create.connect,
+    );
+  });
+
+  it('fields: ingress select, address, FRITZ!Box only with the module', () => {
+    const html = (fritzbox: boolean, ingressServerId = ''): string =>
+      renderToStaticMarkup(
+        <ConnectFields
+          quota={{ ...withCreate().quota, ingressServerId }}
+          errors={{}}
+          ingresses={[
+            ingress(),
+            ingress({ serverId: 'srv-off00001', serverName: 'aus', enabled: false }),
+          ]}
+          fritzbox={fritzbox}
+          onQuota={() => undefined}
+        />,
+      );
+    expect(html(false)).toContain('So verbinden sich Spieler');
+    expect(html(false)).toContain('oracle-a1 · 203.0.113.7 · Ports 25565–25600');
+    expect(html(false)).not.toContain('>aus');
+    expect(html(false)).toContain('Adresse (optional)');
+    expect(html(false)).not.toContain('FRITZ!Box');
+    expect(html(true)).toContain('Ports am Router öffnen (FRITZ!Box)');
+    // Without an address the checkbox is disabled, with a hint.
+    expect(html(true)).toContain('Portfreigabe geht nur mit einer Adresse oben.');
+    expect(html(true)).toMatch(/type="checkbox" disabled=""/);
+    expect(html(true, 'srv-oracle1')).not.toContain('Adresse (optional)');
   });
 });
 

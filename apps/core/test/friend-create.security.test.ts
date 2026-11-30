@@ -172,7 +172,10 @@ describe('create quota on the friend', () => {
     }
     const f = await creator(s);
     const got = await gameRequest(s, 'GET', '/api/friends');
-    expect(got.json<{ friends: { create: unknown }[] }>().friends[0]?.create).toEqual(quota(s));
+    expect(got.json<{ friends: { create: unknown }[] }>().friends[0]?.create).toEqual({
+      ...quota(s),
+      connect: { address: '', ingressServerId: null, portForward: false },
+    });
 
     // Neither games nor the create right: 400. null takes the right away.
     await stepUp(s.t, s.secret, s.cookie);

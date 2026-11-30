@@ -1,5 +1,5 @@
 import { download, request, type Credentials, type RequestSpec, type Result } from './api.js';
-import { alertBox, append, button, field, h, icon, statusDot, tile } from './dom.js';
+import { alertBox, append, button, field, h, icon, qrSvg, statusDot, tile } from './dom.js';
 import {
   ACTION_TEXT,
   commandError,
@@ -54,7 +54,10 @@ import {
   type WishTarget,
 } from './logic.js';
 import {
+  canAddPlayers,
   canStart,
+  inviteShareText,
+  portalQuotaText,
   createBlocked,
   createErrorLine,
   createQuotaText,
@@ -520,13 +523,84 @@ function friendGameTile(g: PortalGame): HTMLElement {
     body: [
       h('p', { class: 'sh-text' }, g.game.game + (g.game.version ? ` · ${g.game.version}` : '')),
       h('p', { class: 'sh-text' }, statusLine(g.game)),
-      g.game.address ? addressButton(g.game.address) : null,
-      h('p', { class: 'sh-text' }, `Du darfst: ${rightsText(g.perms)}`),
+      g.game.address ? addressBlock(g.game.address, g.game.name) : null,
+      h(
+        'p',
+        { class: 'sh-text' },
+        g.own
+          ? `Dein eigener Server · ${rightsText(g.perms)}`
+          : `Du darfst: ${rightsText(g.perms)}`,
+      ),
       wl ? h('p', { class: 'sh-text' }, wl) : null,
       out,
     ],
     footer,
   });
+}
+
+/**
+ * M26c: the address players type in (click copies it) and a QR code (behind a toggle,
+ * so the tiles stay calm). The QR code is always dark on light, so phones can scan it.
+ */
+function addressBlock(address: string, name: string): HTMLElement {
+  const svg = qrSvg(address, `QR-Code der Adresse von ${name}`);
+  // The address button copies on click (one copy button only).
+  const root = h('div', { class: 'sh-addr' }, addressButton(address));
+  if (!svg) return root;
+  const box = h('div', { class: 'sh-qr', 'data-theme': 'light', hidden: true }, svg);
+  const qrBtn = button({ label: 'QR-Code', size: 'sm', variant: 'ghost' });
+  qrBtn.setAttribute('aria-expanded', 'false');
+  qrBtn.addEventListener('click', () => {
+    box.hidden = !box.hidden;
+    qrBtn.setAttribute('aria-expanded', String(!box.hidden));
+  });
+  root.append(qrBtn);
+  return h('div', { class: 'hz-form' }, root, box);
+}
+
+/**
+ * M26c: on an own server the friend invites players without the admin: a text to share
+ * (phone share menu, else copy) and, for Minecraft with whitelist, the player form.
+ */
+function ownInviteTile(g: PortalGame): HTMLElement | null {
+  const text = inviteShareText(g);
+  const players = canAddPlayers(g);
+  if (!text && !players) return null;
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const body: HTMLElement[] = [];
+  if (text) {
+    const share = button({ label: 'Teilen', icon: 'link' });
+    share.addEventListener('click', () => void shareInvite(text, out));
+    body.push(
+      h('p', { class: 'sh-text' }, 'Schick das deinen Mitspielern:'),
+      h('p', { class: 'sh-share-text' }, text),
+      h('div', { class: 'hz-form-actions' }, share),
+      out,
+    );
+  } else {
+    body.push(
+      h('p', { class: 'sh-text' }, 'Noch keine Adresse für Mitspieler. Frag den Admin danach.'),
+    );
+  }
+  if (players) body.push(whitelistForm(g.key, 'Spielername eintragen'));
+  return tile({ title: `Mitspieler einladen · ${g.game.name}`, icon: 'users', body });
+}
+
+async function shareInvite(text: string, out: HTMLElement): Promise<void> {
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ text });
+      return;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    }
+  }
+  const ok = await copy(text);
+  out.replaceChildren(
+    ok
+      ? alertBox('ok', 'Text kopiert.', 'In WhatsApp, Discord oder SMS einfügen.')
+      : alertBox('warn', 'Kopieren ging nicht.', 'Text oben markieren und kopieren.'),
+  );
 }
 
 /** M38: start a game right from the portal (same API and checks as on the game page). */
@@ -896,7 +970,7 @@ function createForm(info: FriendCreateInfo, slot: HTMLElement): HTMLFormElement 
 function friendScreen(o: FriendPortal): HTMLElement {
   document.title = 'Dein Portal · Benutzerlink';
   const games = o.games.length
-    ? o.games.map(friendGameTile)
+    ? o.games.flatMap((g) => [friendGameTile(g), g.own ? ownInviteTile(g) : null])
     : [alertBox('info', 'Noch kein Gameserver.', 'Sobald du einen hast, steht er hier.')];
   return h(
     'main',
@@ -906,6 +980,7 @@ function friendScreen(o: FriendPortal): HTMLElement {
       { class: 'sh-head' },
       heading(`Hallo ${o.person}`),
       h('p', { class: 'sh-sub' }, 'Deine Gameserver, Druckaufträge und was mit dir geteilt ist'),
+      o.quota ? h('p', { class: 'sh-quota' }, portalQuotaText(o.quota)) : null,
     ),
     ...games,
     portalCreateSlot(),
@@ -1171,8 +1246,16 @@ async function loadConsole(): Promise<void> {
 // ---- whitelist ---------------------------------------------------------------------------
 
 function whitelistTile(): HTMLElement {
+  return tile({ title: 'Whitelist', icon: 'users', body: [whitelistForm(null, 'Spielername')] });
+}
+
+/**
+ * Add or remove a player on the whitelist. `gameKey` set: from the friend portal (M26c,
+ * own server), the game goes along as X-Share-Game and only page-ending errors leave it.
+ */
+function whitelistForm(gameKey: string | null, label: string): HTMLFormElement {
   const player = field(
-    'Spielername',
+    label,
     {
       autocomplete: 'off',
       autocapitalize: 'none',
@@ -1195,7 +1278,7 @@ function whitelistTile(): HTMLElement {
     }
     add.disabled = remove.disabled = true;
     const myGen = gen;
-    void call({
+    void request(gameKey ? { ...cred, game: gameKey } : cred, {
       method: 'POST',
       path: '/s/api/whitelist',
       body: { op, player: name },
@@ -1214,7 +1297,7 @@ function whitelistTile(): HTMLElement {
           ),
         );
         player.input.value = '';
-      } else if (!fail(r.failure)) {
+      } else if (!(gameKey ? failHard(r.failure) : fail(r.failure))) {
         out.replaceChildren(alertBox('crit', errorLine(r.failure)));
       }
     });
@@ -1231,7 +1314,7 @@ function whitelistTile(): HTMLElement {
     run('add');
   });
   remove.addEventListener('click', () => run('remove'));
-  return tile({ title: 'Whitelist', icon: 'users', body: [form] });
+  return form;
 }
 
 // ---- M12: whitelist request -----------------------------------------------------------

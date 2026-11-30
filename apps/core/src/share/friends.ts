@@ -688,7 +688,16 @@ export class FriendService {
       const own = f.minecraftName
         ? wl?.ofShare(key).find((r) => r.player === f.minecraftName)
         : undefined;
-      return [{ key, perms: ctx.perms, game: status.game, whitelist: own?.state ?? 'none' }];
+      return [
+        {
+          key,
+          perms: ctx.perms,
+          game: status.game,
+          whitelist: own?.state ?? 'none',
+          // M26c: a server the friend created (only the friend's own grant on it).
+          own: this.createHooks?.ownGrant(key) === true,
+        },
+      ];
     });
     return strictOut(friendOverviewResponseSchema, {
       person: f.name,

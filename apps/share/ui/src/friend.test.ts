@@ -21,6 +21,7 @@ const entry: FriendOverview['games'][number] = {
   perms: ['power'],
   game,
   whitelist: 'none',
+  own: false,
 };
 const overview: FriendOverview = {
   person: 'Max',

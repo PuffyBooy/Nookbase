@@ -1584,8 +1584,15 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     projects: () => features.projects.service,
     door: door.service,
   });
+  // M26c: friend servers reach players through an ingress or the router.
+  friendCreate.setConnect({
+    relay,
+    modules,
+    portForward: () => features.portforward.service,
+  });
   const friendPortal = new FriendPortalService({
     friends,
+    quota: (f) => friendCreate.quotaSummary(f),
     printJobs: features.printer.jobs,
     extras: () => invites,
   });

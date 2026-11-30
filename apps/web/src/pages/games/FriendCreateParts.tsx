@@ -1,4 +1,4 @@
-import type { ServerSummary } from '@hz/shared';
+import type { Ingress, ServerSummary } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 import { Button, StatusDot, Tile, Toggle } from '@hz/ui';
@@ -9,6 +9,7 @@ import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import {
   APPROVAL_OPTIONS,
+  mustConfirm,
   CREATE_STATE,
   createRequestSub,
   decideCreateRequest,
@@ -41,6 +42,8 @@ export function CreateQuotaFields({
   errors,
   templates,
   servers,
+  ingresses = [],
+  fritzbox = false,
   disabledHint,
   onToggle,
   onQuota,
@@ -50,6 +53,10 @@ export function CreateQuotaFields({
   errors: QuotaErrors;
   templates: readonly TemplateInfo[];
   servers: readonly ServerSummary[];
+  /** M15 ingresses; only enabled ones are offered. */
+  ingresses?: readonly Ingress[] | undefined;
+  /** Module fritzbox on: offer opening the ports on the router. */
+  fritzbox?: boolean | undefined;
   /** Shown instead of the normal hint when the right cannot be switched on here. */
   disabledHint?: string | undefined;
   onToggle: (on: boolean) => void;
@@ -57,6 +64,7 @@ export function CreateQuotaFields({
 }): ReactElement {
   const set = <K extends keyof QuotaDraft>(key: K, value: QuotaDraft[K]): void =>
     onQuota({ ...quota, [key]: value });
+  const confirmOnly = mustConfirm(quota, fritzbox);
   return (
     <div className="app-stack">
       <Toggle
@@ -146,15 +154,103 @@ export function CreateQuotaFields({
               </span>
             ) : null}
           </div>
+          <ConnectFields
+            quota={quota}
+            errors={errors}
+            ingresses={ingresses}
+            fritzbox={fritzbox}
+            onQuota={onQuota}
+          />
           <SelectField
             label="Freigabe"
-            value={quota.approval}
+            value={confirmOnly ? 'confirm' : quota.approval}
             onChange={(e) => set('approval', e.target.value as QuotaDraft['approval'])}
-            options={APPROVAL_OPTIONS}
-            hint="Bei „Ich bestätige“ bekommst du für jede Anfrage eine Meldung aufs Handy."
+            options={APPROVAL_OPTIONS.map((o) => ({
+              ...o,
+              disabled: confirmOnly && o.value === 'auto',
+            }))}
+            hint={
+              confirmOnly
+                ? 'Mit Eingang oder Portfreigabe bestätigst du jeden neuen Server selbst.'
+                : 'Bei „Ich bestätige“ bekommst du für jede Anfrage eine Meldung aufs Handy.'
+            }
           />
         </fieldset>
       ) : null}
+    </div>
+  );
+}
+
+/** M26c "So verbinden sich Spieler": an M15 ingress, or an address plus optional port forward. */
+export function ConnectFields({
+  quota,
+  errors,
+  ingresses,
+  fritzbox,
+  onQuota,
+}: {
+  quota: QuotaDraft;
+  errors: QuotaErrors;
+  ingresses: readonly Ingress[];
+  fritzbox: boolean;
+  onQuota: (q: QuotaDraft) => void;
+}): ReactElement {
+  const hasAddress = quota.address.trim() !== '';
+  const usable = ingresses.filter((i) => i.enabled || i.serverId === quota.ingressServerId);
+  const options = [
+    { value: '', label: 'Kein Eingang, Adresse unten' },
+    ...usable.map((i) => ({
+      value: i.serverId,
+      label: `${i.serverName}${i.publicIp ? ` · ${i.publicIp}` : ''} · Ports ${i.portFrom}–${i.portTo}`,
+    })),
+  ];
+  return (
+    <div className="app-stack" role="group" aria-labelledby="friend-quota-connect">
+      <span className="hz-label" id="friend-quota-connect">
+        So verbinden sich Spieler
+      </span>
+      {usable.length ? (
+        <SelectField
+          label="Eingang"
+          value={quota.ingressServerId}
+          onChange={(e) => onQuota({ ...quota, ingressServerId: e.target.value })}
+          options={options}
+          hint="Spieler kommen über diesen Server mit öffentlicher IP rein. Ports aus seinem Bereich."
+        />
+      ) : null}
+      {quota.ingressServerId ? null : (
+        <>
+          <Field
+            label="Adresse (optional)"
+            mono
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={253}
+            placeholder="z. B. spiele.example.at"
+            value={quota.address}
+            onChange={(e) => onQuota({ ...quota, address: e.target.value.replace(/\s/g, '') })}
+            hint="DDNS-Name oder öffentliche IPv4. Leer: der Freund sieht keine Adresse."
+            error={errors.address}
+          />
+          {fritzbox ? (
+            <label className="app-check app-check-line">
+              <input
+                type="checkbox"
+                checked={quota.portForward && hasAddress}
+                disabled={!hasAddress}
+                aria-describedby={hasAddress ? undefined : 'friend-quota-pf-hint'}
+                onChange={(e) => onQuota({ ...quota, portForward: e.target.checked })}
+              />
+              <span>Ports am Router öffnen (FRITZ!Box), solange der Server läuft</span>
+            </label>
+          ) : null}
+          {fritzbox && !hasAddress ? (
+            <span className="hz-field-hint" id="friend-quota-pf-hint">
+              Portfreigabe geht nur mit einer Adresse oben.
+            </span>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

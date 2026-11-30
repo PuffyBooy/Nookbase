@@ -23,8 +23,10 @@ import type { Db } from '../db/index.js';
 import { servers } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
 import { validateValues } from '../games/render.js';
-import type { GameService } from '../games/service.js';
+import { validExternalAddress, type GameService } from '../games/service.js';
 import { HttpError } from '../http/errors.js';
+import type { PortForwardService } from '../portforward/service.js';
+import type { RelayService } from '../relay/service.js';
 import type { ThrottleService } from '../throttle/service.js';
 import type { FriendService, StoredFriend } from './friends.js';
 import { ShareError, strictOut, type ShareService, type ShareVia } from './service.js';
@@ -58,6 +60,53 @@ const QUOTA_REASON = 'Kontingent voll, frag den Admin';
 const REVOKED_REASON = 'Zugang widerrufen';
 const CLEARED_REASON = 'Recht zum Erstellen entzogen';
 const EXPIRED_REASON = 'Zugang abgelaufen';
+const CONNECT_REASON = 'Läuft, aber von außen noch nicht erreichbar, frag den Admin';
+
+/** M26c connect dependencies, wired after the relay and the features exist. */
+export interface FriendConnectDeps {
+  relay: RelayService;
+  modules: { enabled(id: 'fritzbox'): boolean };
+  portForward: () => PortForwardService | null;
+}
+
+/** Connect steps that change the relay or the router: only on the admin's approval. */
+const needsApproval = (q: FriendCreateQuota): boolean =>
+  q.connect.ingressServerId !== null || q.connect.portForward;
+
+const ipv4 = (a: string): number[] | null => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  return parts.every((n) => n <= 255) ? parts : null;
+};
+
+/**
+ * M26c: an address players may get. Never a tailnet address (100.64.0.0/10, *.ts.net)
+ * and never one that only works at home (private, loopback, link-local, .local, .lan).
+ */
+export function friendAddressOk(a: string): boolean {
+  if (a === '') return true;
+  if (!validExternalAddress(a)) return false;
+  const lower = a.toLowerCase().replace(/\.$/, '');
+  if (lower === 'localhost' || /\.(ts\.net|local|lan|internal|home\.arpa)$/.test(lower)) {
+    return false;
+  }
+  const ip = ipv4(lower);
+  if (ip === null) return /[a-z]/.test(lower) && lower.includes('.');
+  const [x = 0, y = 0] = ip;
+  if (x === 0 || x === 10 || x === 127 || x >= 224) return false;
+  if (x === 100 && y >= 64 && y <= 127) return false;
+  if (x === 169 && y === 254) return false;
+  if (x === 172 && y >= 16 && y <= 31) return false;
+  if (x === 192 && y === 168) return false;
+  // Documentation and benchmark ranges (never reachable on the internet).
+  const z = ip[2] ?? 0;
+  if (x === 192 && y === 0 && (z === 0 || z === 2)) return false;
+  if (x === 198 && y === 51 && z === 100) return false;
+  if (x === 203 && y === 0 && z === 113) return false;
+  if (x === 198 && (y === 18 || y === 19)) return false;
+  return true;
+}
 const GRANTS_REASON = 'Zu viele Gameserver beim Freund, frag den Admin';
 /** Failed stops (not busy, not offline) of one game before it is given up. */
 const STOP_TRIES = 3;
@@ -122,6 +171,11 @@ export class FriendCreateService {
   private readonly pending = new Set<Promise<unknown>>();
   private readonly stopping = new Set<string>();
   private readonly stopFailures = new Map<string, number>();
+  private connect: FriendConnectDeps | null = null;
+
+  setConnect(deps: FriendConnectDeps): void {
+    this.connect = deps;
+  }
 
   constructor(private readonly deps: FriendCreateDeps) {
     // A server that could not be stopped yet (setup, busy, agent offline) is tried again
@@ -230,6 +284,52 @@ export class FriendCreateService {
         throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Server im Kontingent');
       }
     }
+    // M26c: how players connect. Checked strictly, so nothing half-working is stored.
+    const c = q.connect;
+    const bad = (msg: string): never => {
+      throw new HttpError(400, 'invalid_input', undefined, msg);
+    };
+    if (!friendAddressOk(c.address)) {
+      bad('Keine Tailnet- oder Heimnetz-Adresse, nur ein öffentlicher Name oder eine IPv4');
+    }
+    if (c.ingressServerId !== null) {
+      if (this.connect?.relay.ingressUsable(c.ingressServerId) !== true) {
+        bad('Der Server ist kein eingeschalteter Eingang');
+      }
+      if (c.portForward) bad('Mit Eingang ist keine Portfreigabe am Router nötig');
+    }
+    // Safest choice: a router port forward is only accepted while module fritzbox is on,
+    // with an address players can use, and only for servers it can work on.
+    if (c.portForward) {
+      if (this.connect?.modules.enabled('fritzbox') !== true) {
+        bad('Portfreigabe braucht das Modul FRITZ!Box');
+      }
+      if (c.address === '') bad('Portfreigabe braucht eine Adresse (DDNS-Name oder IPv4)');
+      const pf = this.connect?.portForward() ?? null;
+      if (!pf) bad('Portfreigabe braucht das Modul FRITZ!Box');
+      for (const id of q.serverIds) {
+        const why = pf?.serverEligible(id) ?? null;
+        if (why !== null) bad(`Portfreigabe nicht möglich: ${why}`);
+      }
+    }
+    // Relay and router changes need step-up: only the admin's approval may make them.
+    if (q.approval === 'auto' && needsApproval(q)) {
+      bad('Mit Eingang oder Portfreigabe bestätigst du jeden Server selbst');
+    }
+  }
+
+  /** M26c: quota numbers for the portal (null: no right to create servers). */
+  quotaSummary(
+    f: StoredFriend,
+  ): { maxServers: number; usedServers: number; maxRamGb: number; usedRamGb: number } | null {
+    if (f.create === null) return null;
+    const used = this.usage(this.load(), f.id);
+    return {
+      maxServers: f.create.maxServers,
+      usedServers: used.servers,
+      maxRamGb: f.create.maxRamGb,
+      usedRamGb: used.ramGb,
+    };
   }
 
   private serverName(id: string): string | null {
@@ -409,7 +509,8 @@ export class FriendCreateService {
       ip,
       via,
     });
-    if (q.approval === 'auto') {
+    // Defensive: a quota that would change relay or router never places by itself.
+    if (q.approval === 'auto' && !needsApproval(q)) {
       await this.place(row.id, 'system');
     } else {
       this.deps.alerts.log(
@@ -534,16 +635,29 @@ export class FriendCreateService {
     }
     const tried: { serverId: string; error: string }[] = [];
     let gameId: string | null = null;
+    const ingressId = q.connect.ingressServerId;
+    const relay = this.connect?.relay;
     for (const serverId of q.serverIds) {
       try {
+        // M26c: behind an ingress, the public ports come from its range (free there and
+        // on the host); on the ingress itself the game is reached on its public IP.
+        let ports: Record<string, number> | undefined;
+        let externalAddress = q.connect.address;
+        if (ingressId !== null) {
+          const picked = relay?.pickPorts(ingressId, serverId, t.ports) ?? null;
+          if (picked === null) throw new HttpError(409, 'conflict');
+          ports = picked;
+          externalAddress = serverId === ingressId ? (relay?.ingressIp(ingressId) ?? '') : '';
+        }
         const game = this.deps.games.create({
           templateId: t.id,
           serverId,
           name: r.name,
           values,
+          ...(ports ? { ports } : {}),
           autoStopMinutes: 15,
           wakeOnConnect: true,
-          externalAddress: '',
+          externalAddress,
         });
         gameId = game.id;
         break;
@@ -566,7 +680,47 @@ export class FriendCreateService {
       tried,
     });
     await this.finish(f.id, gameId);
+    if (!(await this.applyConnect(q, gameId, actor))) {
+      return this.setRequest(id, { reason: CONNECT_REASON }) ?? placed;
+    }
     return placed;
+  }
+
+  /**
+   * M26c: relay through the ingress (as PUT /api/games/:id/relay) or the router port
+   * forward (as PUT /api/portforward/games/:id; the admin approved it with the quota).
+   * False when it could not be set up (the game runs, the admin is told in the audit).
+   */
+  private async applyConnect(
+    q: FriendCreateQuota,
+    gameId: string,
+    actor: 'admin' | 'system',
+  ): Promise<boolean> {
+    const c = q.connect;
+    const row = this.deps.games.row(gameId);
+    if (!row) return false;
+    try {
+      // Never without the admin's (step-up) approval.
+      if (needsApproval(q) && actor !== 'admin') throw new HttpError(403, 'forbidden');
+      if (c.ingressServerId !== null) {
+        if (row.serverId === c.ingressServerId) return true;
+        const relay = this.connect?.relay;
+        if (!relay) throw new HttpError(409, 'conflict');
+        await relay.setRelay(gameId, { ingressServerId: c.ingressServerId }, actor);
+      } else if (c.portForward) {
+        const pf = this.connect?.portForward() ?? null;
+        if (!pf || this.connect?.modules.enabled('fritzbox') !== true) {
+          throw new HttpError(409, 'conflict');
+        }
+        pf.setGame(gameId, true, true, actor);
+      }
+      return true;
+    } catch (err) {
+      const code = err instanceof HttpError ? err.code : 'error';
+      this.audit('system', 'friend.create_connect_failed', gameId, { game: row.name, code });
+      this.deps.log.info({ gameId, code }, 'friend game connect failed');
+      return false;
+    }
   }
 
   /** Grant with FRIEND_OWN_PERMS and M10 priority "niedrig" + "may be stopped". */

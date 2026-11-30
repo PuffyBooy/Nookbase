@@ -42,6 +42,14 @@ export function isFriendPortal(x: unknown): x is FriendPortal {
     if (!isSharePrintStatus(p)) return false;
   }
   if (!Array.isArray(x.projects) || !Array.isArray(x.invitations)) return false;
+  // M26c: own flag per game and the create quota at a glance.
+  if (!(x.games as unknown[]).every((g) => isObj(g) && typeof g.own === 'boolean')) return false;
+  if (x.quota !== null) {
+    const q = x.quota;
+    if (!isObj(q)) return false;
+    const nums = [q.maxServers, q.usedServers, q.maxRamGb, q.usedRamGb];
+    if (!nums.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) return false;
+  }
   const projectsOk = x.projects.every(
     (p) =>
       isObj(p) &&
@@ -343,4 +351,28 @@ export function createErrorLine(f: Failure): string {
   if (f.error === 'insufficient_ram') return 'Nicht so viel RAM frei im Kontingent.';
   if (f.error === 'invalid_input') return 'Eingabe ungültig. Spiel, Name und RAM prüfen.';
   return errorLine(f);
+}
+
+// ---- M26c: own servers, invite players, quota at a glance ------------------------------
+
+/** "Noch 1 von 2 Servern frei, 2 von 4 GB RAM frei." */
+export function portalQuotaText(q: NonNullable<FriendPortal['quota']>): string {
+  const free = Math.max(0, q.maxServers - q.usedServers);
+  const ram = Math.max(0, q.maxRamGb - q.usedRamGb);
+  const servers =
+    free === 0
+      ? 'Kein Server mehr frei'
+      : `Noch ${free} von ${q.maxServers} ${q.maxServers === 1 ? 'Server' : 'Servern'} frei`;
+  return `${servers}, ${ram} von ${q.maxRamGb} GB RAM frei.`;
+}
+
+/** "Komm auf meinen Minecraft-Server: spiele.example.at:25565" */
+export function inviteShareText(g: PortalGame): string | null {
+  if (!g.game.address) return null;
+  return `Komm auf meinen ${g.game.game}-Server: ${g.game.address}`;
+}
+
+/** Own Minecraft server with whitelist: the friend adds players directly. */
+export function canAddPlayers(g: PortalGame): boolean {
+  return g.own && g.game.whitelist && g.perms.includes('whitelist');
 }
