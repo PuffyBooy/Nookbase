@@ -9,6 +9,7 @@ import {
 import { analyzeCompose } from '../src/appstore/compose-check.js';
 import { exceptionsOf, REPO_APP_TEMPLATES_DIR, templateKeys } from '../src/appstore/templates.js';
 import { auditLog, settings } from '../src/db/schema.js';
+import { appBaseUrl, targetIpAllowed } from '../src/oneclick/connectors.js';
 import type { WsClient } from './agent-helpers.js';
 import { APP_FIXTURES, customTemplate, rpcsOf, SAFE_CUSTOM_COMPOSE } from './apps-helpers.js';
 import { FakeServer, json } from './integrations-helpers.js';
@@ -157,12 +158,16 @@ describe('M34 security: secrets', () => {
     expect(res.body).not.toContain(DNS_PASSWORD);
     expect(res.body).not.toContain('evil.example');
     expect(
-      oneClickInstallRequestSchema.safeParse({ serverId: 'abcdefgh', password: 'has space 12345' })
-        .success,
+      oneClickInstallRequestSchema.safeParse({
+        serverId: 'abcdefgh',
+        password: 'has space 12345678',
+      }).success,
     ).toBe(false);
     expect(
-      oneClickInstallRequestSchema.safeParse({ serverId: 'abcdefgh', password: 'dollar$sign1234' })
-        .success,
+      oneClickInstallRequestSchema.safeParse({
+        serverId: 'abcdefgh',
+        password: 'dollar$sign123456',
+      }).success,
     ).toBe(false);
   });
 });
@@ -213,6 +218,40 @@ describe('M34 security: only built-in templates', () => {
 });
 
 describe('M34 security: connect target (M14 SSRF rules)', () => {
+  it('outside demo mode only a Tailscale IP is a target: loopback and LAN are refused', async () => {
+    for (const ip of ['127.0.0.1', '192.168.1.10', '10.0.0.5']) {
+      const x = await setup({ demo: false, tailscaleIp: ip });
+      await x.stepUp();
+      const res = await x.req('POST', '/api/apps/oneclick/homeassistant', {
+        serverId: x.serverId,
+        owner: OWNER,
+      });
+      expect(res.statusCode, ip).toBe(409);
+      expect(rpcsOf(x, 'compose.write'), ip).toHaveLength(0);
+      for (const c of clients.splice(0)) c.ws.terminate();
+      await x.t.app.close();
+      s = undefined;
+    }
+    const ok = await setup({ demo: false, tailscaleIp: '100.64.1.2' });
+    const inst = await ok.install('homeassistant', { owner: OWNER });
+    expect(inst.url).toBe('http://100.64.1.2:8123');
+  });
+
+  it('the target rules: tailnet IPv4 only, loopback only with HZ_DEMO=1', () => {
+    expect(targetIpAllowed('100.64.0.1', false)).toBe(true);
+    expect(targetIpAllowed('100.127.255.254', false)).toBe(true);
+    expect(targetIpAllowed('127.0.0.1', false)).toBe(false);
+    expect(targetIpAllowed('127.0.0.1', true)).toBe(true);
+    expect(targetIpAllowed('192.168.1.10', true)).toBe(false);
+    expect(targetIpAllowed('100.128.0.1', false)).toBe(false);
+    expect(targetIpAllowed('169.254.169.254', true)).toBe(false);
+    expect(appBaseUrl('127.0.0.1', 8123)).toBeNull();
+    expect(appBaseUrl('100.64.0.5', 80)).toBeNull();
+    expect(appBaseUrl('100.64.0.5', 70_000)).toBeNull();
+    expect(appBaseUrl('100.64.0.5', 8123.5)).toBeNull();
+    expect(appBaseUrl('100.64.0.5', 8123)).toBe('http://100.64.0.5:8123');
+  });
+
   it('a link-local Tailscale IP is refused before anything is installed', async () => {
     const x = await setup({ tailscaleIp: '169.254.169.254' });
     await x.stepUp();

@@ -108,7 +108,7 @@ export type OneClickError = z.infer<typeof oneClickErrorSchema>;
 /** Passwords the admin types: printable, no spaces, no `$`, quotes or backslash (.env). */
 export const oneClickPasswordSchema = z
   .string()
-  .min(12)
+  .min(16)
   .max(128)
   .regex(/^[A-Za-z0-9!#%&()*+,\-./:;<=>?@[\]^_{|}~]+$/, {
     message: 'Ohne Leerzeichen, $, Anführungszeichen und Backslash',

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { oneClickResponseSchema, type OneClickInstall } from '@hz/shared';
 import { readBackupState } from '../src/appstore/app-state.js';
 import type { WsClient } from './agent-helpers.js';
@@ -286,5 +286,173 @@ describe('M34 one-click: backups', () => {
     expect(restore.statusCode).toBe(202);
     await x.idle();
     expect(rpcsOf(x, 'app.restore')).toHaveLength(1);
+  });
+});
+
+describe('M34 one-click: reviewer fixes', () => {
+  it('HA: a failed token step after the owner exists retries through the login flow', async () => {
+    const ha = await new FakeHaSetup().start();
+    ha.failToken = 1;
+    fakes.push(ha);
+    const x = await setup();
+    const inst = await x.install('homeassistant', { webPort: ha.port, owner: OWNER });
+    await x.settle();
+    const failed = await only(x);
+    expect(failed.phase).toBe('error');
+    expect(failed.error).toBe('Token konnte nicht erzeugt werden');
+    expect(ha.users).toHaveLength(1);
+
+    await x.stepUp();
+    const retry = await x.req('POST', `/api/apps/oneclick/installs/${inst.id}/connect`, {});
+    expect(retry.statusCode).toBe(200);
+    await x.settle();
+    const done = await only(x);
+    expect(done.phase).toBe('connected');
+    // No second owner, a fresh code from the login flow with the stored credentials.
+    expect(ha.users).toHaveLength(1);
+    expect(ha.loginFlows).toBe(1);
+    expect(x.t.app.hzCore.ha.settings().status).toBe('connected');
+  });
+
+  it('HA: connected only when the module reports connected', async () => {
+    const ha = await new FakeHaSetup().start();
+    ha.rejectLlat = true;
+    fakes.push(ha);
+    const x = await setup();
+    await x.install('homeassistant', { webPort: ha.port, owner: OWNER });
+    await x.settle(3);
+    expect((await only(x)).phase).toBe('connecting');
+    x.t.clock.advance(1_000);
+    await x.settle();
+    const failed = await only(x);
+    expect(failed.phase).toBe('error');
+    expect(failed.error).toBe('Anmeldung abgelehnt');
+    expect(failed.connectedAt).toBeNull();
+  });
+
+  it('installing has a deadline (agent never answers)', async () => {
+    const x = await setup({ installTimeoutMs: 60_000 });
+    x.behaviour.hang = new Set(['compose.up']);
+    await x.stepUp();
+    const res = await x.req('POST', '/api/apps/oneclick/homeassistant', {
+      serverId: x.serverId,
+      webPort: 39_872,
+      owner: OWNER,
+    });
+    expect(res.statusCode).toBe(202);
+    const svc = x.t.app.hzCore.features.oneclick.service;
+    svc.tick();
+    await svc.idle();
+    expect((await only(x)).phase).toBe('installing');
+    x.t.clock.advance(61_000);
+    svc.tick();
+    await svc.idle();
+    const failed = await only(x);
+    expect(failed.phase).toBe('error');
+    expect(failed.error).toBe('Installation fehlgeschlagen');
+  });
+
+  it('connecting: written once, then only tested, and ends after the grace time', async () => {
+    let broken = true;
+    const pi = await fakePihole(
+      () => DNS_PASSWORD,
+      () => broken,
+    );
+    fakes.push(pi);
+    const x = await setup({ connectGraceMs: 60_000 });
+    const dns = x.t.app.hzCore.integrations.dnsfilter;
+    const write = vi.spyOn(dns, 'updateSettings');
+    await x.install('pihole', { webPort: pi.port, password: DNS_PASSWORD, acceptExceptions: true });
+    await x.settle(4);
+    expect((await only(x)).phase).toBe('connecting');
+    expect(write).toHaveBeenCalledTimes(1);
+    x.t.clock.advance(61_000);
+    await x.settle();
+    const failed = await only(x);
+    expect(failed.phase).toBe('error');
+    expect(failed.error).toBe('Verbindung fehlgeschlagen');
+    // No endless retries: nothing more reaches the app after the error.
+    const seen = pi.requests.length;
+    x.t.clock.advance(60_000);
+    await x.settle(3);
+    expect(pi.requests.length).toBe(seen);
+    // A retry from the error starts over and writes again.
+    broken = false;
+    await x.stepUp();
+    const retry = await x.req('POST', `/api/apps/oneclick/installs/${failed.id}/connect`, {});
+    expect(retry.statusCode).toBe(200);
+    await x.settle();
+    expect((await only(x)).phase).toBe('connected');
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  it('connect is 409 unless the install failed or was set up by hand', async () => {
+    const pi = await fakePihole(() => DNS_PASSWORD);
+    const web = await fakeKuma('unused');
+    fakes.push(pi, web);
+    const x = await setup();
+    const inst = await x.install('pihole', {
+      webPort: pi.port,
+      password: DNS_PASSWORD,
+      acceptExceptions: true,
+    });
+    await x.settle();
+    expect((await only(x)).phase).toBe('connected');
+    await x.stepUp();
+    const res = await x.req('POST', `/api/apps/oneclick/installs/${inst.id}/connect`, {});
+    expect(res.statusCode).toBe(409);
+    const ntfy = await x.install('ntfy', { webPort: web.port });
+    await x.settle();
+    const res2 = await x.req('POST', `/api/apps/oneclick/installs/${ntfy.id}/connect`, {});
+    expect(res2.statusCode).toBe(409);
+  });
+
+  it('Uptime Kuma: an unreachable app shows a fixed text', async () => {
+    const kuma = await fakeKuma(KUMA_KEY);
+    fakes.push(kuma);
+    const x = await setup();
+    const inst = await x.install('uptimekuma', { webPort: kuma.port });
+    await x.settle();
+    await kuma.stop();
+    await x.stepUp();
+    const res = await x.req('POST', `/api/apps/oneclick/installs/${inst.id}/connect`, {
+      apiKey: KUMA_KEY,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ phase: 'guided', error: 'Verbindung fehlgeschlagen' });
+  });
+
+  it('AdGuard Home: configure went through before an error, the next tick logs in', async () => {
+    const state = new FakeAdguardState();
+    state.dropConfigureAnswer = true;
+    const ag = await fakeAdguard(state);
+    fakes.push(ag);
+    const x = await setup();
+    await x.install('adguard', { webPort: ag.port, acceptExceptions: true });
+    await x.settle();
+    expect((await only(x)).phase).toBe('connected');
+    expect(ag.requests.filter((r) => r.url === '/control/install/configure')).toHaveLength(1);
+    expect(x.t.app.hzCore.integrations.dnsfilter.settings().status).toBe('ok');
+  });
+
+  it('an app that was already set up raises a warn alert, resolved on a retry', async () => {
+    const ha = await new FakeHaSetup().start();
+    ha.onboarded = true;
+    fakes.push(ha);
+    const x = await setup();
+    const inst = await x.install('homeassistant', { webPort: ha.port, owner: OWNER });
+    await x.settle();
+    expect((await only(x)).phase).toBe('manual');
+    const alert = x.t.app.hzCore.alerts.active(`oneclick:manual:${inst.id}`);
+    expect(alert?.level).toBe('warn');
+    expect(alert?.body).toContain('App mit Daten entfernen und neu installieren');
+    // The admin reset the app by hand; a retry runs the setup and clears the warning.
+    ha.onboarded = false;
+    await x.stepUp();
+    const res = await x.req('POST', `/api/apps/oneclick/installs/${inst.id}/connect`, {});
+    expect(res.statusCode).toBe(200);
+    await x.settle();
+    expect((await only(x)).phase).toBe('connected');
+    expect(x.t.app.hzCore.alerts.active(`oneclick:manual:${inst.id}`)).toBeNull();
   });
 });

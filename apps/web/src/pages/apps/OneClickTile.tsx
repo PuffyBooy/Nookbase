@@ -26,6 +26,8 @@ import {
   fetchOneClickSecrets,
   FRITZ_DNS_STEPS,
   HA_MANUAL_STEPS,
+  MANUAL_WARNING,
+  validPort,
   HACS_STEPS,
   installOneClick,
   KUMA_STEPS,
@@ -230,6 +232,11 @@ export function InstallRow({
           {i.url ? <CopyBlock label="Server" text={i.url} inline /> : null}
         </>
       ) : null}
+      {i.phase === 'manual' ? (
+        <Alert tone="warn" title={`${i.appName} war schon eingerichtet`}>
+          {MANUAL_WARNING}
+        </Alert>
+      ) : null}
       {i.kind === 'homeassistant' && i.phase === 'manual' ? (
         <Steps title="Home Assistant von Hand verbinden" steps={HA_MANUAL_STEPS} />
       ) : null}
@@ -356,8 +363,8 @@ export function OneClickDialog({
     },
   });
   const err = shownError(run.error, text);
-  const portOk = port.trim() === '' || /^\d{4,5}$/.test(port.trim());
-  const pwOk = !ownPassword || password.length >= 12;
+  const portOk = port.trim() === '' || validPort(port.trim());
+  const pwOk = !ownPassword || password.length >= 16;
   const accountOk =
     r.kind !== 'homeassistant' || (name.trim() !== '' && /^[a-z0-9._-]+$/.test(username.trim()));
   const canGo =
@@ -441,8 +448,8 @@ export function OneClickDialog({
                 type="password"
                 autoComplete="new-password"
                 value={password}
-                hint="Mindestens 12 Zeichen, ohne Leerzeichen und $"
-                error={password && password.length < 12 ? 'Zu kurz' : null}
+                hint="Mindestens 16 Zeichen, ohne Leerzeichen und $"
+                error={password && password.length < 16 ? 'Zu kurz' : null}
                 onChange={(e) => setPassword(e.target.value)}
               />
             ) : null}

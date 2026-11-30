@@ -34,7 +34,9 @@ import {
   adguardReady,
   AlreadySetUp,
   appBaseUrl,
-  haOnboard,
+  haCreateOwner,
+  haFinish,
+  haLoginCode,
   haReady,
   NotReady,
   OneClickFailure,
@@ -48,7 +50,9 @@ type InstallRequest = z.output<typeof oneClickInstallRequestSchema>;
 export const ONECLICK_TICK_MS = 5_000;
 export const ONECLICK_PROBE_MS = 10_000;
 /** After the app is set up, the integration may take a moment (AdGuard restarts its web server). */
-const CONNECT_GRACE_MS = 2 * 60_000;
+export const ONECLICK_CONNECT_GRACE_MS = 2 * 60_000;
+/** compose.write + pull + up of a large image: then "Installation fehlgeschlagen". */
+export const ONECLICK_INSTALL_TIMEOUT_MS = 30 * 60_000;
 const ADGUARD_USER = 'admin';
 const SECRET_AAD = 'oneclick.secret';
 /** The daily app backup switched on for every one-click app (M29 mechanism). */
@@ -83,13 +87,24 @@ const recordSchema = z.strictObject({
   setupDone: z.boolean(),
   /** Since when the integration is being connected after the setup. */
   connectingSince: z.number().int().nullable(),
+  /** When the current phase began (deadlines per phase). */
+  phaseSince: z.number().int().default(0),
+  /**
+   * The account on the app is about to be / was created (HA owner after the 200,
+   * AdGuard before configure): a retry or a restart logs in instead of failing
+   * with "already set up".
+   */
+  setupStarted: z.boolean().default(false),
+  /** URL and secret were written to the integration; later ticks only test. */
+  written: z.boolean().default(false),
   connectedAt: z.number().int().nullable(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
-type Record_ = z.infer<typeof recordSchema>;
+type Record_ = z.output<typeof recordSchema>;
 
 const PREFIX = 'oneclick.';
+const manualAlertKey = (id: string): string => `oneclick:manual:${id}`;
 const keyOf = (id: string): string => `${PREFIX}${installedAppIdSchema.parse(id)}`;
 
 const ACTIVE: readonly OneClickPhase[] = ['installing', 'starting', 'connecting'];
@@ -99,6 +114,10 @@ export interface OneClickDeps {
   probeMs?: number;
   /** Ready timeout (default 15 min). */
   readyTimeoutMs?: number;
+  /** Connecting after the setup (default 2 min). */
+  connectGraceMs?: number;
+  /** Installing (default 30 min). */
+  installTimeoutMs?: number;
 }
 
 /**
@@ -112,6 +131,8 @@ export class OneClickService {
   private readonly lastProbe = new Map<string, number>();
   private readonly probeMs: number;
   private readonly readyTimeoutMs: number;
+  private readonly connectGraceMs: number;
+  private readonly installTimeoutMs: number;
 
   constructor(
     private readonly ctx: FeatureContext,
@@ -121,6 +142,8 @@ export class OneClickService {
   ) {
     this.probeMs = deps.probeMs ?? ONECLICK_PROBE_MS;
     this.readyTimeoutMs = deps.readyTimeoutMs ?? ONECLICK_READY_TIMEOUT_MS;
+    this.connectGraceMs = deps.connectGraceMs ?? ONECLICK_CONNECT_GRACE_MS;
+    this.installTimeoutMs = deps.installTimeoutMs ?? ONECLICK_INSTALL_TIMEOUT_MS;
   }
 
   // ---- storage ---------------------------------------------------------------------------
@@ -139,6 +162,7 @@ export class OneClickService {
     const cur = this.read(id);
     if (!cur) return null;
     const next = { ...cur, ...p };
+    if (p.phase !== undefined && p.phase !== cur.phase) next.phaseSince = this.ctx.now();
     this.write(id, next);
     return next;
   }
@@ -149,6 +173,7 @@ export class OneClickService {
       .where(eq(settings.key, keyOf(id)))
       .run();
     this.lastProbe.delete(id);
+    this.resolveManualAlert(id);
   }
 
   private ids(): string[] {
@@ -285,7 +310,7 @@ export class OneClickService {
     if (!server) throw new HttpError(404, 'not_found');
     const web = t.meta.params.find((p) => p.type === 'port' && p.web);
     const port = body.webPort ?? (web && web.type === 'port' ? web.default : null);
-    const base = appBaseUrl(server.ip, port);
+    const base = appBaseUrl(server.ip, port, this.ctx.config.demo);
     if (base === null) {
       throw new HttpError(409, 'conflict', undefined, 'Server hat keine Tailscale-IP');
     }
@@ -365,6 +390,9 @@ export class OneClickService {
       runningSince: null,
       setupDone: false,
       connectingSince: null,
+      phaseSince: now,
+      setupStarted: false,
+      written: false,
       connectedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -383,8 +411,9 @@ export class OneClickService {
   // ---- connect (route) -----------------------------------------------------------------
 
   /**
-   * Route (step-up). Kuma: connect with the pasted API key. Others: start over
-   * from "waiting for the app" (after an error or a manual setup).
+   * Route (step-up). Kuma: connect with the pasted API key (from guided, error
+   * or manual). Others: start over from "waiting for the app", only after an
+   * error or a manual setup (409 otherwise).
    */
   async connect(id: string, apiKey: string | undefined): Promise<OneClickInstall> {
     const r = this.read(id);
@@ -394,8 +423,27 @@ export class OneClickService {
       if (apiKey === undefined) {
         throw new HttpError(400, 'invalid_input', undefined, 'API-Schlüssel fehlt');
       }
+      if (!['guided', 'error', 'manual'].includes(r.phase)) {
+        throw new HttpError(
+          409,
+          'conflict',
+          undefined,
+          'Uptime Kuma wartet nicht auf einen Schlüssel',
+        );
+      }
       this.audit('admin', 'oneclick.connect', id, { kind: r.kind });
-      await this.track(id, () => this.connectKuma(id, apiKey));
+      await this.track(id, async () => {
+        try {
+          await this.connectKuma(id, apiKey);
+        } catch {
+          // Fixed text for the admin; nothing from the error is shown or logged.
+          this.patch(id, { phase: 'guided', error: 'Verbindung fehlgeschlagen' });
+          this.audit('system', 'oneclick.failed', id, {
+            kind: r.kind,
+            error: 'Verbindung fehlgeschlagen',
+          });
+        }
+      });
       return this.get(id);
     }
     if (apiKey !== undefined) {
@@ -406,16 +454,23 @@ export class OneClickService {
         'API-Schlüssel gibt es nur bei Uptime Kuma',
       );
     }
-    if (r.kind === 'ntfy')
+    if (r.kind === 'ntfy') {
       throw new HttpError(409, 'conflict', undefined, 'ntfy verbindest du von Hand');
+    }
+    if (r.phase !== 'error' && r.phase !== 'manual') {
+      throw new HttpError(409, 'conflict', undefined, 'Nur nach einem Fehler erneut verbinden');
+    }
     this.audit('admin', 'oneclick.connect', id, { kind: r.kind });
     const app = this.apps.row(id);
+    const running = app?.status === 'running';
     this.patch(id, {
-      phase: app?.status === 'running' ? 'starting' : 'installing',
+      phase: running ? 'starting' : 'installing',
       error: null,
-      runningSince: app?.status === 'running' ? this.ctx.now() : null,
+      runningSince: running ? this.ctx.now() : null,
       connectingSince: null,
+      written: false,
     });
+    this.resolveManualAlert(id);
     this.lastProbe.delete(id);
     this.tick();
     return this.get(id);
@@ -437,6 +492,22 @@ export class OneClickService {
 
   // ---- tick ------------------------------------------------------------------------------
 
+  /** Deadline of a waiting phase, or null (no deadline). */
+  private deadline(r: Record_): number | null {
+    if (r.phase === 'installing') return r.phaseSince + this.installTimeoutMs;
+    if (r.phase === 'starting') return (r.runningSince ?? r.phaseSince) + this.readyTimeoutMs;
+    if (r.phase === 'connecting') {
+      return (r.connectingSince ?? r.phaseSince) + this.connectGraceMs;
+    }
+    return null;
+  }
+
+  private timeoutError(r: Record_): OneClickError {
+    if (r.phase === 'installing') return 'Installation fehlgeschlagen';
+    if (r.phase === 'starting') return 'App antwortet nicht';
+    return 'Verbindung fehlgeschlagen';
+  }
+
   /** Moves every waiting install one step (never throws, work runs in the background). */
   tick(): void {
     const now = this.ctx.now();
@@ -449,6 +520,13 @@ export class OneClickService {
         this.forget(id);
         continue;
       }
+      if (!ACTIVE.includes(r.phase)) continue;
+      // Every waiting phase ends: no endless retries.
+      const until = this.deadline(r);
+      if (until !== null && now > until) {
+        this.fail(id, r, this.timeoutError(r));
+        continue;
+      }
       if (r.phase === 'installing') {
         if (app.status === 'running') {
           this.patch(id, { phase: 'starting', runningSince: now });
@@ -457,7 +535,6 @@ export class OneClickService {
         }
         continue;
       }
-      if (r.phase !== 'starting' && r.phase !== 'connecting') continue;
       const last = this.lastProbe.get(id);
       if (last !== undefined && now - last < this.probeMs) continue;
       this.lastProbe.set(id, now);
@@ -465,6 +542,7 @@ export class OneClickService {
     }
   }
 
+  /** Runs one step with the per-install lock; the lock is always released. */
   private track(id: string, fn: () => Promise<void>): Promise<void> {
     const p = fn()
       .catch((err: unknown) => {
@@ -487,22 +565,38 @@ export class OneClickService {
       .from(servers)
       .where(eq(servers.id, app.serverId))
       .get();
-    return appBaseUrl(server?.ip ?? null, webPortOf(app.portsJson));
+    return appBaseUrl(server?.ip ?? null, webPortOf(app.portsJson), this.ctx.config.demo);
   }
 
   private async step(id: string): Promise<void> {
     const r = this.read(id);
     if (!r) return;
-    const now = this.ctx.now();
+    try {
+      await this.stepInner(id, r);
+    } catch (err) {
+      if (err instanceof NotReady) return; // the phase deadline ends the wait
+      if (err instanceof AlreadySetUp) {
+        this.toManual(id, r);
+        return;
+      }
+      if (err instanceof OneClickFailure) {
+        this.fail(id, r, err.text);
+        return;
+      }
+      // Anything else (an integration refusing the change …): fixed text, no retry loop.
+      this.ctx.log.error(
+        { id, err: err instanceof Error ? err.name : 'error' },
+        'oneclick step failed',
+      );
+      this.fail(id, r, 'Verbindung fehlgeschlagen');
+    }
+  }
+
+  private async stepInner(id: string, r: Record_): Promise<void> {
     const app = this.apps.row(id);
     if (!app) return;
-    if (app.status !== 'running') {
-      // Stopped or failing again: wait for the app, the timeout counts on.
-      if (r.runningSince !== null && now - r.runningSince > this.readyTimeoutMs) {
-        this.fail(id, r, 'App antwortet nicht');
-      }
-      return;
-    }
+    // Stopped or failing again: wait for the app; the phase deadline ends the wait.
+    if (app.status !== 'running') return;
     const base = this.baseOf(id);
     if (base === null) {
       this.fail(id, r, 'Server hat keine Tailscale-IP');
@@ -515,59 +609,29 @@ export class OneClickService {
       return;
     }
     const http = this.ctx.integrations.http;
-    try {
-      switch (r.kind) {
-        case 'homeassistant':
-          await this.stepHa(id, r, base);
-          break;
-        case 'pihole':
-          await piholeReady(http, base);
-          await this.connectDns(
-            id,
-            r,
-            base,
-            'pihole',
-            null,
-            this.apps.secretValue(id, 'WEB_PASSWORD'),
-          );
-          break;
-        case 'adguard': {
-          const s = this.secretOf(id, r);
-          if (!s) {
-            this.fail(id, r, 'Konto konnte nicht angelegt werden');
-            return;
-          }
-          if (!r.setupDone) {
-            await adguardReady(http, base);
-            await adguardConfigure(http, base, s.username, s.password);
-            this.patch(id, { setupDone: true, phase: 'connecting', connectingSince: now });
-            // AdGuard restarts its web server: connect on a following tick.
-            return;
-          }
-          await this.connectDns(id, r, base, 'adguard', s.username, s.password);
-          break;
-        }
-        case 'uptimekuma':
-        case 'ntfy':
-          await webReady(http, base);
-          this.patch(id, { phase: 'guided', error: null });
-          break;
-      }
-    } catch (err) {
-      if (err instanceof NotReady) {
-        const since = r.runningSince ?? now;
-        if (now - since > this.readyTimeoutMs) this.fail(id, r, 'App antwortet nicht');
+    switch (r.kind) {
+      case 'homeassistant':
+        await this.stepHa(id, r, base);
         return;
-      }
-      if (err instanceof AlreadySetUp) {
-        this.toManual(id, r);
+      case 'pihole':
+        if (!r.written) await piholeReady(http, base);
+        await this.connectDns(
+          id,
+          r,
+          base,
+          'pihole',
+          null,
+          this.apps.secretValue(id, 'WEB_PASSWORD'),
+        );
         return;
-      }
-      if (err instanceof OneClickFailure) {
-        this.fail(id, r, err.text);
+      case 'adguard':
+        await this.stepAdguard(id, r, base);
         return;
-      }
-      throw err;
+      case 'uptimekuma':
+      case 'ntfy':
+        await webReady(http, base);
+        this.patch(id, { phase: 'guided', error: null });
+        return;
     }
   }
 
@@ -578,19 +642,74 @@ export class OneClickService {
       this.fail(id, r, 'Konto konnte nicht angelegt werden');
       return;
     }
+    const now = this.ctx.now();
+    // Token written: only wait for the module to report "connected".
+    if (r.written) {
+      this.checkHa(id, r, base, now);
+      return;
+    }
     const http = this.ctx.integrations.http;
-    await haReady(http, base);
-    this.patch(id, { phase: 'connecting', connectingSince: this.ctx.now() });
-    const token = await haOnboard(http, base, {
-      name: s.name,
-      username: s.username,
-      password: s.password,
-    });
-    this.patch(id, { setupDone: true });
+    const demo = this.ctx.config.demo;
+    let code: string;
+    if (!r.setupStarted) {
+      await haReady(http, base);
+      this.patch(id, { phase: 'connecting', connectingSince: now });
+      code = await haCreateOwner(http, base, {
+        name: s.name,
+        username: s.username,
+        password: s.password,
+      });
+      // The owner exists from here on: a retry or a restart logs in with it.
+      this.patch(id, { setupStarted: true });
+    } else {
+      if (r.phase !== 'connecting') this.patch(id, { phase: 'connecting', connectingSince: now });
+      code = await haLoginCode(http, base, { username: s.username, password: s.password });
+    }
+    const token = await haFinish(http, base, code, demo);
     // Module first (connects nothing yet), then URL and token: one reconnect.
     this.ctx.modules.set({ homeassistant: true });
     await ha.updateSettings({ url: base, token });
-    this.connected(id, 'homeassistant');
+    const cur = this.patch(id, { setupDone: true, written: true });
+    if (cur) this.checkHa(id, cur, base, this.ctx.now());
+  }
+
+  /** Connected only when the HA module says so; otherwise wait (phase deadline). */
+  private checkHa(id: string, r: Record_, base: string, now: number): void {
+    const st = this.ha?.settings();
+    if (st && st.url === base && st.status === 'connected') {
+      this.connected(id, 'homeassistant');
+      return;
+    }
+    if (st?.error === 'Token ungültig' && now - (r.connectingSince ?? now) > this.probeMs) {
+      this.fail(id, r, 'Anmeldung abgelehnt');
+    }
+  }
+
+  private async stepAdguard(id: string, r: Record_, base: string): Promise<void> {
+    const s = this.secretOf(id, r);
+    if (!s) {
+      this.fail(id, r, 'Konto konnte nicht angelegt werden');
+      return;
+    }
+    const http = this.ctx.integrations.http;
+    if (!r.setupDone) {
+      try {
+        await adguardReady(http, base);
+      } catch (err) {
+        // Our own configure went through before a restart: just connect.
+        if (!(err instanceof AlreadySetUp) || !r.setupStarted) throw err;
+        this.patch(id, { setupDone: true, phase: 'connecting', connectingSince: this.ctx.now() });
+        return;
+      }
+      // The credentials are stored since the install; mark the attempt before it runs.
+      this.patch(id, { setupStarted: true, phase: 'connecting', connectingSince: this.ctx.now() });
+      await adguardConfigure(http, base, s.username, s.password);
+      this.patch(id, { setupDone: true });
+      // AdGuard restarts its web server: connect on a following tick.
+      return;
+    }
+    const cur = this.read(id) ?? r;
+    await this.connectDns(id, cur, base, 'adguard', s.username, s.password);
   }
 
   private async connectDns(
@@ -605,24 +724,24 @@ export class OneClickService {
       this.fail(id, r, 'Anmeldung abgelehnt');
       return;
     }
-    const now = this.ctx.now();
-    if (r.phase !== 'connecting') this.patch(id, { phase: 'connecting', connectingSince: now });
     const svc = this.ctx.integrations.dnsfilter;
-    this.ctx.modules.set({ dnsfilter: true });
-    await svc.updateSettings({ url: base, variant, username, secret: password });
+    if (!r.written) {
+      if (r.phase !== 'connecting') {
+        this.patch(id, { phase: 'connecting', connectingSince: this.ctx.now() });
+      }
+      this.ctx.modules.set({ dnsfilter: true });
+      await svc.updateSettings({ url: base, variant, username, secret: password });
+      this.patch(id, { written: true });
+    }
+    // Written once; during the grace time only test again.
     if (svc.settings().status !== 'ok') await svc.test();
     const st = svc.settings();
     if (st.status === 'ok') {
       this.connected(id, 'dnsfilter');
       return;
     }
-    const since = r.connectingSince ?? now;
-    if (now - since < CONNECT_GRACE_MS) return; // next tick tries again
-    this.fail(
-      id,
-      r,
-      st.error === 'Zugangsdaten ungültig' ? 'Anmeldung abgelehnt' : 'Verbindung fehlgeschlagen',
-    );
+    if (st.error === 'Zugangsdaten ungültig') this.fail(id, r, 'Anmeldung abgelehnt');
+    // Otherwise the next tick tests again until the phase deadline.
   }
 
   private async connectKuma(id: string, apiKey: string): Promise<void> {
@@ -656,16 +775,37 @@ export class OneClickService {
   private connected(id: string, target: string): void {
     const r = this.patch(id, { phase: 'connected', error: null, connectedAt: this.ctx.now() });
     this.lastProbe.delete(id);
+    this.resolveManualAlert(id);
     if (r) this.audit('system', 'oneclick.connected', id, { kind: r.kind, target });
   }
 
+  /**
+   * The app was set up before the Zentrale got to it. Right after a fresh
+   * install that may be someone else in the tailnet: warn alert, the tile says
+   * to remove the app with its data and install again.
+   */
   private toManual(id: string, r: Record_): void {
     this.patch(id, { phase: 'manual', error: null });
     this.audit('system', 'oneclick.manual', id, { kind: r.kind });
+    const app = this.apps.row(id);
+    this.ctx.alerts.raise(
+      manualAlertKey(id),
+      'warn',
+      `${app?.name ?? 'App'} war schon eingerichtet`,
+      'Die Zentrale hat nichts überschrieben. Wenn du das nicht selbst warst: App mit Daten entfernen und neu installieren.',
+      app?.serverId ?? null,
+      'system',
+    );
+  }
+
+  private resolveManualAlert(id: string): void {
+    const a = this.ctx.alerts.active(manualAlertKey(id));
+    if (a) this.ctx.alerts.resolveById(a.id);
   }
 
   private fail(id: string, r: Record_, error: OneClickError): void {
     this.patch(id, { phase: 'error', error });
+    this.lastProbe.delete(id);
     this.audit('system', 'oneclick.failed', id, { kind: r.kind, error });
     this.ctx.log.info({ id, kind: r.kind }, 'oneclick failed');
   }

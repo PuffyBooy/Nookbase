@@ -44,6 +44,10 @@ export async function withOneClick(
     readyTimeoutMs?: number;
     modules?: Partial<Modules>;
     templatesDir?: string;
+    /** HZ_DEMO=1 (default true): only then is 127.0.0.1 a connect target. */
+    demo?: boolean;
+    connectGraceMs?: number;
+    installTimeoutMs?: number;
   } = {},
 ): Promise<OneClickSetup> {
   const s = await withApps(clients, {
@@ -51,11 +55,14 @@ export async function withOneClick(
     tailscaleIp: opts.tailscaleIp ?? '127.0.0.1',
     ...(opts.captureLogs ? { captureLogs: true } : {}),
     ...(opts.modules ? { modules: opts.modules } : {}),
+    ...(opts.demo === false ? {} : { env: { HZ_DEMO: '1' }, serverName: 'labor' }),
     features: {
       oneclick: {
         probeMs: 0,
         tickMs: 3_600_000,
         ...(opts.readyTimeoutMs !== undefined ? { readyTimeoutMs: opts.readyTimeoutMs } : {}),
+        ...(opts.connectGraceMs !== undefined ? { connectGraceMs: opts.connectGraceMs } : {}),
+        ...(opts.installTimeoutMs !== undefined ? { installTimeoutMs: opts.installTimeoutMs } : {}),
       },
     },
   });
@@ -102,6 +109,11 @@ export class FakeHaSetup {
   readonly llatRequests: unknown[] = [];
   /** Answers /api/onboarding with a redirect (SSRF test). */
   redirectTo: string | null = null;
+  /** Answers the next /auth/token calls with 400 (owner created, token step failed). */
+  failToken = 0;
+  /** The WebSocket API refuses the long-lived token (HA status "Token ungültig"). */
+  rejectLlat = false;
+  loginFlows = 0;
   private http: Server | null = null;
   private wss: WebSocketServer | null = null;
   private readonly sockets = new Set<WebSocket>();
@@ -137,12 +149,30 @@ export class FakeHaSetup {
         if (req.method === 'POST' && path === '/api/onboarding/users') {
           if (this.onboarded) return json(res, 403, { message: 'User step already done' });
           this.users.push(JSON.parse(body) as FakeHaSetup['users'][number]);
+          this.onboarded = true;
           return json(res, 200, { auth_code: 'auth-code-1' });
+        }
+        if (req.method === 'POST' && path === '/auth/login_flow') {
+          return json(res, 200, { flow_id: 'flow-1', type: 'form', step_id: 'init' });
+        }
+        if (req.method === 'POST' && path === '/auth/login_flow/flow-1') {
+          const b = JSON.parse(body) as { username?: string; password?: string };
+          const u = this.users.find((x) => x.username === b.username);
+          if (u === undefined || u.password !== b.password) {
+            return json(res, 200, { type: 'form', errors: { base: 'invalid_auth' } });
+          }
+          this.loginFlows += 1;
+          return json(res, 200, { type: 'create_entry', result: 'auth-code-2' });
         }
         if (req.method === 'POST' && path === '/auth/token') {
           const form = new URLSearchParams(body);
-          if (form.get('code') !== 'auth-code-1') return json(res, 400, { error: 'invalid' });
-          this.onboarded = true;
+          if (this.failToken > 0) {
+            this.failToken -= 1;
+            return json(res, 400, { error: 'invalid_request' });
+          }
+          if (!['auth-code-1', 'auth-code-2'].includes(form.get('code') ?? '')) {
+            return json(res, 400, { error: 'invalid' });
+          }
           return json(res, 200, {
             access_token: HA_ACCESS,
             refresh_token: HA_REFRESH,
@@ -183,7 +213,7 @@ export class FakeHaSetup {
       if (token === null) {
         if (
           msg.type === 'auth' &&
-          (msg.access_token === HA_ACCESS || msg.access_token === HA_LLAT)
+          (msg.access_token === HA_ACCESS || (msg.access_token === HA_LLAT && !this.rejectLlat))
         ) {
           token = String(msg.access_token);
           ws.send(JSON.stringify({ type: 'auth_ok', ha_version: '2026.11.3' }));
@@ -239,7 +269,11 @@ export class FakeHaSetup {
 // ---- Pi-hole / AdGuard Home / Uptime Kuma ------------------------------------------------
 
 /** Pi-hole v6: the first password it sees is the one set by the template (`expected`). */
-export async function fakePihole(expected: () => string | null): Promise<FakeServer> {
+export async function fakePihole(
+  expected: () => string | null,
+  /** The stats API answers 500 (connected, but the test never succeeds). */
+  broken: () => boolean = () => false,
+): Promise<FakeServer> {
   return new FakeServer().start((q, res) => {
     if (q.url === '/api/auth' && q.method === 'GET') {
       return json(res, 401, { session: { valid: false } });
@@ -252,6 +286,7 @@ export async function fakePihole(expected: () => string | null): Promise<FakeSer
     if (q.url === '/api/auth' && q.method === 'DELETE') return json(res, 204, {});
     if (q.headers['x-ftl-sid'] !== 'sid-1') return json(res, 401, {});
     if (q.url === '/api/stats/summary') {
+      if (broken()) return json(res, 500, {});
       return json(res, 200, {
         queries: { total: 100, blocked: 12, percent_blocked: 12 },
         gravity: { domains_being_blocked: 1000 },
@@ -264,6 +299,8 @@ export async function fakePihole(expected: () => string | null): Promise<FakeSer
 
 export class FakeAdguardState {
   configured = false;
+  /** configure takes effect, but the answer is a 502 (restart in the middle). */
+  dropConfigureAnswer = false;
   account: { username: string; password: string } | null = null;
 }
 
@@ -277,6 +314,7 @@ export async function fakeAdguard(state: FakeAdguardState): Promise<FakeServer> 
       const b = JSON.parse(q.body) as { username: string; password: string };
       state.account = { username: b.username, password: b.password };
       state.configured = true;
+      if (state.dropConfigureAnswer) return json(res, 502, {});
       res.statusCode = 200;
       res.end();
       return;

@@ -23,6 +23,8 @@ export interface AppAgentBehaviour {
   backups: { fileName: string; sizeBytes: number; mtimeMs: number }[];
   /** M29 app.backup reports the archive as restorable (no links in data/). */
   restorable: boolean;
+  /** M34: RPC actions the agent never answers. */
+  hang?: Set<string>;
 }
 
 export interface AppsSetup {
@@ -63,6 +65,10 @@ export async function withApps(
     arch?: string;
     /** M29 feature hooks (e.g. a fake catalog download). */
     features?: AppDeps['features'];
+    /** Extra env for the core (M34: HZ_DEMO). */
+    env?: Record<string, string>;
+    /** Name of the enrolled server (HZ_DEMO already seeds "heimserver"). */
+    serverName?: string;
   } = {},
 ): Promise<AppsSetup> {
   const prev = process.env.HZ_APP_TEMPLATES_DIR;
@@ -73,6 +79,7 @@ export async function withApps(
       modules: { apps: true, ...opts.modules },
       ...(opts.captureLogs ? { captureLogs: true } : {}),
       ...(opts.features ? { features: opts.features } : {}),
+      ...(opts.env ? { env: opts.env } : {}),
     });
   } finally {
     if (prev === undefined) delete process.env.HZ_APP_TEMPLATES_DIR;
@@ -80,7 +87,7 @@ export async function withApps(
   }
   const admin = await completeSetup(t);
   const url = await listen(t);
-  const e = await enrollAgent(t, url, admin.cookie);
+  const e = await enrollAgent(t, url, admin.cookie, opts.serverName);
   clients.push(e.agent);
   const rpcs: Received[] = [];
   const running = new Map<string, ContainerInfo>();
@@ -109,6 +116,7 @@ export async function withApps(
     const action = m.action as string;
     const params = m.params as Record<string, unknown>;
     const ok = (d: unknown) => e.agent.send({ type: 'rpc.result', id, ok: true, data: d });
+    if (behaviour.hang?.has(action)) return;
     const failure = behaviour.fail[action];
     if (failure) {
       e.agent.send({ type: 'rpc.result', id, ok: false, error: failure });

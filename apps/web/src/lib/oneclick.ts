@@ -130,3 +130,14 @@ export const DNS_MANUAL_STEPS: readonly string[] = [
   'Die App war schon eingerichtet; die Zentrale hat nichts überschrieben.',
   'Einstellungen → DNS-Filter: Adresse unten, Variante und Passwort eintragen.',
 ];
+
+/** Shown when a fresh install was already set up (someone else in the tailnet?). */
+export const MANUAL_WARNING =
+  'Die Zentrale hat nichts überschrieben. Wenn du das nicht selbst warst: App mit Daten entfernen und neu installieren.';
+
+/** A web port in 1024-65535 (digits only), like the install schema. */
+export function validPort(v: string): boolean {
+  if (!/^\d{1,5}$/.test(v)) return false;
+  const n = Number(v);
+  return n >= 1024 && n <= 65535;
+}

@@ -4,7 +4,13 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { FRITZ_DNS_STEPS, PHASE_STATUS, PHASE_TEXT } from '../../lib/oneclick.js';
+import {
+  FRITZ_DNS_STEPS,
+  MANUAL_WARNING,
+  PHASE_STATUS,
+  PHASE_TEXT,
+  validPort,
+} from '../../lib/oneclick.js';
 import { InstallRow, OneClickDialog } from './OneClickTile.js';
 
 function html(el: ReactElement): string {
@@ -86,6 +92,28 @@ describe('M34 one-click tile', () => {
     expect(out).toContain('Home Assistant mit einem Klick');
     expect(out).toContain('Schritt 1 von 3');
     expect(out).toContain('Kein Server verbunden');
+  });
+
+  it('an app that was already set up warns: remove it with its data and install again', () => {
+    const out = html(
+      <InstallRow install={install({ kind: 'homeassistant', phase: 'manual' })} app={null} />,
+    );
+    expect(out).toContain('Pi-hole war schon eingerichtet');
+    expect(out).toContain(
+      'Wenn du das nicht selbst warst: App mit Daten entfernen und neu installieren.',
+    );
+    expect(MANUAL_WARNING).toContain('App mit Daten entfernen');
+    expect(out).toContain('Erneut verbinden');
+  });
+
+  it('the web port must be a number from 1024 to 65535', () => {
+    expect(validPort('8123')).toBe(true);
+    expect(validPort('1024')).toBe(true);
+    expect(validPort('65535')).toBe(true);
+    expect(validPort('1023')).toBe(false);
+    expect(validPort('65536')).toBe(false);
+    expect(validPort('99999')).toBe(false);
+    expect(validPort('80a')).toBe(false);
   });
 
   it('every phase has a status shape and a text', () => {

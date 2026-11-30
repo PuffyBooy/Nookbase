@@ -1,7 +1,7 @@
 import { isIPv4 } from 'node:net';
 import WebSocket from 'ws';
 import { z } from 'zod';
-import { integrationUrlSchema, type OneClickError } from '@hz/shared';
+import { integrationUrlSchema, tailnetIpSchema, type OneClickError } from '@hz/shared';
 import {
   IntegrationError,
   isLinkLocalAddress,
@@ -48,12 +48,29 @@ export const HA_TOKEN_DAYS = 3650;
 const WS_TIMEOUT_MS = 15_000;
 const WS_MAX_PAYLOAD = 64 * 1024;
 
+/** Loopback is a target only in demo mode (tests, e2e against fake apps). */
+export const DEMO_LOOPBACK = '127.0.0.1';
+
+/**
+ * The connect target must be a Tailscale IPv4 of the app's server (100.64.0.0/10):
+ * the Zentrale reaches servers only over the tailnet. 127.0.0.1 only with HZ_DEMO=1.
+ * Never a LAN, public or link-local address.
+ */
+export function targetIpAllowed(ip: string, demo: boolean): boolean {
+  if (!isIPv4(ip) || isLinkLocalAddress(ip)) return false;
+  if (demo && ip === DEMO_LOOPBACK) return true;
+  return tailnetIpSchema.safeParse(ip).success;
+}
+
 /**
  * `http://<ip>:<port>` of an installed app, or null when the address is not a
- * usable IPv4 (no Tailscale IP, link-local) or fails the M14 URL rules.
+ * Tailscale IPv4 (or loopback in demo mode), the port is not 1024-65535, or the
+ * URL fails the M14 rules.
  */
-export function appBaseUrl(ip: string | null, port: number | null): string | null {
-  if (ip === null || port === null || !isIPv4(ip) || isLinkLocalAddress(ip)) return null;
+export function appBaseUrl(ip: string | null, port: number | null, demo = false): string | null {
+  if (ip === null || port === null) return null;
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return null;
+  if (!targetIpAllowed(ip, demo)) return null;
   const url = `http://${ip}:${port}`;
   return integrationUrlSchema.safeParse(url).success ? url : null;
 }
@@ -76,8 +93,6 @@ async function send(
     if (err instanceof IntegrationError) {
       if (err.text === 'Nicht erreichbar') throw new NotReady();
       if (err.text === 'Zeitüberschreitung') throw new NotReady();
-      if (err.text === 'Weiterleitung nicht erlaubt')
-        throw new OneClickFailure('Unerwartete Antwort');
       throw new OneClickFailure('Unerwartete Antwort');
     }
     throw new OneClickFailure('Nicht erreichbar');
@@ -131,23 +146,20 @@ export async function haReady(http: IntegrationHttp, base: string): Promise<void
 }
 
 /**
- * Creates the owner (POST /api/onboarding/users), trades the auth code for an
- * access token (POST /auth/token) and asks for a long-lived token over the
- * WebSocket API. The remaining onboarding steps are finished best effort; the
- * short-lived refresh token is revoked again.
+ * Step 1: creates the owner (POST /api/onboarding/users) and returns the auth
+ * code. The caller persists "owner created" right after this returns.
  */
-export async function haOnboard(
+export async function haCreateOwner(
   http: IntegrationHttp,
   base: string,
   owner: HaOwnerInput,
 ): Promise<string> {
-  const clientId = `${base}/`;
   const created = await send(http, base, {
     path: '/api/onboarding/users',
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
-      client_id: clientId,
+      client_id: `${base}/`,
       name: owner.name,
       username: owner.username,
       password: owner.password,
@@ -156,18 +168,79 @@ export async function haOnboard(
   });
   if (created.status === 403 || created.status === 404) throw new AlreadySetUp();
   if (created.status !== 200) throw new OneClickFailure('Konto konnte nicht angelegt werden');
-  const { auth_code: code } = json(haAuthCodeSchema, created);
+  return json(haAuthCodeSchema, created).auth_code;
+}
 
-  const form = new URLSearchParams({
-    grant_type: 'authorization_code',
-    code,
-    client_id: clientId,
-  }).toString();
+const flowStartSchema = z.object({
+  flow_id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  type: z.literal('form'),
+});
+const flowDoneSchema = z.object({ type: z.string().max(40), result: z.unknown().optional() });
+
+/**
+ * Retry after the owner was created (an auth code does not survive a failed
+ * step or a restart of the core): a fresh code through HA's login flow with the
+ * stored credentials.
+ */
+export async function haLoginCode(
+  http: IntegrationHttp,
+  base: string,
+  owner: Pick<HaOwnerInput, 'username' | 'password'>,
+): Promise<string> {
+  const clientId = `${base}/`;
+  const headers = { 'content-type': 'application/json', accept: 'application/json' };
+  const start = await send(http, base, {
+    path: '/auth/login_flow',
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      client_id: clientId,
+      handler: ['homeassistant', null],
+      redirect_uri: `${base}/?auth_callback=1`,
+    }),
+  });
+  if (start.status !== 200) throw new OneClickFailure('Anmeldung abgelehnt');
+  const { flow_id: flowId } = json(flowStartSchema, start);
+  const step = await send(http, base, {
+    path: `/auth/login_flow/${flowId}`,
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      username: owner.username,
+      password: owner.password,
+      client_id: clientId,
+    }),
+  });
+  if (step.status !== 200) throw new OneClickFailure('Anmeldung abgelehnt');
+  const done = json(flowDoneSchema, step);
+  if (done.type !== 'create_entry' || typeof done.result !== 'string' || done.result === '') {
+    throw new OneClickFailure('Anmeldung abgelehnt');
+  }
+  if (done.result.length > 500) throw new OneClickFailure('Unerwartete Antwort');
+  return done.result;
+}
+
+/**
+ * Step 2: trades the auth code for an access token (POST /auth/token), finishes
+ * the remaining onboarding steps best effort, asks for a long-lived token over
+ * the WebSocket API and revokes the short-lived refresh token again.
+ */
+export async function haFinish(
+  http: IntegrationHttp,
+  base: string,
+  code: string,
+  demo: boolean,
+): Promise<string> {
+  const clientId = `${base}/`;
   const tokenRes = await send(http, base, {
     path: '/auth/token',
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-    body: form,
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: clientId,
+    }).toString(),
   });
   if (tokenRes.status !== 200) throw new OneClickFailure('Token konnte nicht erzeugt werden');
   const access = json(haTokenSchema, tokenRes).access_token;
@@ -194,7 +267,7 @@ export async function haOnboard(
     redirect_uri: `${base}/?auth_callback=1`,
   });
 
-  const token = await haLongLivedToken(base, access);
+  const token = await haLongLivedToken(base, access, demo);
   if (refresh !== null) {
     await send(http, base, {
       path: '/auth/revoke',
@@ -214,9 +287,13 @@ const wsMessageSchema = z.object({
 });
 
 /** `auth/long_lived_access_token` over ws://<checked address>/api/websocket. */
-export function haLongLivedToken(base: string, accessToken: string): Promise<string> {
+export function haLongLivedToken(
+  base: string,
+  accessToken: string,
+  demo: boolean,
+): Promise<string> {
   const url = new URL(base);
-  if (url.protocol !== 'http:' || !isIPv4(url.hostname) || isLinkLocalAddress(url.hostname)) {
+  if (url.protocol !== 'http:' || !targetIpAllowed(url.hostname, demo)) {
     return Promise.reject(new OneClickFailure('Nicht erreichbar'));
   }
   const wsUrl = `ws://${url.host}/api/websocket`;
