@@ -144,6 +144,7 @@ describe('VMs page', () => {
         clouddigitalocean: false,
         cloudvultr: false,
         cloudoracle: false,
+        door: false,
       },
     });
     expect(off.title.rest).toBe('Proxmox ist ausgeschaltet.');

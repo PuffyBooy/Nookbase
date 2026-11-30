@@ -42,6 +42,7 @@ export const ALL_MODULES_ON: Modules = {
   clouddigitalocean: false,
   cloudvultr: false,
   cloudoracle: false,
+  door: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -69,6 +70,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   clouddigitalocean: 'Cloud: DigitalOcean',
   cloudvultr: 'Cloud: Vultr',
   cloudoracle: 'Cloud: Oracle (OCI)',
+  door: 'Tür und Gegensprechanlage',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -105,6 +107,7 @@ export const MODULE_HINT: Record<ModuleId, string> = {
     'Server bei Vultr bestellen (braucht Cloud-Server). Auch ausgeschaltet kostet er weiter.',
   cloudoracle:
     'VMs bei Oracle Cloud bestellen (braucht Cloud-Server), auch Always Free. Schlafend nur Speicherkosten.',
+  door: 'Klingeln mit Bild aufs Handy und an die Wand, Öffnen mit Code. Braucht Home Assistant.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -133,6 +136,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   clouddigitalocean: 'Cloud',
   cloudvultr: 'Cloud',
   cloudoracle: 'Cloud',
+  door: 'Tür',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -160,6 +164,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   clouddigitalocean: 'cloud',
   cloudvultr: 'cloud',
   cloudoracle: 'cloud',
+  door: 'door',
 };
 
 /**
@@ -179,6 +184,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  door: ['door'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -194,6 +200,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  door: ['door'],
 };
 
 /** First module of a nav item, if any. */

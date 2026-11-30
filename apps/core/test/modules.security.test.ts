@@ -63,6 +63,7 @@ describe('optional modules', () => {
       clouddigitalocean: false,
       cloudvultr: false,
       cloudoracle: false,
+      door: false,
     });
     const state = await t.app.inject({
       method: 'GET',
@@ -177,6 +178,7 @@ describe('optional modules', () => {
       clouddigitalocean: false,
       cloudvultr: false,
       cloudoracle: false,
+      door: false,
     });
     // Off and games on: no step-up.
     expect((await put(t, cookie, { games: false })).statusCode).toBe(200);
@@ -205,6 +207,7 @@ describe('optional modules', () => {
       clouddigitalocean: false,
       cloudvultr: false,
       cloudoracle: false,
+      door: false,
     });
     // Invalid input.
     for (const body of [{}, { shell: true }, { github: 'yes' }, []]) {
@@ -316,5 +319,24 @@ describe('optional modules', () => {
       ).json(),
     );
     expect(wall.tiles.map((x) => x.id)).toEqual(['servers', 'players', 'problems']);
+  });
+
+  it('the wall state says whether the door module is on (the wall asks /api/wall/door only then)', async () => {
+    const app = await makeApp();
+    t = app;
+    const { cookie } = await completeSetup(app);
+    const read = async (): Promise<boolean | undefined> =>
+      wallStateSchema.parse(
+        (
+          await app.app.inject({
+            method: 'GET',
+            url: '/api/wall/state',
+            headers: authHeaders(cookie),
+          })
+        ).json(),
+      ).door;
+    expect(await read()).toBe(false);
+    app.app.hzCore.modules.set({ door: true });
+    expect(await read()).toBe(true);
   });
 });

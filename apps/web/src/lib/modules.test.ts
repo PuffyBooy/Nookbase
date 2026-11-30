@@ -36,6 +36,7 @@ const off = {
   clouddigitalocean: false,
   cloudvultr: false,
   cloudoracle: false,
+  door: false,
 };
 
 describe('modules', () => {

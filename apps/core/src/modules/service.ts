@@ -117,6 +117,8 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   clouddigitalocean: ['/api/cloud/digitalocean'],
   cloudvultr: ['/api/cloud/vultr'],
   cloudoracle: ['/api/cloud/oracle'],
+  // M31: the door page API and the wall ring tile.
+  door: ['/api/door', '/api/wall/door'],
 };
 
 /** Module routes below another prefix (decoded path or route pattern). */

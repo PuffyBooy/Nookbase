@@ -60,6 +60,12 @@ export class FakeHa {
   onCommand: ((type: string) => void) | null = null;
   /** get_states answers success:false. */
   failGetStates = false;
+  /** HTTP camera proxy (`/api/camera_proxy/<entity>`, bearer token checked). */
+  readonly cameras = new Map<
+    string,
+    { body: Buffer; status?: number; contentType?: string; location?: string; delayMs?: number }
+  >();
+  readonly httpRequests: { url: string; authorization: string | undefined }[] = [];
   private readonly subs = new Map<WebSocket, number[]>();
   private http: Server | null = null;
   private wss: WebSocketServer | null = null;
@@ -133,9 +139,27 @@ export class FakeHa {
   }
 
   async start(port = 0): Promise<void> {
-    const http = createServer((_req, res) => {
-      res.statusCode = 404;
-      res.end();
+    const http = createServer((req, res) => {
+      this.httpRequests.push({ url: req.url ?? '', authorization: req.headers.authorization });
+      const m = /^\/api\/camera_proxy\/([a-z0-9_.]+)$/.exec(req.url ?? '');
+      const cam = m?.[1] ? this.cameras.get(m[1]) : undefined;
+      const bearer = req.headers.authorization?.replace(/^Bearer /, '') ?? '';
+      if (m && !this.tokens.has(bearer)) {
+        res.statusCode = 401;
+        res.end();
+        return;
+      }
+      if (!cam) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      setTimeout(() => {
+        res.statusCode = cam.status ?? 200;
+        if (cam.location) res.setHeader('location', cam.location);
+        res.setHeader('content-type', cam.contentType ?? 'image/jpeg');
+        res.end(cam.body);
+      }, cam.delayMs ?? 0);
     });
     const wss = new WebSocketServer({ noServer: true });
     http.on('upgrade', (req, socket, head) => {

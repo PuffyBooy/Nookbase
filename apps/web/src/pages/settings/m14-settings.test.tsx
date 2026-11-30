@@ -58,6 +58,7 @@ describe('Einstellungen → Anbindungen', () => {
         clouddigitalocean: false,
         cloudvultr: false,
         cloudoracle: false,
+        door: false,
       }),
     ).toEqual(['proxmox', 'fritzbox']);
   });
