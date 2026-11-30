@@ -7,6 +7,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readSync,
   statSync,
   symlinkSync,
 } from 'node:fs';
@@ -238,21 +239,26 @@ describe('M40 file requests: guest', () => {
     });
     expect(existsSync(q)).toBe(false);
     const dest = join(s.root, 'Drucker', 'teil.stl');
+    // One handle for every look at the released file.
     const fd = openSync(dest, 'r');
     try {
       expect(readFileSync(fd).equals(STL)).toBe(true);
       expect(fstatSync(fd).mode & 0o777).toBe(0o640);
+      const ino = fstatSync(fd).ino;
+
+      // The same name again never overwrites.
+      await upload(s, { token, name: 'teil.stl', body: binaryStl() });
+      const second = (await list(s)).uploads[0] as FileUpload;
+      await stepUp(s.t, s.secret, s.cookie);
+      const rel2 = await s.req('POST', `/api/file-requests/uploads/${second.id}/release`);
+      expect(rel2.json<{ upload: FileUpload }>().upload.path).toBe('Drucker/teil (2).stl');
+      const again = Buffer.alloc(STL.length);
+      expect(readSync(fd, again, 0, again.length, 0)).toBe(STL.length);
+      expect(again.equals(STL)).toBe(true);
+      expect(fstatSync(fd)).toMatchObject({ ino, nlink: 1, size: STL.length });
     } finally {
       closeSync(fd);
     }
-
-    // The same name again never overwrites.
-    await upload(s, { token, name: 'teil.stl', body: binaryStl() });
-    const second = (await list(s)).uploads[0] as FileUpload;
-    await stepUp(s.t, s.secret, s.cookie);
-    const rel2 = await s.req('POST', `/api/file-requests/uploads/${second.id}/release`);
-    expect(rel2.json<{ upload: FileUpload }>().upload.path).toBe('Drucker/teil (2).stl');
-    expect(readFileSync(dest).equals(STL)).toBe(true);
   });
 
   it('sanitizes file names: never a client path, no control or bidi characters', async () => {
