@@ -9,6 +9,7 @@ import {
   briefingStatusLabel,
   sortByTone,
 } from '../../lib/briefing.js';
+import { resetLanguageForTests } from '../../i18n/lang.js';
 import { BriefingView } from './BriefingTile.js';
 
 const noop = (): void => undefined;
@@ -175,5 +176,27 @@ describe('briefing tile', () => {
       { tone: 'warn', id: 4 },
     ];
     expect(sortByTone(rows).map((r) => r.id)).toEqual([2, 4, 1, 3]);
+  });
+
+  it('frame texts in English (M42), core texts stay as sent', () => {
+    resetLanguageForTests('en');
+    try {
+      const out = html(
+        <BriefingView
+          b={briefing()}
+          collapsed={false}
+          pending={false}
+          error={null}
+          onOpen={noop}
+          onClose={noop}
+          onRead={noop}
+        />,
+      );
+      expect(out).toContain('What happened');
+      expect(out).toContain('Waiting for you');
+      expect(out).toContain('>Read<');
+    } finally {
+      resetLanguageForTests('de');
+    }
   });
 });

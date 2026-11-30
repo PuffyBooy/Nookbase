@@ -19,6 +19,8 @@ import {
   type DeployLogBuffer,
 } from '../../lib/github.js';
 import { useLiveTopic } from '../../lib/live.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 const BOTTOM_SLACK = 24;
 
@@ -37,6 +39,7 @@ export function DeployLogTile({
   now: Date;
   onClose: () => void;
 }): ReactElement {
+  const tt = useT(githubDict);
   const detail = useQuery({
     queryKey: deployKey(deployId),
     queryFn: ({ signal }) => fetchDeploy(deployId, signal),
@@ -72,21 +75,21 @@ export function DeployLogTile({
 
   const d = detail.data?.deploy;
   const target = d ? repo.targets.find((t) => t.id === d.targetId) : undefined;
-  const serverName = target?.serverName ?? 'Ziel';
+  const serverName = target?.serverName ?? tt('target');
   const name = repoShortName(repo.fullName);
   const result = d ? deployResult(d, name, serverName) : null;
-  const st = d ? DEPLOY_STATUS[d.status] : { status: 'busy' as const, label: 'lädt' };
+  const st = d ? DEPLOY_STATUS[d.status] : { status: 'busy' as const, label: tt('loading') };
 
   return (
     <Tile
-      title={d ? `Deploy ${shortSha(d.sha)}` : 'Deploy'}
+      title={d ? tt('deploy', { shortSha: shortSha(d.sha) }) : tt('deploy2')}
       icon="terminal"
       span={4}
       actions={
         <>
           <StatusDot status={st.status} label={st.label} />
           <Button size="sm" variant="ghost" onClick={onClose}>
-            Schließen
+            {tt('close')}
           </Button>
         </>
       }
@@ -109,7 +112,7 @@ export function DeployLogTile({
             lines={
               lines.length
                 ? lines
-                : [{ text: running ? 'Warte auf Ausgabe …' : 'Kein Log gespeichert.', kind: 'dim' }]
+                : [{ text: running ? tt('waitingForOutput') : tt('noLogStored'), kind: 'dim' }]
             }
             height="min(48vh, 480px)"
             cursor={running}

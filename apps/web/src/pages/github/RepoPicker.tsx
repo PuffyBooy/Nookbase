@@ -2,6 +2,8 @@ import type { RepoSummary } from '@hz/shared';
 import type { ReactElement } from 'react';
 import { useSearchParams } from 'react-router';
 import { SelectField } from '../../components/SelectField.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 /** Selected repo from `?repo=` (default: the first tracked repo). */
 export function useRepoParam(repos: readonly RepoSummary[] | undefined): {
@@ -26,9 +28,10 @@ export function RepoPicker({
   value: string;
   onChange: (id: string) => void;
 }): ReactElement {
+  const t = useT(githubDict);
   return (
     <SelectField
-      label="Repo"
+      label={t('repo')}
       value={value}
       options={repos.map((r) => ({ value: r.id, label: r.fullName }))}
       onChange={(e) => onChange(e.target.value)}

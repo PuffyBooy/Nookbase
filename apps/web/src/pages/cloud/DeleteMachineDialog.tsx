@@ -9,6 +9,8 @@ import { isApiError } from '../../lib/api.js';
 import { cloudKey, deleteMachine } from '../../lib/cloud.js';
 import { errorText } from '../../lib/errors.js';
 import { deleteConfirmed } from '../../lib/games.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 /**
  * Danger, confirmed by typing the machine name; the core asks for a code (step-up) and
@@ -21,6 +23,7 @@ export function DeleteMachineDialog({
   machine: CloudMachine;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(cloudDict);
   const qc = useQueryClient();
   const [typed, setTyped] = useState('');
   const match = deleteConfirmed(typed, machine.name);
@@ -40,15 +43,11 @@ export function DeleteMachineDialog({
   const err = del.error && !isApiError(del.error, 'step_up_required') ? errorText(del.error) : null;
 
   return (
-    <Dialog open onClose={onClose} title={`${machine.name} löschen`} dismissable={false}>
+    <Dialog open onClose={onClose} title={t('delete', { name: machine.name })} dismissable={false}>
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
-        <p className="hz-dialog-text">
-          Die Zentrale löscht bei Azure die VM {machine.name} mit Disk, öffentlicher IP,
-          Netzwerkkarte und Firewall-Regeln. Daten auf der Disk sind danach weg. Zum Bestätigen den
-          Namen eintippen, danach fragt die Zentrale nach einem Code.
-        </p>
+        <p className="hz-dialog-text">{t('theHubDeletesThe', { name: machine.name })}</p>
         <Field
-          label="Name des Servers"
+          label={t('serverName')}
           mono
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
@@ -60,9 +59,9 @@ export function DeleteMachineDialog({
         />
         {err ? <FormError title={err} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button variant="danger" type="submit" disabled={!match || del.isPending}>
-            {del.isPending ? 'Wird gelöscht …' : 'Löschen'}
+            {del.isPending ? t('deleting') : t('delete2')}
           </Button>
         </div>
       </form>

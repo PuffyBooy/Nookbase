@@ -40,6 +40,10 @@ import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { formatGrouped, formatNumber } from './format.js';
 import { parseNumber as parseLocaleNumber, type GameCreateBody } from './games.js';
+import { tr } from '../i18n/dict.js';
+import { cloudDict } from '../pages/cloud/i18n.js';
+
+const tt = tr(cloudDict);
 
 /** Cloud-Server (M22, module cloud). Routes from packages/shared/src/api/cloud.ts. */
 
@@ -203,16 +207,20 @@ export function formatEurMonth(v: number): string {
 }
 
 export const COST_SOURCE_TEXT: Record<CloudCost['source'], string> = {
-  live: 'Preis vom Anbieter',
-  estimate: 'Schätzung',
+  get live() {
+    return tt('priceFromTheProvider');
+  },
+  get estimate() {
+    return tt('estimate');
+  },
 };
 
 /** "Läuft: 0,10 €/Std · Schläft: 6,30 €/Monat · Dauerbetrieb: 75 €/Monat". */
 export function costLine(c: CloudCost): string {
   return [
-    `Läuft: ${formatEurHour(c.runningEurPerHour)}`,
-    `Schläft: ${formatEurMonth(c.sleepingEurPerMonth)}`,
-    `Dauerbetrieb: ${formatEurMonth(c.fullMonthEur)}`,
+    tt('running', { eurHour: formatEurHour(c.runningEurPerHour) }),
+    tt('sleeping', { eurMonth: formatEurMonth(c.sleepingEurPerMonth) }),
+    tt('alwaysOn', { eurMonth: formatEurMonth(c.fullMonthEur) }),
   ].join(' · ');
 }
 
@@ -220,8 +228,12 @@ export function costLine(c: CloudCost): string {
 export const PUBLIC_IP_EUR_PER_MONTH = AZURE_PUBLIC_IP_EUR_PER_HOUR * HOURS_PER_MONTH;
 
 export const DISK_TYPE_LABEL: Record<AzureDiskType, string> = {
-  StandardSSD_LRS: 'Standard-SSD',
-  Premium_LRS: 'Premium-SSD',
+  get StandardSSD_LRS() {
+    return tt('standardSsd');
+  },
+  get Premium_LRS() {
+    return tt('premiumSsd');
+  },
 };
 
 export const regionOptions = AZURE_REGIONS.map((r) => ({
@@ -261,7 +273,7 @@ export function machineStateText(m: Pick<CloudMachine, 'state' | 'stateText'>): 
 
 /** "2 vCPU · 8 GB RAM". */
 export function sizeSpec(s: { vcpus: number; ramGb: number }): string {
-  return `${s.vcpus} vCPU · ${formatNumber(s.ramGb)} GB RAM`;
+  return tt('vcpuGbRam', { vcpus: s.vcpus, number: formatNumber(s.ramGb) });
 }
 
 /** "B2ms" for "Standard_B2ms". */
@@ -271,15 +283,15 @@ export function shortSize(size: string): string {
 
 /** Azure account status as StatusDot. */
 export function azureStatus(s: Pick<AzureSettings, 'status'>): { status: Status; label: string } {
-  if (s.status === 'ok') return { status: 'ok', label: 'verbunden' };
-  if (s.status === 'error') return { status: 'crit', label: 'Fehler' };
-  return { status: 'off', label: 'nicht eingerichtet' };
+  if (s.status === 'ok') return { status: 'ok', label: tt('connected') };
+  if (s.status === 'error') return { status: 'crit', label: tt('error') };
+  return { status: 'off', label: tt('notSetUp') };
 }
 
 export function budgetStatus(b: Pick<CloudBudget, 'state'>): { status: Status; label: string } {
-  if (b.state === 'over') return { status: 'crit', label: 'aufgebraucht' };
-  if (b.state === 'warn') return { status: 'warn', label: 'bald aufgebraucht' };
-  return { status: 'ok', label: 'im Rahmen' };
+  if (b.state === 'over') return { status: 'crit', label: tt('usedUp') };
+  if (b.state === 'warn') return { status: 'warn', label: tt('almostUsedUp') };
+  return { status: 'ok', label: tt('withinBudget') };
 }
 
 /** Over budget every game start is refused; only the machine start with confirmation works. */
@@ -290,18 +302,28 @@ export const OVER_BUDGET_START_HINT =
 export const OVER_BUDGET_GAME_TEXT = 'Cloud-Budget aufgebraucht. Der Cloud-Server startet nicht.';
 
 /** M33: hard stop at 100 % (no orders, running machines go to sleep). */
-export const HARD_STOP_TEXT =
-  'Harte Grenze: keine neuen Bestellungen, laufende Cloud-Server werden schlafen gelegt (nicht gelöscht). Starten oder bestellen geht nur mit Bestätigung und Code.';
+export function hardStopText(): string {
+  return tt('hardStop');
+}
+
+/** M42: the two texts above in the current language (the constants stay for older callers). */
+export function overBudgetStartHint(): string {
+  return tt('overBudgetStartHint');
+}
+
+export function overBudgetGameText(): string {
+  return tt('overBudgetGameText');
+}
 
 /** Statussatz of the budget: state first, then the numbers. */
 export function budgetText(b: CloudBudget): string {
-  const of = `${formatEur(b.monthEur)} von ${formatEur(b.limitEur)}`;
+  const of = tt('amountOf', { eur: formatEur(b.monthEur), limit: formatEur(b.limitEur) });
   if (b.state === 'over') {
-    return `Budget aufgebraucht: ${of}. ${b.hardStop ? HARD_STOP_TEXT : OVER_BUDGET_START_HINT}`;
+    return tt('budgetUsedUp', { of, v: b.hardStop ? hardStopText() : overBudgetStartHint() });
   }
   if (b.state === 'warn')
-    return `Budget fast aufgebraucht: ${of} (${formatNumber(Math.round(b.percent), 0)} %).`;
-  return `Budget im Rahmen: ${of} (${formatNumber(Math.round(b.percent), 0)} %).`;
+    return tt('budgetAlmostUsedUp', { of, number: formatNumber(Math.round(b.percent), 0) });
+  return tt('budgetWithinLimits', { of, number: formatNumber(Math.round(b.percent), 0) });
 }
 
 // ---------------------------------------------------------------------------
@@ -355,10 +377,11 @@ export function sizeOptions(sizes: readonly PriceSize[], gameRamGb: number): Siz
     .sort((a, b) => a.cost.runningEurPerHour - b.cost.runningEurPerHour || a.ramGb - b.ramGb)
     .map((s) => {
       const tooSmall = gameRamGb > 0 && s.ramGb < need;
-      const tags = [s.size === rec ? 'Empfohlen' : null, s.freeTier ? 'Free-Tier' : null].filter(
-        Boolean,
-      );
-      const reason = tooSmall ? `zu wenig RAM, braucht ${formatNumber(need)} GB` : null;
+      const tags = [
+        s.size === rec ? tt('recommended') : null,
+        s.freeTier ? tt('freeTier') : null,
+      ].filter(Boolean);
+      const reason = tooSmall ? tt('notEnoughRamNeeds', { number: formatNumber(need) }) : null;
       const label = [
         `${shortSize(s.size)} · ${sizeSpec(s)} · ${formatEurHour(s.cost.runningEurPerHour)}`,
         ...tags,
@@ -432,7 +455,7 @@ export type MachineErrors = Partial<Record<'name' | 'size' | 'idleMinutes', stri
 
 export function idleMinutesError(raw: string): string | null {
   const n = parseLocaleNumber(raw || '0');
-  if (!Number.isInteger(n) || n < 0 || n > 1440) return 'Ganze Minuten von 0 bis 1440 (0 = nie).';
+  if (!Number.isInteger(n) || n < 0 || n > 1440) return tt('wholeMinutesFrom0');
   return null;
 }
 
@@ -444,10 +467,9 @@ export function validateMachine(
   const name = d.name.trim();
   const parsed = cloudMachineNameSchema.safeParse(name);
   if (!parsed.success) {
-    errors.name =
-      'Kleinbuchstaben, Ziffern und Bindestrich, 3 bis 32 Zeichen, Anfang ein Buchstabe.';
-  } else if (taken.includes(name)) errors.name = 'Diesen Namen gibt es schon.';
-  if (!d.size) errors.size = 'Größe auswählen.';
+    errors.name = tt('lowercaseLettersDigitsAnd');
+  } else if (taken.includes(name)) errors.name = tt('thisNameAlreadyExists');
+  if (!d.size) errors.size = tt('chooseASize');
   const idle = idleMinutesError(d.idleMinutes);
   if (idle) errors.idleMinutes = idle;
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true };
@@ -571,7 +593,6 @@ export function azureToForm(s: AzureSettings): AzureForm {
 }
 
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const GUID_ERROR = 'GUID erwartet, z. B. 00000000-0000-0000-0000-000000000000.';
 
 /**
  * Only changed fields go into the PUT. Empty secret inputs mean "unchanged". A cleared
@@ -586,25 +607,25 @@ export function buildAzurePatch(
   for (const k of ['tenantId', 'clientId', 'subscriptionId'] as const) {
     const v = f[k].trim().toLowerCase();
     if (v === (s[k] ?? '')) continue;
-    if (!GUID_RE.test(v)) errors[k] = GUID_ERROR;
+    if (!GUID_RE.test(v)) errors[k] = tt('guidExpected');
     else patch[k] = v;
   }
   const group = f.resourceGroup.trim();
   if (group !== (s.resourceGroup ?? '')) {
     const r = azureResourceGroupSchema.safeParse(group);
-    if (!r.success) errors.resourceGroup = 'Buchstaben, Ziffern, . _ - ( ), höchstens 90 Zeichen.';
+    if (!r.success) errors.resourceGroup = tt('lettersDigitsAtMost');
     else patch.resourceGroup = r.data;
   }
   if (f.region !== s.region) patch.region = f.region;
   if (f.clientSecret) {
     if (!azureClientSecretSchema.safeParse(f.clientSecret).success) {
-      errors.clientSecret = 'Secret: 10 bis 200 Zeichen ohne Leerzeichen.';
+      errors.clientSecret = tt('secret10To200');
     } else patch.clientSecret = f.clientSecret;
   }
   if (f.tailscaleAuthKey) {
     const key = f.tailscaleAuthKey.trim();
     if (!tailscaleAuthKeySchema.safeParse(key).success) {
-      errors.tailscaleAuthKey = 'Tailscale-Auth-Key erwartet (tskey-auth-…).';
+      errors.tailscaleAuthKey = tt('tailscaleAuthKeyExpected');
     } else patch.tailscaleAuthKey = key;
   }
   return { patch, errors };

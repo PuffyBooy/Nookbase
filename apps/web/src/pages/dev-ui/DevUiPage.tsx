@@ -2,13 +2,32 @@ import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Button } from '@hz/ui';
 import { galleryCards } from './cards.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { devUiDict } from './i18n.js';
+
+const tt = tr(devUiDict);
 
 export type GalleryTheme = 'dark' | 'light' | 'wall';
 
 const THEMES: Array<{ id: GalleryTheme; label: string }> = [
-  { id: 'dark', label: 'Dunkel' },
-  { id: 'light', label: 'Hell' },
-  { id: 'wall', label: 'Wand' },
+  {
+    id: 'dark',
+    get label() {
+      return tt('dark');
+    },
+  },
+  {
+    id: 'light',
+    get label() {
+      return tt('light');
+    },
+  },
+  {
+    id: 'wall',
+    get label() {
+      return tt('wall');
+    },
+  },
 ];
 
 function isTheme(v: string | null | undefined): v is GalleryTheme {
@@ -27,6 +46,7 @@ function initialTheme(): GalleryTheme {
  * each marked with `data-card="<Name>"`, plus a theme switch that sets `data-theme` on <html>.
  */
 export function DevUiPage(): ReactElement {
+  const tt = useT(devUiDict);
   const [theme, setTheme] = useState<GalleryTheme>(initialTheme);
 
   useEffect(() => {
@@ -43,12 +63,12 @@ export function DevUiPage(): ReactElement {
     <main className="hz-demo-col">
       <header className="hz-page-top">
         <div>
-          <h1 className="hz-page-title">UI-Galerie</h1>
+          <h1 className="hz-page-title">{tt('uiGallery')}</h1>
           <div className="hz-page-sub">
-            {galleryCards.length} Vorschauen aus design/reference · nur im Dev-Modus
+            {tt('previewsFromDesignReference', { length: galleryCards.length })}
           </div>
         </div>
-        <div className="hz-demo" role="group" aria-label="Theme">
+        <div className="hz-demo" role="group" aria-label={tt('theme')}>
           {THEMES.map((t) => (
             <Button
               key={t.id}

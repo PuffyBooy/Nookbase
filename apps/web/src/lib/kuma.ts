@@ -2,6 +2,10 @@ import { kumaImportResponseSchema, kumaMonitorsResponseSchema, type KumaMonitor 
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { websitesDict } from '../pages/websites/i18n.js';
+
+const t = tr(websitesDict);
 
 /** Uptime Kuma (SPEC 16, section on "Websites"): read monitors, import them as checks. */
 
@@ -42,15 +46,25 @@ export function kumaStatus(m: Pick<KumaMonitor, 'status'>): Status {
 
 export const KUMA_STATUS_TEXT: Record<KumaMonitor['status'], string> = {
   up: 'erreichbar',
-  down: 'nicht erreichbar',
-  pending: 'wird geprüft',
-  maintenance: 'Wartung',
-  unknown: 'unbekannt',
+  get down() {
+    return t('unreachable');
+  },
+  get pending() {
+    return t('beingChecked');
+  },
+  get maintenance() {
+    return t('maintenance');
+  },
+  get unknown() {
+    return t('unknown');
+  },
 };
 
 export const IMPORT_AS_LABEL: Record<NonNullable<KumaMonitor['importAs']>, string> = {
   http: 'HTTP',
-  tcp: 'Port',
+  get tcp() {
+    return t('port');
+  },
   ping: 'Ping',
 };
 
@@ -88,7 +102,7 @@ export function needsPingAgent(selected: readonly KumaMonitor[]): boolean {
 
 /** "3 Checks angelegt · 1 übersprungen". */
 export function importSummary(r: KumaImportResult): string {
-  const parts = [plural(r.created, 'Check angelegt', 'Checks angelegt')];
-  if (r.skipped.length) parts.push(`${r.skipped.length} übersprungen`);
+  const parts = [plural(r.created, t('checkAdded'), t('checksAdded'))];
+  if (r.skipped.length) parts.push(t('skipped2', { length: r.skipped.length }));
   return parts.join(' · ');
 }

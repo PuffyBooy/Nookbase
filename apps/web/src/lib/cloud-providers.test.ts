@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { resetLanguageForTests } from '../i18n/lang.js';
 import { provider, providerPrices } from '../test-cloud.js';
 import {
   autoOffText,
-  USD_NOTE,
+  usdNote,
   buildProviderPatch,
   providerMachineBody,
   providerSizeOptions,
@@ -93,8 +94,20 @@ describe('provider order', () => {
     expect(autoOffText({ offAt: null, offDays: [] })).toBe('aus');
     expect(autoOffText({ offAt: '23:00', offDays: [] })).toBe('täglich um 23:00');
     expect(autoOffText({ offAt: '06:15', offDays: [1, 7] })).toBe('Mo, So um 06:15');
-    expect(USD_NOTE).toBe(
+    expect(usdNote()).toBe(
       'Preise in USD vom Anbieter, umgerechnet mit 1 USD = 0,86 € (Stand 27.11.2026), ohne USt.',
     );
+  });
+
+  it('auto-off text in English (M42)', () => {
+    resetLanguageForTests('en');
+    try {
+      expect(autoOffText({ offAt: '06:15', offDays: [1, 7] })).toBe('Mon, Sun at 06:15');
+      expect(usdNote()).toBe(
+        'Prices in USD from the provider, converted at 1 USD = 0.86 € (as of 27/11/2026), without VAT.',
+      );
+    } finally {
+      resetLanguageForTests('de');
+    }
   });
 });

@@ -2,16 +2,9 @@ import { CLOUD_WEEKDAY_SHORT } from '@hz/shared';
 import { useId, type ReactElement } from 'react';
 import { Button } from '@hz/ui';
 import { Field } from '../../components/Field.js';
-
-const DAY_LONG = [
-  'Montag',
-  'Dienstag',
-  'Mittwoch',
-  'Donnerstag',
-  'Freitag',
-  'Samstag',
-  'Sonntag',
-] as const;
+import { weekdayLong, weekdayShort } from '../../lib/cloud-providers.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 export function toggleOffDay(days: readonly number[], day: number): number[] {
   return days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b);
@@ -34,24 +27,25 @@ export function AutoOffFields({
   disabled?: boolean | undefined;
   onChange: (next: { offAt?: string; offDays?: number[] }) => void;
 }): ReactElement {
+  const t = useT(cloudDict);
   const daysId = useId();
   return (
     <div className="app-stack">
       <Field
-        label="Ausschalten um (HH:MM)"
+        label={t('switchOffAtHh')}
         mono
         inputMode="numeric"
         value={offAt}
         onChange={(e) => onChange({ offAt: e.target.value })}
-        placeholder="nie"
-        hint="Legt den Server schlafen, auch wenn noch jemand spielt. Leer = nie."
+        placeholder={t('never')}
+        hint={t('putsTheServerTo')}
         error={error}
         maxLength={5}
         autoComplete="off"
         disabled={disabled}
       />
       <span className="hz-field-label" id={daysId}>
-        An diesen Tagen (keiner gewählt = täglich)
+        {t('onTheseDaysNone')}
       </span>
       <div className="app-days" role="group" aria-labelledby={daysId}>
         {CLOUD_WEEKDAY_SHORT.map((label, i) => {
@@ -63,11 +57,11 @@ export function AutoOffFields({
               size="sm"
               variant={on ? 'secondary' : 'ghost'}
               aria-pressed={on}
-              title={DAY_LONG[i]}
+              title={weekdayLong(day)}
               disabled={disabled}
               onClick={() => onChange({ offDays: toggleOffDay(offDays, day) })}
             >
-              {label}
+              {weekdayShort(day)}
             </Button>
           );
         })}

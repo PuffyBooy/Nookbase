@@ -14,9 +14,12 @@ import { useLiveTopic } from '../../lib/live.js';
 import { useNow } from '../../lib/useNow.js';
 import { GithubNav } from './GithubNav.js';
 import { RepoPicker, useRepoParam } from './RepoPicker.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 /** /github/releases (M25): releases per repo, "Release erstellen" from LIVE, deploy/rollback to a release. */
 export function ReleasesPage(): ReactElement {
+  const tt = useT(githubDict);
   useLiveTopic('github');
   const repos = useRepos();
   const { repo, setRepo } = useRepoParam(repos.data);
@@ -29,7 +32,7 @@ export function ReleasesPage(): ReactElement {
         </div>
       ) : null}
       {repos.data && repos.data.length === 0 ? (
-        <p className="app-empty hz-span-4">Noch keine Repos verfolgt.</p>
+        <p className="app-empty hz-span-4">{tt('noReposTrackedYet')}</p>
       ) : null}
       {repo && repos.data ? (
         <>
@@ -48,6 +51,7 @@ type Pending =
   | { kind: 'deploy'; target: DeployTarget; release: ReleaseSummary };
 
 function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
+  const tt = useT(githubDict);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const now = useNow(60_000);
@@ -75,7 +79,7 @@ function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
   return (
     <>
       <Tile
-        title="Releases"
+        title={tt('releases')}
         icon="git"
         count={String(rel.data?.releases.length ?? 0)}
         span={4}
@@ -93,7 +97,9 @@ function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
                     setPending({ kind: 'create', target: t });
                   }}
                 >
-                  {live.length > 1 ? `Release von ${t.serverName}` : 'Release erstellen'}
+                  {live.length > 1
+                    ? tt('releaseFrom', { serverName: t.serverName })
+                    : tt('createRelease')}
                 </Button>
               ))
             : null
@@ -104,10 +110,10 @@ function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
             <FormError title={errorText(rel.error)} />
           </div>
         ) : rel.isPending ? (
-          <p className="app-empty app-pad">Lade Releases …</p>
+          <p className="app-empty app-pad">{tt('loadingReleases')}</p>
         ) : rel.data.releases.length === 0 ? (
           <p className="app-empty app-pad">
-            Noch keine Releases. Das nächste bekommt {rel.data.nextTag}.
+            {tt('noReleasesYetThe', { nextTag: rel.data.nextTag })}
           </p>
         ) : (
           rel.data.releases.map((r) => (
@@ -115,8 +121,12 @@ function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
               <div className="hz-row-main">
                 <span className="hz-row-name">{r.tag}</span>
                 <span className="hz-row-sub">
-                  {r.sha ? <span className="hz-hash">{shortSha(r.sha)}</span> : 'ohne Tag-Commit'} ·{' '}
-                  {formatAgo(new Date(r.createdAt), now)}
+                  {r.sha ? (
+                    <span className="hz-hash">{shortSha(r.sha)}</span>
+                  ) : (
+                    tt('withoutTagCommit')
+                  )}{' '}
+                  · {formatAgo(new Date(r.createdAt), now)}
                   {r.prerelease ? ' · Vorabversion' : ''}
                 </span>
               </div>
@@ -125,7 +135,7 @@ function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
                   .filter((t) => r.liveOn.includes(t.id))
                   .map((t) => (
                     <Badge key={t.id} tone="ok">
-                      LIVE auf {t.serverName}
+                      {tt('liveOn2', { serverName: t.serverName })}
                     </Badge>
                   ))}
                 {r.sha
@@ -141,7 +151,7 @@ function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
                             setPending({ kind: 'deploy', target: t, release: r });
                           }}
                         >
-                          Auf {t.serverName} deployen
+                          {tt('deployTo', { serverName: t.serverName })}
                         </Button>
                       ))
                   : null}
@@ -162,18 +172,21 @@ function ReleasesTile({ repo }: { repo: RepoSummary }): ReactElement {
         <ConfirmDialog
           title={
             pending.kind === 'create'
-              ? `Release ${rel.data?.nextTag ?? ''} erstellen?`
-              : `${pending.release.tag} auf ${pending.target.serverName} deployen?`
+              ? tt('createRelease2', { v: rel.data?.nextTag ?? '' })
+              : tt('deployTo2', { tag: pending.release.tag, serverName: pending.target.serverName })
           }
-          action={pending.kind === 'create' ? 'Erstellen' : 'Deployen'}
+          action={pending.kind === 'create' ? tt('create') : tt('deploy3')}
           busy={act.isPending}
           error={act.error}
           onConfirm={() => act.mutate(pending)}
           onClose={() => setPending(null)}
         >
           {pending.kind === 'create'
-            ? `Vom LIVE-Commit ${pending.target.liveSha ? shortSha(pending.target.liveSha) : ''} auf ${pending.target.serverName}. Notizen aus den Commits seit dem letzten Release.`
-            : 'Schlägt der Deploy fehl, kommt der bisherige LIVE-Stand automatisch zurück.'}
+            ? tt('fromTheLiveCommit', {
+                v: pending.target.liveSha ? shortSha(pending.target.liveSha) : '',
+                serverName: pending.target.serverName,
+              })
+            : tt('ifTheDeployFails')}
         </ConfirmDialog>
       ) : null}
     </>

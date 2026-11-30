@@ -17,8 +17,10 @@ import {
 } from '../../lib/cloud.js';
 import { formatNumber, plural } from '../../lib/format.js';
 import { parseNumber } from '../../lib/games.js';
-import { autoOffText, BILLED_WHILE_OFF_TEXT, offAtError } from '../../lib/cloud-providers.js';
+import { autoOffText, billedWhileOffText, offAtError } from '../../lib/cloud-providers.js';
 import { AutoOffFields } from './AutoOffFields.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 export type MachineAction = 'start' | 'stop' | 'delete';
 
@@ -47,25 +49,19 @@ export function MachinesTile({
   onIdle,
   onUpdate,
 }: MachinesTileProps): ReactElement {
+  const t = useT(cloudDict);
   const running = machines.filter((m) => m.state === 'running').length;
   return (
     <Tile
-      title="Cloud-Server"
+      title={t('cloudServers')}
       icon="cloud"
-      count={`${running} von ${machines.length} laufen`}
+      count={t('ofRunning', { running, length: machines.length })}
       span={4}
       flush
-      footer={
-        <span className="app-foot-text">
-          Kosten sind Schätzungen · Löschen braucht einen Code und den Namen
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('costsAreEstimatesDeleting')}</span>}
     >
       {machines.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch kein Cloud-Server. Bestell einen unten oder beim Anlegen eines Gameservers mit dem
-          Ziel „Neuer Azure-Server“.
-        </p>
+        <p className="app-empty app-pad">{t('noCloudServerYet')}</p>
       ) : (
         machines.map((m) => (
           <MachineRow
@@ -109,6 +105,7 @@ export function MachineRow({
   onIdle,
   onUpdate,
 }: MachineRowProps): ReactElement {
+  const t = useT(cloudDict);
   const busy = isTransitional(m.state);
   const off = disabled || pending || busy;
   const linked = m.gameIds.map((id) => ({
@@ -143,12 +140,12 @@ export function MachineRow({
                 disabled={off || (m.state === 'failed' && m.serverId === null)}
                 onClick={() => onAction('start')}
               >
-                Starten
+                {t('start')}
               </Button>
             ) : null}
             {m.state === 'running' ? (
               <Button size="sm" icon="stop" disabled={off} onClick={() => onAction('stop')}>
-                Schlafen legen
+                {t('putToSleep')}
               </Button>
             ) : null}
             <Button
@@ -157,36 +154,36 @@ export function MachineRow({
               disabled={off || hasGames || m.protected || m.state === 'deleting'}
               title={
                 m.protected
-                  ? 'Löschschutz ist an'
+                  ? t('deleteProtectionIsOn')
                   : hasGames
-                    ? 'Erst die Gameserver darauf löschen'
-                    : 'Löschen'
+                    ? t('deleteTheGameServers')
+                    : t('delete2')
               }
               onClick={() => onAction('delete')}
             >
-              Löschen
+              {t('delete2')}
             </Button>
           </span>
         }
       />
       <div className="app-machine-body">
         <dl className="app-kv">
-          <dt>Öffentliche IP</dt>
-          <dd>{m.publicIp ?? (m.state === 'creating' ? 'wird vergeben' : 'keine')}</dd>
-          <dt>Kosten</dt>
+          <dt>{t('publicIp')}</dt>
+          <dd>{m.publicIp ?? (m.state === 'creating' ? t('beingAssigned') : t('noneWord'))}</dd>
+          <dt>{t('costs')}</dt>
           <dd>
-            läuft {formatEurHour(m.cost.runningEurPerHour)} · schläft{' '}
-            {formatEurMonth(m.cost.sleepingEurPerMonth)}
+            {t('runningSleeping', {
+              eurHour: formatEurHour(m.cost.runningEurPerHour),
+              eurMonth: formatEurMonth(m.cost.sleepingEurPerMonth),
+            })}
           </dd>
-          <dt>Diesen Monat</dt>
-          <dd>
-            {formatNumber(m.monthHours)} h · {formatEur(m.monthEur)}
-          </dd>
-          <dt>Ausschalten</dt>
+          <dt>{t('thisMonth')}</dt>
+          <dd>{t('h', { number: formatNumber(m.monthHours), eur: formatEur(m.monthEur) })}</dd>
+          <dt>{t('switchOff')}</dt>
           <dd>{autoOffText(m.autoOff)}</dd>
-          <dt>Löschschutz</dt>
-          <dd>{m.protected ? 'an' : 'aus'}</dd>
-          <dt>Gameserver</dt>
+          <dt>{t('deleteProtection')}</dt>
+          <dd>{m.protected ? t('onWord') : t('offWord')}</dd>
+          <dt>{t('gameServers')}</dt>
           <dd>
             {linked.length
               ? linked.map((g, i) => (
@@ -196,26 +193,18 @@ export function MachineRow({
                   </span>
                 ))
               : m.pendingGameName
-                ? `${m.pendingGameName} (wird angelegt, sobald der Server bereit ist)`
-                : 'keine'}
+                ? t('createdOnceTheServer', { pendingGameName: m.pendingGameName })
+                : t('noneWord')}
           </dd>
         </dl>
-        {m.billedWhileOff ? <p className="app-foot-text">{BILLED_WHILE_OFF_TEXT}</p> : null}
-        {m.budgetExempt ? (
-          <p className="app-foot-text">
-            Über dem Budget mit Code gestartet: die harte Grenze lässt ihn diesen Monat laufen.
-          </p>
-        ) : null}
+        {m.billedWhileOff ? <p className="app-foot-text">{billedWhileOffText()}</p> : null}
+        {m.budgetExempt ? <p className="app-foot-text">{t('startedOverBudgetWith')}</p> : null}
         <IdleForm machine={m} disabled={off} onSave={onIdle} />
         {onUpdate ? (
           <>
             <Toggle
-              label="Löschschutz"
-              hint={
-                m.protected
-                  ? 'Ausschalten braucht einen Code.'
-                  : 'An: der Server lässt sich nicht löschen.'
-              }
+              label={t('deleteProtection')}
+              hint={m.protected ? t('switchingItOffNeeds') : t('onTheServerCannot')}
               checked={m.protected}
               disabled={disabled || pending || m.state === 'deleting'}
               onChange={(v) => onUpdate({ protected: v })}
@@ -224,12 +213,13 @@ export function MachineRow({
           </>
         ) : null}
         {m.protected && m.state !== 'deleting' ? (
-          <p className="app-foot-text">Löschen geht erst ohne Löschschutz.</p>
+          <p className="app-foot-text">{t('deletingOnlyWorksWithout')}</p>
         ) : null}
         {hasGames && m.state !== 'deleting' ? (
           <p className="app-foot-text">
-            Löschen geht erst ohne Gameserver (
-            {plural(m.gameIds.length, 'Gameserver', 'Gameserver')} darauf).
+            {t('deletingOnlyWorksWithout2', {
+              plural: plural(m.gameIds.length, t('gameServer'), t('gameServers2')),
+            })}
           </p>
         ) : null}
       </div>
@@ -237,7 +227,7 @@ export function MachineRow({
         <div className="app-ctr-error">
           <Alert tone="crit" title={`${m.name}: ${m.error}`}>
             {m.state === 'failed'
-              ? `Details im Log des Core. Löschen räumt alles bei ${providerLabel(m.provider)} weg.`
+              ? t('detailsInTheCore', { providerLabel: providerLabel(m.provider) })
               : undefined}
           </Alert>
         </div>
@@ -260,6 +250,7 @@ function IdleForm({
   disabled: boolean;
   onSave: (minutes: number) => void;
 }): ReactElement {
+  const t = useT(cloudDict);
   const [value, setValue] = useState(String(m.idleMinutes));
   const [err, setErr] = useState<string | null>(null);
   const dirty = value.trim() !== String(m.idleMinutes);
@@ -275,7 +266,7 @@ function IdleForm({
   return (
     <form className="app-inline-field" onSubmit={submit} noValidate>
       <label className="hz-field-label" htmlFor={`idle-${m.id}`}>
-        Schlafen nach … Min ohne Spiel
+        {t('sleepAfterMinWithout')}
       </label>
       <input
         id={`idle-${m.id}`}
@@ -290,7 +281,7 @@ function IdleForm({
         autoComplete="off"
       />
       <Button size="sm" type="submit" disabled={disabled || !dirty}>
-        Speichern
+        {t('save')}
       </Button>
       {err ? <span className="hz-field-error">{err}</span> : null}
     </form>
@@ -306,6 +297,7 @@ function AutoOffForm({
   disabled: boolean;
   onSave: (body: CloudMachineUpdateRequest) => void;
 }): ReactElement {
+  const t = useT(cloudDict);
   const [offAt, setOffAt] = useState(m.autoOff.offAt ?? '');
   const [offDays, setOffDays] = useState<number[]>([...m.autoOff.offDays]);
   const [err, setErr] = useState<string | null>(null);
@@ -335,7 +327,7 @@ function AutoOffForm({
       />
       <div className="hz-form-actions">
         <Button size="sm" type="submit" disabled={disabled || !dirty}>
-          Ausschalten speichern
+          {t('saveSwitchOff')}
         </Button>
       </div>
     </form>

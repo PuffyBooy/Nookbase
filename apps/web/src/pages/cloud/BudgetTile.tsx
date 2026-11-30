@@ -10,6 +10,8 @@ import { saveBudget } from '../../lib/cloud-providers.js';
 import { errorText } from '../../lib/errors.js';
 import { formatGrouped, formatNumber } from '../../lib/format.js';
 import { parseNumber } from '../../lib/games.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 /**
  * Budget over all clouds (M33): month so far, forecast, limit with the hard stop, per
@@ -23,19 +25,24 @@ export function BudgetTile({
   /** Shows the limit form (the Cloud page; off in previews). */
   editable?: boolean;
 }): ReactElement {
+  const t = useT(cloudDict);
   const st = budgetStatus(b);
   return (
-    <Tile title="Budget" icon="cpu" status={st.status} statusLabel={st.label} span={2}>
+    <Tile title={t('budget')} icon="cpu" status={st.status} statusLabel={st.label} span={2}>
       <div className="app-stack" data-testid="cloud-budget">
         <div className="app-metrics">
-          <Metric label="Monat bisher" value={formatGrouped(b.monthEur, 2, 2)} unit="€" />
-          <Metric label="Prognose" value={formatGrouped(b.forecastEur, 2, 2)} unit="€" />
-          <Metric label="Budget" value={formatGrouped(b.limitEur, 2, 2)} unit="€" />
+          <Metric label={t('monthSoFar')} value={formatGrouped(b.monthEur, 2, 2)} unit="€" />
+          <Metric label={t('forecast')} value={formatGrouped(b.forecastEur, 2, 2)} unit="€" />
+          <Metric label={t('budget')} value={formatGrouped(b.limitEur, 2, 2)} unit="€" />
         </div>
         <UsageBar
-          label="Budget"
+          label={t('budget')}
           value={b.percent}
-          detail={`${formatEur(b.monthEur)} von ${formatEur(b.limitEur)} · ${formatNumber(Math.round(b.percent), 0)} %`}
+          detail={t('budgetDetail', {
+            eur: formatEur(b.monthEur),
+            limit: formatEur(b.limitEur),
+            percent: formatNumber(Math.round(b.percent), 0),
+          })}
           warnAt={80}
           critAt={100}
         />
@@ -51,9 +58,10 @@ export function BudgetTile({
           </dl>
         ) : null}
         <p className="app-foot-text">
-          Prognose aus der Nutzung bisher. Bleibt alles bis Monatsende so wie jetzt:{' '}
-          {formatEur(b.projectedEur)}. Warnung ab 80 %
-          {b.hardStop ? ', ab 100 % harte Grenze.' : '.'}
+          {t('forecastFromTheUsage', {
+            eur: formatEur(b.projectedEur),
+            v: b.hardStop ? t('hardLimitAt100') : '.',
+          })}
         </p>
         {editable ? <BudgetForm budget={b} /> : null}
       </div>
@@ -62,17 +70,23 @@ export function BudgetTile({
 }
 
 function BudgetRow({ row }: { row: CloudBudget['byProvider'][number] }): ReactElement {
+  const t = useT(cloudDict);
   return (
     <>
       <dt>{providerLabel(row.provider)}</dt>
       <dd>
-        {formatEur(row.monthEur)} · Prognose {formatEur(row.forecastEur)} · {row.machines} Server
+        {t('forecastServers', {
+          eur: formatEur(row.monthEur),
+          eur2: formatEur(row.forecastEur),
+          machines: row.machines,
+        })}
       </dd>
     </>
   );
 }
 
 function BudgetForm({ budget: b }: { budget: CloudBudget }): ReactElement {
+  const t = useT(cloudDict);
   const qc = useQueryClient();
   const [limit, setLimit] = useState(formatNumber(b.limitEur, 2));
   const [hardStop, setHardStop] = useState(b.hardStop);
@@ -85,7 +99,7 @@ function BudgetForm({ budget: b }: { budget: CloudBudget }): ReactElement {
       void qc.invalidateQueries({ queryKey: cloudKey });
       setLimit(formatNumber(next.limitEur, 2));
       setHardStop(next.hardStop);
-      setNotice('Gespeichert.');
+      setNotice(t('saved'));
     },
   });
 
@@ -94,7 +108,7 @@ function BudgetForm({ budget: b }: { budget: CloudBudget }): ReactElement {
     setNotice(null);
     const n = parseNumber(limit);
     if (!Number.isFinite(n) || n < 1 || n > 10_000) {
-      setError('Betrag von 1 bis 10.000 €.');
+      setError(t('amountFrom1To'));
       return;
     }
     setError(null);
@@ -103,7 +117,7 @@ function BudgetForm({ budget: b }: { budget: CloudBudget }): ReactElement {
     if (Math.abs(rounded - b.limitEur) > 0.001) body.limitEur = rounded;
     if (hardStop !== b.hardStop) body.hardStop = hardStop;
     if (body.limitEur === undefined && body.hardStop === undefined) {
-      setNotice('Nichts geändert.');
+      setNotice(t('nothingChanged'));
       return;
     }
     save.mutate(body);
@@ -116,7 +130,7 @@ function BudgetForm({ budget: b }: { budget: CloudBudget }): ReactElement {
   return (
     <form className="hz-form" onSubmit={submit} noValidate data-testid="cloud-budget-form">
       <Field
-        label="Budget €/Monat (alle Clouds)"
+        label={t('budgetMonthAllClouds')}
         mono
         inputMode="decimal"
         value={limit}
@@ -129,22 +143,20 @@ function BudgetForm({ budget: b }: { budget: CloudBudget }): ReactElement {
         autoComplete="off"
       />
       <Toggle
-        label="Harte Grenze bei 100 %"
-        hint="Keine Bestellungen mehr, laufende Server werden schlafen gelegt (nicht gelöscht)."
+        label={t('hardLimitAt1002')}
+        hint={t('noMoreOrdersRunning')}
         checked={hardStop}
         onChange={(v) => {
           setHardStop(v);
           setNotice(null);
         }}
       />
-      {lifts ? (
-        <p className="app-foot-text">Das Budget ist aufgebraucht: Aufheben braucht einen Code.</p>
-      ) : null}
+      {lifts ? <p className="app-foot-text">{t('theBudgetIsUsed')}</p> : null}
       {err ? <FormError title={err} /> : null}
       {notice ? <Alert tone="ok" title={notice} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? 'Wird gespeichert …' : 'Budget speichern'}
+          {save.isPending ? t('saving') : t('saveBudget')}
         </Button>
       </div>
     </form>

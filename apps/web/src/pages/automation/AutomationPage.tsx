@@ -14,6 +14,8 @@ import {
   SelfhealStateTile,
 } from './SelfhealTiles.js';
 import { TasksTile } from './TasksTile.js';
+import { useT } from '../../i18n/dict.js';
+import { automationDict } from './i18n.js';
 
 /**
  * /automation "Automatik" (M20): Geplante Aufgaben (module tasks) and Selbstheilung
@@ -21,6 +23,7 @@ import { TasksTile } from './TasksTile.js';
  * "Modul ausgeschaltet" note.
  */
 export function AutomationPage(): ReactElement {
+  const t = useT(automationDict);
   const modules = useModules();
   const servers = useServers();
   const now = useNow(30_000);
@@ -35,12 +38,12 @@ export function AutomationPage(): ReactElement {
       {modules.tasks ? (
         <TasksTile servers={servers.data ?? []} now={now} />
       ) : (
-        <ModuleOff module="tasks" title="Geplante Aufgaben" />
+        <ModuleOff module="tasks" title={t('scheduledTasks')} />
       )}
       {modules.selfheal ? (
         <SelfhealSection now={now} stateShown={gaveUp} />
       ) : (
-        <ModuleOff module="selfheal" title="Selbstheilung" />
+        <ModuleOff module="selfheal" title={t('selfHealing')} />
       )}
     </div>
   );
