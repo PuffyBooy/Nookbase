@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
-import { E2E_SETUP_TOKEN } from '../playwright.config.js';
+import { E2E_LEGACY_UI_ENV, E2E_SETUP_TOKEN } from '../playwright.config.js';
 import { PASSWORD, USER, loopbackOrigin } from './helpers/auth.js';
 import { FakeHaOnboarding, FakePiholeV6 } from './helpers/fake-oneclick.js';
 import { SimAgent } from './helpers/sim-agent.js';
@@ -148,6 +148,7 @@ test.beforeAll(async ({ browser }) => {
       HZ_PORT: String(PORT),
       HZ_DATA_DIR: DATA,
       HZ_SETUP_TOKEN: E2E_SETUP_TOKEN,
+      ...E2E_LEGACY_UI_ENV,
       HZ_DEMO: '1',
       NODE_ENV: 'test',
     },
