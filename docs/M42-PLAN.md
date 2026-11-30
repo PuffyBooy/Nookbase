@@ -6,10 +6,10 @@ Wunsch des Eigentümers vom 27.11.2026: Jeder mit dem GitHub-Repo (auch Freunde)
 
 1. **Produktname aus einer Konstante:** `PRODUCT_NAME = 'Nookbase'` und `PRODUCT_SHORT_NAME` in `packages/shared/src/product.ts`. Web (Titel, Manifest, Brand-Fallback), TOTP-Issuer und README nutzen sie. Repo, npm-Pakete (`@hz/…`), `HZ_`-Variablen, `hz-`-Klassen und Docker-Images bleiben (keine Umbenennung ohne eigene Entscheidung).
 2. **Eigene typisierte Wörterbücher, keine i18n-Bibliothek** (siehe unten). Sprachen `en` und `de`.
-3. **Sprache pro Installation, Gerät überschreibt:** Die Installation speichert ihre Sprache in `settings` (`appearance`). Jedes Gerät kann in Einstellungen → Darstellung eine eigene Sprache wählen (`localStorage` `hz-lang`), sonst gilt die der Installation (Cache `hz-lang-install`, damit der Login nicht flackert). Englisch formatiert mit `en-GB` und 24-Stunden-Uhr, Deutsch bleibt `de-AT` (`7,8 GB`, `23:04`).
-4. **Bestehende Installationen bleiben Deutsch:** Beim ersten Start mit M42 schreibt der Core einmal den Marker `appearance.m42`. Gibt es zu diesem Zeitpunkt schon einen Admin, wird `language: 'de'` und `wizard: 'done'` gespeichert. Neue Installationen starten mit `HZ_DEFAULT_LANGUAGE` (Standard `en`) und kippen nach einem Neustart nicht um.
+3. **Sprache pro Installation, Gerät überschreibt** (erster Paint: `index.html` startet mit `lang="en"`, `initLanguage()` setzt vor dem ersten Render die zuletzt bekannte Sprache aus `hz-lang` oder `hz-lang-install`, damit Login und Shell nicht von Englisch auf Deutsch springen; die Vorschau im Assistenten schreibt nichts in diesen Cache): Die Installation speichert ihre Sprache in `settings` (`appearance`). Jedes Gerät kann in Einstellungen → Darstellung eine eigene Sprache wählen (`localStorage` `hz-lang`), sonst gilt die der Installation (Cache `hz-lang-install`, damit der Login nicht flackert). Englisch formatiert mit `en-GB` und 24-Stunden-Uhr, Deutsch bleibt `de-AT` (`7,8 GB`, `23:04`).
+4. **Bestehende Installationen bleiben Deutsch:** Beim ersten Start mit M42 schreibt der Core einmal den Marker `appearance.m42`. Gibt es zu diesem Zeitpunkt schon einen Admin, wird `language: 'de'` und `wizard: 'done'` gespeichert. Neue Installationen starten mit `HZ_DEFAULT_LANGUAGE` (Standard `en`). Sobald der erste Admin angelegt ist (und bei jedem Start mit Admin), speichert der Core die wirksame Sprache und den Assistentenstatus, falls sie noch fehlen; eine spätere Änderung von `HZ_DEFAULT_LANGUAGE` oder `HZ_SETUP_WIZARD` kippt sie nicht mehr.
 5. **Assistent `/welcome`** nach dem ersten Admin (Status `pending`), überspringbar (`skipped`), fertig (`done`), wieder aufrufbar unter Einstellungen → Darstellung. `HZ_SETUP_WIZARD=0` startet neue Installationen mit `skipped`.
-6. **Akzent nur aus Presets** (`amber`, `violet`, `rose`) als CSS-Variablen in `design/tokens.css` (`[data-accent=…][data-theme=…]`), Kontrast pro Preset und Theme im Test. Keine freie Farbe (kein CSS aus Eingaben).
+6. **Akzent nur aus Presets** (`amber` als Standard, `violet`; Rosé entfiel, zu nah an `crit`), erzeugt aus `design/tokens.json` mit `design/build-tokens.mjs`, als CSS-Variablen in `design/tokens.css` (`[data-accent=…][data-theme=…]`), Kontrast pro Preset und Theme im Test. Keine freie Farbe (kein CSS aus Eingaben).
 7. **Logo nur PNG oder WebP**, geprüft nach Magic Bytes, höchstens 256 KB und 1024 px Kantenlänge, gespeichert in `settings` (`appearance.logo`). SVG und HTML werden abgewiesen (415). Auslieferung mit `nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` und nur mit Session.
 8. **Öffentlicher Auth-State** zeigt nur Sprache, Akzent und Theme (für den Login-Bildschirm). Name und Logo erst nach dem Login.
 9. **Keine Migration:** alles in `settings` (`appearance`, `appearance.logo`, `appearance.m42`).
@@ -91,9 +91,9 @@ Grobe Zählung deutscher Literale (Heuristik, `.ts/.tsx` ohne Tests, Stand Ende 
 
 Außerdem offen: `apps/share` (öffentliche Benutzerlinks) und Texte, die der Core erzeugt (Meldungen, Briefing, Onboarding-Hinweise). Für den Core braucht es eine eigene Entscheidung (Sprache der Installation beim Erzeugen oder Schlüssel statt Text).
 
-## Offene Fragen
+## Offene Fragen (Stand: beantwortet, siehe `docs/QUESTIONS.md`)
 
-- **Lizenz:** Das Repo hat keine `LICENSE`. Für „jeder kann deployen“ braucht es eine Entscheidung des Eigentümers (z. B. MIT oder AGPL). Das README sagt bis dahin, dass keine Lizenz erteilt ist.
-- **Core-Texte:** Meldungen und Briefing bleiben vorerst Deutsch (siehe oben).
-- **Name und Logo am Login:** Aus Vorsicht erst nach dem Login sichtbar. Wenn der Login-Bildschirm Name und Logo zeigen soll, müsste der öffentliche Auth-State sie preisgeben.
-- **Theme der Installation:** Standard ist „folgt dem Gerät“ (`null`), damit sich bestehende Installationen nicht ändern.
+- **Lizenz:** AGPL-3.0-only.
+- **Core-Texte:** bleiben vorerst Deutsch; Schlüssel statt Texte können später kommen.
+- **Name und Logo am Login:** erst nach dem Login sichtbar.
+- **Theme der Installation:** folgt standardmäßig dem Gerät (`null`).
