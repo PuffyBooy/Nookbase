@@ -53,6 +53,11 @@ export async function makeApp(
     discordFetch?: AppDeps['discordFetch'];
     cloudFetch?: AppDeps['cloudFetch'];
     tailscaleFetch?: AppDeps['tailscaleFetch'];
+    aiFetch?: AppDeps['aiFetch'];
+    aiLookup?: AppDeps['aiLookup'];
+    aiProvider?: AppDeps['aiProvider'];
+    aiReleaseFetch?: AppDeps['aiReleaseFetch'];
+    registryFetch?: AppDeps['registryFetch'];
     /** M41: fake SSH to the NAS. */
     nasSsh?: AppDeps['nasSsh'];
     haOptions?: AppDeps['haOptions'];
@@ -104,6 +109,11 @@ export async function makeApp(
     discordFetch: opts.discordFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     cloudFetch: opts.cloudFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     tailscaleFetch: opts.tailscaleFetch ?? (() => Promise.reject(new Error('no network in tests'))),
+    aiFetch: opts.aiFetch ?? (() => Promise.reject(new Error('no network in tests'))),
+    aiLookup: opts.aiLookup ?? (() => Promise.reject(new Error('no network in tests'))),
+    ...(opts.aiProvider ? { aiProvider: opts.aiProvider } : {}),
+    aiReleaseFetch: opts.aiReleaseFetch ?? (() => Promise.reject(new Error('no network in tests'))),
+    registryFetch: opts.registryFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     ...(opts.nasSsh ? { nasSsh: opts.nasSsh } : {}),
     pushTransport: opts.pushTransport ?? {
       send: () => Promise.reject(new Error('no network in tests')),

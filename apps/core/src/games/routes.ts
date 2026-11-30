@@ -80,9 +80,25 @@ export const gameRoutes: FastifyPluginAsync<GameRoutesOptions> = async (app, o) 
     return gameResponseSchema.parse({ game: g.summary(row.id) });
   });
 
-  app.put('/games/:id', async (request) => {
+  app.put('/games/:id', async (request, reply) => {
     const row = rowOf(request.params);
     const body = gameUpdateRequestSchema.parse(request.body);
+    // A template field behind a setting marked stepUp (M24: ENABLE_WHITELIST) needs
+    // the same step-up here as in PUT /games/:id/settings when its value changes.
+    const guarded = new Set(
+      (g.templates.get(row.templateId)?.template.settings ?? [])
+        .filter((x) => x.stepUp === true && x.target.kind === 'field')
+        .map((x) => (x.target.kind === 'field' ? x.target.field : '')),
+    );
+    const current = g.fieldValuesOf(row);
+    const changed = Object.entries(body.values ?? {}).some(
+      ([k, v]) => guarded.has(k) && String(current[k]) !== String(v),
+    );
+    if (changed) {
+      // FastifyReply is thenable, so check `sent` instead of the return value.
+      await stepUp(request, reply);
+      if (reply.sent) return reply;
+    }
     try {
       const game = await g.update(row.id, body);
       audit('game.updated', row.id, {

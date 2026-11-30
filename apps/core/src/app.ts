@@ -23,6 +23,8 @@ import type { Config } from './config.js';
 import { ContainerLogs } from './containers/logs.js';
 import { containerRoutes } from './containers/routes.js';
 import { dockerRoutes } from './docker/routes.js';
+import { revisionRoutes, type StackUpdateAdvisor } from './docker/revision-routes.js';
+import { recordFromAgent, RevisionStore } from './docker/revisions.js';
 import { ContainerService } from './containers/service.js';
 import { createSecretBox } from './crypto.js';
 import { openDatabase, type DbHandle } from './db/index.js';
@@ -45,6 +47,9 @@ import { seedDemoGames } from './demo/games.js';
 import { seedDemoUpdates } from './demo/updates.js';
 import { migrateRoutes } from './games/migrate-routes.js';
 import { GameService } from './games/service.js';
+import { gameSettingsRoutes } from './games/settings-routes.js';
+import { GameSettingsService } from './games/settings.js';
+import { GameSuggestionService } from './games/suggestions.js';
 import { loadTemplates } from './games/templates.js';
 import type { HaClientOptions } from './homeassistant/client.js';
 import { haRoutes } from './homeassistant/routes.js';
@@ -124,6 +129,11 @@ import { setupDoor, type DoorHandle } from './door/index.js';
 import { setupCloud } from './cloud/index.js';
 import type { AzureFetch } from './cloud/azure.js';
 import type { CloudService } from './cloud/service.js';
+import { setupAdvisor } from './advisor/index.js';
+import type { AdvisorService } from './advisor/service.js';
+import type { AiService } from './ai/service.js';
+import type { AiFetch, AiLookup, AiProviderClient, ProviderConfig } from './ai/providers.js';
+import type { ReleaseFetch } from './ai/stack-advice.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -171,8 +181,17 @@ export interface AppDeps {
   features?: FeatureDeps;
   /** M22: transport to Azure (tests: a fake Azure). */
   cloudFetch?: AzureFetch;
+  /** M24: transport to the AI providers and DNS for *.ts.net (tests: fakes, no network). */
+  aiFetch?: AiFetch;
+  aiLookup?: AiLookup;
+  /** M24: a fake model (tests). */
+  aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
+  /** M24: public GitHub release notes for "Lohnt sich das Update?" (tests: a fake). */
+  aiReleaseFetch?: ReleaseFetch;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
+  /** M24: transport to the image registries (tests: a fake registry). */
+  registryFetch?: FetchLike;
   /** M41: SSH to the NAS (tests: a fake). */
   nasSsh?: SshClient;
 }
@@ -218,6 +237,9 @@ export interface CoreServices {
   door: DoorHandle;
   /** M22 cloud servers (cloud/index.ts). */
   cloud: CloudService;
+  /** M24 Vorschläge (stage 1) and the AI module. */
+  advisor: AdvisorService;
+  ai: AiService;
   integrations: Integrations;
   notify: NotifyService;
   wol: WolService;
@@ -225,6 +247,8 @@ export interface CoreServices {
   features: Features;
   /** M13b NAS als Backup-Ziel. */
   backupTarget: BackupTargetService;
+  /** M24 stack revisions; the AI module registers "Lohnt sich das Update?" here. */
+  stacks: { store: RevisionStore; setAdvisor(fn: StackUpdateAdvisor | null): void };
   /** M41 NAS-Integration. */
   nas: NasService;
   db: DbHandle;
@@ -604,6 +628,15 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ...(deps.gameFetch ? { fetch: deps.gameFetch } : {}),
   });
   const whitelistRequests = new WhitelistRequests({ db: db.db, now, games, alerts });
+  // M24: settings form and stage-1 suggestions.
+  const gameSettings = new GameSettingsService({ db: db.db, now, games, log: gameLog });
+  const gameSuggestions = new GameSuggestionService({
+    db: db.db,
+    now,
+    games,
+    mods: gameMods,
+    cloudEnabled: () => modules.enabled('cloud'),
+  });
   scheduler.at(
     'games.statsPrune',
     (from) => nextWallClock(from, { hour: 5, minute: 10 }),
@@ -860,6 +893,33 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ...(deps.cloudFetch ? { fetch: deps.cloudFetch } : {}),
   });
 
+  // ---- M24: Vorschläge (rules) and the optional AI module --------------------------
+  const stackRevisions = new RevisionStore(db.db, now);
+  const { advisor, ai, gameCache } = await setupAdvisor(app, {
+    db: db.db,
+    sqlite: db.sqlite,
+    box,
+    now,
+    log: app.log.child({ mod: 'advisor' }),
+    servers,
+    containers,
+    games,
+    gameSuggestions,
+    gameSetting: (gameId, key) => {
+      const row = games.row(gameId);
+      const def = row ? gameSettings.settingsOf(row).find((x) => x.key === key) : undefined;
+      return def ? { label: def.label, stepUp: def.stepUp === true } : null;
+    },
+    modules,
+    ops,
+    scheduler,
+    stackRevisions,
+    ...(deps.aiFetch ? { aiFetch: deps.aiFetch } : {}),
+    ...(deps.aiLookup ? { aiLookup: deps.aiLookup } : {}),
+    ...(deps.aiProvider ? { aiProvider: deps.aiProvider } : {}),
+    ...(deps.aiReleaseFetch ? { aiReleaseFetch: deps.aiReleaseFetch } : {}),
+  });
+
   // ---- M14: integrations (Proxmox, DNS filter, FRITZ!Box, Uptime Kuma) ------------
   const integrations = new Integrations({
     db: db.db,
@@ -920,8 +980,22 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     if (id === 'domains' && on) relay.queueDns();
   });
 
+  // "Lohnt sich das Update?": the AI module (404 while it is off or has no key).
+  let stackAdvisor: StackUpdateAdvisor | null = (input) =>
+    ai.stackAdvice({ image: input.image, tag: input.tag });
+  servers.onChange((id, deleted) => {
+    if (deleted) stackRevisions.forgetServer(id);
+  });
+  const stacks = {
+    store: stackRevisions,
+    setAdvisor: (fn: StackUpdateAdvisor | null) => {
+      stackAdvisor = fn;
+    },
+  };
+
   app.decorate('hzCore', {
     backupTarget,
+    stacks,
     nas,
     scheduler,
     tokens,
@@ -957,6 +1031,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     voice,
     door,
     cloud,
+    advisor,
+    ai,
     integrations,
     notify,
     wol,
@@ -1167,6 +1243,23 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     servers,
     hub,
     gameIdOf: (row) => throttle.control(row).gameId,
+    // M24: every compose up of a stack (update) is stored as a revision.
+    onStackUp: (serverId, project) =>
+      recordFromAgent(hub, stackRevisions, serverId, project, 'update'),
+  });
+  // M24 Docker schnell wechseln: versions, image switch with health gate, template.
+  await app.register(revisionRoutes, {
+    prefix: '/api',
+    db: db.db,
+    now,
+    containers,
+    servers,
+    hub,
+    alerts,
+    store: stackRevisions,
+    gameIdOf: (row) => throttle.control(row).gameId,
+    advisor: () => stackAdvisor,
+    ...(deps.registryFetch ? { registryFetch: deps.registryFetch } : {}),
   });
   await app.register(throttleRoutes, {
     prefix: '/api',
@@ -1191,6 +1284,15 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     stats: gameStats,
     mods: gameMods,
     whitelist: whitelistRequests,
+  });
+  await app.register(gameSettingsRoutes, {
+    prefix: '/api',
+    db: db.db,
+    now,
+    games,
+    settings: gameSettings,
+    advisor,
+    ...(gameCache ? { gameCache } : {}),
   });
   await app.register(migrateRoutes, {
     prefix: '/api',
