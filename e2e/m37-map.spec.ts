@@ -72,7 +72,7 @@ test.beforeAll(async ({ browser }) => {
     name: HOME,
     token: e1.data.token,
     tailscaleIp: HOME_IP,
-    containers: [ctr('nc-db', 'nextcloud'), ctr('nc-app', 'nextcloud'), ctr('pihole')],
+    containers: [ctr('mapc-db', 'mapcloud'), ctr('mapc-app', 'mapcloud'), ctr('pihole')],
   });
   await home.connect();
   homeId = home.serverId ?? '';
@@ -105,8 +105,8 @@ test('map shows servers, stacks, containers and the NAS; click opens details', a
   await expect(page.getByTestId('map-svg')).toBeVisible({ timeout: 15_000 });
   await expect(node(page, 'Zentrale')).toBeVisible();
   await expect(node(page, HOME)).toBeVisible();
-  await expect(node(page, 'nextcloud')).toBeVisible();
-  await expect(node(page, 'nc-db')).toBeVisible();
+  await expect(node(page, 'mapcloud')).toBeVisible();
+  await expect(node(page, 'mapc-db')).toBeVisible();
   await expect(node(page, 'pihole')).toBeVisible();
   await expect(node(page, NAS)).toHaveAccessibleName(/, NAS, (Warnung|Läuft)/, {
     timeout: 20_000,
@@ -116,7 +116,7 @@ test('map shows servers, stacks, containers and the NAS; click opens details', a
   await node(page, HOME).click();
   const details = page.getByTestId('map-details');
   await expect(details).toContainText('Tailscale · verbunden');
-  await expect(details).toContainText('nextcloud');
+  await expect(details).toContainText('mapcloud');
   await expect(page.getByRole('link', { name: 'Server öffnen' })).toHaveAttribute(
     'href',
     `/servers/${homeId}`,
@@ -158,7 +158,7 @@ test('list view and wall view', async () => {
   await page.getByRole('button', { name: 'Liste' }).click();
   const list = page.getByRole('list', { name: 'Alle Geräte und Dienste' });
   await expect(list).toContainText(HOME);
-  await expect(list).toContainText('nc-app');
+  await expect(list).toContainText('mapc-app');
   await axe(page, 'map-list');
 
   await page.goto('/map?wand=1');
