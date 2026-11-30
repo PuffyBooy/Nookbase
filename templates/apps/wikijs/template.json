@@ -1,0 +1,51 @@
+{
+  "id": "wikijs",
+  "name": "Wiki.js",
+  "description": "Modernes Wiki mit Markdown-Editor, Suche, Seitenverlauf und Rechten pro Gruppe.",
+  "category": "produktivitaet",
+  "version": "2.5.317",
+  "website": "https://js.wiki",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 512,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 3003,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf Admin-Konto und Seiten-Adresse festlegen."
+  ],
+  "keywords": [
+    "wiki",
+    "doku",
+    "dokumentation",
+    "markdown",
+    "wissen",
+    "knowledge"
+  ],
+  "steps": [
+    "Einrichtung im Browser abschließen",
+    "Startseite anlegen"
+  ],
+  "related": [
+    "bookstack"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

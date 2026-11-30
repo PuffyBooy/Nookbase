@@ -1,0 +1,13 @@
+# Memos (templates/apps/README.md).
+services:
+  memos:
+    image: neosmemo/memos:26.11.3
+    restart: unless-stopped
+    environment:
+      MEMOS_MODE: 'prod'
+      MEMOS_PORT: '5230'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:5230'
+    volumes:
+      - ./data/memos:/var/opt/memos

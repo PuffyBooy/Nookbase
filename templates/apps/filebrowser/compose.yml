@@ -1,0 +1,14 @@
+# File Browser (templates/apps/README.md).
+services:
+  filebrowser:
+    image: filebrowser/filebrowser:v2.63.23
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:80'
+    volumes:
+      - ./data/files:/srv
+      - ./data/database:/database
+      - ./data/config:/config

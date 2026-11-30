@@ -1,0 +1,15 @@
+# LocalAI (templates/apps/README.md).
+services:
+  localai:
+    image: localai/localai:v5.1.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/models:/models
+      - ./data/backends:/backends
+      - ./data/data:/data
+      - ./data/configuration:/configuration
+    init: true

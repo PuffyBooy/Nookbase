@@ -1,0 +1,49 @@
+{
+  "id": "sonarr",
+  "name": "Sonarr",
+  "description": "Behält Serien im Blick, sucht neue Folgen und übergibt sie an das Download-Programm.",
+  "category": "automatik",
+  "version": "4.0.20.3014",
+  "website": "https://sonarr.tv",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8989,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf die Anmeldung (Formular) einschalten; ohne Anmeldung ist die App für alle im Tailnet offen.",
+    "Alle Medien liegen im eigenen Ordner der App (data/). Jede App hat ihren eigenen Datenordner; Ordner anderer Apps sind nicht sichtbar."
+  ],
+  "keywords": [
+    "serien",
+    "tv",
+    "shows",
+    "episoden",
+    "pvr",
+    "automatik",
+    "download"
+  ],
+  "steps": [
+    "Anmeldung einschalten",
+    "Indexer über Prowlarr verbinden",
+    "Download-Programm eintragen"
+  ],
+  "related": [
+    "prowlarr",
+    "radarr",
+    "qbittorrent",
+    "seerr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

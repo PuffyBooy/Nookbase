@@ -1,0 +1,55 @@
+{
+  "id": "gitea",
+  "name": "Gitea",
+  "description": "Leichter Git-Server mit Issues, Pull-Requests, Paketen und Actions.",
+  "category": "entwicklung",
+  "version": "28.4.0",
+  "website": "https://about.gitea.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 3002,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "SSH_PORT",
+      "label": "Git über SSH (Port)",
+      "default": 2223,
+      "protocol": "tcp",
+      "web": false
+    }
+  ],
+  "hints": [
+    "Im Einrichtungsassistent die Basis-URL auf die Tailnet-Adresse mit Port setzen.",
+    "Nach dem Admin-Konto die Registrierung abschalten."
+  ],
+  "keywords": [
+    "git",
+    "code",
+    "repository",
+    "github",
+    "ci",
+    "actions",
+    "versionsverwaltung"
+  ],
+  "steps": [
+    "Einrichtungsassistent durchlaufen",
+    "Admin-Konto anlegen",
+    "SSH-Schlüssel hinterlegen"
+  ],
+  "related": [
+    "forgejo",
+    "woodpecker"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

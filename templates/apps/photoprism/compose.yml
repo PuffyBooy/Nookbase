@@ -1,0 +1,20 @@
+# PhotoPrism (templates/apps/README.md).
+services:
+  photoprism:
+    image: photoprism/photoprism:261029
+    restart: unless-stopped
+    environment:
+      PHOTOPRISM_ADMIN_USER: 'admin'
+      PHOTOPRISM_ADMIN_PASSWORD: ${PHOTOPRISM_ADMIN_PASSWORD}
+      PHOTOPRISM_AUTH_MODE: 'password'
+      PHOTOPRISM_DATABASE_DRIVER: 'sqlite'
+      PHOTOPRISM_ORIGINALS_LIMIT: '5000'
+      PHOTOPRISM_UID: ${PUID}
+      PHOTOPRISM_GID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:2342'
+    volumes:
+      - ./data/originals:/photoprism/originals
+      - ./data/storage:/photoprism/storage
+    working_dir: /photoprism

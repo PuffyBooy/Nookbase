@@ -1,0 +1,46 @@
+{
+  "id": "node-red",
+  "name": "Node-RED",
+  "description": "Abläufe für Geräte und Dienste im Browser zusammenklicken, beliebt für Smart Home und MQTT.",
+  "category": "entwicklung",
+  "version": "5.0.10",
+  "website": "https://nodered.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 1880,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Node-RED hat ab Werk keine Anmeldung. In data/data/settings.js adminAuth setzen oder nur im Tailnet betreiben."
+  ],
+  "keywords": [
+    "automatisierung",
+    "automation",
+    "flows",
+    "mqtt",
+    "smarthome",
+    "iot",
+    "low code"
+  ],
+  "steps": [
+    "Anmeldung in settings.js einschalten",
+    "Mosquitto als MQTT-Broker verbinden"
+  ],
+  "related": [
+    "mosquitto",
+    "home-assistant",
+    "n8n"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

@@ -1,0 +1,12 @@
+# Prometheus (templates/apps/README.md).
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:9090'
+    volumes:
+      - ./data/prometheus:/prometheus

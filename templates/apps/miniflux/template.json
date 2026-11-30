@@ -1,0 +1,60 @@
+{
+  "id": "miniflux",
+  "name": "Miniflux",
+  "description": "Minimalistischer Feed-Leser für RSS und Atom: schnell, ohne Ablenkung, mit Schnittstelle für Apps.",
+  "category": "wissen",
+  "version": "2.3.6",
+  "website": "https://miniflux.app",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8083,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "ADMIN_PASSWORD",
+      "label": "Passwort des Benutzers admin",
+      "generate": true,
+      "minLength": 16
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "Anmeldung mit admin und dem Passwort aus den Geheimnissen."
+  ],
+  "keywords": [
+    "rss",
+    "feed",
+    "feeds",
+    "nachrichten",
+    "news",
+    "atom",
+    "reader"
+  ],
+  "steps": [
+    "Anmelden",
+    "Feeds per OPML importieren"
+  ],
+  "related": [
+    "freshrss",
+    "wallabag"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

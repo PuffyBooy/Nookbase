@@ -23,5 +23,25 @@
   "hints": [
     "Hörbücher nach /opt/homelab/apps/<App>/data/audiobooks legen, Podcasts landen in data/podcasts.",
     "Beim ersten Aufruf das Root-Konto anlegen."
-  ]
+  ],
+  "keywords": [
+    "hoerbuch",
+    "hoerbuecher",
+    "audiobook",
+    "audiobooks",
+    "podcast",
+    "podcasts",
+    "ebook"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Bibliothek anlegen",
+    "Handy-App verbinden"
+  ],
+  "related": [
+    "kavita",
+    "navidrome"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

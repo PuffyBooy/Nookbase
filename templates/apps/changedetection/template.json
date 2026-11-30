@@ -1,0 +1,47 @@
+{
+  "id": "changedetection",
+  "name": "changedetection.io",
+  "description": "Beobachtet Webseiten auf Änderungen (Preise, Termine, Lagerstand) und meldet sie.",
+  "category": "ueberwachung",
+  "version": "0.70.4",
+  "website": "https://changedetection.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 5003,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Unter Einstellungen ein Passwort setzen.",
+    "Seiten mit viel JavaScript brauchen einen Browser-Dienst; die Vorlage nutzt den einfachen Abruf."
+  ],
+  "keywords": [
+    "webseite",
+    "aenderungen",
+    "preis",
+    "beobachten",
+    "monitor",
+    "website",
+    "alert"
+  ],
+  "steps": [
+    "Passwort setzen",
+    "Erste Seite beobachten",
+    "Benachrichtigung einrichten"
+  ],
+  "related": [
+    "ntfy",
+    "uptime-kuma"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

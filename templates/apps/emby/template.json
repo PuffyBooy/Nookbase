@@ -1,0 +1,47 @@
+{
+  "id": "emby",
+  "name": "Emby",
+  "description": "Medienserver für Filme, Serien, Musik und Live-TV mit eigenen Apps für viele Geräte.",
+  "category": "medien",
+  "version": "4.10.2.0",
+  "website": "https://emby.media",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8097,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Medien nach data/media/ kopieren; in Emby als Ordner /mnt/media hinzufügen.",
+    "Einige Funktionen (Live-TV-Aufnahmen, Downloads in Apps) brauchen Emby Premiere."
+  ],
+  "keywords": [
+    "film",
+    "filme",
+    "serien",
+    "musik",
+    "medienserver",
+    "movies",
+    "tv",
+    "live tv"
+  ],
+  "steps": [
+    "Einrichtungsassistent im Browser durchlaufen und Admin-Konto anlegen",
+    "Bibliothek /mnt/media anlegen"
+  ],
+  "related": [
+    "jellyfin",
+    "plex"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

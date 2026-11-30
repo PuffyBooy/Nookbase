@@ -1,0 +1,14 @@
+# Bazarr (templates/apps/README.md).
+services:
+  bazarr:
+    image: linuxserver/bazarr:v1.6.2-ls374
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:6767'
+    volumes:
+      - ./data/config:/config
+      - ./data/media:/media

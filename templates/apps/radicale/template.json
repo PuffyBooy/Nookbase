@@ -1,0 +1,45 @@
+{
+  "id": "radicale",
+  "name": "Radicale",
+  "description": "Kleiner Server für Kalender und Kontakte (CalDAV und CardDAV) für Handy, Thunderbird und Co.",
+  "category": "produktivitaet",
+  "version": "3.9.2.0",
+  "website": "https://radicale.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 5232,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Ab Werk ohne Benutzer: in data/data/ eine Benutzerdatei anlegen oder nur im Tailnet betreiben."
+  ],
+  "keywords": [
+    "kalender",
+    "calendar",
+    "kontakte",
+    "contacts",
+    "caldav",
+    "carddav",
+    "termine"
+  ],
+  "steps": [
+    "Benutzer anlegen",
+    "Kalender auf dem Handy per CalDAV einbinden"
+  ],
+  "related": [
+    "vikunja",
+    "nextcloud"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

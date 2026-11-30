@@ -31,5 +31,27 @@
   "hints": [
     "Beim ersten Aufruf führt ein Assistent durch die Einrichtung. Die Basis-URL dort auf die Adresse setzen, unter der Forgejo erreichbar ist.",
     "Klonen per SSH über den gewählten SSH-Port, z. B. ssh://git@<server>:2222/<benutzer>/<repo>.git."
-  ]
+  ],
+  "keywords": [
+    "git",
+    "code",
+    "repository",
+    "github",
+    "ci",
+    "actions",
+    "versionsverwaltung",
+    "gitea"
+  ],
+  "steps": [
+    "Einrichtungsassistent durchlaufen",
+    "Admin-Konto anlegen",
+    "SSH-Schlüssel hinterlegen"
+  ],
+  "related": [
+    "woodpecker",
+    "gitea",
+    "code-server"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

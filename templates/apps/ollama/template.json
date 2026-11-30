@@ -1,0 +1,48 @@
+{
+  "id": "ollama",
+  "name": "Ollama",
+  "description": "Sprachmodelle (Llama, Mistral, Gemma, Qwen) lokal ausführen, mit Schnittstelle für andere Apps.",
+  "category": "ki",
+  "version": "0.40.19",
+  "website": "https://ollama.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 4096,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Schnittstelle (Port)",
+      "default": 11434,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Grafikkarten werden nicht durchgereicht; die Modelle laufen auf der CPU. Kleine Modelle (1 bis 8 Mrd. Parameter) wählen.",
+    "Modelle laden: in der Container-Konsole ollama pull <name>.",
+    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben.",
+    "Die KI-Funktionen der Zentrale (M24) können Ollama nutzen; nötig ist das nicht."
+  ],
+  "keywords": [
+    "ki",
+    "ai",
+    "llm",
+    "sprachmodell",
+    "chatgpt",
+    "llama",
+    "lokal"
+  ],
+  "steps": [
+    "Modell laden (ollama pull)",
+    "Open WebUI als Oberfläche verbinden"
+  ],
+  "related": [
+    "open-webui",
+    "whisper"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

@@ -1,0 +1,43 @@
+{
+  "id": "kiwix",
+  "name": "Kiwix",
+  "description": "Wikipedia und andere Nachschlagewerke offline im Browser lesen, aus heruntergeladenen ZIM-Dateien.",
+  "category": "wissen",
+  "version": "3.8.2",
+  "website": "https://kiwix.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8188,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Vor dem Start mindestens eine ZIM-Datei von download.kiwix.org nach data/zim/ legen, sonst startet Kiwix nicht."
+  ],
+  "keywords": [
+    "wikipedia",
+    "offline",
+    "wissen",
+    "lexikon",
+    "zim",
+    "nachschlagen"
+  ],
+  "steps": [
+    "ZIM-Datei herunterladen und ablegen",
+    "App neu starten"
+  ],
+  "related": [
+    "searxng"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

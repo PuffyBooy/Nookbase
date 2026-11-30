@@ -1,0 +1,15 @@
+# Sonarr (templates/apps/README.md).
+services:
+  sonarr:
+    image: linuxserver/sonarr:4.0.20.3014-ls7
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8989'
+    volumes:
+      - ./data/config:/config
+      - ./data/media:/media
+      - ./data/downloads:/downloads

@@ -1,0 +1,75 @@
+{
+  "id": "nginx-proxy-manager",
+  "name": "Nginx Proxy Manager",
+  "description": "Reverse-Proxy mit Web-Oberfläche: Domains auf Dienste leiten, Let’s-Encrypt-Zertifikate per Klick.",
+  "category": "netzwerk",
+  "version": "2.17.1",
+  "website": "https://nginxproxymanager.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Admin-Oberfläche (Port)",
+      "default": 8181,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "HTTP_PORT",
+      "label": "HTTP (Port)",
+      "default": 80,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "port",
+      "key": "HTTPS_PORT",
+      "label": "HTTPS (Port)",
+      "default": 443,
+      "protocol": "tcp",
+      "web": false
+    }
+  ],
+  "hints": [
+    "Die Zentrale selbst bleibt immer nur über Tailscale erreichbar; den Proxy nie auf die Zentrale zeigen lassen.",
+    "Für Zertifikate von außen braucht es eine Domain und die Bind-Adresse „alle“ mit Portfreigabe 80/443.",
+    "Erste Anmeldung: Konto im Browser anlegen (ältere Versionen: admin@example.com / changeme)."
+  ],
+  "keywords": [
+    "proxy",
+    "reverseproxy",
+    "https",
+    "zertifikat",
+    "letsencrypt",
+    "ssl",
+    "domain",
+    "nginx"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Proxy-Host für die erste App anlegen",
+    "Zertifikat anfordern"
+  ],
+  "related": [
+    "wg-easy"
+  ],
+  "exceptions": [
+    {
+      "kind": "low_port",
+      "value": 80,
+      "reason": "Browser und Let’s Encrypt erwarten HTTP auf Port 80."
+    },
+    {
+      "kind": "low_port",
+      "value": 443,
+      "reason": "Browser erwarten HTTPS auf Port 443."
+    }
+  ],
+  "added": "2026-11-30"
+}

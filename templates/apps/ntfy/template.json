@@ -1,0 +1,54 @@
+{
+  "id": "ntfy",
+  "name": "ntfy",
+  "description": "Push-Benachrichtigungen aufs Handy per einfacher HTTP-Anfrage, mit Themen, Zugriffsrechten und App.",
+  "category": "kommunikation",
+  "version": "2.38.3",
+  "website": "https://ntfy.sh",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8093,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "BASE_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    }
+  ],
+  "hints": [
+    "Zugriff ist ab Werk gesperrt (deny-all). Benutzer in der Container-Konsole anlegen: ntfy user add --role=admin <name>.",
+    "Die Handy-App braucht für sofortige Nachrichten eine Verbindung zum Server, zum Beispiel über Tailscale."
+  ],
+  "keywords": [
+    "push",
+    "benachrichtigung",
+    "notification",
+    "notifications",
+    "handy",
+    "alarm",
+    "pushover"
+  ],
+  "steps": [
+    "Admin-Benutzer anlegen",
+    "App installieren und Thema abonnieren",
+    "Test: curl -d hallo <Adresse>/test"
+  ],
+  "related": [
+    "gotify",
+    "uptime-kuma"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

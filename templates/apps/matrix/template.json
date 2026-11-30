@@ -1,0 +1,64 @@
+{
+  "id": "matrix",
+  "name": "Matrix (Synapse und Element)",
+  "description": "Eigener Matrix-Chatserver (Synapse) mit dem Web-Programm Element: verschlüsselt, mit Räumen und Anrufen.",
+  "category": "kommunikation",
+  "version": "1.166.0",
+  "website": "https://matrix.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Element im Browser (Port)",
+      "default": 8088,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "SYNAPSE_PORT",
+      "label": "Matrix-Server (Port)",
+      "default": 8008,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "string",
+      "key": "SERVER_NAME",
+      "label": "Servername (Teil der Matrix-IDs, später nicht änderbar)",
+      "required": true,
+      "pattern": "^[a-z0-9]([a-z0-9.-]{0,120}[a-z0-9])?$"
+    }
+  ],
+  "hints": [
+    "Beim ersten Start schreibt Synapse data/synapse/homeserver.yaml (SQLite, Registrierung aus).",
+    "Ersten Benutzer in der Container-Konsole von synapse anlegen: register_new_matrix_user -c /data/homeserver.yaml",
+    "In Element bei der Anmeldung die Adresse des Matrix-Servers (Port oben) eintragen. Föderation mit anderen Servern braucht eine öffentliche Domain."
+  ],
+  "keywords": [
+    "chat",
+    "matrix",
+    "messenger",
+    "element",
+    "synapse",
+    "verschluesselt",
+    "slack",
+    "discord"
+  ],
+  "steps": [
+    "Benutzer mit register_new_matrix_user anlegen",
+    "Element öffnen und Server-Adresse eintragen",
+    "Ersten Raum anlegen"
+  ],
+  "related": [
+    "ntfy",
+    "mattermost"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

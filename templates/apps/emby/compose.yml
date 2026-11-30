@@ -1,0 +1,14 @@
+# Emby (templates/apps/README.md).
+services:
+  emby:
+    image: emby/embyserver:4.10.2.0
+    restart: unless-stopped
+    environment:
+      UID: ${PUID}
+      GID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8096'
+    volumes:
+      - ./data/config:/config
+      - ./data/media:/mnt/media

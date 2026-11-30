@@ -1,0 +1,34 @@
+# Miniflux (templates/apps/README.md).
+services:
+  miniflux:
+    image: miniflux/miniflux:2.3.6
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: 'postgres://miniflux:${DB_PASSWORD}@db/miniflux?sslmode=disable'
+      RUN_MIGRATIONS: '1'
+      CREATE_ADMIN: '1'
+      ADMIN_USERNAME: 'admin'
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: 'miniflux'
+      POSTGRES_USER: 'miniflux'
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TZ}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - 'CMD-SHELL'
+        - 'pg_isready -U miniflux -d miniflux'
+      interval: 10s
+      timeout: 5s
+      retries: 10

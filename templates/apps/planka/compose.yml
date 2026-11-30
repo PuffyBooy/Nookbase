@@ -1,0 +1,38 @@
+# Planka (templates/apps/README.md).
+services:
+  planka:
+    image: ghcr.io/plankanban/planka:2.3.1
+    restart: unless-stopped
+    environment:
+      BASE_URL: ${BASE_URL}
+      DATABASE_URL: 'postgresql://planka:${DB_PASSWORD}@db/planka'
+      SECRET_KEY: ${SECRET_KEY}
+      DEFAULT_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      DEFAULT_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      DEFAULT_ADMIN_NAME: 'Admin'
+      DEFAULT_ADMIN_USERNAME: 'admin'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:1337'
+    volumes:
+      - ./data/planka:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: 'planka'
+      POSTGRES_USER: 'planka'
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TZ}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - 'CMD-SHELL'
+        - 'pg_isready -U planka -d planka'
+      interval: 10s
+      timeout: 5s
+      retries: 10

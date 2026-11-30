@@ -1,0 +1,50 @@
+{
+  "id": "linkding",
+  "name": "linkding",
+  "description": "Lesezeichen sammeln, mit Schlagwörtern ordnen, archivieren und per Browser-Erweiterung speichern.",
+  "category": "produktivitaet",
+  "version": "1.47.0",
+  "website": "https://linkding.link",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 9095,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "ADMIN_PASSWORD",
+      "label": "Passwort des Benutzers admin",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "Anmeldung mit admin und dem Passwort aus den Geheimnissen."
+  ],
+  "keywords": [
+    "lesezeichen",
+    "bookmarks",
+    "links",
+    "archiv",
+    "pocket"
+  ],
+  "steps": [
+    "Anmelden",
+    "Browser-Erweiterung installieren"
+  ],
+  "related": [
+    "wallabag",
+    "memos"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

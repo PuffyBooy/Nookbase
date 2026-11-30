@@ -102,5 +102,26 @@
     "Im Importer einmal pro Bank importieren, die Konfiguration (JSON) herunterladen und in den App-Ordner unter data/import legen. Ab dann läuft der Import täglich um 02:00 UTC, der Firefly-Cron um 04:00 UTC.",
     "Für das Modul Finanzen der Zentrale in Firefly ein eigenes Personal Access Token erzeugen und dort eintragen.",
     "Der Importer schickt den Banken keine öffentliche IP (dafür müsste er icanhazip.com fragen). Lehnt eine Bank den Abruf deshalb ab, für sie den CSV-Import nutzen."
-  ]
+  ],
+  "keywords": [
+    "finanzen",
+    "geld",
+    "budget",
+    "finance",
+    "money",
+    "konto",
+    "haushaltsbuch",
+    "bank"
+  ],
+  "steps": [
+    "Konto anlegen",
+    "Data Importer mit der Bank verbinden",
+    "In der Zentrale unter Finanzen eintragen"
+  ],
+  "related": [
+    "ghostfolio",
+    "actual"
+  ],
+  "exceptions": [],
+  "added": "2026-11-29"
 }

@@ -1,0 +1,16 @@
+# n8n (templates/apps/README.md).
+services:
+  n8n:
+    image: n8nio/n8n:2.49.8
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      N8N_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      N8N_SECURE_COOKIE: 'false'
+      GENERIC_TIMEZONE: ${TZ}
+      N8N_DIAGNOSTICS_ENABLED: 'false'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:5678'
+    volumes:
+      - ./data/n8n:/home/node/.n8n

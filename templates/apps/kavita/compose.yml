@@ -1,0 +1,12 @@
+# Kavita (templates/apps/README.md).
+services:
+  kavita:
+    image: jvmilazz0/kavita:0.9.1
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:5000'
+    volumes:
+      - ./data/config:/kavita/config
+      - ./data/library:/library

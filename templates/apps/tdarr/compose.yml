@@ -1,0 +1,24 @@
+# Tdarr (templates/apps/README.md).
+services:
+  tdarr:
+    image: ghcr.io/haveagitgat/tdarr:3.10.00
+    restart: unless-stopped
+    environment:
+      serverIP: '0.0.0.0'
+      serverPort: '8266'
+      webUIPort: '8265'
+      internalNode: 'true'
+      inContainer: 'true'
+      nodeName: 'intern'
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8265'
+      - '${BIND}:${SERVER_PORT}:8266'
+    volumes:
+      - ./data/server:/app/server
+      - ./data/configs:/app/configs
+      - ./data/logs:/app/logs
+      - ./data/media:/media
+      - ./data/cache:/temp
