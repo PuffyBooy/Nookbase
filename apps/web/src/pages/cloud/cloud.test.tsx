@@ -9,7 +9,7 @@ import { azurePricesKey, cloudKey } from '../../lib/cloud.js';
 import { setDisplayTimeZone } from '../../lib/format.js';
 import { gamesKey, templatesKey } from '../../lib/games.js';
 import { serversKey } from '../../lib/servers.js';
-import { azure, machine, overview, prices } from '../../test-cloud.js';
+import { azure, budget, machine, overview, prices } from '../../test-cloud.js';
 import { game, server, template } from '../../test-fixtures.js';
 import { GameCreatePage } from '../games/GameCreatePage.js';
 import { AzureTile } from './AzureTile.js';
@@ -174,7 +174,7 @@ describe('gameserver form with target "Neuer Azure-Server"', () => {
         qc.setQueryData(
           cloudKey,
           overview({
-            budget: { limitEur: 20, monthEur: 20.4, projectedEur: 31, percent: 102, state: 'over' },
+            budget: budget({ monthEur: 20.4, projectedEur: 31, percent: 102, state: 'over' }),
           }),
         );
         qc.setQueryData(azurePricesKey(PRICE_Q), prices());
@@ -217,7 +217,7 @@ describe('Cloud page', () => {
   it('budget tile: month of limit, bar, projection and state', () => {
     const out = html(
       <BudgetTile
-        budget={{ limitEur: 20, monthEur: 17, projectedEur: 24.5, percent: 85, state: 'warn' }}
+        budget={budget({ monthEur: 17, projectedEur: 24.5, percent: 85, state: 'warn' })}
       />,
     );
     expect(out).toContain('17,00 € von 20,00 € · 85 %');

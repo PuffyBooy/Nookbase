@@ -4,6 +4,8 @@ import {
   AZURE_PUBLIC_IP_EUR_PER_HOUR,
   AZURE_REGION_LABELS,
   AZURE_REGIONS,
+  CLOUD_PROVIDER_LABELS,
+  CLOUD_REGION_LABELS,
   CLOUD_IDLE_MINUTES_DEFAULT,
   CLOUD_MACHINE_STATE_TEXT,
   CLOUD_OS_RAM_GB,
@@ -22,11 +24,13 @@ import {
   type AzurePricesResponse,
   type AzureRegion,
   type AzureSettings,
+  type AzureMachineCreateRequest,
   type AzureSettingsRequest,
   type CloudBudget,
   type CloudCost,
   type CloudMachine,
   type CloudMachineCreateRequest,
+  type CloudMachineUpdateRequest,
   type CloudMachineState,
   type CloudOverview,
   type CloudPendingGame,
@@ -156,10 +160,14 @@ export async function stopMachine(id: string): Promise<CloudMachine> {
   return r.machine;
 }
 
-export async function updateMachine(id: string, idleMinutes: number): Promise<CloudMachine> {
+/** Idle time, auto-off and protection; switching the protection off needs a code. */
+export async function updateMachine(
+  id: string,
+  body: CloudMachineUpdateRequest,
+): Promise<CloudMachine> {
   const r = await api(machinePath(id), {
     method: 'PUT',
-    body: { idleMinutes },
+    body,
     schema: cloudMachineResponseSchema,
   });
   return r.machine;
@@ -195,7 +203,7 @@ export function formatEurMonth(v: number): string {
 }
 
 export const COST_SOURCE_TEXT: Record<CloudCost['source'], string> = {
-  live: 'Azure-Preis',
+  live: 'Preis vom Anbieter',
   estimate: 'Schätzung',
 };
 
@@ -229,8 +237,14 @@ export const diskSizeOptions = AZURE_DISK_SIZES.map((n) => ({
   label: `${n} GB`,
 }));
 
-export function regionLabel(r: AzureRegion): string {
-  return AZURE_REGION_LABELS[r];
+/** Region label of any provider ("Frankfurt"), the id when unknown. */
+export function regionLabel(r: string): string {
+  return (AZURE_REGION_LABELS as Record<string, string>)[r] ?? CLOUD_REGION_LABELS[r] ?? r;
+}
+
+/** "Hetzner Cloud", "Microsoft Azure". */
+export function providerLabel(p: CloudMachine['provider']): string {
+  return CLOUD_PROVIDER_LABELS[p];
 }
 
 /** StatusDot of a machine: shape and short tag, the German state text next to it. */
@@ -275,11 +289,15 @@ export const OVER_BUDGET_START_HINT =
 /** Game start answered 409 over_budget (tile on the game pages). */
 export const OVER_BUDGET_GAME_TEXT = 'Cloud-Budget aufgebraucht. Der Cloud-Server startet nicht.';
 
+/** M33: hard stop at 100 % (no orders, running machines go to sleep). */
+export const HARD_STOP_TEXT =
+  'Harte Grenze: keine neuen Bestellungen, laufende Cloud-Server werden schlafen gelegt (nicht gelöscht). Starten oder bestellen geht nur mit Bestätigung und Code.';
+
 /** Statussatz of the budget: state first, then the numbers. */
 export function budgetText(b: CloudBudget): string {
   const of = `${formatEur(b.monthEur)} von ${formatEur(b.limitEur)}`;
   if (b.state === 'over') {
-    return `Budget aufgebraucht: ${of}. ${OVER_BUDGET_START_HINT}`;
+    return `Budget aufgebraucht: ${of}. ${b.hardStop ? HARD_STOP_TEXT : OVER_BUDGET_START_HINT}`;
   }
   if (b.state === 'warn')
     return `Budget fast aufgebraucht: ${of} (${formatNumber(Math.round(b.percent), 0)} %).`;
@@ -440,18 +458,21 @@ export function machineCreateBody(
   d: MachineDraft,
   confirmEurPerHour: number,
   opts: { overBudget?: boolean; game?: CloudPendingGame } = {},
-): CloudMachineCreateRequest {
+): AzureMachineCreateRequest {
   return {
     provider: 'azure',
     name: d.name.trim(),
     size: d.size,
     region: d.region,
     diskType: d.diskType,
-    diskGb: d.diskGb as CloudMachineCreateRequest['diskGb'],
+    diskGb: d.diskGb as AzureMachineCreateRequest['diskGb'],
     publicIp: d.publicIp,
     idleMinutes: parseLocaleNumber(d.idleMinutes || '0'),
     confirmEurPerHour,
     overBudget: opts.overBudget ?? false,
+    protected: false,
+    offAt: null,
+    offDays: [],
     ...(opts.game ? { game: opts.game } : {}),
   };
 }
@@ -532,7 +553,6 @@ export interface AzureForm {
   resourceGroup: string;
   region: AzureRegion;
   tailscaleAuthKey: string;
-  budgetEurPerMonth: string;
 }
 
 export type AzureFormErrors = Partial<Record<keyof AzureForm, string>>;
@@ -547,7 +567,6 @@ export function azureToForm(s: AzureSettings): AzureForm {
     resourceGroup: s.resourceGroup ?? '',
     region: s.region,
     tailscaleAuthKey: '',
-    budgetEurPerMonth: formatNumber(s.budgetEurPerMonth, 2),
   };
 }
 
@@ -587,12 +606,6 @@ export function buildAzurePatch(
     if (!tailscaleAuthKeySchema.safeParse(key).success) {
       errors.tailscaleAuthKey = 'Tailscale-Auth-Key erwartet (tskey-auth-…).';
     } else patch.tailscaleAuthKey = key;
-  }
-  const budget = parseLocaleNumber(f.budgetEurPerMonth);
-  if (!Number.isFinite(budget) || budget < 1 || budget > 10_000) {
-    errors.budgetEurPerMonth = 'Betrag von 1 bis 10.000 €.';
-  } else if (Math.abs(budget - s.budgetEurPerMonth) > 0.001) {
-    patch.budgetEurPerMonth = Math.round(budget * 100) / 100;
   }
   return { patch, errors };
 }

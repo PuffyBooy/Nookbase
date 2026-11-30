@@ -2461,6 +2461,11 @@ a.hz-btn {
   width: auto;
   flex: none;
 }
+/* M33: allowed sizes of a provider account */
+.app-size-checks {
+  display: grid;
+  gap: var(--space-1);
+}
 
 /* ---------- M37 Live-Karte (proposed component, docs/QUESTIONS.md) ---------- */
 .app-map {
