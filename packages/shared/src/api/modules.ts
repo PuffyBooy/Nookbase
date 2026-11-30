@@ -30,6 +30,7 @@ export const MODULES = [
   'domains',
   'apps',
   'cloud',
+  'printer',
   'ai',
   'finance',
   // M33: cloud providers next to Azure (need `cloud`).
@@ -72,6 +73,8 @@ export const modulesSchema = z.strictObject({
   apps: z.boolean(),
   /** M22 Cloud-Server (api/cloud.ts): orders VMs at a cloud provider (Azure), off by default. */
   cloud: z.boolean(),
+  /** M30: 3D-Drucker Bambu Lab (api/printer.ts), off by default. */
+  printer: z.boolean(),
   /** M24 KI (api/ai.ts): sends a redacted snapshot to an AI provider, off by default. */
   ai: z.boolean(),
   /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
@@ -108,6 +111,7 @@ export const MODULE_DEFAULTS: Modules = {
   domains: false,
   apps: false,
   cloud: false,
+  printer: false,
   ai: false,
   finance: false,
   cloudhetzner: false,
@@ -134,6 +138,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'domains',
   // Orders VMs that cost money with the admin's cloud credentials.
   'cloud',
+  // Holds the printer access code; controls a device that heats up.
+  'printer',
   // M24: sends data to an outside AI provider with the admin's key.
   'ai',
   // Bank data (account balances, transactions) of the admin.

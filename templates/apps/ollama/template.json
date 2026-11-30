@@ -1,7 +1,7 @@
 {
   "id": "ollama",
-  "name": "Ollama",
-  "description": "Sprachmodelle (Llama, Mistral, Gemma, Qwen) lokal ausführen, mit Schnittstelle für andere Apps.",
+  "name": "Ollama (lokale KI)",
+  "description": "Kleines Sprachmodell auf dem eigenen Server, nur CPU. Am besten unter Einstellungen → KI einrichten (Leistungscheck, Modell, Messung).",
   "category": "ki",
   "version": "0.40.19",
   "website": "https://ollama.com",
@@ -9,22 +9,39 @@
     "amd64",
     "arm64"
   ],
-  "minRamMb": 4096,
+  "minRamMb": 2048,
+  "binds": [
+    "tailnet"
+  ],
   "params": [
     {
       "type": "port",
-      "key": "WEB_PORT",
-      "label": "Schnittstelle (Port)",
+      "key": "API_PORT",
+      "label": "API (Port)",
       "default": 11434,
       "protocol": "tcp",
-      "web": true
+      "fixed": true
+    },
+    {
+      "type": "number",
+      "key": "CPUS",
+      "label": "CPU-Kerne höchstens",
+      "default": 2,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "type": "number",
+      "key": "MEM_LIMIT_MB",
+      "label": "RAM höchstens (MB)",
+      "default": 4096,
+      "min": 2048,
+      "max": 65536
     }
   ],
   "hints": [
-    "Grafikkarten werden nicht durchgereicht; die Modelle laufen auf der CPU. Kleine Modelle (1 bis 8 Mrd. Parameter) wählen.",
-    "Modelle laden: in der Container-Konsole ollama pull <name>.",
-    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben.",
-    "Die KI-Funktionen der Zentrale (M24) können Ollama nutzen; nötig ist das nicht."
+    "Ollama hat keine Anmeldung: der Port 11434 ist nur über die Tailnet-IP erreichbar. Sollen andere Geräte im Tailnet ihn nicht nutzen, den Port per Tailscale-ACL auf den Server der Zentrale beschränken.",
+    "Modelle lädt die Zentrale nur aus ihrer festen Liste (Einstellungen → KI)."
   ],
   "keywords": [
     "ki",
@@ -36,12 +53,11 @@
     "lokal"
   ],
   "steps": [
-    "Modell laden (ollama pull)",
-    "Open WebUI als Oberfläche verbinden"
+    "Modell unter Einstellungen → KI wählen",
+    "Geschwindigkeit messen"
   ],
   "related": [
-    "open-webui",
-    "whisper"
+    "open-webui"
   ],
   "exceptions": [],
   "added": "2026-11-30"

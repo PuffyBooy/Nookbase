@@ -119,8 +119,10 @@ test('the tablet opens the link without admin login; the token leaves the URL', 
     .getByTestId('wall-tile')
     .evaluateAll((els) => els.map((e) => e.getAttribute('data-tile')));
   expect(tiles).toContain('servers');
-  // Only the wall endpoints, nothing that would need an admin session.
-  expect([...new Set(requests)].sort()).toEqual(['/api/wall/session', '/api/wall/state']);
+  // Only the wall endpoints, nothing that would need an admin session (the M30 printer
+  // wall route takes the wall cookie and answers 404 while the module is off).
+  const seen = [...new Set(requests)].filter((r) => r !== '/api/printer/wall').sort();
+  expect(seen).toEqual(['/api/wall/session', '/api/wall/state']);
   // The token is not in the history either.
   expect(await wall.evaluate<string>('location.href')).not.toContain('t=');
 

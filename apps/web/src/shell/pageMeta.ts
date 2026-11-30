@@ -441,6 +441,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/printer') {
+    return {
+      title: plain('3D-Drucker'),
+      sub: '3D-Drucker · Bambu Lab im LAN · über den Agent, nie direkt aus dem Browser',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/cloud') {
     return {
       title: plain('Cloud'),
@@ -452,6 +459,28 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     return {
       title: plain('Karte'),
       sub: 'Karte · alle Geräte und Verbindungen · live',
+      serverSwitch: false,
+    };
+  }
+  // M39 Komfort.
+  if (pathname === '/problems') {
+    return {
+      title: plain('Was ist kaputt?'),
+      sub: 'Was ist kaputt? · alle Probleme mit Erklärung und nächstem Schritt',
+      serverSwitch: false,
+    };
+  }
+  if (pathname === '/cleanup') {
+    return {
+      title: plain('Aufräumen'),
+      sub: 'Aufräumen · ungenutzte Images, freie Volumes, gestoppte Container · nur die Auswahl',
+      serverSwitch: false,
+    };
+  }
+  if (pathname === '/update-assistant') {
+    return {
+      title: plain('Update-Assistent'),
+      sub: 'Update-Assistent · Schritt für Schritt mit Health-Gate und Rollback',
       serverSwitch: false,
     };
   }

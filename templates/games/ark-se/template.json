@@ -39,6 +39,7 @@
   ],
   "dataDir": "./data",
   "worldPaths": ["SavedArks"],
+  "catalog": { "players": 10, "summary": "Dinosaurier zähmen, Basen bauen, überleben. Braucht viel RAM." },
   "fields": [
     {
       "key": "SESSION_NAME",

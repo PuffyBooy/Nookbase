@@ -36,6 +36,7 @@
     "amd64"
   ],
   "dataDir": "./data",
+  "catalog": { "players": 4, "summary": "Fabriken in 3D bauen, gemeinsam." },
   "fields": [
     {
       "key": "SERVERNAME",

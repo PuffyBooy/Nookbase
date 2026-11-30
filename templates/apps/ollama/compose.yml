@@ -1,11 +1,22 @@
-# Ollama (templates/apps/README.md).
+# Ollama (M36, Lokale KI). CPU only, no GPU. Installed from Einstellungen -> KI.
+# Ollama has no login: the port is published on the Tailscale IP only (template
+# field binds: tailnet). CPU limit and a low CPU weight keep the server usable.
 services:
   ollama:
     image: ollama/ollama:0.40.19
     restart: unless-stopped
     environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      OLLAMA_MAX_QUEUE: '4'
+      OLLAMA_KEEP_ALIVE: 10m
+      OLLAMA_CONTEXT_LENGTH: '8192'
       TZ: ${TZ}
+    cpus: ${CPUS}
+    cpu_shares: 256
+    mem_limit: ${MEM_LIMIT_MB}m
     ports:
-      - '${BIND}:${WEB_PORT}:11434'
+      - '${BIND}:${API_PORT}:11434'
     volumes:
       - ./data/ollama:/root/.ollama

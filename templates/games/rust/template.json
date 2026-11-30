@@ -36,6 +36,7 @@
     "amd64"
   ],
   "dataDir": "./data",
+  "catalog": { "players": 20, "summary": "Hartes Survival mit Bauen und PvP." },
   "fields": [
     {
       "key": "SERVER_NAME",

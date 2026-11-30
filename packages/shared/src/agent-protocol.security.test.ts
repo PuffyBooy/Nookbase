@@ -119,6 +119,23 @@ describe('agent protocol allowlist', () => {
         'app.backup',
         'app.backups',
         'app.remove',
+        // M30 (agent-printer.ts)
+        'printer.probe',
+        'printer.connect',
+        'printer.disconnect',
+        'printer.status',
+        'printer.command',
+        'printer.files',
+        'printer.file.delete',
+        'printer.upload.begin',
+        'printer.upload.chunk',
+        'printer.upload.end',
+        'printer.upload.abort',
+        'printer.camera',
+        // M27 (Gameserver Plus)
+        'game.mods.install_cf',
+        'game.world.remove',
+        'game.files.write',
         'app.restore',
       ].sort(),
     );

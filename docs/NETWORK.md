@@ -64,6 +64,12 @@ Statt Caddy und DDNS kann die Zentrale das Gateway selbst einrichten (Einstellun
 
 Damit „Website erreichbar“ auch wirklich von außen geprüft wird, kann ein Check auf `oracle-a1` ausgeführt werden (`from_agent_id`). So erkennt man z. B., ob die Heim-IP oder eine Portweiterleitung ausgefallen ist.
 
+## Lokale KI (M36, optional)
+
+- Ollama lauscht nur auf der Tailnet-IP des gewählten Servers, Port 11434 (fest), nie auf `0.0.0.0`. Der Core ruft nur `http://<Tailnet-IP>:11434` mit festen Pfaden auf.
+- Ollama hat **keine Anmeldung**: jedes Gerät im Tailnet kann den Port erreichen. Sollen andere Geräte ihn nicht nutzen, Port 11434 per Tailscale-ACL auf den Server der Zentrale beschränken, z. B. `{"action": "accept", "src": ["tag:zentrale"], "dst": ["tag:ki:11434"]}` und keine andere Regel für diesen Port.
+- Modelle lädt Ollama selbst aus `registry.ollama.ai` (ausgehend, HTTPS).
+
 ## Ausgehende Verbindungen der Zusatzmodule (M18)
 
 - **Discord-Bot:** Core → `https://discord.com/api/v10` (REST) und `wss://gateway.discord.gg` (Gateway), nur ausgehend. Es gibt keinen öffentlichen Endpunkt für Discord.

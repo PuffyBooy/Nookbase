@@ -19,9 +19,11 @@ export type Result<T> = { ok: true; data: T } | { ok: false; failure: Failure };
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 export interface RequestSpec<T> {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   path: string;
   body?: unknown;
+  /** M30: a file sent as application/octet-stream (instead of a JSON body). */
+  file?: Blob;
   guard: (x: unknown) => x is T;
 }
 
@@ -54,8 +56,11 @@ export async function request<T>(
 ): Promise<Result<T>> {
   checkPath(spec.path);
   const headers = authHeaders(cred, 'application/json');
-  let body: string | null = null;
-  if (spec.body !== undefined) {
+  let body: string | Blob | null = null;
+  if (spec.file !== undefined) {
+    headers['Content-Type'] = 'application/octet-stream';
+    body = spec.file;
+  } else if (spec.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(spec.body);
   }

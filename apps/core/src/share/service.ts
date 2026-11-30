@@ -38,6 +38,14 @@ import type { WhitelistRequests } from '../games/whitelist-requests.js';
 import type { GameModsService } from '../games/mods.js';
 import type { WishService } from './wishes.js';
 import type { AgentHub } from '../agents/hub.js';
+import {
+  FRIEND_CONSOLE_PER_MINUTE,
+  parseFriendCommand,
+  type ShareConsoleBlocksResponse,
+  type ShareModpackResponse,
+} from '@hz/shared';
+import { blocksFor, blockView, chatLine } from './console-blocks.js';
+import { WindowLimiter } from './limits.js';
 import { openWorldExport, type WorldStream } from './world.js';
 
 const MIN = 60_000;
@@ -253,8 +261,12 @@ export class ShareService {
   private readonly pinInFlight = new Map<string, number>();
   /** Links with a world download in flight (one at a time). */
   private readonly worldInFlight = new Set<string>();
+  /** M27: building-block commands per link and minute. */
+  private readonly consoleLimiter: WindowLimiter;
 
-  constructor(private readonly deps: ShareServiceDeps) {}
+  constructor(private readonly deps: ShareServiceDeps) {
+    this.consoleLimiter = new WindowLimiter(FRIEND_CONSOLE_PER_MINUTE, MIN, deps.now);
+  }
 
   private get db(): Db {
     return this.deps.db;
@@ -287,6 +299,11 @@ export class ShareService {
 
   row(id: string): ShareLinkRow | undefined {
     return this.db.select().from(shareLinks).where(eq(shareLinks.id, id)).get();
+  }
+
+  /** M27: the link carries this right. */
+  hasPerm(link: Pick<ShareLinkRow, 'permsJson'>, perm: SharePerm): boolean {
+    return parsePerms(link.permsJson).includes(perm);
   }
 
   /** Newest first. */
@@ -471,7 +488,7 @@ export class ShareService {
   // ---- friend: authentication --------------------------------------------------------
 
   /** Records a friend action in share_audit and (optionally) audit_log. */
-  private record(
+  record(
     ctx: { link: ShareLinkRow; ip: string | null; via: ShareContextVia },
     action: ShareAuditAction,
     detail: string | null,
@@ -753,7 +770,7 @@ export class ShareService {
   }
 
   /** 403 and an audit entry unless the link has one of `perms`. Nothing else happens. */
-  private require(ctx: ShareContext, perms: SharePerm[], what: string): void {
+  require(ctx: ShareContext, perms: SharePerm[], what: string): void {
     if (perms.some((p) => ctx.perms.includes(p))) return;
     this.record(ctx, 'denied', what, { action: 'share.denied', details: { what } });
     throw new ShareError(403, 'forbidden');
@@ -765,7 +782,13 @@ export class ShareService {
   private worldPaths(gameId: string): string[] | null {
     const row = this.deps.games.row(gameId);
     const t = row ? this.deps.games.templates.get(row.templateId)?.template : undefined;
-    return t?.worldPaths && t.worldPaths.length > 0 ? [...t.worldPaths] : null;
+    if (!row || !t?.worldPaths || t.worldPaths.length === 0) return null;
+    // M27: another active world (worlds/<name>) is downloaded instead of the first one.
+    const level = t.worlds ? this.deps.games.fieldValuesOf(row)[t.worlds.levelField] : undefined;
+    if (typeof level === 'string' && /^worlds\/[a-z0-9][a-z0-9-]{0,31}$/.test(level)) {
+      return [level, `${level}_nether`, `${level}_the_end`];
+    }
+    return [...t.worldPaths];
   }
 
   private worldSupported(gameId: string): boolean {
@@ -858,7 +881,9 @@ export class ShareService {
    * container log lines. The id of a line is the cursor `<event>.<log>` after it.
    */
   console(ctx: ShareContext, after: string | undefined): { lines: ConsoleLine[] } {
-    this.require(ctx, ['console_read', 'console_write'], 'console_read');
+    this.require(ctx, ['console_read', 'console_write', 'console'], 'console_read');
+    // M27: with only `console` the friend sees chat and join lines, nothing else.
+    const chatOnly = !ctx.perms.includes('console_read') && !ctx.perms.includes('console_write');
     let g = 0;
     let l = 0;
     if (after !== undefined) {
@@ -885,6 +910,7 @@ export class ShareService {
     const out: ConsoleLine[] = [];
     for (const e of games.consoleEvents(id, g)) {
       g = Number(e.id) + 1;
+      if (chatOnly) continue;
       const kind = e.kind === 'error' ? 'err' : e.text.startsWith('> ') ? 'cmd' : 'out';
       const parts = maskTailnet(games.scrubFor(id, e.text)).replace(/\r/g, '').split('\n');
       if (parts.length > 1 && parts.at(-1) === '') parts.pop();
@@ -900,9 +926,11 @@ export class ShareService {
     for (const line of logLines) {
       if (line.seq < l) continue;
       l = line.seq + 1;
+      const shown = chatOnly ? chatLine(line.text) : line.text;
+      if (shown === null) continue;
       out.push({
         id: `${g}.${l}`,
-        text: cut(maskTailnet(games.scrubFor(id, line.text)), CONSOLE_LINE_MAX),
+        text: cut(maskTailnet(games.scrubFor(id, shown)), CONSOLE_LINE_MAX),
         kind: line.stream === 'stderr' ? 'err' : 'out',
         ts: nowIso,
       });
@@ -912,7 +940,58 @@ export class ShareService {
     return result;
   }
 
+  /** M27: the installed modpack of the game (set once the pack service exists). */
+  private friendPack: ((gameId: string) => ShareModpackResponse['pack']) | null = null;
+
+  setFriendPack(fn: (gameId: string) => ShareModpackResponse['pack']): void {
+    this.friendPack = fn;
+  }
+
+  /** M27: the client pack for friends (any valid link; name, version and Modrinth link only). */
+  modpack(ctx: ShareContext): ShareModpackResponse {
+    if (!this.deps.games.row(ctx.link.gameId)) throw new ShareError(404, 'not_found');
+    return { pack: this.friendPack?.(ctx.link.gameId) ?? null };
+  }
+
+  /** M27: the building blocks of a link with the right `console`. */
+  consoleBlocks(ctx: ShareContext): ShareConsoleBlocksResponse {
+    this.require(ctx, ['console'], 'console_blocks');
+    const row = this.deps.games.row(ctx.link.gameId);
+    if (!row) throw new ShareError(404, 'not_found');
+    return { blocks: blocksFor(this.db, ctx.link.id, row.templateId).map(blockView) };
+  }
+
+  /**
+   * M27: a command of a link with `console` (without `console_write`): only a
+   * building block the admin allowed, arguments checked; the RCON line is
+   * rebuilt from the block. Rate-limited per link, every try audited.
+   */
+  private async blockCommand(ctx: ShareContext, line: string): Promise<{ output: string }> {
+    const row = this.deps.games.row(ctx.link.gameId);
+    if (!row) throw new ShareError(404, 'not_found');
+    const wait = this.consoleLimiter.hit(ctx.link.id);
+    if (wait !== null) throw new ShareError(429, 'rate_limited', { retryAfter: wait });
+    const parsed = parseFriendCommand(line, blocksFor(this.db, ctx.link.id, row.templateId));
+    if (!parsed.ok) {
+      // Never the friend's text in the audit (it may hold anything): only that it was refused.
+      this.record(ctx, 'denied', 'console_command', {
+        action: 'share.denied',
+        details: { what: 'console_command' },
+      });
+      throw new ShareError(403, 'forbidden');
+    }
+    const output = await this.rcon(ctx, parsed.command, 'game.rcon');
+    this.record(ctx, 'console_command', parsed.command, {
+      action: 'game.rcon',
+      details: { command: parsed.command, block: parsed.block.id },
+    });
+    return { output };
+  }
+
   async command(ctx: ShareContext, command: string): Promise<{ output: string }> {
+    if (!ctx.perms.includes('console_write') && ctx.perms.includes('console')) {
+      return this.blockCommand(ctx, command);
+    }
     this.require(ctx, ['console_write'], 'console_write');
     const output = await this.rcon(ctx, command, 'game.rcon');
     this.record(ctx, 'console_write', command, { action: 'game.rcon', details: { command } });

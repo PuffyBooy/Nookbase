@@ -591,6 +591,10 @@ export class AppService {
     );
     problems.push(...valueProblems);
 
+    // M36: a template may restrict its bind addresses (Ollama: tailnet only).
+    if (meta.binds && !meta.binds.includes(input.bind)) {
+      problems.push('Diese Bind-Adresse ist für die Vorlage nicht erlaubt');
+    }
     const bindIp = this.bindIp(server, input.bind);
     if (bindIp === null) problems.push('Tailscale-IP unbekannt');
 

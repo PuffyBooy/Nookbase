@@ -9,6 +9,7 @@ import type { TaskManager } from './task-exec.js';
 import type { UpdateService } from '../update/service.js';
 import type { WaitOptions } from '../update/replace.js';
 import type { RelayManager } from './relay.js';
+import type { PrinterManager } from '../printer/manager.js';
 
 /** Thrown by actions; becomes rpc.result {ok:false, error:{code, message}}. */
 export class ActionError extends Error {
@@ -62,6 +63,8 @@ export interface ActionContext {
   stackGate?: WaitOptions;
   /** Game relay routes (relay.set); only set when HZ_AGENT_ALLOW_RELAY=1. */
   relay?: RelayManager;
+  /** M30 printer sessions (printer.*); set by index.ts. */
+  printers?: PrinterManager;
   /** M26: HZ_AGENT_ALLOW_SHARE=1, share.* may install the gateway node. Missing = off. */
   allowShare?: boolean;
   /** M26: tag of this agent's image build (HZ_AGENT_IMAGE_VERSION), pins the gateway image. */

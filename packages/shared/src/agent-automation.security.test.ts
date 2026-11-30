@@ -36,7 +36,14 @@ describe('agent-automation: allowlist', () => {
 
   it('there is no generic exec/shell action besides task.exec', () => {
     const shellish = rpcActions.filter((a) => /exec|shell|command|run/i.test(a));
-    expect(shellish.sort()).toEqual(['deploy.run', 'speedtest.run', 'task.exec'].sort());
+    // printer.command (M30) is a fixed set of named printer actions, never free text.
+    expect(shellish.sort()).toEqual(
+      ['deploy.run', 'printer.command', 'speedtest.run', 'task.exec'].sort(),
+    );
+    const id = 'abcdefgh';
+    expect(rpc('printer.command', { printerId: id, command: { kind: 'pause' } }).ok).toBe(true);
+    expect(rpc('printer.command', { printerId: id, command: { kind: 'gcode' } }).ok).toBe(false);
+    expect(rpc('printer.command', { printerId: id, command: 'G28' }).ok).toBe(false);
   });
 });
 
