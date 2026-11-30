@@ -4,6 +4,7 @@ import {
   APP_CUSTOM_TEMPLATES_MAX,
   APP_LIMIT_PER_SERVER,
   APPS_ROOT,
+  APP_BACKUP_MAX_FILES,
   appBackupDataSchema,
   appBackupsDataSchema,
   appIdSchema,
@@ -73,6 +74,7 @@ import {
   exceptionsOf,
   lowPortsOf,
   templateKeys,
+  trimChar,
   type AppTemplate,
   type StoreInfo,
 } from './templates.js';
@@ -148,6 +150,10 @@ const hint = (problems: readonly string[]): string => {
 /** Folders below ./data the agent creates before up (names only). */
 const dataDirsOf = (dirs: readonly string[]): string[] =>
   [...new Set(dirs)].filter((d) => DATA_DIR_RE.test(d)).slice(0, 20);
+
+const EXCEPTIONS_UNACCEPTED = 'Die Ausnahmen dieser Vorlage müssen bestätigt werden';
+const NOT_RESTORABLE =
+  'Backup enthält Verknüpfungen (Symlinks oder Hardlinks) und ist nicht wiederherstellbar';
 
 /** Template with exceptions that count (built-in only). */
 const hasExceptions = (t: AppTemplate): boolean =>
@@ -298,7 +304,7 @@ export class AppService {
 
   /** The template id as app folder, or <id>-2 … <id>-9 when taken. */
   private freeAppId(serverId: string, templateId: string): string | null {
-    const base = templateId.slice(0, 29).replace(/-+$/, '');
+    const base = trimChar(templateId.slice(0, 29), '-', false);
     for (let n = 1; n <= 9; n += 1) {
       const id = n === 1 ? base : `${base}-${n}`;
       if (!appIdSchema.safeParse(id).success) continue;
@@ -553,7 +559,7 @@ export class AppService {
     problems.push(...(template.problems ?? []));
     problems.push(...checkTemplate(meta, template.compose, template.source).problems);
     if (hasExceptions(template) && input.acceptExceptions !== true) {
-      problems.push('Die Ausnahmen dieser Vorlage müssen bestätigt werden');
+      problems.push(EXCEPTIONS_UNACCEPTED);
     }
 
     const arch = dockerArch(server.arch);
@@ -922,10 +928,10 @@ export class AppService {
     if (!this.ctx.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
   }
 
-  action(id: string, action: AppAction): InstalledApp {
+  action(id: string, action: AppAction, acceptExceptions = false): InstalledApp {
     const row = this.requireRow(id);
     this.assertIdle(row);
-    if (action === 'update') return this.update(row);
+    if (action === 'update') return this.update(row, {}, false, acceptExceptions);
     const dir = appDir(row.appId);
     const secrets = Object.values(this.secretsOf(row));
     const needsRam = action === 'start' && row.status !== 'running';
@@ -961,7 +967,11 @@ export class AppService {
    * Generated passwords cannot be changed (the app's database or encrypted data
    * keeps the old one), only pasted secrets (generate false) and plain values.
    */
-  updateParams(id: string, input: Record<string, ParamValue>): InstalledApp {
+  updateParams(
+    id: string,
+    input: Record<string, ParamValue>,
+    acceptExceptions = false,
+  ): InstalledApp {
     const row = this.requireRow(id);
     this.assertIdle(row);
     const template = this.template(row.templateId);
@@ -990,7 +1000,7 @@ export class AppService {
         );
       }
     }
-    return this.update(row, input, true);
+    return this.update(row, input, true, acceptExceptions);
   }
 
   /** Values of the row resolved for `meta` (missing keys take defaults). */
@@ -1023,6 +1033,7 @@ export class AppService {
     row: AppRow,
     input: Record<string, ParamValue> = {},
     paramsChanged = false,
+    acceptExceptions = false,
   ): InstalledApp {
     const template = this.template(row.templateId);
     const server = this.serverRow(row.serverId);
@@ -1030,6 +1041,9 @@ export class AppService {
     let prevSecrets = this.secretsOf(row);
     let next: Written | null = null;
     if (template && template.source === row.source) {
+      if (hasExceptions(template) && !acceptExceptions) {
+        throw new HttpError(400, 'invalid_input', undefined, EXCEPTIONS_UNACCEPTED);
+      }
       const r = this.resolveFor(row, template, input);
       prevSecrets = r.prevSecrets;
       const all = [
@@ -1162,7 +1176,9 @@ export class AppService {
         index,
         version: e.version,
         replacedAt: e.replacedAt,
+        exceptions: row.source === 'builtin' ? e.meta.exceptions : [],
       })),
+      exceptions: t && t.source === row.source && hasExceptions(t) ? t.meta.exceptions : [],
     };
   }
 
@@ -1170,7 +1186,7 @@ export class AppService {
    * Rollback (route: step-up): the compose.yml of an earlier version (its pinned
    * images) with the current values, checked again like an install. Data stays.
    */
-  rollback(id: string, index: number, confirmName: string): InstalledApp {
+  rollback(id: string, index: number, confirmName: string, acceptExceptions = false): InstalledApp {
     const row = this.requireRow(id);
     if (confirmName !== row.appId) throw new HttpError(400, 'confirm_mismatch');
     this.assertIdle(row);
@@ -1181,6 +1197,9 @@ export class AppService {
     if (!entry) throw new HttpError(404, 'not_found');
     const source = row.source === 'custom' || row.source === 'catalog' ? row.source : 'builtin';
     const t = { source, meta: entry.meta } as const;
+    if (source === 'builtin' && entry.meta.exceptions.length > 0 && !acceptExceptions) {
+      throw new HttpError(400, 'invalid_input', undefined, EXCEPTIONS_UNACCEPTED);
+    }
     const r = this.resolveFor(row, t, {});
     const checked = this.checkRendered(t, entry.compose, row.appId);
     const all = [...r.problems, ...checked.problems];
@@ -1256,8 +1275,14 @@ export class AppService {
     }
     const data = appBackupsDataSchema.safeParse(raw);
     if (!data.success) throw new HttpError(502, 'agent_error');
+    const blocked = new Set(readBackupState(this.ctx.db, row.id).unrestorable);
     return data.data.files
-      .map((f) => ({ fileName: f.fileName, sizeBytes: f.sizeBytes, createdAt: f.mtimeMs }))
+      .map((f) => ({
+        fileName: f.fileName,
+        sizeBytes: f.sizeBytes,
+        createdAt: f.mtimeMs,
+        restorable: !blocked.has(f.fileName),
+      }))
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
@@ -1294,6 +1319,7 @@ export class AppService {
     if (actor === 'admin') this.audit('app.backup', row.id, { appId: row.appId });
     this.run(row.id, async () => {
       let error: string | null = null;
+      let unrestorable: string | null = null;
       try {
         const raw = await this.ctx.hub.call(
           row.serverId,
@@ -1301,7 +1327,9 @@ export class AppService {
           { appId: row.appId, keep },
           { timeoutMs: BACKUP_TIMEOUT_MS },
         );
-        if (!appBackupDataSchema.safeParse(raw).success) error = 'Antwort des Agents ungültig';
+        const d = appBackupDataSchema.safeParse(raw);
+        if (!d.success) error = 'Antwort des Agents ungültig';
+        else if (!d.data.restorable) unrestorable = d.data.fileName;
       } catch (err) {
         error = rpcReason(err, 'Backup');
       }
@@ -1313,7 +1341,12 @@ export class AppService {
         {
           ...s,
           lastBackupAt: error === null ? now : s.lastBackupAt,
-          lastError: error === null ? null : error.slice(0, 300),
+          lastError:
+            error !== null ? error.slice(0, 300) : unrestorable !== null ? NOT_RESTORABLE : null,
+          unrestorable:
+            unrestorable === null
+              ? s.unrestorable
+              : [unrestorable, ...s.unrestorable].slice(0, APP_BACKUP_MAX_FILES),
         },
         now,
       );
@@ -1336,6 +1369,9 @@ export class AppService {
   restore(id: string, fileName: string, confirmName: string): AppBackupsResponse {
     const row = this.requireRow(id);
     if (confirmName !== row.appId) throw new HttpError(400, 'confirm_mismatch');
+    if (readBackupState(this.ctx.db, row.id).unrestorable.includes(fileName)) {
+      throw new HttpError(409, 'conflict', undefined, NOT_RESTORABLE);
+    }
     this.assertIdle(row);
     const wasRunning = row.status === 'running';
     const release = wasRunning

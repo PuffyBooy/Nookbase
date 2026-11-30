@@ -26,8 +26,8 @@ export interface ComposeCheckOptions {
   appId?: string;
   /**
    * M29 exceptions of a built-in template (never for custom or imported ones):
-   * these capabilities, devices (`/dev/x:/dev/x`) and the host network pass.
-   * privileged and the Docker socket never pass.
+   * these capabilities, devices (`/dev/x:/dev/x`) and sysctls pass. privileged,
+   * the Docker socket and the host network never pass.
    */
   exceptions?: ComposeExceptions;
 }
@@ -35,7 +35,7 @@ export interface ComposeCheckOptions {
 export interface ComposeExceptions {
   caps: ReadonlySet<string>;
   devices: ReadonlySet<string>;
-  networkHost: boolean;
+  sysctls: ReadonlySet<string>;
 }
 
 export interface PublishedPort {
@@ -108,7 +108,6 @@ const PLAIN_SERVICE_KEYS = new Set([
   'dns',
   'dns_opt',
   'dns_search',
-  'sysctls',
   'platform',
   'pull_policy',
   'profiles',
@@ -615,6 +614,42 @@ function checkCaps(c: ServiceCtx, v: Json): void {
   }
 }
 
+const SYSCTL_VALUE_RE = /^[0-9]{1,6}$/;
+
+/**
+ * sysctls: only names a template exception lists (APP_EXCEPTION_SYSCTLS, all
+ * namespaced), with a plain number as value. List (`- a.b=1`) or map form.
+ */
+function checkSysctls(c: ServiceCtx, v: Json): void {
+  const allowed = c.opts.exceptions?.sysctls;
+  if (!allowed || allowed.size === 0) {
+    svc(c, 'sysctls ist nicht erlaubt');
+    return;
+  }
+  const pairs: [string, string][] = [];
+  if (Array.isArray(v)) {
+    for (const item of v) {
+      const s = typeof item === 'string' ? item : '';
+      const eq = s.indexOf('=');
+      pairs.push(eq > 0 ? [s.slice(0, eq), s.slice(eq + 1)] : [s, '']);
+    }
+  } else if (isObj(v)) {
+    for (const [k, x] of Object.entries(v)) {
+      pairs.push([k, typeof x === 'number' || typeof x === 'string' ? String(x) : '']);
+    }
+  } else {
+    svc(c, 'sysctls muss eine Liste sein');
+    return;
+  }
+  for (const [name, value] of pairs) {
+    if (!allowed.has(name)) {
+      svc(c, `sysctls ${keyText(name)} ist nicht erlaubt (keine Ausnahme der Vorlage)`);
+    } else if (!SYSCTL_VALUE_RE.test(value)) {
+      svc(c, `sysctls ${keyText(name)} braucht eine Zahl als Wert`);
+    }
+  }
+}
+
 /** devices: only `/dev/x` or `/dev/x:/dev/x` of a template exception (no cgroup rules, no rename). */
 function checkDevices(c: ServiceCtx, v: Json): void {
   const devices = c.opts.exceptions?.devices;
@@ -658,8 +693,10 @@ function checkService(c: ServiceCtx, s: Json): void {
       case 'devices':
         checkDevices(c, v);
         break;
+      case 'sysctls':
+        checkSysctls(c, v);
+        break;
       case 'network_mode':
-        if (v === 'host' && c.opts.exceptions?.networkHost === true) break;
         if (v !== 'bridge' && v !== 'none') {
           svc(c, 'network_mode ist nicht erlaubt (network_mode: host; nur bridge oder none)');
         }

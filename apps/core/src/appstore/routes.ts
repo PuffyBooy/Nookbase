@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  appActionRequestSchema,
   appBackupScheduleRequestSchema,
   appBackupsResponseSchema,
   appBundleIdParamsSchema,
@@ -156,7 +157,7 @@ export function appRoutes(
     app.post('/apps/:id/rollback', { preHandler: stepUp }, async (request, reply) => {
       const { id } = installedAppIdParamsSchema.parse(request.params);
       const body = appRollbackRequestSchema.parse(request.body);
-      const res = svc.rollback(id, body.index, body.confirmName);
+      const res = svc.rollback(id, body.index, body.confirmName, body.acceptExceptions);
       return reply.code(202).send(installedAppSchema.parse(res));
     });
 
@@ -186,14 +187,15 @@ export function appRoutes(
     app.post('/apps/:id/:action', async (request, reply) => {
       const { id, action } = actionParamsSchema.parse(request.params);
       stepUpIf(request, action === 'update' && svc.appNeedsStepUp(id));
-      const res = svc.action(id, action satisfies AppAction);
+      const body = appActionRequestSchema.parse(request.body ?? {});
+      const res = svc.action(id, action satisfies AppAction, body.acceptExceptions);
       return reply.code(202).send(installedAppSchema.parse(res));
     });
 
     app.put('/apps/:id/params', { preHandler: stepUp }, async (request, reply) => {
       const { id } = installedAppIdParamsSchema.parse(request.params);
       const body = appParamsUpdateRequestSchema.parse(request.body);
-      const res = svc.updateParams(id, body.params);
+      const res = svc.updateParams(id, body.params, body.acceptExceptions);
       return reply.code(202).send(installedAppSchema.parse(res));
     });
 

@@ -8,7 +8,7 @@ import {
   type AppParam,
   type AppTemplateMeta,
 } from '@hz/shared';
-import { checkTemplate } from './templates.js';
+import { checkTemplate, trimChar } from './templates.js';
 
 /**
  * M29: converts one app of a foreign catalog (CasaOS-AppStore, Umbrel-Apps) into
@@ -73,12 +73,17 @@ function localized(v: Json | undefined, max: number): string {
 
 /** Template id `<prefix>-<slug>` or null when nothing usable is left. */
 export function importedId(prefix: string, name: string): string | null {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40 - prefix.length - 1)
-    .replace(/-+$/g, '');
+  const slug = trimChar(
+    trimChar(
+      name
+        .slice(0, 200)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-'),
+      '-',
+    ).slice(0, 40 - prefix.length - 1),
+    '-',
+    false,
+  );
   const id = `${prefix}-${slug}`;
   return slug !== '' && appTemplateIdSchema.safeParse(id).success ? id : null;
 }
@@ -505,6 +510,7 @@ function friendly(problems: readonly string[]): string[] {
   if (problems.some((p) => /network_mode/.test(p))) out.push('Braucht das Host-Netzwerk');
   if (problems.some((p) => /devices/.test(p))) out.push('Braucht Geräte des Servers');
   if (problems.some((p) => /cap_add/.test(p))) out.push('Braucht zusätzliche Rechte (cap_add)');
+  if (problems.some((p) => /sysctls/.test(p))) out.push('Braucht Kernel-Einstellungen (sysctls)');
   return [...out, ...problems];
 }
 

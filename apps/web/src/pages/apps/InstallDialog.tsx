@@ -6,7 +6,7 @@ import type {
   InstalledApp,
   ServerSummary,
 } from '@hz/shared';
-import { appExceptionTitle } from '@hz/shared';
+import { appExceptionTitle, type AppException } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Alert, Button, Toggle } from '@hz/ui';
@@ -162,29 +162,15 @@ export function InstallForm({
           ))}
         </Alert>
       ) : null}
-      {exceptions.length ? (
-        <Alert tone="warn" title="Diese Vorlage braucht Ausnahmen von den Sicherheitsregeln.">
-          {exceptions.map((x) => (
-            <span key={appExceptionTitle(x)} className="app-alert-line">
-              {appExceptionTitle(x)}: {x.reason}
-            </span>
-          ))}
-          <span className="app-alert-line">
-            Docker-Socket und privileged gibt es nie. Zum Installieren fragt die Zentrale nach
-            deinem Code.
-          </span>
-        </Alert>
-      ) : null}
-      {exceptions.length ? (
-        <Toggle
-          label="Ausnahmen gelesen und erlaubt"
-          checked={accept}
-          onChange={(v) => {
-            setAccept(v);
-            install.reset();
-          }}
-        />
-      ) : null}
+      <ExceptionsNotice
+        exceptions={exceptions}
+        accept={accept}
+        doing="Zum Installieren"
+        onAccept={(v) => {
+          setAccept(v);
+          install.reset();
+        }}
+      />
       {tpl.meta.steps.length ? (
         <Alert tone="info" title="Nach der Installation">
           {tpl.meta.steps.map((s, i) => (
@@ -423,4 +409,38 @@ export function ParamField({
         />
       );
   }
+}
+
+/**
+ * M29: the exceptions of a built-in template with the accept toggle. Install,
+ * update, "Werte ändern" and rollback re-render the app and need it (plus a code).
+ */
+export function ExceptionsNotice({
+  exceptions,
+  accept,
+  onAccept,
+  doing,
+}: {
+  exceptions: readonly AppException[];
+  accept: boolean;
+  onAccept: (v: boolean) => void;
+  /** "Zum Installieren", "Zum Aktualisieren" … */
+  doing: string;
+}): ReactElement | null {
+  if (exceptions.length === 0) return null;
+  return (
+    <>
+      <Alert tone="warn" title="Diese Vorlage braucht Ausnahmen von den Sicherheitsregeln.">
+        {exceptions.map((x) => (
+          <span key={appExceptionTitle(x)} className="app-alert-line">
+            {appExceptionTitle(x)}: {x.reason}
+          </span>
+        ))}
+        <span className="app-alert-line">
+          Docker-Socket und privileged gibt es nie. {doing} fragt die Zentrale nach deinem Code.
+        </span>
+      </Alert>
+      <Toggle label="Ausnahmen gelesen und erlaubt" checked={accept} onChange={onAccept} />
+    </>
+  );
 }

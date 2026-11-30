@@ -55,6 +55,14 @@ describe('app store: search and filters', () => {
     expect(await ids(s, '?q=zzzzqqqq')).toEqual([]);
   });
 
+  it('drops filler words and falls back to most tokens matching', async () => {
+    const s = await setup();
+    expect((await ids(s, '?q=password+manager'))[0]).toBe('vaultwarden');
+    expect((await ids(s, '?q=self+hosted+password+manager'))[0]).toBe('vaultwarden');
+    // No template matches both; the one matching one of two tokens still shows.
+    expect(await ids(s, '?q=jellyfin+zzzzqqqq')).toContain('jellyfin');
+  });
+
   it('filters by architecture, RAM, exceptions and installed', async () => {
     const s = await setup();
     const all = await ids(s, '');
@@ -164,6 +172,68 @@ describe('app store: exceptions of built-in templates', () => {
     const res = await appRequest(s, 'POST', `/api/apps/${id}/update`);
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ error: 'step_up_required' });
+    await stepUp(s.t, s.secret, s.cookie);
+    const writes = rpcsOf(s, 'compose.write').length;
+    for (const body of [undefined, {}, { acceptExceptions: false }]) {
+      const no = await appRequest(s, 'POST', `/api/apps/${id}/update`, body);
+      expect(no.statusCode).toBe(400);
+      expect(no.json().message).toContain('Ausnahmen');
+    }
+    expect(rpcsOf(s, 'compose.write')).toHaveLength(writes);
+    const ok = await appRequest(s, 'POST', `/api/apps/${id}/update`, { acceptExceptions: true });
+    expect(ok.statusCode).toBe(202);
+    await s.idle();
+    expect(rpcsOf(s, 'compose.write')).toHaveLength(writes + 1);
+  });
+
+  it('changing values of an app with exceptions needs the accept as well', async () => {
+    const s = await setup();
+    await stepUp(s.t, s.secret, s.cookie);
+    const id = installedAppSchema.parse(
+      (await appRequest(s, 'POST', '/api/apps', wg(s, { acceptExceptions: true }))).json(),
+    ).id;
+    await s.idle();
+    const writes = rpcsOf(s, 'compose.write').length;
+    const no = await appRequest(s, 'PUT', `/api/apps/${id}/params`, {
+      params: { INSECURE: false },
+    });
+    expect(no.statusCode).toBe(400);
+    expect(no.json().message).toContain('Ausnahmen');
+    expect(rpcsOf(s, 'compose.write')).toHaveLength(writes);
+    const ok = await appRequest(s, 'PUT', `/api/apps/${id}/params`, {
+      params: { INSECURE: false },
+      acceptExceptions: true,
+    });
+    expect(ok.statusCode).toBe(202);
+  });
+
+  it('rolling back to a version with exceptions needs the accept', async () => {
+    const s = await setup();
+    await stepUp(s.t, s.secret, s.cookie);
+    const id = installedAppSchema.parse(
+      (await appRequest(s, 'POST', '/api/apps', wg(s, { acceptExceptions: true }))).json(),
+    ).id;
+    await s.idle();
+    await appRequest(s, 'POST', `/api/apps/${id}/update`, { acceptExceptions: true });
+    await s.idle();
+    const v = appVersionsResponseSchema.parse(
+      (await appRequest(s, 'GET', `/api/apps/${id}/versions`)).json(),
+    );
+    expect(v.history[0]?.exceptions.map((x) => x.kind)).toContain('cap_add');
+    expect(v.exceptions.length).toBeGreaterThan(0);
+    const body = { index: 0, confirmName: 'vpn' };
+    const writes = rpcsOf(s, 'compose.write').length;
+    const no = await appRequest(s, 'POST', `/api/apps/${id}/rollback`, body);
+    expect(no.statusCode).toBe(400);
+    expect(no.json().message).toContain('Ausnahmen');
+    expect(rpcsOf(s, 'compose.write')).toHaveLength(writes);
+    const ok = await appRequest(s, 'POST', `/api/apps/${id}/rollback`, {
+      ...body,
+      acceptExceptions: true,
+    });
+    expect(ok.statusCode).toBe(202);
+    await s.idle();
+    expect(rpcsOf(s, 'compose.write')).toHaveLength(writes + 1);
   });
 });
 
@@ -174,6 +244,9 @@ describe('app store: never socket, privileged or host network', () => {
     ['host network', '    network_mode: host', {}],
     ['cap_add', '    cap_add:\n      - NET_ADMIN', {}],
     ['devices', '    devices:\n      - /dev/dri:/dev/dri', {}],
+    ['sysctls (list)', '    sysctls:\n      - net.ipv4.ip_forward=1', {}],
+    ['sysctls (map)', '    sysctls:\n      net.ipv4.ip_forward: 1', {}],
+    ['sysctls (other key)', '    sysctls:\n      kernel.shm_rmid_forced: 1', {}],
     ['absolute path', '      - /etc:/host-etc'],
     ['.. path', '      - ./data/../../../etc:/x'],
     ['home path', '      - ~/secrets:/x'],
@@ -193,6 +266,20 @@ describe('app store: never socket, privileged or host network', () => {
       customTemplate(compose(line, inService !== undefined)),
     );
     expect(res.statusCode).toBe(400);
+  });
+
+  it('a custom template cannot bring sysctls, not even with sysctl metadata', async () => {
+    const s = await setup();
+    const res = await appRequest(
+      s,
+      'POST',
+      '/api/apps/templates',
+      customTemplate(compose('    sysctls:\n      - net.ipv4.ip_forward=1', true), {
+        exceptions: [{ kind: 'sysctl', value: 'net.ipv4.ip_forward', reason: 'Ich will das' }],
+      }),
+    );
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toMatch(/Ausnahme|sysctl/);
   });
 
   it('a custom template cannot bring exceptions, not even with metadata', async () => {
@@ -307,6 +394,17 @@ x-casaos:
   title: { en_us: Evil }
   category: Utilities
 `;
+const SYSCTL = `services:
+  sysy:
+    image: nginx:1.27.3
+    sysctls:
+      net.ipv4.ip_forward: 1
+    ports:
+      - "8082:80"
+x-casaos:
+  architectures: [amd64]
+  title: { en_us: Sysy }
+`;
 const LATEST = `services:
   floaty:
     image: nginx:latest
@@ -323,6 +421,7 @@ function casaosArchive(): Buffer {
       { path: 'CasaOS-AppStore-main/Apps/Good/docker-compose.yml', content: GOOD },
       { path: 'CasaOS-AppStore-main/Apps/Evil/docker-compose.yml', content: EVIL },
       { path: 'CasaOS-AppStore-main/Apps/Floaty/docker-compose.yml', content: LATEST },
+      { path: 'CasaOS-AppStore-main/Apps/Sysy/docker-compose.yml', content: SYSCTL },
       { path: 'CasaOS-AppStore-main/README.md', content: 'readme' },
     ],
     COMMIT,
@@ -381,7 +480,12 @@ describe('app store: imported catalogs', () => {
     ]);
     const pending = (await catalogs(s))[0]?.pending;
     expect(pending?.commit).toBe(COMMIT);
-    expect(pending?.added.sort()).toEqual(['casaos-evil', 'casaos-floaty', 'casaos-good']);
+    expect(pending?.added.sort()).toEqual([
+      'casaos-evil',
+      'casaos-floaty',
+      'casaos-good',
+      'casaos-sysy',
+    ]);
     // Nothing is usable before "Übernehmen".
     expect(await ids(s, '?source=catalog')).toEqual([]);
     const wrong = await appRequest(s, 'POST', '/api/apps/catalogs/casaos/apply', {
@@ -400,6 +504,15 @@ describe('app store: imported catalogs', () => {
     expect(byId.get('casaos-evil')?.blocked).toMatch(/Docker-Socket/);
     expect(byId.get('casaos-floaty')?.blocked).toMatch(/feste Version/);
     expect(byId.get('casaos-good')?.blocked).toBeNull();
+    // sysctls only come with a built-in template's exception, never from a catalog.
+    expect(byId.get('casaos-sysy')?.blocked).toMatch(/Kernel-Einstellungen/);
+    const sysy = await appRequest(s, 'POST', '/api/apps', {
+      templateId: 'casaos-sysy',
+      serverId: s.serverId,
+      appId: 'sysy',
+      name: 'Sysy',
+    });
+    expect(sysy.statusCode).toBe(400);
     for (const x of list) expect(x.exceptions).toEqual([]);
 
     const evil = await appRequest(s, 'POST', '/api/apps', {
@@ -464,6 +577,13 @@ describe('app store: imported catalogs', () => {
     await stepUp(s.t, s.secret, s.cookie);
     await appRequest(s, 'PUT', '/api/apps/catalogs/casaos', { enabled: true });
     for (let n = 0; n < 2; n += 1) {
+      // Refresh has a cooldown of one minute.
+      if (n > 0) {
+        expect((await appRequest(s, 'POST', '/api/apps/catalogs/casaos/refresh')).statusCode).toBe(
+          429,
+        );
+        s.t.clock.advance(61_000);
+      }
       await appRequest(s, 'POST', '/api/apps/catalogs/casaos/refresh');
       await s.t.app.hzCore.features.apps.catalogs.idle();
       const c = (await catalogs(s))[0];
@@ -659,6 +779,30 @@ describe('app store: backups', () => {
         .map((x) => x.action)
         .filter((a) => typeof a === 'string' && (a.startsWith('compose.') || a.startsWith('app.'))),
     ).toEqual(['compose.down', 'app.restore', 'compose.up']);
+  });
+
+  it('a backup with links is marked and cannot be restored', async () => {
+    const s = await setup();
+    const id = await installed(s);
+    s.behaviour.restorable = false;
+    expect((await appRequest(s, 'POST', `/api/apps/${id}/backups`)).statusCode).toBe(202);
+    await s.idle();
+    const r = appBackupsResponseSchema.parse(
+      (await appRequest(s, 'GET', `/api/apps/${id}/backups`)).json(),
+    );
+    expect(r.backups.map((b) => [b.fileName, b.restorable])).toEqual([
+      ['vault-20261130-030000.tar.zst', false],
+    ]);
+    expect(r.lastError).toMatch(/nicht wiederherstellbar/);
+    await stepUp(s.t, s.secret, s.cookie);
+    const before = s.rpcs.length;
+    const res = await appRequest(s, 'POST', `/api/apps/${id}/restore`, {
+      fileName: 'vault-20261130-030000.tar.zst',
+      confirmName: 'vault',
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toMatch(/nicht wiederherstellbar/);
+    expect(s.rpcs.slice(before).map((x) => x.action)).not.toContain('compose.down');
   });
 
   it('the schedule backs up once at the chosen hour', async () => {

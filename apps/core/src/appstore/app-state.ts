@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  APP_BACKUP_MAX_FILES,
   APP_BACKUP_SCHEDULE_DEFAULT,
   APP_HISTORY_MAX,
   appBackupScheduleSchema,
@@ -43,8 +44,10 @@ const backupStateSchema = z.strictObject({
   schedule: appBackupScheduleSchema,
   lastBackupAt: z.number().int().nullable(),
   lastError: z.string().max(300).nullable(),
+  /** Archives the agent reported as not restorable (links in data/). */
+  unrestorable: z.array(z.string().max(80)).max(APP_BACKUP_MAX_FILES).default([]),
 });
-export type BackupState = z.infer<typeof backupStateSchema>;
+export type BackupState = z.output<typeof backupStateSchema>;
 
 const key = (kind: 'history' | 'backup', id: string): string => {
   // Only database ids of apps (A-Z a-z 0-9 _ -) ever become part of a key.
@@ -84,7 +87,12 @@ export function readBackupState(db: Db, id: string): BackupState {
   const p = backupStateSchema.safeParse(readSetting(db, key('backup', id)));
   return p.success
     ? p.data
-    : { schedule: { ...APP_BACKUP_SCHEDULE_DEFAULT }, lastBackupAt: null, lastError: null };
+    : {
+        schedule: { ...APP_BACKUP_SCHEDULE_DEFAULT },
+        lastBackupAt: null,
+        lastError: null,
+        unrestorable: [],
+      };
 }
 
 export function writeBackupState(db: Db, id: string, s: BackupState, now: number): void {

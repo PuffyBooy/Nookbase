@@ -8,6 +8,7 @@ import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { SelectField } from '../../components/SelectField.js';
 import { appErrorText, appsKey } from '../../lib/apps.js';
+import { ExceptionsNotice } from './InstallDialog.js';
 import {
   appBackupsKey,
   appVersionsKey,
@@ -72,6 +73,7 @@ export function AppCareBody({
     refetchInterval: (q) => (q.state.data?.running ? 3_000 : false),
   });
   const [typed, setTyped] = useState('');
+  const [accept, setAccept] = useState(false);
   const match = typed.trim() === app.appId;
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: appsKey });
@@ -79,7 +81,7 @@ export function AppCareBody({
     void qc.invalidateQueries({ queryKey: appBackupsKey(app.id) });
   };
   const rollback = useMutation({
-    mutationFn: (index: number) => rollbackApp(app.id, index, typed.trim()),
+    mutationFn: (index: number) => rollbackApp(app.id, index, typed.trim(), accept),
     onSuccess: () => {
       refresh();
       onClose();
@@ -104,6 +106,10 @@ export function AppCareBody({
     shownError(schedule.error, text);
   const loadErr = versions.error ?? backups.error;
   const s = backups.data?.schedule;
+  // M29: exceptions of any earlier version (rolling back re-renders it and needs the accept).
+  const rollbackExceptions = (versions.data?.history ?? [])
+    .flatMap((h) => h.exceptions)
+    .filter((x, i, all) => all.findIndex((y) => y.kind === x.kind && y.value === x.value) === i);
   const busy = rollback.isPending || restore.isPending || backups.data?.running === true;
 
   return (
@@ -131,7 +137,7 @@ export function AppCareBody({
                   </span>
                   <Button
                     size="sm"
-                    disabled={!match || busy}
+                    disabled={!match || busy || (h.exceptions.length > 0 && !accept)}
                     aria-label={`Zurück auf ${h.version} (mit Code)`}
                     onClick={() => rollback.mutate(h.index)}
                   >
@@ -140,6 +146,15 @@ export function AppCareBody({
                 </div>
               ))
             )}
+            <ExceptionsNotice
+              exceptions={rollbackExceptions}
+              accept={accept}
+              doing="Zum Zurücksetzen"
+              onAccept={(v) => {
+                setAccept(v);
+                rollback.reset();
+              }}
+            />
           </>
         ) : null}
       </section>
@@ -192,14 +207,23 @@ export function AppCareBody({
             {backups.data.backups.map((b) => (
               <div key={b.fileName} className="app-list-row">
                 <span className="hz-mono">{backupLabel(b)}</span>
-                <Button
-                  size="sm"
-                  disabled={!match || busy}
-                  aria-label={`${b.fileName} wiederherstellen (mit Code)`}
-                  onClick={() => restore.mutate(b.fileName)}
-                >
-                  Wiederherstellen
-                </Button>
+                {b.restorable ? (
+                  <Button
+                    size="sm"
+                    disabled={!match || busy}
+                    aria-label={`${b.fileName} wiederherstellen (mit Code)`}
+                    onClick={() => restore.mutate(b.fileName)}
+                  >
+                    Wiederherstellen
+                  </Button>
+                ) : (
+                  <span
+                    className="app-text"
+                    title="Das Backup enthält Verknüpfungen (Symlinks oder Hardlinks)."
+                  >
+                    nicht wiederherstellbar
+                  </span>
+                )}
               </div>
             ))}
           </>

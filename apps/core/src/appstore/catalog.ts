@@ -44,6 +44,8 @@ export interface CatalogLog {
 
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
 const SETTINGS_PREFIX = 'apps.catalog.';
+/** One download per catalog and minute (the archives are large). */
+const REFRESH_COOLDOWN_MS = 60_000;
 
 const commitSchema = z.string().regex(/^[0-9a-f]{40}$/);
 const importedSchema = z.strictObject({
@@ -143,6 +145,8 @@ export function diffSnapshots(prev: Snapshot | null, next: Snapshot): AppCatalog
 
 export class CatalogService {
   private readonly refreshing = new Set<AppCatalogId>();
+  /** Start of the last download per catalog (cooldown). */
+  private readonly lastRefresh = new Map<AppCatalogId, number>();
   private readonly tracked = new Set<Promise<void>>();
   /** Parsed stores (the settings rows are large; read once per change). */
   private readonly cache = new Map<AppCatalogId, Store>();
@@ -214,6 +218,18 @@ export class CatalogService {
       throw new HttpError(409, 'conflict', undefined, 'Katalog ist ausgeschaltet');
     }
     if (this.refreshing.has(id)) throw new HttpError(409, 'busy');
+    const last = this.lastRefresh.get(id);
+    const now = this.now();
+    if (last !== undefined && now - last < REFRESH_COOLDOWN_MS) {
+      const wait = Math.ceil((REFRESH_COOLDOWN_MS - (now - last)) / 1000);
+      throw new HttpError(
+        429,
+        'rate_limited',
+        wait,
+        'Katalog gerade erst abgerufen, bitte kurz warten',
+      );
+    }
+    this.lastRefresh.set(id, now);
     this.refreshing.add(id);
     const p = this.download(src)
       .then((snap) => {
@@ -245,7 +261,8 @@ export class CatalogService {
       throw new CatalogError('Katalog nicht erreichbar');
     });
     if (res.status !== 200 || !res.body) {
-      // 3xx included: redirects are never followed.
+      // 3xx included: redirects are never followed. Free the connection.
+      await res.body?.cancel().catch(() => undefined);
       throw new CatalogError(`Katalog antwortet mit HTTP ${res.status}`);
     }
     const re = src.format === 'casaos' ? CASAOS_FILE : UMBREL_FILE;

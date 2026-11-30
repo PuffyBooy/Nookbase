@@ -61,16 +61,25 @@ export interface AppTemplate {
  * templates always get none, whatever their metadata says.
  */
 export function exceptionsOf(t: Pick<AppTemplate, 'source' | 'meta'>): ComposeExceptions {
-  if (t.source !== 'builtin') return { caps: new Set(), devices: new Set(), networkHost: false };
   const caps = new Set<string>();
   const devices = new Set<string>();
-  let networkHost = false;
+  const sysctls = new Set<string>();
+  if (t.source !== 'builtin') return { caps, devices, sysctls };
   for (const e of t.meta.exceptions) {
     if (e.kind === 'cap_add') caps.add(e.value);
     else if (e.kind === 'device') devices.add(e.value);
-    else if (e.kind === 'network_host') networkHost = true;
+    else if (e.kind === 'sysctl') sysctls.add(e.value);
   }
-  return { caps, devices, networkHost };
+  return { caps, devices, sysctls };
+}
+
+/** `s` without `ch` at both ends (a loop instead of /^-+|-+$/, linear on any input). */
+export function trimChar(s: string, ch: string, start = true): string {
+  let a = 0;
+  let b = s.length;
+  if (start) while (a < b && s[a] === ch) a += 1;
+  while (b > a && s[b - 1] === ch) b -= 1;
+  return s.slice(a, b);
 }
 
 /** Host ports below 1024 a template may publish (low_port exceptions, built-in only). */

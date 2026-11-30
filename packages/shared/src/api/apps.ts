@@ -265,7 +265,6 @@ export const appExceptionSchema = z.discriminatedUnion('kind', [
     value: z.union([z.literal(53), z.literal(80), z.literal(443)]),
     reason: exceptionReason,
   }),
-  z.strictObject({ kind: z.literal('network_host'), reason: exceptionReason }),
 ]);
 export type AppException = z.infer<typeof appExceptionSchema>;
 
@@ -280,13 +279,10 @@ export function appExceptionTitle(e: AppException): string {
       return `Kernel-Einstellung ${e.value}`;
     case 'low_port':
       return `Port ${e.value} (unter 1024)`;
-    case 'network_host':
-      return 'Host-Netzwerk (alle Ports des Servers)';
   }
 }
 
-const exceptionKey = (e: AppException): string =>
-  e.kind === 'network_host' ? e.kind : `${e.kind}:${e.value}`;
+const exceptionKey = (e: AppException): string => `${e.kind}:${e.value}`;
 
 /** Search keyword: lower case, letters (also umlauts), digits, space, `.+-`. */
 export const appKeywordSchema = z.string().regex(/^[\p{Ll}\p{N}][\p{Ll}\p{N} .+-]{0,39}$/u);
@@ -463,8 +459,10 @@ export const appParamsUpdateRequestSchema = z.strictObject({
   params: z
     .record(appParamKeySchema, appParamValueSchema)
     .refine((r) => Object.keys(r).length >= 1, { message: 'nothing to update' }),
+  /** M29: required when the template has exceptions (the app is re-rendered). */
+  acceptExceptions: z.boolean().default(false),
 });
-export type AppParamsUpdateRequest = z.infer<typeof appParamsUpdateRequestSchema>;
+export type AppParamsUpdateRequest = z.input<typeof appParamsUpdateRequestSchema>;
 
 export const appPreviewResponseSchema = z.strictObject({
   /** Rendered compose.yml (as written to the server). */
@@ -684,10 +682,22 @@ export const appVersionsResponseSchema = z.strictObject({
       version: z.string().max(40),
       /** When it was replaced (ms). */
       replacedAt: z.number().int(),
+      /** Exceptions of that version (built-in only); rollback then needs acceptExceptions. */
+      exceptions: z.array(appExceptionSchema).max(8),
     }),
   ),
+  /** Exceptions of the template now (update needs acceptExceptions when not empty). */
+  exceptions: z.array(appExceptionSchema).max(8),
 });
 export type AppVersionsResponse = z.infer<typeof appVersionsResponseSchema>;
+
+/**
+ * Body of POST /api/apps/:id/(start|stop|restart|update). `update` of an app
+ * whose template has exceptions needs step-up and `acceptExceptions: true`.
+ */
+export const appActionRequestSchema = z.strictObject({
+  acceptExceptions: z.boolean().default(false),
+});
 
 /**
  * Rollback (step-up): writes the compose.yml of that earlier version (its pinned
@@ -702,8 +712,10 @@ export const appRollbackRequestSchema = z.strictObject({
     .max(APP_HISTORY_MAX - 1),
   /** Must equal the app's appId. */
   confirmName: appIdSchema,
+  /** Required when the target version has exceptions. */
+  acceptExceptions: z.boolean().default(false),
 });
-export type AppRollbackRequest = z.infer<typeof appRollbackRequestSchema>;
+export type AppRollbackRequest = z.input<typeof appRollbackRequestSchema>;
 
 /** Archive name written by app.backup: <appId>-YYYYMMDD-HHMMSS.tar.zst (UTC). */
 export const appBackupFileNameSchema = z
@@ -729,6 +741,8 @@ export const appBackupsResponseSchema = z.strictObject({
       fileName: appBackupFileNameSchema,
       sizeBytes: z.number().int().nonnegative(),
       createdAt: z.number().int(),
+      /** False: the archive holds links (restore refuses it); see app.backup. */
+      restorable: z.boolean(),
     }),
   ),
   schedule: appBackupScheduleSchema,

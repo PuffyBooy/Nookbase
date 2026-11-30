@@ -41,8 +41,50 @@ const words = (text: string): string[] =>
     .filter((w) => w !== '')
     .map((w) => w.slice(0, MAX_TOKEN));
 
-/** Search tokens of a query (normalized, at least 2 characters, at most 8). */
+/** Words that say nothing about the app ("password manager", "app für fotos"). */
+const FILLER = new Set([
+  'manager',
+  'server',
+  'app',
+  'apps',
+  'tool',
+  'tools',
+  'selfhosted',
+  'self',
+  'hosted',
+  'alternative',
+  'software',
+  'fuer',
+  'und',
+  'ein',
+  'eine',
+  'einen',
+  'der',
+  'die',
+  'das',
+  'mit',
+  'zum',
+  'zur',
+  'the',
+  'an',
+  'for',
+  'and',
+  'with',
+  'of',
+  'to',
+]);
+
+/**
+ * Search tokens of a query (normalized, at least 2 characters, at most 8, filler
+ * words dropped unless the query has nothing else).
+ */
 export function searchTokens(query: string): string[] {
+  const all = rawTokens(query);
+  const meaningful = all.filter((w) => !FILLER.has(w));
+  return meaningful.length > 0 ? meaningful : all;
+}
+
+function rawTokens(query: string): string[] {
   const out: string[] = [];
   for (const w of words(query.slice(0, SEARCH_MAX_QUERY))) {
     if (w.length < 2 || out.includes(w)) continue;
@@ -155,7 +197,18 @@ interface Indexed {
   fields: { weight: number; words: string[] }[];
 }
 
+/** Index per entry object (the web keeps the list; the core builds it per request). */
+const INDEX = new WeakMap<SearchEntry, Indexed>();
+
 function indexOf(e: SearchEntry): Indexed {
+  const hit = INDEX.get(e);
+  if (hit) return hit;
+  const idx = buildIndex(e);
+  INDEX.set(e, idx);
+  return idx;
+}
+
+function buildIndex(e: SearchEntry): Indexed {
   return {
     fields: [
       { weight: 10, words: words(e.name) },
@@ -186,15 +239,27 @@ function tokenScore(idx: Indexed, token: string): number {
 
 /** Score of an entry for the query tokens: 0 when one token matches nothing. */
 export function searchScore(entry: SearchEntry, tokens: readonly string[]): number {
-  if (tokens.length === 0) return 1;
+  const m = searchMatch(entry, tokens);
+  return m.hits === tokens.length ? m.score : 0;
+}
+
+/** How many tokens match and their summed score. */
+function searchMatch(
+  entry: SearchEntry,
+  tokens: readonly string[],
+): { hits: number; score: number } {
+  if (tokens.length === 0) return { hits: 0, score: 1 };
   const idx = indexOf(entry);
-  let total = 0;
+  let hits = 0;
+  let score = 0;
   for (const t of tokens) {
     const s = tokenScore(idx, t);
-    if (s === 0) return 0;
-    total += s;
+    if (s > 0) {
+      hits += 1;
+      score += s;
+    }
   }
-  return total;
+  return { hits, score };
 }
 
 export interface StoreFilter {
@@ -225,6 +290,9 @@ export interface StoreItem extends SearchEntry {
 export function filterTemplates<T extends StoreItem>(items: readonly T[], f: StoreFilter): T[] {
   const tokens = searchTokens(f.q ?? '');
   const scored: { item: T; score: number }[] = [];
+  /** Entries that match only some tokens (fallback when no entry matches all). */
+  const partial: { item: T; score: number; hits: number }[] = [];
+  const need = Math.ceil(tokens.length / 2);
   for (const item of items) {
     if (f.category !== undefined && item.category !== f.category) continue;
     if (f.arch !== undefined && !item.arch.includes(f.arch)) continue;
@@ -233,10 +301,15 @@ export function filterTemplates<T extends StoreItem>(items: readonly T[], f: Sto
     if (f.installed !== undefined && item.installed > 0 !== f.installed) continue;
     if (f.noExceptions === true && item.exceptions.length > 0) continue;
     if (f.source !== undefined && item.source !== f.source) continue;
-    const score = searchScore(item, tokens);
-    if (score === 0) continue;
-    scored.push({ item, score });
+    const m = searchMatch(item, tokens);
+    if (tokens.length === 0 || m.hits === tokens.length) {
+      scored.push({ item, score: m.score });
+    } else if (m.hits >= need && m.hits > 0) {
+      // Ranked by the number of matching tokens first.
+      partial.push({ item, score: m.hits * 1000 + m.score, hits: m.hits });
+    }
   }
+  if (scored.length === 0) scored.push(...partial);
   const sort = f.sort ?? 'popular';
   const byRank = (a: T, b: T) => a.rank - b.rank || a.name.localeCompare(b.name, 'de');
   scored.sort((x, y) => {

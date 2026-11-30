@@ -201,12 +201,7 @@ export function CatalogSourceRow({ c }: { c: AppCatalogState }): ReactElement {
           </Button>
           {p ? (
             <>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={apply.isPending}
-                onClick={() => apply.mutate(p.commit)}
-              >
+              <Button size="sm" disabled={apply.isPending} onClick={() => apply.mutate(p.commit)}>
                 Übernehmen (mit Code)
               </Button>
               <Button size="sm" variant="ghost" onClick={() => discard.mutate()}>

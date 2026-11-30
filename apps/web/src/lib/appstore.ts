@@ -101,10 +101,15 @@ export function fetchVersions(id: string, signal?: AbortSignal): Promise<AppVers
 }
 
 /** Step-up and the appId typed again. 202. */
-export function rollbackApp(id: string, index: number, confirmName: string): Promise<InstalledApp> {
+export function rollbackApp(
+  id: string,
+  index: number,
+  confirmName: string,
+  acceptExceptions = false,
+): Promise<InstalledApp> {
   return api(`/api/apps/${enc(id)}/rollback`, {
     method: 'POST',
-    body: { index, confirmName },
+    body: { index, confirmName, acceptExceptions },
     schema: installedAppSchema,
   });
 }

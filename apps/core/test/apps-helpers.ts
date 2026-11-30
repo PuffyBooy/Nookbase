@@ -21,6 +21,8 @@ export interface AppAgentBehaviour {
   listening: { proto: 'tcp' | 'udp'; address: string; port: number }[];
   /** M29 archives app.backups reports (app.backup adds one). */
   backups: { fileName: string; sizeBytes: number; mtimeMs: number }[];
+  /** M29 app.backup reports the archive as restorable (no links in data/). */
+  restorable: boolean;
 }
 
 export interface AppsSetup {
@@ -80,7 +82,7 @@ export async function withApps(
   clients.push(e.agent);
   const rpcs: Received[] = [];
   const running = new Map<string, ContainerInfo>();
-  const behaviour: AppAgentBehaviour = { fail: {}, listening: [], backups: [] };
+  const behaviour: AppAgentBehaviour = { fail: {}, listening: [], backups: [], restorable: true };
   const pongs = { n: 0 };
   const inventory = () => {
     const base = inventoryMsg({
@@ -149,7 +151,7 @@ export async function withApps(
       case 'app.backup': {
         const fileName = `${String(params.appId)}-20261130-030000.tar.zst`;
         behaviour.backups.unshift({ fileName, sizeBytes: 4096, mtimeMs: t.clock.t });
-        ok({ fileName, sizeBytes: 4096, changed: false });
+        ok({ fileName, sizeBytes: 4096, changed: false, restorable: behaviour.restorable });
         return;
       }
       case 'app.backups':

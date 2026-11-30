@@ -98,6 +98,7 @@ describe('store filter', () => {
         fileName: 'a-20261130-030000.tar.zst',
         sizeBytes: 8_178_892,
         createdAt: Date.UTC(2026, 10, 30, 3),
+        restorable: true,
       }),
     ).toMatch(/2026.*7,8 MB/);
   });

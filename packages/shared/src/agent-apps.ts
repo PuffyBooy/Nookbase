@@ -46,6 +46,11 @@ export const appBackupDataSchema = z.strictObject({
   sizeBytes: z.number().int().nonnegative(),
   /** Some files changed while they were read. */
   changed: z.boolean(),
+  /**
+   * False when data/ holds symlinks, hard links or special files: the archive
+   * keeps them but app.restore refuses such archives.
+   */
+  restorable: z.boolean(),
 });
 export type AppBackupData = z.infer<typeof appBackupDataSchema>;
 
