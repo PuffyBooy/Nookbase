@@ -15,15 +15,55 @@ import {
   type SetupStartResponse,
   type StepUpResponse,
 } from '@hz/shared';
-import { api } from './api.js';
+import { api, isApiError } from './api.js';
 
 type OkResponse = { ok: true };
 
 export const authStateKey = ['auth', 'state'] as const;
 export const sessionsKey = ['auth', 'sessions'] as const;
 
-export function fetchAuthState(signal?: AbortSignal): Promise<AuthState> {
-  return api('/api/auth/state', { schema: authStateSchema, signal, quiet401: true });
+const RELOAD_FLAG = 'hz.staleReload';
+
+export async function fetchAuthState(signal?: AbortSignal): Promise<AuthState> {
+  try {
+    const state = await api('/api/auth/state', { schema: authStateSchema, signal, quiet401: true });
+    forgetStaleReload();
+    return state;
+  } catch (err) {
+    // The first request of every page. If its answer does not fit, this tab most
+    // likely still runs the app from before a core update (service worker cache):
+    // fetch the new app once instead of showing an error.
+    if (isApiError(err, 'bad_response') && (await reloadStaleAppOnce())) {
+      return new Promise<AuthState>(() => undefined);
+    }
+    throw err;
+  }
+}
+
+function forgetStaleReload(): void {
+  try {
+    sessionStorage.removeItem(RELOAD_FLAG);
+  } catch {
+    // storage blocked: nothing to forget
+  }
+}
+
+/** Updates the service worker and reloads, at most once per tab session. */
+export async function reloadStaleAppOnce(): Promise<boolean> {
+  try {
+    if (sessionStorage.getItem(RELOAD_FLAG)) return false;
+    sessionStorage.setItem(RELOAD_FLAG, '1');
+  } catch {
+    return false;
+  }
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update();
+  } catch {
+    // no service worker (dev, private window): a plain reload still helps
+  }
+  window.location.reload();
+  return true;
 }
 
 export function setupStart(body: SetupStartRequest): Promise<SetupStartResponse> {

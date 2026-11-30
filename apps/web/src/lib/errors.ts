@@ -41,6 +41,9 @@ export function errorText(err: unknown): string {
     case 'cloud_error':
     case 'ai_error':
     case 'bad_response':
+      if (err.error === 'bad_response' && err.request) {
+        return `${t('bad_response')} (${err.request})`;
+      }
       return t(err.error);
     default:
       return t('fallback');

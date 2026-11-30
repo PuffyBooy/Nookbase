@@ -23,6 +23,8 @@ export class ApiError extends Error {
   readonly details: InsufficientRamDetails | undefined;
   /** Only with `price_changed` (M22): the core's current running price per hour. */
   readonly currentEurPerHour: number | undefined;
+  /** Only with `bad_response`: method and path of the request, without the query. */
+  request: string | undefined;
 
   constructor(
     status: number,
@@ -187,7 +189,31 @@ export async function api<T>(path: string, opts: RequestOptions<T>): Promise<T> 
 
   try {
     return opts.schema.parse(data);
-  } catch {
-    throw new ApiError(res.status, 'bad_response');
+  } catch (err) {
+    throw badResponse(res.status, method, path, err);
   }
+}
+
+/**
+ * `bad_response` with the request it came from. The console gets the failing field
+ * paths (never the values, they may hold names or secrets) so a version mismatch
+ * between core and web can be pinned to one route.
+ */
+export function badResponse(
+  status: number,
+  method: string,
+  path: string,
+  cause?: unknown,
+): ApiError {
+  const e = new ApiError(status, 'bad_response');
+  e.request = `${method} ${path.split('?')[0]}`;
+  const issues = (cause as { issues?: { path?: PropertyKey[]; code?: string }[] } | undefined)
+    ?.issues;
+  const fields = Array.isArray(issues)
+    ? issues
+        .slice(0, 10)
+        .map((i) => `${(i.path ?? []).map(String).join('.') || '(root)'} [${i.code ?? '?'}]`)
+    : [];
+  console.warn(`hz: unexpected response for ${e.request}`, fields);
+  return e;
 }
