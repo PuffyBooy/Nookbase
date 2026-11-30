@@ -6,9 +6,11 @@ name: Agent
 # update), a real Paper game server (setup, players/TPS, compose config, RCON with
 # step-up, backup, stop, delete), agent stopped -> server crit + open alert.
 
+# Like CI: pull requests run only what their files can break, main runs everything.
+
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -16,12 +18,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: agent-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      agent: ${{ steps.areas.outputs.agent }}
+      agent_image: ${{ steps.areas.outputs.agent_image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: .github/scripts/changes.sh "$EVENT" HEAD^1 HEAD
+
   multiarch:
     name: agent image (amd64 + arm64)
+    needs: changes
+    if: ${{ needs.changes.outputs.agent_image == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -42,6 +63,8 @@ jobs:
 
   smoke:
     name: docker smoke (core + agent + game + auto-update)
+    needs: changes
+    if: ${{ needs.changes.outputs.agent == 'true' }}
     runs-on: ubuntu-latest
     # Image builds ~10 min, Paper download + world generation up to 9 min, M17 updates
     # (core, agent, rollback) ~6 min, rest ~5 min.
@@ -88,3 +111,20 @@ jobs:
           -v "$PWD/apps/agent/.trivyignore:/.trivyignore:ro"
           aquasec/trivy:0.65.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           --ignorefile /.trivyignore homelab-zentrale/agent:local
+
+  # The one Agent check to require in branch protection (green when passed or skipped).
+  agent-ok:
+    name: Agent ok
+    if: ${{ always() }}
+    needs: [changes, multiarch, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All jobs passed or were skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success | skipped) ;; *) exit 1 ;; esac
+          done

@@ -1,23 +1,48 @@
 name: CI
 
+# Pull requests run only the jobs their files can break (.github/scripts/changes.sh);
+# pushes to main run everything, and only a fully green main publishes images.
+# Branch pushes without a pull request run nothing: every branch gets a PR, and the PR
+# run already covers it (before, each commit ran twice, once per event).
+
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: check + build + e2e
+  changes:
+    name: changed areas
     runs-on: ubuntu-latest
-    # The e2e suite (one worker, one shared core) grows with every milestone; 168 specs need ~40 min.
-    timeout-minutes: 75
+    timeout-minutes: 5
+    outputs:
+      e2e: ${{ steps.areas.outputs.e2e }}
+      images: ${{ steps.areas.outputs.images }}
+      installer: ${{ steps.areas.outputs.installer }}
+      share: ${{ steps.areas.outputs.share }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The PR merge commit and its first parent (the base branch tip).
+          fetch-depth: 2
+          persist-credentials: false
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: .github/scripts/changes.sh "$EVENT" HEAD^1 HEAD
+
+  check:
+    name: lint + typecheck + unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -30,12 +55,38 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
+
+  e2e:
+    name: e2e ${{ matrix.shard }}/4
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' }}
+    runs-on: ubuntu-latest
+    # Each shard starts its own core and runs about a quarter of the specs (~15 min);
+    # the split is in playwright.config.ts (HZ_E2E_SHARD).
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm e2e
+      - run: pnpm exec playwright test
+        env:
+          HZ_E2E_SHARD: ${{ matrix.shard }}/4
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report/
           retention-days: 7
 
@@ -55,6 +106,8 @@ jobs:
 
   docker:
     name: docker image + health
+    needs: changes
+    if: ${{ needs.changes.outputs.images == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -79,6 +132,8 @@ jobs:
 
   ha-smoke:
     name: home assistant smoke (core + HA demo)
+    needs: changes
+    if: ${{ needs.changes.outputs.images == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -114,6 +169,8 @@ jobs:
 
   share-image:
     name: share gateway image (amd64 + arm64) + smoke
+    needs: changes
+    if: ${{ needs.changes.outputs.share == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -171,6 +228,8 @@ jobs:
 
   installer:
     name: installer (deploy/install.sh, real docker, stub tailscale)
+    needs: changes
+    if: ${{ needs.changes.outputs.installer == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -243,6 +302,8 @@ jobs:
     # the reproducible case on a GitHub runner. Not a gate for publishing images: it
     # depends on the snap store and on the snap's current AppArmor profile.
     name: installer on an AppArmor-confined dockerd (docker snap)
+    needs: changes
+    if: ${{ needs.changes.outputs.installer == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -322,11 +383,29 @@ jobs:
           sed 's/setup#token=[A-Za-z0-9_-]*/setup#token=[redacted]/' install.log 2>/dev/null || true
           sudo dmesg | grep -i apparmor | tail -20 || true
 
+  # The one check to require in branch protection: green when every job above passed or
+  # was skipped because the PR does not touch its area.
+  ci-ok:
+    name: CI ok
+    if: ${{ always() }}
+    needs: [changes, check, e2e, audit, docker, ha-smoke, share-image, installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All required jobs passed or were skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success | skipped) ;; *) exit 1 ;; esac
+          done
+
   images:
     name: publish images
     # Only a green push to main becomes :latest (never a pull request or another branch).
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: [check, audit, docker, ha-smoke, share-image, installer]
+    needs: [check, e2e, audit, docker, ha-smoke, share-image, installer]
     permissions:
       contents: read
       packages: write
