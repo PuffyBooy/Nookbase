@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -35,8 +35,14 @@ describe('share.allow (switch from the Zentrale)', () => {
     expect(await share.set(true)).toEqual({ share: true, fixed: false, changed: true });
     expect(share.allowed).toBe(true);
     const file = path.join(dir, CAPABILITIES_FILE);
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
-    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ share: true });
+    // One handle for both checks (no stat-then-read race).
+    const fh = await open(file, 'r');
+    try {
+      expect((await fh.stat()).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(await fh.readFile('utf8'))).toMatchObject({ share: true });
+    } finally {
+      await fh.close();
+    }
     expect(await loadCapabilities(dir)).toEqual({ share: true });
     expect(await share.set(false)).toEqual({ share: false, fixed: false, changed: true });
     expect(await loadCapabilities(dir)).toEqual({ share: false });
