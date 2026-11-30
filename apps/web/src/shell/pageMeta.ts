@@ -455,6 +455,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/finance') {
+    return {
+      title: plain('Finanzen'),
+      sub: 'Finanzen · Firefly III und Ghostfolio · nur lesend',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/security') {
     return {
       title: plain('Sicherheit'),

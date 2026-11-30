@@ -96,7 +96,8 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   ],
   proxmox: ['/api/proxmox'],
   dnsfilter: ['/api/dnsfilter'],
-  fritzbox: ['/api/fritzbox'],
+  // M32: Automatische Portfreigabe rides on the FRITZ!Box connection.
+  fritzbox: ['/api/fritzbox', '/api/portforward'],
   uptimekuma: ['/api/uptimekuma'],
   storage: ['/api/storage'],
   logsearch: ['/api/logsearch'],
@@ -111,6 +112,7 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   apps: ['/api/apps'],
   cloud: ['/api/cloud'],
   printer: ['/api/printer'],
+  finance: ['/api/finance'],
 };
 
 /** Module routes below another prefix (decoded path or route pattern). */

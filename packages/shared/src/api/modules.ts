@@ -31,6 +31,7 @@ export const MODULES = [
   'apps',
   'cloud',
   'printer',
+  'finance',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -66,6 +67,8 @@ export const modulesSchema = z.strictObject({
   cloud: z.boolean(),
   /** M30: 3D-Drucker Bambu Lab (api/printer.ts), off by default. */
   printer: z.boolean(),
+  /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
+  finance: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -90,6 +93,7 @@ export const MODULE_DEFAULTS: Modules = {
   apps: false,
   cloud: false,
   printer: false,
+  finance: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -110,6 +114,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'cloud',
   // Holds the printer access code; controls a device that heats up.
   'printer',
+  // Bank data (account balances, transactions) of the admin.
+  'finance',
 ];
 
 // GET /api/settings/modules -> Modules

@@ -1,0 +1,106 @@
+{
+  "id": "firefly-iii",
+  "name": "Firefly III",
+  "description": "Haushaltsbuch für Einnahmen, Ausgaben, Budgets und Sparschweine. Mit Data Importer für den täglichen Bankabgleich über Enable Banking und MariaDB als Datenbank.",
+  "category": "finanzen",
+  "version": "6.7.14",
+  "website": "https://www.firefly-iii.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Firefly III (Port)",
+      "default": 8380,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "IMPORTER_PORT",
+      "label": "Data Importer (Port)",
+      "default": 8381,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "string",
+      "key": "FIREFLY_URL",
+      "label": "Adresse von Firefly III (z. B. https://heimserver.tailnet.ts.net:8443)",
+      "required": true,
+      "pattern": "https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?"
+    },
+    {
+      "type": "string",
+      "key": "ENABLE_BANKING_APP_ID",
+      "label": "Enable Banking: App-ID (optional)",
+      "required": false,
+      "pattern": "[A-Za-z0-9-]{8,64}"
+    },
+    {
+      "type": "password",
+      "key": "FIREFLY_III_ACCESS_TOKEN",
+      "label": "Firefly-Token für den Importer (nach der Einrichtung einfügen)",
+      "generate": false,
+      "optional": true,
+      "minLength": 16,
+      "maxLength": 4096
+    },
+    {
+      "type": "password",
+      "key": "ENABLE_BANKING_PRIVATE_KEY",
+      "label": "Enable Banking: privater Schlüssel (PEM, optional)",
+      "generate": false,
+      "optional": true,
+      "multiline": true,
+      "minLength": 64,
+      "maxLength": 8192
+    },
+    {
+      "type": "password",
+      "key": "APP_KEY",
+      "label": "App-Schlüssel (genau 32 Zeichen)",
+      "generate": true,
+      "minLength": 32,
+      "length": 32,
+      "charset": "base64url"
+    },
+    {
+      "type": "password",
+      "key": "STATIC_CRON_TOKEN",
+      "label": "Cron-Token (genau 32 Zeichen)",
+      "generate": true,
+      "minLength": 32,
+      "length": 32,
+      "charset": "base64url"
+    },
+    {
+      "type": "password",
+      "key": "AUTO_IMPORT_SECRET",
+      "label": "Geheimnis für den automatischen Import",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "HTTPS per tailscale serve: Firefly z. B. --https=8443. Der Importer (ohne Anmeldung) lauscht nur auf 127.0.0.1: --https=8444 http://127.0.0.1:<Importer-Port>. Redirect-URL für Enable Banking: https://<server>.<tailnet>.ts.net:8444/eb-callback. Der erste Benutzer wird Admin.",
+    "Enable Banking: gratis Konto auf enablebanking.com, App im Modus Production (restricted) mit der Redirect-URL anlegen, Schlüssel herunterladen, unter Link accounts die eigenen Banken verknüpfen und die App-ID hier eintragen.",
+    "Nach der Einrichtung in Firefly ein Personal Access Token erzeugen (Optionen > Profil > OAuth) und hier unter „Werte ändern“ zusammen mit dem privaten Enable-Banking-Schlüssel (Inhalt der .pem-Datei) einfügen. Die App startet dann neu.",
+    "Im Importer einmal pro Bank importieren, die Konfiguration (JSON) herunterladen und in den App-Ordner unter data/import legen. Ab dann läuft der Import täglich um 02:00 UTC, der Firefly-Cron um 04:00 UTC.",
+    "Für das Modul Finanzen der Zentrale in Firefly ein eigenes Personal Access Token erzeugen und dort eintragen.",
+    "Der Importer schickt den Banken keine öffentliche IP (dafür müsste er icanhazip.com fragen). Lehnt eine Bank den Abruf deshalb ab, für sie den CSV-Import nutzen."
+  ]
+}

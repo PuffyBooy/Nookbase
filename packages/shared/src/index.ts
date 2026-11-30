@@ -41,3 +41,5 @@ export * from './agent-printer.js';
 export * from './api/printer.js';
 export * from './printer-hms.js';
 export * from './api/printer-jobs.js';
+export * from './api/portforward.js';
+export * from './api/finance.js';

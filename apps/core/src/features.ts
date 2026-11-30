@@ -8,6 +8,7 @@ import type { ContainerService } from './containers/service.js';
 import type { SecretBox } from './crypto.js';
 import type { Db } from './db/index.js';
 import type { GameService } from './games/service.js';
+import type { Integrations } from './integrations/index.js';
 import type { ModuleService } from './modules/service.js';
 import type { Scheduler } from './scheduler.js';
 import type { PortAuditService } from './servers/ports.js';
@@ -15,13 +16,19 @@ import type { ServerService } from './servers/service.js';
 import type { ThrottleService } from './throttle/service.js';
 import { setupApps, type AppsDeps, type AppsHandle } from './appstore/index.js';
 import { setupDomains, type DomainsDeps, type DomainsHandle } from './domains/index.js';
+import {
+  setupPortForward,
+  type PortForwardDeps,
+  type PortForwardHandle,
+} from './portforward/index.js';
+import { setupFinance, type FinanceDeps, type FinanceHandle } from './finance/index.js';
 import { setupSelfheal, type SelfhealDeps, type SelfhealHandle } from './selfheal/index.js';
 import { setupSpeedtest, type SpeedtestDeps, type SpeedtestHandle } from './speedtest/index.js';
 import { setupTasks, type TasksDeps, type TasksHandle } from './tasks/index.js';
 import { setupPrinter, type PrinterHandle } from './printer/index.js';
 
 /**
- * M20/M21 optional modules (tasks, selfheal, speedtest, domains, apps). Each lives in
+ * M20/M21/M43 optional modules (tasks, selfheal, speedtest, domains, apps, finance). Each lives in
  * its own folder and exports setup<Name>(ctx, deps) -> handle. A handle owns its
  * module switch (ctx.modules.onChange), scheduler jobs and routes (registered with
  * prefix /api by registerFeatureRoutes). app.ts only calls setupFeatures and
@@ -43,6 +50,8 @@ export interface FeatureContext {
   throttle: ThrottleService;
   ports: PortAuditService;
   modules: ModuleService;
+  /** M14 integrations (M32 port forwarding uses the FRITZ!Box connection). */
+  integrations: Integrations;
 }
 
 /** Common part of every handle. */
@@ -62,6 +71,8 @@ export interface FeatureDeps {
   speedtest?: SpeedtestDeps;
   domains?: DomainsDeps;
   apps?: AppsDeps;
+  portforward?: PortForwardDeps;
+  finance?: FinanceDeps;
 }
 
 export interface Features {
@@ -72,23 +83,29 @@ export interface Features {
   apps: AppsHandle;
   /** M30 3D-Drucker Bambu Lab. */
   printer: PrinterHandle;
+  portforward: PortForwardHandle;
+  finance: FinanceHandle;
 }
 
 export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Features {
   const child = (mod: string): FeatureContext => ({ ...ctx, log: ctx.log.child({ mod }) });
   const domains = setupDomains(child('domains'), deps.domains);
+  const apps = setupApps(child('apps'), deps.apps);
   return {
     tasks: setupTasks(child('tasks'), deps.tasks),
     selfheal: setupSelfheal(child('selfheal'), deps.selfheal),
     speedtest: setupSpeedtest(child('speedtest'), deps.speedtest),
     domains,
-    apps: setupApps(child('apps'), deps.apps),
+    portforward: setupPortForward(child('portforward'), deps.portforward),
+    apps,
+    // M43: reads installed App-Store apps for the URL suggestions.
+    finance: setupFinance(child('finance'), apps.service, deps.finance),
     printer: setupPrinter(child('printer')),
   };
 }
 
 function handles(f: Features): FeatureHandle[] {
-  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps, f.printer];
+  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps, f.portforward, f.finance, f.printer];
 }
 
 export async function registerFeatureRoutes(app: FastifyInstance, f: Features): Promise<void> {

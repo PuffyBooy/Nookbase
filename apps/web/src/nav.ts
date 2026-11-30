@@ -25,6 +25,8 @@ export const navItems: NavItem[] = [
   { id: 'cloud', label: 'Cloud', icon: 'cloud', href: '/cloud', key: 'c' },
   // M30, module printer (off by default).
   { id: 'printer', label: '3D-Drucker', icon: 'plug', href: '/printer', key: 'd' },
+  // M43, module finance (off by default). No money icon in the set: lock (Tresor).
+  { id: 'finance', label: 'Finanzen', icon: 'lock', href: '/finance', key: 'f' },
 ];
 
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */
