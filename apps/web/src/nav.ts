@@ -31,6 +31,8 @@ export const navItems: NavItem[] = [
   { id: 'finance', label: 'Finanzen', icon: 'lock', href: '/finance', key: 'f' },
   // M31, module door (off by default).
   { id: 'door', label: 'Tür', icon: 'door', href: '/door', key: 't' },
+  // M28, module projects (off by default).
+  { id: 'projects', label: 'Projekte', icon: 'git', href: '/projects', key: 'p' },
 ];
 
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */

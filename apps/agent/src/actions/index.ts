@@ -40,6 +40,14 @@ import { nasMount, nasStatus, nasUnmount } from './nas-mount.js';
 import { deployRun } from './deploy.js';
 import { deployKey } from './deploy-key.js';
 import { deployRemove } from './preview.js';
+import {
+  projectBuild,
+  projectInspect,
+  projectCleanup,
+  projectRemove,
+  projectStatus,
+} from './project.js';
+import { proxySet } from './proxy.js';
 import { gameBackup } from './game-backup.js';
 import { gameBackupsPurge } from './game-backups-purge.js';
 import { gameConfigRead, gameConfigSet } from './game-config.js';
@@ -159,6 +167,13 @@ export const handlers: ActionHandlers = {
   'docker.networks': dockerNetworks,
   'network.remove': networkRemove,
   'stack.op': stackOp,
+  // M28 Projekte hosten
+  'project.inspect': (p, ctx) => projectInspect(p, ctx),
+  'project.build': (p, ctx, id) => projectBuild(p, ctx, id),
+  'project.status': (p, ctx) => projectStatus(p, ctx),
+  'project.cleanup': (p, ctx) => projectCleanup(p, ctx),
+  'project.remove': (p, ctx) => projectRemove(p, ctx),
+  'proxy.set': (p, ctx) => proxySet(p, ctx),
   // M24 Docker schnell wechseln
   'stack.snapshot': stackSnapshot,
   'stack.apply': stackApply,
