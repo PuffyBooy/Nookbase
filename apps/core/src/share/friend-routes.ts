@@ -500,16 +500,26 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
     return reply.type(type).header('x-content-type-options', 'nosniff').send(readFileSync(file));
   });
 
-  // M39 Teil 2: the guest door page has its own small page (door.html).
+  // M39 Teil 2: the guest door page (door.html) and the invitation page. Both are read
+  // once at start (they ship with the image), so these public handlers touch no files.
+  const startRoot = uiRoot();
+  const readPage = (name: string): Buffer | null => {
+    if (startRoot === null) return null;
+    try {
+      return readFileSync(join(startRoot, name));
+    } catch {
+      return null;
+    }
+  };
+  const doorPage = readPage('door.html');
+  const invitePage = readPage('index.html');
   app.get('/d/:token', async (_request, reply) => {
-    const root = uiRoot();
-    if (root === null || !existsSync(join(root, 'door.html'))) return missing(reply);
-    return reply.type('text/html; charset=utf-8').send(readFileSync(join(root, 'door.html')));
+    if (doorPage === null) return missing(reply);
+    return reply.type('text/html; charset=utf-8').send(doorPage);
   });
   app.get('/e/:token', async (_request, reply) => {
-    const root = uiRoot();
-    if (root === null) return missing(reply);
-    return reply.type('text/html; charset=utf-8').send(readFileSync(join(root, 'index.html')));
+    if (invitePage === null) return missing(reply);
+    return reply.type('text/html; charset=utf-8').send(invitePage);
   });
 
   // Same page for every token: the page itself never says whether a link exists.
