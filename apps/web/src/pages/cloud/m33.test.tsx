@@ -79,6 +79,7 @@ describe('M33 provider account', () => {
     expect(out).toContain('cx33 · 4 vCPU · 8 GB RAM');
     expect(out).toContain('auch im Schlaf voll');
     expect(out).toContain('Zugang entfernen');
+    expect(out).not.toContain('hz-btn-primary');
   });
 
   it('Oracle: identity shown, key never, fingerprint as hint', () => {

@@ -206,11 +206,7 @@ export function AzureTile({
           >
             {test.isPending ? 'Wird getestet …' : 'Verbindung testen'}
           </Button>
-          <Button
-            type="submit"
-            variant={s.status === 'ok' ? 'secondary' : 'primary'}
-            disabled={busy}
-          >
+          <Button type="submit" variant="secondary" disabled={busy}>
             {save.isPending ? 'Wird gespeichert …' : 'Speichern'}
           </Button>
         </div>

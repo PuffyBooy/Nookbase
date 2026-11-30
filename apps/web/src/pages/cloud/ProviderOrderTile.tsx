@@ -25,6 +25,7 @@ import {
 } from '../../lib/cloud.js';
 import {
   BILLED_WHILE_OFF_TEXT,
+  USD_NOTE,
   fetchProviderPrices,
   providerMachineBody,
   providerName,
@@ -293,6 +294,9 @@ function ProviderOrderForm({
         <p className="app-foot-text">
           Preise aus der eingebauten Tabelle vom {prices.data.priceDate} (ohne USt.).
         </p>
+      ) : null}
+      {draft.provider === 'digitalocean' || draft.provider === 'vultr' ? (
+        <p className="app-foot-text">{USD_NOTE}</p>
       ) : null}
       {settings?.billedWhileOff ? <p className="app-foot-text">{BILLED_WHILE_OFF_TEXT}</p> : null}
       {prices.error ? <FormError title={errorText(prices.error)} /> : null}

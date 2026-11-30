@@ -1,7 +1,9 @@
 import {
   CLOUD_OS_RAM_GB,
+  CLOUD_PRICE_TABLE_DATE,
   CLOUD_PROVIDER_LABELS,
   CLOUD_WEEKDAY_SHORT,
+  USD_TO_EUR,
   cloudBudgetSchema,
   cloudMachineNameSchema,
   cloudOffAtSchema,
@@ -110,6 +112,9 @@ export function providerStatus(s: Pick<CloudProviderSettings, 'status'>): {
 
 export const BILLED_WHILE_OFF_TEXT =
   'Dieser Anbieter verrechnet den Server auch im Schlaf voll. Schlafen spart hier nichts, nur Löschen.';
+
+/** DigitalOcean and Vultr answer in USD; the rate is fixed with the price table. */
+export const USD_NOTE = `Preise in USD vom Anbieter, umgerechnet mit 1 USD = ${formatNumber(USD_TO_EUR, 2)} € (Stand ${CLOUD_PRICE_TABLE_DATE.split('-').reverse().join('.')}), ohne USt.`;
 
 /** "aus", "täglich um 23:00", "Mo, Di, Fr um 23:00". */
 export function autoOffText(a: CloudAutoOff): string {

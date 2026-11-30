@@ -205,13 +205,15 @@ describe('Cloud page', () => {
     expect(out).toContain('OFFENE-FRAGEN-UND-IDEEN.md');
   });
 
-  it('Azure error: status with shape and the fixed error text; save is the main action', () => {
+  it('Azure error: status with shape and the fixed error text; save is no amber button', () => {
     const out = html(
       <AzureTile settings={azure({ status: 'error', error: 'Zugangsdaten ungültig' })} now={NOW} />,
     );
     expect(out).toContain('hz-status-crit');
     expect(out).toContain('Azure-Fehler: Zugangsdaten ungültig');
-    expect(out).toMatch(/hz-btn-primary[^>]*><span>Speichern/);
+    // M33: one amber button per page (the order); account forms save with a secondary one.
+    expect(out).not.toContain('hz-btn-primary');
+    expect(out).toMatch(/hz-btn-secondary[^>]*><span>Speichern/);
   });
 
   it('budget tile: month of limit, bar, projection and state', () => {
