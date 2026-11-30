@@ -14,12 +14,9 @@ import {
   runStackAction,
   stackBlocked,
 } from '../../lib/docker.js';
-import {
-  PINNED_UPDATE_HINT,
-  fetchPinned,
-  pinKey,
-  stackPinnedKey,
-} from '../../lib/stackRevisions.js';
+import { fetchPinned, pinKey, pinnedUpdateHint, stackPinnedKey } from '../../lib/stackRevisions.js';
+import { useT } from '../../i18n/dict.js';
+import { containerPagesDict } from './i18n.js';
 import { useContainerDialogs } from './ContainerDialogs.js';
 import { StackDownDialog } from './StackDownDialog.js';
 
@@ -34,13 +31,10 @@ export interface StackActionsProps {
 const ORDER: readonly StackAction[] = ['start', 'stop', 'restart', 'update', 'down'];
 
 /** What the confirm dialog says before an action; start runs right away. */
-const CONFIRM: Partial<Record<StackAction, (p: string) => string>> = {
-  stop: (p) =>
-    `Stoppt alle Container des Projekts ${p}. Sie bleiben erhalten und lassen sich wieder starten.`,
-  restart: (p) =>
-    `Startet alle Container des Projekts ${p} neu. Sie sind dabei kurz nicht erreichbar.`,
-  update: (p) =>
-    `Zieht die neuen Images für ${p} und startet geänderte Container neu (docker compose pull && up -d).`,
+const CONFIRM: Partial<Record<StackAction, 'confirmStop' | 'confirmRestart' | 'confirmUpdate'>> = {
+  stop: 'confirmStop',
+  restart: 'confirmRestart',
+  update: 'confirmUpdate',
 };
 
 /**
@@ -55,6 +49,7 @@ export function StackActions({
   containers,
   offline,
 }: StackActionsProps): ReactElement {
+  const t = useT(containerPagesDict);
   const qc = useQueryClient();
   const dialogs = useContainerDialogs();
   const [ask, setAsk] = useState<StackAction | null>(null);
@@ -98,8 +93,8 @@ export function StackActions({
   const confirm = asked ? CONFIRM[asked] : undefined;
   return (
     <>
-      <span className="app-stack-actions" role="toolbar" aria-label={`Stack ${project}`}>
-        {pinned ? <Badge icon="lock">festgenagelt</Badge> : null}
+      <span className="app-stack-actions" role="toolbar" aria-label={t('stackAria', { project })}>
+        {pinned ? <Badge icon="lock">{t('pinned')}</Badge> : null}
         {pending ? (
           <span className="app-foot-text" aria-live="polite">
             <StatusDot status="busy" label={STACK_PENDING[pending]} />
@@ -111,7 +106,7 @@ export function StackActions({
             size="sm"
             variant="ghost"
             disabled={disabled}
-            aria-label={`${STACK_LABEL[op]}: Stack ${project}`}
+            aria-label={t('stackOpAria', { op: STACK_LABEL[op], project })}
             onClick={() => start(op)}
           >
             {STACK_LABEL[op]}
@@ -120,9 +115,9 @@ export function StackActions({
         <Link
           className="hz-btn hz-btn-ghost hz-btn-sm"
           to={stackHref}
-          aria-label={`Versionen: Stack ${project}`}
+          aria-label={t('versionsAria', { project })}
         >
-          Versionen
+          {t('versions')}
         </Link>
       </span>
       {run.error && !ask ? (
@@ -137,7 +132,7 @@ export function StackActions({
       ) : null}
       {asked && confirm ? (
         <ConfirmDialog
-          title={`Stack ${project}: ${STACK_LABEL[asked]}?`}
+          title={t('stackConfirmTitle', { project, op: STACK_LABEL[asked] })}
           action={STACK_LABEL[asked]}
           busy={run.isPending}
           error={run.error}
@@ -145,10 +140,10 @@ export function StackActions({
           onClose={() => setAsk(null)}
           onConfirm={() => run.mutate(asked, { onSuccess: () => setAsk(null) })}
         >
-          {confirm(project)} Server: {serverName}.
+          {t(confirm, { project })} {t('serverLine', { server: serverName })}
           {asked === 'update' && pinned ? (
-            <Alert tone="warn" title={PINNED_UPDATE_HINT}>
-              <Link to={`${stackHref}?tab=images`}>Festnageln lösen</Link>
+            <Alert tone="warn" title={pinnedUpdateHint()}>
+              <Link to={`${stackHref}?tab=images`}>{t('unpin')}</Link>
             </Alert>
           ) : null}
         </ConfirmDialog>

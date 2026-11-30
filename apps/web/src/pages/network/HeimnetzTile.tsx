@@ -11,6 +11,8 @@ import {
   internetState,
   internetStatus,
 } from '../../lib/network.js';
+import { useT } from '../../i18n/dict.js';
+import { networkDict } from './i18n.js';
 
 export interface HeimnetzTileProps {
   fritz?: FritzStatus | undefined;
@@ -24,6 +26,7 @@ export interface HeimnetzTileProps {
  * tile turns crit while the internet line is down (problem first, design README).
  */
 export function HeimnetzTile({ fritz, dns, fritzOn, dnsOn }: HeimnetzTileProps): ReactElement {
+  const t = useT(networkDict);
   const inet = fritzOn && fritz ? internetState(fritz) : null;
   const down = inet === 'down';
   const block = dnsOn && dns ? blockingState(dns) : null;
@@ -36,21 +39,21 @@ export function HeimnetzTile({ fritz, dns, fritzOn, dnsOn }: HeimnetzTileProps):
         : undefined;
   return (
     <Tile
-      title="Heimnetz"
+      title={t('homeNet')}
       icon="wifi"
       span={2}
       status={status}
-      statusLabel={down ? 'Internet getrennt' : undefined}
+      statusLabel={down ? t('inetDown') : undefined}
       footer={
         <Link className="app-more" to="/network">
-          Netzwerk
+          {t('network')}
         </Link>
       }
     >
       <div className="app-metrics">
         {inet !== null ? (
           <div className="app-heimnetz-item">
-            <span className="hz-label">Internet</span>
+            <span className="hz-label">{t('internet')}</span>
             <StatusDot status={internetStatus(inet)} label={INTERNET_TEXT[inet]} />
             {fritz?.error ? <span className="app-foot-text">FRITZ!Box: {fritz.error}</span> : null}
           </div>
@@ -58,20 +61,20 @@ export function HeimnetzTile({ fritz, dns, fritzOn, dnsOn }: HeimnetzTileProps):
         {block !== null && dns ? (
           dns.error || block !== 'on' ? (
             <div className="app-heimnetz-item">
-              <span className="hz-label">DNS-Filter</span>
+              <span className="hz-label">{t('dnsFilter')}</span>
               <StatusDot status={blockingStatus(block)} label={blockingText(dns)} />
             </div>
           ) : (
             <Metric
-              label="DNS-Filter"
+              label={t('dnsFilter')}
               value={formatBlockedPct(dns.percentBlocked).replace(' %', '')}
               unit={dns.percentBlocked == null ? undefined : '%'}
-              hint="blockiert heute"
+              hint={t('blockedToday')}
             />
           )
         ) : null}
       </div>
-      {inet === null && block === null ? <p className="app-empty">Lade Heimnetz …</p> : null}
+      {inet === null && block === null ? <p className="app-empty">{t('loadingHome')}</p> : null}
     </Tile>
   );
 }

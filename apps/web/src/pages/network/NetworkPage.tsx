@@ -22,6 +22,8 @@ import { useModules } from '../../lib/useModules.js';
 import { useNow } from '../../lib/useNow.js';
 import { DevicesTile, DnsFilterTile, InternetTile } from './NetworkTiles.js';
 import { PortForwardSection } from './PortForwardTile.js';
+import { useT } from '../../i18n/dict.js';
+import { networkDict } from './i18n.js';
 
 const shown = (err: unknown): string | null =>
   err && !isApiError(err, 'step_up_required') ? errorText(err) : null;
@@ -32,6 +34,7 @@ const shown = (err: unknown): string | null =>
  * internet line or an unreachable system moves to the top left.
  */
 export function NetworkPage(): ReactElement {
+  const t = useT(networkDict);
   const modules = useModules();
   const qc = useQueryClient();
   const net = useNetworkView(modules);
@@ -84,12 +87,12 @@ export function NetworkPage(): ReactElement {
     <>
       <div className="hz-grid app-grid">
         {fritzReady && fritz.isError && !fritz.data ? (
-          <Tile title="Internet" icon="globe" span={2}>
+          <Tile title={t('internet')} icon="globe" span={2}>
             <FormError title={errorText(fritz.error)} />
           </Tile>
         ) : null}
         {dnsReady && dns.isError && !dns.data ? (
-          <Tile title="DNS-Filter" icon="lock" span={2}>
+          <Tile title={t('dnsFilter')} icon="lock" span={2}>
             <FormError title={errorText(dns.error)} />
           </Tile>
         ) : null}
@@ -97,19 +100,19 @@ export function NetworkPage(): ReactElement {
         {modules.fritzbox && net.fritzSettings.configured === false ? (
           <NotConfigured
             integration="fritzbox"
-            title="Internet"
+            title={t('internet')}
             icon="globe"
             span={2}
-            text="FRITZ!Box ist noch nicht eingerichtet. Trag Adresse, Benutzer und Passwort ein, dann siehst du hier Internet-Status und Geräte im Netz."
+            text={t('fritzNotConfigured')}
           />
         ) : null}
         {modules.dnsfilter && net.dnsSettings.configured === false ? (
           <NotConfigured
             integration="dnsfilter"
-            title="DNS-Filter"
+            title={t('dnsFilter')}
             icon="lock"
             span={2}
-            text="DNS-Filter ist noch nicht eingerichtet. Trag Pi-hole oder AdGuard Home mit Adresse und Passwort ein."
+            text={t('dnsNotConfigured')}
           />
         ) : null}
         {f ? <DevicesTile fritz={f} filter={filter} onFilter={setFilter} /> : null}
@@ -121,19 +124,16 @@ export function NetworkPage(): ReactElement {
           onClose={() => {
             if (!reboot.isPending) setRebootOpen(false);
           }}
-          title="FRITZ!Box neu starten?"
+          title={t('rebootTitle')}
           dismissable={!reboot.isPending}
         >
           <div className="hz-dialog-body">
-            <p className="hz-dialog-text">
-              Internet, WLAN und Telefonie sind für einige Minuten weg. Server, die nur über das
-              Internet erreichbar sind, melden sich danach wieder.
-            </p>
-            <p className="hz-dialog-text">Dafür ist ein frischer Code aus der App nötig.</p>
+            <p className="hz-dialog-text">{t('rebootText')}</p>
+            <p className="hz-dialog-text">{t('needsCode')}</p>
             {shown(reboot.error) ? <FormError title={shown(reboot.error) ?? ''} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setRebootOpen(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button
                 variant="danger"
@@ -141,7 +141,7 @@ export function NetworkPage(): ReactElement {
                 disabled={reboot.isPending}
                 onClick={() => reboot.mutate()}
               >
-                Neu starten
+                {t('restart')}
               </Button>
             </div>
           </div>
@@ -152,15 +152,14 @@ export function NetworkPage(): ReactElement {
 }
 
 function NetworkOff(): ReactElement {
+  const t = useT(networkDict);
   return (
-    <Tile title="Netzwerk" icon="wifi">
+    <Tile title={t('network')} icon="wifi">
       <div className="app-empty-block" data-testid="module-off">
-        <p className="app-empty">
-          Modul ausgeschaltet. FRITZ!Box und DNS-Filter sind in dieser Zentrale nicht aktiv.
-        </p>
+        <p className="app-empty">{t('moduleOff')}</p>
         <div>
           <Link className="hz-btn hz-btn-secondary hz-btn-sm" to="/settings#module">
-            <span>Einstellungen → Module</span>
+            <span>{t('moduleLink')}</span>
           </Link>
         </div>
       </div>

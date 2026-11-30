@@ -33,6 +33,9 @@ import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatEur } from './cloud.js';
 import { formatNumber } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { suggestionsDict } from '../pages/suggestions/i18n.js';
 
 /**
  * M24 (docs/M24-KI-PLAN.md): stage-1 suggestions (always on, no key) and the optional
@@ -176,13 +179,13 @@ export function askPalette(text: string): Promise<AiPaletteResponse> {
 // ---------------------------------------------------------------------------
 // Pure helpers
 
-export const AREA_LABEL: Record<SuggestionArea, string> = {
-  security: 'Sicherheit',
-  server: 'Server',
-  docker: 'Docker',
-  game: 'Gameserver',
-  setup: 'Einrichtung',
-};
+export const AREA_LABEL: Readonly<Record<SuggestionArea, string>> = trRecord(suggestionsDict, {
+  security: 'areaSecurity',
+  server: 'areaServer',
+  docker: 'areaDocker',
+  game: 'areaGame',
+  setup: 'areaSetup',
+});
 
 /** Order of the groups on the page: security first, setup last. */
 export const AREA_ORDER: readonly SuggestionArea[] = [
@@ -217,7 +220,7 @@ export function countsLine(c: SuggestionListResponse['counts']): string {
   if (c.crit) parts.push(`${formatNumber(c.crit, 0)} CRIT`);
   if (c.warn) parts.push(`${formatNumber(c.warn, 0)} WARN`);
   if (c.info) parts.push(`${formatNumber(c.info, 0)} INFO`);
-  return parts.length ? parts.join(' · ') : 'keine offenen';
+  return parts.length ? parts.join(' · ') : tr(suggestionsDict)('noneOpenShort');
 }
 
 /** Worst open severity as tile status, undefined when none. */

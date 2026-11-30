@@ -17,6 +17,8 @@ import { api } from './api.js';
 import { formatTime, formatUptimeShort, plural } from './format.js';
 import { tr } from '../i18n/dict.js';
 import { overviewDict } from '../pages/overview/i18n.js';
+import { trRecord } from '../i18n/record.js';
+import { serverToolsDict } from '../pages/servers/i18n.js';
 
 const ov = tr(overviewDict);
 
@@ -193,10 +195,11 @@ export function sentenceText(s: StatusSentence): string {
   return `${s.em ?? ''}${s.rest}`.trim();
 }
 
-export const CLEANUP_LABEL: Record<CleanupPreviewData['items'][number]['kind'], string> = {
-  'apt-cache': 'apt-Cache',
-  'old-kernels': 'Alte Kernel',
-  journal: 'Journal über 200 MB',
-  'docker-images': 'Ungenutzte Docker-Images',
-  'docker-build-cache': 'Docker-Build-Cache',
-};
+export const CLEANUP_LABEL: Readonly<Record<CleanupPreviewData['items'][number]['kind'], string>> =
+  trRecord(serverToolsDict, {
+    'apt-cache': 'cleanAptCache',
+    'old-kernels': 'cleanOldKernels',
+    journal: 'cleanJournal',
+    'docker-images': 'cleanDockerImages',
+    'docker-build-cache': 'cleanBuildCache',
+  });

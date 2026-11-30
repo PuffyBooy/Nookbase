@@ -20,6 +20,8 @@ import {
   ownArchs,
   type StoreFilterState,
 } from '../../lib/appstore.js';
+import { useT } from '../../i18n/dict.js';
+import { catalogDict } from './i18n.js';
 
 /**
  * Catalog (M21, M29): search in German and English (typo tolerant, same code as
@@ -34,53 +36,54 @@ export function CatalogTile({
   servers?: readonly ServerSummary[];
   onPick: (id: string) => void;
 }): ReactElement {
+  const t = useT(catalogDict);
   const [f, setF] = useState<StoreFilterState>(EMPTY_FILTER);
   const own = ownArchs(servers);
   const set = (patch: Partial<StoreFilterState>) => setF((x) => ({ ...x, ...patch }));
   const grouped = isDefaultFilter(f);
   const hits = grouped ? [] : applyStoreFilter(templates, f, own);
   const groups = grouped ? groupTemplates(templates, '') : [];
-  const sources = [...new Set(templates.map((t) => t.source))];
+  const sources = [...new Set(templates.map((x) => x.source))];
   return (
     <Tile
-      title="Katalog"
+      title={t('catalog')}
       icon="cloud"
-      count={grouped ? String(templates.length) : `${hits.length} von ${templates.length}`}
-      span={4}
-      footer={
-        <span className="app-foot-text">
-          Images auf Versionen gepinnt · Ports nur über die gewählte Adresse · Daten unter ./data/
-        </span>
+      count={
+        grouped
+          ? String(templates.length)
+          : t('countOf', { n: hits.length, total: templates.length })
       }
+      span={4}
+      footer={<span className="app-foot-text">{t('footer')}</span>}
     >
       <div className="hz-form">
         <Field
-          label="Suchen"
+          label={t('search')}
           type="search"
           value={f.q}
           onChange={(e) => set({ q: e.target.value.slice(0, 100) })}
-          placeholder="z. B. Fotos, Passwort, jellyfin"
+          placeholder={t('searchPlaceholder')}
           autoComplete="off"
           spellCheck={false}
         />
         <div className="app-filter-row">
           <SelectField
-            label="Kategorie"
+            label={t('category')}
             value={f.category}
             options={[
-              { value: '', label: 'Alle' },
+              { value: '', label: t('all') },
               ...APP_CATEGORIES.map((c) => ({ value: c, label: APP_CATEGORY_LABELS[c] })),
             ]}
             onChange={(e) => set({ category: e.target.value as StoreFilterState['category'] })}
           />
           <SelectField
-            label="Architektur"
+            label={t('arch')}
             value={f.arch}
             options={[
-              { value: '', label: 'Alle' },
+              { value: '', label: t('all') },
               {
                 value: 'own',
-                label: own.length ? `Meine Server (${own.join(', ')})` : 'Meine Server',
+                label: own.length ? t('myServersOf', { list: own.join(', ') }) : t('myServers'),
                 disabled: own.length === 0,
               },
               { value: 'amd64', label: 'amd64' },
@@ -89,23 +92,23 @@ export function CatalogTile({
             onChange={(e) => set({ arch: e.target.value as StoreFilterState['arch'] })}
           />
           <SelectField
-            label="RAM"
+            label={t('ram')}
             value={f.maxRamMb === null ? '' : String(f.maxRamMb)}
             options={RAM_OPTIONS}
             onChange={(e) => set({ maxRamMb: e.target.value ? Number(e.target.value) : null })}
           />
           <SelectField
-            label="Sortierung"
+            label={t('sort')}
             value={f.sort}
             options={SORT_OPTIONS}
             onChange={(e) => set({ sort: e.target.value as AppSort })}
           />
           {sources.length > 1 ? (
             <SelectField
-              label="Quelle"
+              label={t('source')}
               value={f.source}
               options={[
-                { value: '', label: 'Alle' },
+                { value: '', label: t('all') },
                 ...sources.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
               ]}
               onChange={(e) => set({ source: e.target.value as AppTemplateSource | '' })}
@@ -114,12 +117,12 @@ export function CatalogTile({
         </div>
         <div className="app-filter-row">
           <Toggle
-            label="Nur installierte"
+            label={t('onlyInstalled')}
             checked={f.installed}
             onChange={(v) => set({ installed: v })}
           />
           <Toggle
-            label="Ohne Ausnahmen"
+            label={t('noExceptions')}
             checked={f.noExceptions}
             onChange={(v) => set({ noExceptions: v })}
           />
@@ -127,15 +130,15 @@ export function CatalogTile({
         {grouped ? (
           groups.length === 0 ? (
             <p className="app-empty" role="status">
-              Keine Vorlagen gefunden.
+              {t('noTemplates')}
             </p>
           ) : (
             groups.map((g) => (
               <section key={g.category} className="app-stack" aria-label={g.label}>
                 <h3 className="hz-label app-catalog-head">{g.label}</h3>
                 <div className="hz-tpl-grid">
-                  {g.templates.map((t) => (
-                    <TemplateCard key={`${t.source}:${t.id}`} t={t} onPick={onPick} />
+                  {g.templates.map((x) => (
+                    <TemplateCard key={`${x.source}:${x.id}`} t={x} onPick={onPick} />
                   ))}
                 </div>
               </section>
@@ -143,14 +146,12 @@ export function CatalogTile({
           )
         ) : hits.length === 0 ? (
           <p className="app-empty" role="status">
-            {f.q.trim()
-              ? `Keine Vorlage passt zu „${f.q.trim()}“.`
-              : 'Keine Vorlage passt zu den Filtern.'}
+            {f.q.trim() ? t('noMatchQuery', { q: f.q.trim() }) : t('noMatchFilter')}
           </p>
         ) : (
           <div className="hz-tpl-grid">
-            {hits.map((t) => (
-              <TemplateCard key={`${t.source}:${t.id}`} t={t} onPick={onPick} />
+            {hits.map((x) => (
+              <TemplateCard key={`${x.source}:${x.id}`} t={x} onPick={onPick} />
             ))}
           </div>
         )}
@@ -160,32 +161,34 @@ export function CatalogTile({
 }
 
 export function TemplateCard({
-  t,
+  t: tpl,
   onPick,
 }: {
   t: AppTemplateSummary;
   onPick: (id: string) => void;
 }): ReactElement {
-  const tags = t.installed > 0 || t.source !== 'builtin' || t.exceptions.length > 0 || t.blocked;
+  const t = useT(catalogDict);
+  const tags =
+    tpl.installed > 0 || tpl.source !== 'builtin' || tpl.exceptions.length > 0 || tpl.blocked;
   return (
-    <button type="button" className="hz-tpl" onClick={() => onPick(t.id)}>
+    <button type="button" className="hz-tpl" onClick={() => onPick(tpl.id)}>
       <span className="app-tpl-head">
         <span className="app-logo" aria-hidden="true">
-          {monogram(t.name)}
+          {monogram(tpl.name)}
         </span>
-        <span className="hz-tpl-name">{t.name}</span>
+        <span className="hz-tpl-name">{tpl.name}</span>
       </span>
-      <span className="app-tpl-desc">{t.description}</span>
-      <span className="hz-tpl-meta">{templateMeta(t)}</span>
+      <span className="app-tpl-desc">{tpl.description}</span>
+      <span className="hz-tpl-meta">{templateMeta(tpl)}</span>
       {tags ? (
         <span className="hz-tpl-req">
           <span className="app-tags">
-            {t.source === 'custom' ? <Badge tone="neutral">eigene</Badge> : null}
-            {t.source === 'catalog' ? <Badge tone="info">importiert</Badge> : null}
-            {t.exceptions.length > 0 ? <Badge tone="warn">Ausnahme</Badge> : null}
-            {t.blocked ? <Badge tone="crit">gesperrt</Badge> : null}
+            {tpl.source === 'custom' ? <Badge tone="neutral">{t('own')}</Badge> : null}
+            {tpl.source === 'catalog' ? <Badge tone="info">{t('imported')}</Badge> : null}
+            {tpl.exceptions.length > 0 ? <Badge tone="warn">{t('exception')}</Badge> : null}
+            {tpl.blocked ? <Badge tone="crit">{t('blocked')}</Badge> : null}
           </span>
-          {t.installed ? <span>{t.installed}× installiert</span> : null}
+          {tpl.installed ? <span>{t('installedN', { n: tpl.installed })}</span> : null}
         </span>
       ) : null}
     </button>

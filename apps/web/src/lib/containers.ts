@@ -1,5 +1,7 @@
 import { tr } from '../i18n/dict.js';
-import { containersDict } from '../pages/containers/i18n.js';
+import { getLang, localeOf } from '../i18n/lang.js';
+import { trRecord } from '../i18n/record.js';
+import { containersDict, containersLibDict } from '../pages/containers/i18n.js';
 import {
   containerActionResponseSchema,
   containerListResponseSchema,
@@ -13,6 +15,9 @@ import { formatBytes, formatNumber, formatUptimeShort, plural } from './format.j
 import type { StatusSentence } from './servers.js';
 
 export const containersKey = ['containers'] as const;
+
+const tl = tr(containersLibDict);
+const loc = (): string => localeOf(getLang());
 
 export async function fetchContainers(signal?: AbortSignal): Promise<ContainerSummary[]> {
   const res = await api('/api/containers', { schema: containerListResponseSchema, signal });
@@ -58,7 +63,7 @@ export function sortContainers<T extends Pick<ContainerSummary, 'status' | 'name
   list: readonly T[],
 ): T[] {
   return [...list].sort(
-    (a, b) => RANK[a.status] - RANK[b.status] || a.name.localeCompare(b.name, 'de-AT'),
+    (a, b) => RANK[a.status] - RANK[b.status] || a.name.localeCompare(b.name, loc()),
   );
 }
 
@@ -116,7 +121,7 @@ export function groupContainers(list: readonly ContainerSummary[]): ServerGroup[
         groupRank({ status: a.status, problems: pa }) -
           groupRank({ status: b.status, problems: pb }) ||
         Number(a.project === null) - Number(b.project === null) ||
-        (a.project ?? '').localeCompare(b.project ?? '', 'de-AT')
+        (a.project ?? '').localeCompare(b.project ?? '', loc())
       );
     });
     out.push({
@@ -130,7 +135,7 @@ export function groupContainers(list: readonly ContainerSummary[]): ServerGroup[
     });
   }
   return out.sort(
-    (a, b) => groupRank(a) - groupRank(b) || a.serverName.localeCompare(b.serverName, 'de-AT'),
+    (a, b) => groupRank(a) - groupRank(b) || a.serverName.localeCompare(b.serverName, loc()),
   );
 }
 
@@ -167,17 +172,19 @@ export function uptimeOf(c: Pick<ContainerSummary, 'startedAt'>, now: Date): str
  */
 export function containerMeta(c: ContainerSummary, now: Date, full = true): string {
   if (c.state === 'exited' || c.state === 'dead') {
-    return c.exitCode == null ? 'gestoppt' : `exit ${c.exitCode}`;
+    return c.exitCode == null ? tl('stopped') : tl('exit', { code: c.exitCode });
   }
-  if (c.state === 'created') return 'nicht gestartet';
-  if (c.state === 'paused') return 'pausiert';
-  if (c.state === 'removing') return 'wird entfernt';
+  if (c.state === 'created') return tl('notStarted');
+  if (c.state === 'paused') return tl('paused');
+  if (c.state === 'removing') return tl('removing');
   if (c.state === 'restarting') {
-    return c.restartCount ? `Neustart · ${plural(c.restartCount, 'Mal', 'Mal')}` : 'Neustart';
+    return c.restartCount
+      ? tl('restartingN', { n: formatNumber(c.restartCount, 0) })
+      : tl('restarting');
   }
   const parts: string[] = [];
   if (c.health === 'unhealthy') parts.push('unhealthy');
-  else if (c.health === 'starting') parts.push('startet');
+  else if (c.health === 'starting') parts.push(tl('starting'));
   if (full) {
     if (c.cpu != null) parts.push(`CPU ${formatNumber(c.cpu, c.cpu < 10 ? 1 : 0)} %`);
     if (c.memBytes != null) parts.push(`RAM ${formatBytes(c.memBytes)}`);
@@ -198,16 +205,22 @@ export function runningCount(list: readonly Pick<ContainerSummary, 'state'>[]): 
 
 /** Statussatz of the container page: problems first. */
 export function containerSentence(list: readonly ContainerSummary[]): StatusSentence {
-  if (list.length === 0) return { em: null, rest: 'Keine Container gemeldet.' };
+  const t = tr(containersDict);
+  if (list.length === 0) return { em: null, rest: t('none') };
   const bad = list.filter(isProblem);
   const running = list.filter(isRunning).length;
-  const verb = running === 1 ? 'läuft' : 'laufen';
-  const rest = `${formatNumber(running, 0)} von ${plural(list.length, 'Container', 'Containern')} ${verb}`;
+  const rest = tl(running === 1 ? 'sentenceOne' : 'sentenceMany', {
+    running: formatNumber(running, 0),
+    total: plural(list.length, tl('containerOne'), tl('containerMany')),
+  });
   if (bad.length === 0) return { em: null, rest };
   const one = bad.length === 1 ? bad[0] : undefined;
   const em = one
-    ? `${one.name} auf ${one.serverName} ${one.status === 'crit' ? 'ist ausgefallen' : 'hat ein Problem'}`
-    : plural(bad.length, 'Problem', 'Probleme');
+    ? tl(one.status === 'crit' ? 'isDown' : 'hasProblem', {
+        name: one.name,
+        server: one.serverName,
+      })
+    : plural(bad.length, t('problemOne'), t('problemMany'));
   return { em, rest: ` · ${rest}` };
 }
 
@@ -215,26 +228,30 @@ export function containerSentence(list: readonly ContainerSummary[]): StatusSent
 export function containerStateText(c: ContainerSummary): StatusSentence {
   if (c.status === 'crit') {
     const why =
-      c.state === 'running' ? 'unhealthy' : c.exitCode != null ? `exit ${c.exitCode}` : c.state;
-    return { em: `${c.name} ist ausgefallen`, rest: ` · ${why}` };
+      c.state === 'running'
+        ? 'unhealthy'
+        : c.exitCode != null
+          ? tl('exit', { code: c.exitCode })
+          : c.state;
+    return { em: tl('nameDown', { name: c.name }), rest: ` · ${why}` };
   }
-  if (c.status === 'warn') return { em: `${c.name} hat ein Problem`, rest: ` · ${c.statusText}` };
-  if (c.status === 'off') return { em: null, rest: `${c.name} ist gestoppt.` };
-  if (c.status === 'busy') return { em: null, rest: `${c.name} startet.` };
-  return { em: null, rest: `${c.name} läuft.` };
+  if (c.status === 'warn') {
+    return { em: tl('nameProblem', { name: c.name }), rest: ` · ${c.statusText}` };
+  }
+  if (c.status === 'off') return { em: null, rest: tl('nameStopped', { name: c.name }) };
+  if (c.status === 'busy') return { em: null, rest: tl('nameStarting', { name: c.name }) };
+  return { em: null, rest: tl('nameRunning', { name: c.name }) };
 }
 
-export const ACTION_LABEL: Record<ContainerAction, string> = {
-  start: 'Starten',
-  stop: 'Stoppen',
-  restart: 'Neu starten',
-  update: 'Image aktualisieren',
-};
+export const ACTION_LABEL: Readonly<Record<ContainerAction, string>> = trRecord(containersLibDict, {
+  start: 'actStart',
+  stop: 'actStop',
+  restart: 'actRestart',
+  update: 'actUpdate',
+});
 
 /** Text while an action runs, for the live region. */
-export const ACTION_PENDING: Record<ContainerAction, string> = {
-  start: 'startet …',
-  stop: 'stoppt …',
-  restart: 'startet neu …',
-  update: 'aktualisiert das Image …',
-};
+export const ACTION_PENDING: Readonly<Record<ContainerAction, string>> = trRecord(
+  containersLibDict,
+  { start: 'pendStart', stop: 'pendStop', restart: 'pendRestart', update: 'pendUpdate' },
+);

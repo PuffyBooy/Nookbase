@@ -14,14 +14,17 @@ import {
   priorityBody,
   saveContainerPriority,
   saveGamePriority,
+  priorityLabel,
   topConsumersKey,
 } from '../../lib/throttle.js';
+import { useT } from '../../i18n/dict.js';
+import { throttleDict } from './i18n.js';
 
-const HELP: Record<Priority, string> = {
-  wichtig: 'Wird nie gedrosselt oder gestoppt. Fällt er aus, startet die Zentrale ihn neu.',
-  normal: 'Wird nicht automatisch angefasst.',
-  niedrig: 'Wird gedrosselt, wenn der Server knapp wird.',
-};
+const HELP = {
+  wichtig: 'helpWichtig',
+  normal: 'helpNormal',
+  niedrig: 'helpNiedrig',
+} as const satisfies Record<Priority, keyof typeof throttleDict.en>;
 
 interface PriorityState {
   priority: Priority;
@@ -45,6 +48,7 @@ function PriorityForm({
     reset: () => void;
   };
 }): ReactElement {
+  const t = useT(throttleDict);
   const [draft, setDraft] = useState<PriorityState>(initial);
   const niedrig = draft.priority === 'niedrig';
   const body = priorityBody(draft.priority, draft.allowStop, draft.allowStopWithPlayers);
@@ -66,44 +70,36 @@ function PriorityForm({
   return (
     <form className="hz-form" onSubmit={submit} noValidate>
       <SelectField
-        label="Priorität"
+        label={t('priority')}
         value={draft.priority}
         options={PRIORITY_OPTIONS}
-        hint={HELP[draft.priority]}
+        hint={t(HELP[draft.priority])}
         onChange={(e) => {
           const v = e.target.value;
           if (isPriority(v)) change({ priority: v });
         }}
       />
       <Toggle
-        label="darf gestoppt werden"
-        hint={
-          niedrig
-            ? 'Bleibt der Server trotz Drosselung über der Schwelle, wird gestoppt.'
-            : 'nur bei Priorität niedrig'
-        }
+        label={t('mayStop')}
+        hint={niedrig ? t('mayStopHint') : t('onlyLow')}
         checked={body.allowStop}
         disabled={!niedrig}
         onChange={(v) => change({ allowStop: v })}
       />
       {game ? (
         <Toggle
-          label="auch mit Spielern online"
-          hint={
-            body.allowStop
-              ? 'Ohne das bleibt der Gameserver an, solange jemand spielt.'
-              : 'braucht „darf gestoppt werden“'
-          }
+          label={t('withPlayers')}
+          hint={body.allowStop ? t('withPlayersHint') : t('needsMayStop')}
           checked={body.allowStopWithPlayers}
           disabled={!body.allowStop}
           onChange={(v) => change({ allowStopWithPlayers: v })}
         />
       ) : null}
       {save.error ? <FormError title={errorText(save.error)} /> : null}
-      {save.isSuccess && !dirty ? <Alert tone="ok" title="Priorität gespeichert." /> : null}
+      {save.isSuccess && !dirty ? <Alert tone="ok" title={t('prioritySaved')} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" disabled={!dirty || save.isPending}>
-          {save.isPending ? 'Speichert …' : 'Speichern'}
+          {save.isPending ? t('saving') : t('save')}
         </Button>
       </div>
     </form>
@@ -112,14 +108,16 @@ function PriorityForm({
 
 /** Container detail (SPEC 6a): priority, protected containers read only, games link away. */
 export function ContainerPriorityTile({ c }: { c: ContainerSummary }): ReactElement {
+  const t = useT(throttleDict);
   return (
-    <Tile title="Priorität" icon="cpu" span={2}>
+    <Tile title={t('priority')} icon="cpu" span={2}>
       <ContainerPriorityBody c={c} />
     </Tile>
   );
 }
 
 export function ContainerPriorityBody({ c }: { c: ContainerSummary }): ReactElement {
+  const t = useT(throttleDict);
   const qc = useQueryClient();
   const save = useMutation({
     mutationFn: (b: PriorityState) =>
@@ -138,12 +136,10 @@ export function ContainerPriorityBody({ c }: { c: ContainerSummary }): ReactElem
     return (
       <>
         <dl className="app-kv">
-          <dt>Priorität</dt>
-          <dd>wichtig</dd>
+          <dt>{t('priority')}</dt>
+          <dd>{priorityLabel('wichtig')}</dd>
         </dl>
-        <p className="app-text">
-          Zentrale/Agent: immer wichtig. {c.name} wird nie gedrosselt oder gestoppt.
-        </p>
+        <p className="app-text">{t('protectedText', { name: c.name })}</p>
       </>
     );
   }
@@ -151,15 +147,13 @@ export function ContainerPriorityBody({ c }: { c: ContainerSummary }): ReactElem
     return (
       <>
         <dl className="app-kv">
-          <dt>Priorität</dt>
-          <dd>{c.priority}</dd>
+          <dt>{t('priority')}</dt>
+          <dd>{priorityLabel(c.priority)}</dd>
         </dl>
-        <p className="app-text">
-          {c.name} gehört zu einem Gameserver. Die Priorität stellst du dort ein.
-        </p>
+        <p className="app-text">{t('gameText', { name: c.name })}</p>
         <div className="hz-form-actions">
           <Link className="hz-btn hz-btn-secondary hz-btn-md" to={`/games/${c.gameId}`}>
-            Zum Gameserver
+            {t('toGame')}
           </Link>
         </div>
       </>
@@ -177,6 +171,7 @@ export function ContainerPriorityBody({ c }: { c: ContainerSummary }): ReactElem
 
 /** Game detail (SPEC 6a): priority with "auch mit Spielern online". */
 export function GamePriorityTile({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(throttleDict);
   const qc = useQueryClient();
   const save = useMutation({
     mutationFn: (b: PriorityState) => saveGamePriority(game.id, b),
@@ -198,7 +193,7 @@ export function GamePriorityTile({ game }: { game: GameSummary }): ReactElement 
     },
   });
   return (
-    <Tile title="Priorität" icon="cpu" span={2}>
+    <Tile title={t('priority')} icon="cpu" span={2}>
       <PriorityForm
         key={`${game.id}:${game.priority}:${String(game.allowStop)}:${String(game.allowStopWithPlayers)}`}
         initial={{

@@ -31,6 +31,8 @@ import {
 } from '../../lib/onboarding.js';
 import { enrollServer, serversKey } from '../../lib/servers.js';
 import { useNow } from '../../lib/useNow.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { enrollDict } from './i18n.js';
 
 export interface EnrollDialogProps {
   open: boolean;
@@ -44,6 +46,7 @@ export interface EnrollDialogProps {
  */
 export function EnrollDialog({ open, onClose }: EnrollDialogProps): ReactElement {
   // The unused code of the open dialog; closing it (button or Escape) cancels the code.
+  const t = useT(enrollDict);
   const pending = useRef<string | null>(null);
   const close = (): void => {
     const id = pending.current;
@@ -58,7 +61,7 @@ export function EnrollDialog({ open, onClose }: EnrollDialogProps): ReactElement
     <Dialog
       open={open}
       onClose={close}
-      title="Server hinzufügen"
+      title={t('title')}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
@@ -68,8 +71,6 @@ export function EnrollDialog({ open, onClose }: EnrollDialogProps): ReactElement
 }
 
 type Track = (onboardingId: string | null) => void;
-
-const NAME_HINT = 'Kleinbuchstaben, Ziffern und Bindestrich, z. B. heimserver oder oracle-a1.';
 
 function EnrollBody({ onClose, track }: { onClose: () => void; track: Track }): ReactElement {
   const [mode, setMode] = useState<'code' | 'manual'>('code');
@@ -100,6 +101,7 @@ function ServerNameForm({
   switchLabel: string;
   onSwitch: () => void;
 }): ReactElement {
+  const t = useT(enrollDict);
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -108,7 +110,7 @@ function ServerNameForm({
     e.preventDefault();
     const parsed = agentNameSchema.safeParse(name.trim());
     if (!parsed.success) {
-      setNameError(name.trim() ? `Name ungültig. ${NAME_HINT}` : 'Name fehlt.');
+      setNameError(name.trim() ? t('nameInvalid', { hint: t('nameHint') }) : t('nameMissing'));
       return;
     }
     setNameError(null);
@@ -120,11 +122,11 @@ function ServerNameForm({
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <p className="hz-dialog-text">{intro}</p>
       <Field
-        label="Name"
+        label={t('name')}
         mono
         value={name}
         onChange={(e) => setName(e.target.value)}
-        hint={NAME_HINT}
+        hint={t('nameHint')}
         error={nameError ?? (conflict ? enrollConflictText(error) : null)}
         autoComplete="off"
         autoCapitalize="none"
@@ -134,10 +136,10 @@ function ServerNameForm({
         required
       />
       <Field
-        label="Ort"
+        label={t('location')}
         value={location}
         onChange={(e) => setLocation(e.target.value)}
-        hint="Optional, z. B. Zuhause oder Frankfurt."
+        hint={t('locationHint')}
         maxLength={60}
       />
       {error && !conflict && !isApiError(error, 'step_up_required') ? (
@@ -147,7 +149,7 @@ function ServerNameForm({
         <Button variant="ghost" onClick={onSwitch}>
           {switchLabel}
         </Button>
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" disabled={pending}>
           {submitLabel}
         </Button>
@@ -159,7 +161,7 @@ function ServerNameForm({
 /** 409: name taken, or (code flow) too many open codes; the core sends the hint then. */
 function enrollConflictText(err: unknown): string {
   if (isApiError(err) && err.hint) return err.hint;
-  return 'Diesen Namen gibt es schon.';
+  return tr(enrollDict)('nameTaken');
 }
 
 // ---------------------------------------------------------------------------
@@ -174,6 +176,7 @@ function CodeFlow({
   track: Track;
   onManual: () => void;
 }): ReactElement {
+  const t = useT(enrollDict);
   const [result, setResult] = useState<OnboardingCreateResponse | null>(null);
   const create = useMutation({ mutationFn: createOnboarding, onSuccess: setResult });
 
@@ -193,13 +196,13 @@ function CodeFlow({
   }
   return (
     <ServerNameForm
-      intro={`Die Zentrale zeigt einen Code und einen Befehl. Auf dem neuen Server ausgeführt, bringt er ihn ins Tailnet, installiert Docker, falls nötig, und startet den Agent. Der Code gilt einmal und ${ONBOARDING_TTL_MINUTES} Min. Code erzeugen braucht einen frischen Code aus der Authenticator-App.`}
-      submitLabel="Code erzeugen"
+      intro={t('codeIntro', { min: ONBOARDING_TTL_MINUTES })}
+      submitLabel={t('createCode')}
       pending={create.isPending}
       error={create.error}
       onSubmit={(body) => create.mutate(body)}
       onClose={onClose}
-      switchLabel="Manuell (Token)"
+      switchLabel={t('manualToken')}
       onSwitch={onManual}
     />
   );
@@ -284,6 +287,7 @@ export function CodeStepView({
   onRenew,
   onOpenServer,
 }: CodeStepViewProps): ReactElement {
+  const t = useT(enrollDict);
   const view = onboardingView(state);
   const until = formatTime(new Date(expiresAt));
   return (
@@ -294,73 +298,56 @@ export function CodeStepView({
       {state === 'waiting' ? (
         <>
           <Metric
-            label={`Code für ${res.name}`}
+            label={t('codeFor', { name: res.name })}
             value={res.code}
-            hint={`noch ${countdown(expiresAt, now)} · gilt einmal, bis ${until}`}
+            hint={t('codeHint', { left: countdown(expiresAt, now), until })}
             className="app-onboard-code"
           />
-          <CopyBlock label="Auf dem neuen Server ausführen" text={res.oneLiner} />
+          <CopyBlock label={t('runOnNew')} text={res.oneLiner} />
           {res.tailscale === 'auto' ? (
-            <p className="hz-dialog-text">
-              Ein Befehl für alles: meldet den Server selbst bei Tailscale an (Einweg-Schlüssel),
-              installiert Docker, falls es fehlt, und startet den Agent. Code und Schlüssel werden
-              nur jetzt angezeigt; Abbrechen verwirft sie.
-            </p>
+            <p className="hz-dialog-text">{t('autoText')}</p>
           ) : (
             <>
               <p className="hz-dialog-text">
-                Installiert Tailscale und Docker, falls sie fehlen, und startet den Agent. Tailscale
-                zeigt dabei einen Login-Link: einmal öffnen und bestätigen. Ganz ohne Klick geht es
-                mit einem Tailscale-Zugang unter <Link to="/settings#tailscale">Einstellungen</Link>
-                . Der Code wird nur jetzt angezeigt; Abbrechen verwirft ihn.
+                {t('manualTextA')} <Link to="/settings#tailscale">{t('settings')}</Link>
+                {t('manualTextB')}
               </p>
               {res.tailscaleNote ? (
                 <Alert tone="warn" title={res.tailscaleNote}>
-                  Darum mit Login-Link. Einstellungen → Tailscale prüfen.
+                  {t('tsNote')}
                 </Alert>
               ) : null}
             </>
           )}
-          <CopyBlock
-            label="Server ist schon im Tailnet und hat Docker (kurzer Befehl)"
-            text={res.plainOneLiner}
-          />
+          <CopyBlock label={t('shortCommand')} text={res.plainOneLiner} />
         </>
       ) : state === 'installing' ? (
-        <p className="hz-dialog-text">
-          Code eingelöst. Das Skript holt das Agent-Image und startet den Agent auf {res.name}. Das
-          dauert meist unter einer Minute.
-        </p>
+        <p className="hz-dialog-text">{t('installing', { name: res.name })}</p>
       ) : state === 'connected' ? (
-        <p className="hz-dialog-text">
-          {res.name} ist verbunden und schickt Messwerte. Du findest ihn jetzt in der Serverliste.
-        </p>
+        <p className="hz-dialog-text">{t('connected', { name: res.name })}</p>
       ) : (
-        <p className="hz-dialog-text">
-          Der Code für {res.name} ist um {until} abgelaufen oder wurde verworfen. Erzeug einen neuen
-          und führ den Einzeiler damit aus.
-        </p>
+        <p className="hz-dialog-text">{t('expired', { name: res.name, until })}</p>
       )}
       {pollError ? <FormError title={pollError} /> : null}
       <div className="hz-dialog-foot">
         {state === 'waiting' ? (
-          <Button onClick={onCancel}>Abbrechen</Button>
+          <Button onClick={onCancel}>{t('cancel')}</Button>
         ) : state === 'installing' ? (
-          <Button onClick={onClose}>Schließen</Button>
+          <Button onClick={onClose}>{t('close')}</Button>
         ) : state === 'connected' ? (
           <>
-            <Button onClick={onClose}>Schließen</Button>
+            <Button onClick={onClose}>{t('close')}</Button>
             {serverId ? (
               <Button variant="primary" onClick={() => onOpenServer(serverId)}>
-                Server öffnen
+                {t('openServer')}
               </Button>
             ) : null}
           </>
         ) : (
           <>
-            <Button onClick={onClose}>Schließen</Button>
+            <Button onClick={onClose}>{t('close')}</Button>
             <Button variant="primary" onClick={onRenew}>
-              Neuen Code
+              {t('newCode')}
             </Button>
           </>
         )}
@@ -379,6 +366,7 @@ function ManualFlow({
   onClose: () => void;
   onCode: () => void;
 }): ReactElement {
+  const t = useT(enrollDict);
   const [result, setResult] = useState<{ name: string; res: EnrollResponse } | null>(null);
   const qc = useQueryClient();
 
@@ -406,13 +394,13 @@ function ManualFlow({
 
   return (
     <ServerNameForm
-      intro="Manuell: Die Zentrale erzeugt ein Einmal-Token, und du startest den Agent selbst mit docker run oder Compose. Das Token erzeugen braucht einen frischen Code aus der Authenticator-App."
-      submitLabel="Token erzeugen"
+      intro={t('manualIntro')}
+      submitLabel={t('createToken')}
       pending={enroll.isPending}
       error={enroll.error}
       onSubmit={(body) => enroll.mutate(body)}
       onClose={onClose}
-      switchLabel="Mit Code"
+      switchLabel={t('withCode')}
       onSwitch={onCode}
     />
   );
@@ -429,6 +417,7 @@ function TokenStep({
   onClose: () => void;
   onRenew: () => void;
 }): ReactElement {
+  const t = useT(enrollDict);
   const now = useNow(1000);
   const navigate = useNavigate();
   const servers = useServers();
@@ -442,44 +431,38 @@ function TokenStep({
     <div className="hz-dialog-body">
       <div className="app-enroll-state" aria-live="polite">
         {connected ? (
-          <StatusDot status="ok" label={`${name} ist verbunden`} />
+          <StatusDot status="ok" label={t('isConnected', { name })} />
         ) : expired ? (
-          <StatusDot status="off" label="Token abgelaufen" />
+          <StatusDot status="off" label={t('tokenExpired')} />
         ) : (
-          <StatusDot status="busy" label={`Warte auf ${name} …`} />
+          <StatusDot status="busy" label={t('waitingFor', { name })} />
         )}
       </div>
       {connected ? (
-        <p className="hz-dialog-text">
-          {name} meldet sich und schickt Messwerte. Du findest ihn jetzt in der Serverliste.
-        </p>
+        <p className="hz-dialog-text">{t('reports', { name })}</p>
       ) : expired ? (
-        <p className="hz-dialog-text">
-          Das Token ist um {formatTime(expires)} abgelaufen. Erzeug ein neues und starte den Agent
-          damit.
-        </p>
+        <p className="hz-dialog-text">{t('tokenExpiredText', { time: formatTime(expires) })}</p>
       ) : (
         <>
           <p className="hz-dialog-text">
-            Auf {name} ausführen. Das Token gilt einmal, bis {formatTime(expires)} (noch {leftMin}{' '}
-            Min). Es wird nur jetzt angezeigt.
+            {t('runOn', { name, time: formatTime(expires), left: leftMin })}
           </p>
-          <CopyBlock label="Einzeiler (docker run)" text={res.dockerRun} />
-          <CopyBlock label="Oder als Compose-Datei" text={res.compose} />
-          <CopyBlock label="Token" text={res.token} inline />
+          <CopyBlock label={t('oneLiner')} text={res.dockerRun} />
+          <CopyBlock label={t('asCompose')} text={res.compose} />
+          <CopyBlock label={t('token')} text={res.token} inline />
         </>
       )}
       <div className="hz-dialog-foot">
         {expired ? (
           <>
-            <Button onClick={onClose}>Schließen</Button>
+            <Button onClick={onClose}>{t('close')}</Button>
             <Button variant="primary" onClick={onRenew}>
-              Neues Token erzeugen
+              {t('newToken')}
             </Button>
           </>
         ) : connected && server ? (
           <>
-            <Button onClick={onClose}>Schließen</Button>
+            <Button onClick={onClose}>{t('close')}</Button>
             <Button
               variant="primary"
               onClick={() => {
@@ -487,11 +470,11 @@ function TokenStep({
                 void navigate(`/servers/${server.id}`);
               }}
             >
-              Server öffnen
+              {t('openServer')}
             </Button>
           </>
         ) : (
-          <Button onClick={onClose}>Schließen</Button>
+          <Button onClick={onClose}>{t('close')}</Button>
         )}
       </div>
     </div>

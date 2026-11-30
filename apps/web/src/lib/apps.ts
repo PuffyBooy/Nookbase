@@ -1,6 +1,5 @@
 import {
   APP_CATEGORIES,
-  APP_CATEGORY_LABELS,
   APP_COMPOSE_MAX_BYTES,
   APP_SECRET_MAX_LENGTH,
   PEM_KEY_BEGIN,
@@ -32,10 +31,35 @@ import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { formatBytes, plural } from './format.js';
 import { dockerArch } from './gameFeatures.js';
+import { tr } from '../i18n/dict.js';
+import { getLang } from '../i18n/lang.js';
+import { trRecord } from '../i18n/record.js';
+import { appsLibDict } from '../pages/apps/i18n.js';
+
+const t = tr(appsLibDict);
+const loc = (): string => (getLang() === 'de' ? 'de' : 'en');
 
 /** M21 "App-Store und Stack-Vorlagen" (packages/shared/src/api/apps.ts). */
 
-export { APP_CATEGORIES, APP_CATEGORY_LABELS };
+/** Category names in the current language (the shared table is German). */
+export const APP_CATEGORY_LABELS: Readonly<Record<AppCategory, string>> = trRecord(appsLibDict, {
+  medien: 'cMedien',
+  dateien: 'cDateien',
+  sicherheit: 'cSicherheit',
+  entwicklung: 'cEntwicklung',
+  smarthome: 'cSmarthome',
+  netzwerk: 'cNetzwerk',
+  werkzeuge: 'cWerkzeuge',
+  finanzen: 'cFinanzen',
+  automatik: 'cAutomatik',
+  produktivitaet: 'cProduktivitaet',
+  kommunikation: 'cKommunikation',
+  ueberwachung: 'cUeberwachung',
+  wissen: 'cWissen',
+  ki: 'cKi',
+});
+
+export { APP_CATEGORIES };
 export type { AppTemplateDetail, AppTemplateSummary, InstalledApp };
 
 export const appTemplatesKey = ['apps', 'templates'] as const;
@@ -145,10 +169,10 @@ export async function removeApp(
  * `message` (errorText shows it); the full list comes from the preview route.
  */
 export function appErrorText(err: unknown, fallback: (e: unknown) => string): string {
-  if (isApiError(err, 'exists')) return 'Kennung schon vergeben.';
-  if (isApiError(err, 'in_use')) return 'Vorlage ist noch installiert. Zuerst die Apps entfernen.';
-  if (isApiError(err, 'confirm_mismatch')) return 'Name stimmt nicht.';
-  if (isApiError(err, 'forbidden')) return 'Abgelehnt: Container der Zentrale (hz.role) sind tabu.';
+  if (isApiError(err, 'exists')) return t('errExists');
+  if (isApiError(err, 'in_use')) return t('errInUse');
+  if (isApiError(err, 'confirm_mismatch')) return t('errConfirm');
+  if (isApiError(err, 'forbidden')) return t('errForbidden');
   return fallback(err);
 }
 
@@ -164,14 +188,14 @@ export const APP_STATUS: Record<AppStatus, Status> = {
   removing: 'busy',
 };
 
-export const APP_STATUS_TEXT: Record<AppStatus, string> = {
-  installing: 'wird installiert',
-  running: 'läuft',
-  stopped: 'gestoppt',
-  updating: 'wird aktualisiert',
-  error: 'Fehler',
-  removing: 'wird entfernt',
-};
+export const APP_STATUS_TEXT: Readonly<Record<AppStatus, string>> = trRecord(appsLibDict, {
+  installing: 'stInstalling',
+  running: 'stRunning',
+  stopped: 'stStopped',
+  updating: 'stUpdating',
+  error: 'stError',
+  removing: 'stRemoving',
+});
 
 /** Running but a container is unhealthy or not running: warn. */
 export function appStatus(a: Pick<InstalledApp, 'status' | 'containers'>): Status {
@@ -184,16 +208,25 @@ export function appStatus(a: Pick<InstalledApp, 'status' | 'containers'>): Statu
 export function appStatusText(a: Pick<InstalledApp, 'status' | 'containers'>): string {
   if (a.status === 'running' && appStatus(a) === 'warn') {
     const bad = a.containers.filter((c) => c.state !== 'running' || c.health === 'unhealthy');
-    return `läuft · ${plural(bad.length, 'Container', 'Container')} mit Problem`;
+    return t('runningProblem', {
+      n: plural(bad.length, t('containerOne'), t('containerMany')),
+    });
   }
   return APP_STATUS_TEXT[a.status];
 }
 
-export const BIND_OPTIONS: readonly { value: AppBind; label: string }[] = [
-  { value: 'tailnet', label: 'Nur Tailnet (Standard)' },
-  { value: 'localhost', label: 'Nur dieser Server (127.0.0.1, für Reverse Proxy)' },
-  { value: 'all', label: 'Alle Netze (0.0.0.0, LAN und Internet)' },
-];
+export const BIND_OPTIONS: readonly { value: AppBind; label: string }[] = (
+  [
+    ['tailnet', 'bindTailnet'],
+    ['localhost', 'bindLocalhost'],
+    ['all', 'bindAll'],
+  ] as const
+).map(([value, key]) => ({
+  value,
+  get label() {
+    return t(key);
+  },
+}));
 
 export const BIND_SHORT: Record<AppBind, string> = {
   tailnet: 'Tailnet',
@@ -203,13 +236,16 @@ export const BIND_SHORT: Record<AppBind, string> = {
 
 /** "8096/tcp Web, 7359/udp Suche". */
 export function portsText(ports: InstalledApp['ports']): string {
-  if (ports.length === 0) return 'keine Ports';
+  if (ports.length === 0) return t('noPorts');
   return ports.map((p) => `${p.port}/${p.protocol}${p.label ? ` ${p.label}` : ''}`).join(', ');
 }
 
 /** "amd64, arm64 · ab 512 MB RAM". */
-export function templateMeta(t: Pick<AppTemplateSummary, 'arch' | 'minRamMb' | 'version'>): string {
-  return `${t.version ? `${t.version} · ` : ''}${t.arch.join(', ')} · ab ${formatBytes(t.minRamMb * 1024 * 1024)} RAM`;
+export function templateMeta(m: Pick<AppTemplateSummary, 'arch' | 'minRamMb' | 'version'>): string {
+  return `${m.version ? `${m.version} · ` : ''}${t('templateMeta', {
+    arch: m.arch.join(', '),
+    ram: formatBytes(m.minRamMb * 1024 * 1024),
+  })}`;
 }
 
 /** Search over name, id, description and category; grouped in the fixed category order. */
@@ -218,17 +254,17 @@ export function groupTemplates(
   query: string,
 ): { category: AppCategory; label: string; templates: AppTemplateSummary[] }[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = list.filter((t) => {
+  const hits = list.filter((x) => {
     const hay =
-      `${t.name} ${t.id} ${t.description} ${APP_CATEGORY_LABELS[t.category]}`.toLowerCase();
+      `${x.name} ${x.id} ${x.description} ${APP_CATEGORY_LABELS[x.category]}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
   return APP_CATEGORIES.map((category) => ({
     category,
     label: APP_CATEGORY_LABELS[category],
     templates: hits
-      .filter((t) => t.category === category)
-      .sort((a, b) => a.name.localeCompare(b.name, 'de')),
+      .filter((x) => x.category === category)
+      .sort((a, b) => a.name.localeCompare(b.name, loc())),
   })).filter((g) => g.templates.length > 0);
 }
 
@@ -237,15 +273,19 @@ export function appsSentence(apps: readonly InstalledApp[] | undefined): {
   em: string | null;
   rest: string;
 } {
-  if (!apps) return { em: null, rest: 'Apps' };
-  if (apps.length === 0) return { em: null, rest: 'Noch keine Apps installiert.' };
+  if (!apps) return { em: null, rest: t('sentenceNone') };
+  if (apps.length === 0) return { em: null, rest: t('noneInstalled') };
   const bad = apps.filter((a) => appStatus(a) === 'crit' || appStatus(a) === 'warn');
   const running = apps.filter((a) => a.status === 'running').length;
-  const rest = `${running} von ${plural(apps.length, 'App', 'Apps')} laufen`;
+  const rest = t('runningOf', { running, n: plural(apps.length, t('appOne'), t('appMany')) });
   const one = bad.length === 1 ? bad[0] : undefined;
   if (one)
-    return { em: `${one.name} auf ${one.serverName}: ${appStatusText(one)}`, rest: ` · ${rest}` };
-  if (bad.length) return { em: plural(bad.length, 'Problem', 'Probleme'), rest: ` · ${rest}` };
+    return {
+      em: t('appOn', { name: one.name, server: one.serverName, status: appStatusText(one) }),
+      rest: ` · ${rest}`,
+    };
+  if (bad.length)
+    return { em: plural(bad.length, t('problemOne'), t('problemMany')), rest: ` · ${rest}` };
   return { em: null, rest: `${rest}.` };
 }
 
@@ -255,7 +295,7 @@ export function sortApps(apps: readonly InstalledApp[]): InstalledApp[] {
     const s = appStatus(a);
     return s === 'crit' ? 0 : s === 'warn' ? 1 : s === 'busy' ? 2 : 3;
   };
-  return [...apps].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de'));
+  return [...apps].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, loc()));
 }
 
 /** Server option for a template: wrong architecture or offline cannot be chosen. */
@@ -265,9 +305,9 @@ export function serverChoice(
 ): { value: string; label: string; disabled: boolean } {
   const arch = dockerArch(s.arch);
   if (arch && !tpl.arch.includes(arch)) {
-    return { value: s.id, label: `${s.name} · läuft nicht auf ${arch}`, disabled: true };
+    return { value: s.id, label: t('notOnArch', { name: s.name, arch }), disabled: true };
   }
-  if (!s.connected) return { value: s.id, label: `${s.name} · offline`, disabled: true };
+  if (!s.connected) return { value: s.id, label: t('offline', { name: s.name }), disabled: true };
   return { value: s.id, label: arch ? `${s.name} · ${arch}` : s.name, disabled: false };
 }
 
@@ -338,12 +378,11 @@ export function passwordGenerated(p: PasswordParam): boolean {
 
 /** Hint under a password field, from length, optional and generate. */
 export function passwordHint(p: PasswordParam, keep = false): string {
-  const len = p.length ? `Genau ${p.length} Zeichen.` : `Mindestens ${p.minLength} Zeichen.`;
-  if (keep) return `Leer lassen: bleibt unverändert. ${len}`;
-  if (passwordGenerated(p))
-    return `Leer lassen: die Zentrale erzeugt eins. Später unter „Passwörter“ (mit Code).${p.length ? ` ${len}` : ''}`;
-  if (p.optional) return `optional · ${p.multiline ? 'kann später eingetragen werden' : len}`;
-  return p.multiline ? 'Einfügen, z. B. den ganzen PEM-Schlüssel.' : len;
+  const len = p.length ? t('exactly', { n: p.length }) : t('atLeast', { n: p.minLength });
+  if (keep) return t('keepEmpty', { len });
+  if (passwordGenerated(p)) return `${t('generated')}${p.length ? ` ${len}` : ''}`;
+  if (p.optional) return t('optional', { rest: p.multiline ? t('laterFill') : len });
+  return p.multiline ? t('pastePem') : len;
 }
 
 /** Rough shape of a pasted PKCS#8 key (the core checks it exactly). */
@@ -355,25 +394,21 @@ function checkPassword(
   keepEmpty: boolean,
 ): { error: string | null; value?: string } {
   if ((p.multiline ? BAD_MULTILINE : BAD_CHARS).test(v))
-    return { error: p.multiline ? 'Ohne $.' : 'Ohne $ und ohne Zeilenumbruch.' };
+    return { error: p.multiline ? t('noDollar') : t('noDollarNewline') };
   if (!v) {
     if (keepEmpty || passwordGenerated(p)) return { error: null };
     if (p.optional) return { error: null, value: '' };
     return {
-      error: p.multiline ? 'Pflichtfeld.' : `Mindestens ${p.length ?? p.minLength} Zeichen.`,
+      error: p.multiline ? t('required') : t('atLeast', { n: p.length ?? p.minLength }),
     };
   }
   const max = p.maxLength ?? 200;
-  if (p.multiline && !PEM_SHAPE.test(v))
-    return { error: 'Privaten Schlüssel im PEM-Format einfügen (BEGIN PRIVATE KEY).' };
-  if (p.charset === 'base64url' && !/^[A-Za-z0-9_-]*$/.test(v))
-    return { error: 'Nur Buchstaben, Ziffern, - und _.' };
+  if (p.multiline && !PEM_SHAPE.test(v)) return { error: t('pemNeeded') };
+  if (p.charset === 'base64url' && !/^[A-Za-z0-9_-]*$/.test(v)) return { error: t('base64url') };
   if (p.length !== undefined && v.length !== p.length)
-    return { error: `Genau ${p.length} Zeichen.` };
-  if (!p.multiline && v.length < p.minLength)
-    return { error: `Mindestens ${p.minLength} Zeichen.` };
-  if (v.length > Math.min(max, APP_SECRET_MAX_LENGTH))
-    return { error: `Höchstens ${max} Zeichen.` };
+    return { error: t('exactly', { n: p.length }) };
+  if (!p.multiline && v.length < p.minLength) return { error: t('atLeast', { n: p.minLength }) };
+  if (v.length > Math.min(max, APP_SECRET_MAX_LENGTH)) return { error: t('atMost', { n: max }) };
   return { error: null, value: v };
 }
 
@@ -394,31 +429,31 @@ export function checkParam(
   if (p.type === 'bool') return { error: null, value: raw === true };
   const v = typeof raw === 'string' ? raw : '';
   if (p.type === 'password') return checkPassword(p, v, opts.keepEmptyPassword === true);
-  if (BAD_CHARS.test(v)) return { error: 'Ohne $ und ohne Zeilenumbruch.' };
+  if (BAD_CHARS.test(v)) return { error: t('noDollarNewline') };
   switch (p.type) {
     case 'string': {
-      if (!v) return p.required ? { error: 'Pflichtfeld.' } : { error: null };
-      if (v.length > 200) return { error: 'Höchstens 200 Zeichen.' };
+      if (!v) return p.required ? { error: t('required') } : { error: null };
+      if (v.length > 200) return { error: t('atMost', { n: 200 }) };
       if (p.pattern) {
         const re = anchored(p.pattern);
-        if (re && !re.test(v)) return { error: 'Format passt nicht.' };
+        if (re && !re.test(v)) return { error: t('format') };
       }
       return { error: null, value: v };
     }
     case 'port': {
       const n = Number(v.trim());
-      if (!Number.isInteger(n) || n < 1024 || n > 65535) return { error: '1024 bis 65535' };
+      if (!Number.isInteger(n) || n < 1024 || n > 65535) return { error: t('portRange') };
       return { error: null, value: n };
     }
     case 'number': {
       const n = Number(v.trim());
       if (!v.trim() || !Number.isInteger(n) || n < p.min || n > p.max) {
-        return { error: `${p.min} bis ${p.max}` };
+        return { error: t('range', { min: p.min, max: p.max }) };
       }
       return { error: null, value: n };
     }
     case 'select':
-      if (!p.options.some((o) => o.value === v)) return { error: 'Auswahl treffen.' };
+      if (!p.options.some((o) => o.value === v)) return { error: t('pick') };
       return { error: null, value: v };
   }
 }
@@ -428,12 +463,12 @@ export function draftToInstall(
   tpl: Pick<AppTemplateDetail, 'meta'>,
 ): { ok: true; body: AppInstallRequest } | { ok: false; errors: InstallErrors } {
   const errors: InstallErrors = {};
-  if (!d.serverId) errors.serverId = 'Server wählen.';
+  if (!d.serverId) errors.serverId = t('pickServer');
   if (!appIdSchema.safeParse(d.appId).success) {
-    errors.appId = 'Kleinbuchstaben, Ziffern und -, 2 bis 32 Zeichen, z. B. jellyfin';
+    errors.appId = t('appIdRule');
   }
   const name = d.name.trim();
-  if (!name || name.length > 60) errors.name = '1 bis 60 Zeichen.';
+  if (!name || name.length > 60) errors.name = t('nameRule');
   const params: Record<string, string | number | boolean> = {};
   const paramErrors: Record<string, string> = {};
   for (const p of tpl.meta.params) {
@@ -565,8 +600,8 @@ export function emptyTemplateDraft(): TemplateDraft {
   };
 }
 
-export function templateToDraft(t: AppTemplateDetail): TemplateDraft {
-  const m = t.meta;
+export function templateToDraft(tpl: AppTemplateDetail): TemplateDraft {
+  const m = tpl.meta;
   return {
     id: m.id,
     name: m.name,
@@ -579,44 +614,44 @@ export function templateToDraft(t: AppTemplateDetail): TemplateDraft {
     minRamMb: String(m.minRamMb),
     hints: m.hints.join('\n'),
     params: JSON.stringify(m.params, null, 2),
-    compose: t.compose,
+    compose: tpl.compose,
   };
 }
 
 export type TemplateField = keyof Omit<TemplateDraft, 'amd64' | 'arm64'> | 'arch';
 export type TemplateErrors = Partial<Record<TemplateField, string>>;
 
-const FIELD_TEXT: Partial<Record<TemplateField, string>> = {
-  id: 'Kleinbuchstaben, Ziffern und -, 2 bis 40 Zeichen.',
-  name: '1 bis 40 Zeichen.',
-  description: '1 bis 300 Zeichen.',
-  version: 'Höchstens 40 Zeichen.',
-  website: 'https-Adresse, höchstens 200 Zeichen.',
-  arch: 'Mindestens eine Architektur.',
-  minRamMb: '16 bis 65536 MB.',
-  hints: 'Höchstens 6 Zeilen mit je 300 Zeichen.',
-  params: 'Parameter ungültig.',
-};
+const FIELD_TEXT: Readonly<Partial<Record<TemplateField, string>>> = trRecord(appsLibDict, {
+  id: 'fId',
+  name: 'fName',
+  description: 'fDescription',
+  version: 'fVersion',
+  website: 'fWebsite',
+  arch: 'fArch',
+  minRamMb: 'fRam',
+  hints: 'fHints',
+  params: 'fParams',
+});
 
 const PARAM_TYPES_TEXT = 'string, password, port, number, select oder bool';
 
 function paramIssue(path: readonly PropertyKey[], message: string, list: unknown): string {
   const i = typeof path[1] === 'number' ? path[1] : undefined;
   if (i === undefined) {
-    if (message.includes('duplicate')) return 'Jeder Schlüssel nur einmal.';
-    if (message.includes('web port')) return 'Höchstens ein Port mit "web": true.';
-    return 'Höchstens 30 Parameter als JSON-Liste.';
+    if (message.includes('duplicate')) return t('pDuplicate');
+    if (message.includes('web port')) return t('pWebPort');
+    return t('pList');
   }
   const item = Array.isArray(list) ? (list[i] as { key?: unknown } | undefined) : undefined;
   const key = typeof item?.key === 'string' ? ` (${item.key})` : '';
   const field = typeof path[2] === 'string' ? path[2] : undefined;
   const what =
     field === 'key'
-      ? 'Schlüssel in GROSSBUCHSTABEN, nicht APP_ID, APP_DIR, BIND, TZ, PUID, PGID'
+      ? t('pKey')
       : field === 'type' || field === undefined
-        ? `Typ ist ${PARAM_TYPES_TEXT}`
-        : `Feld „${field}“ prüfen`;
-  return `Parameter ${i + 1}${key}: ${what}.`;
+        ? t('pType', { types: PARAM_TYPES_TEXT })
+        : t('pField', { field });
+  return t('pIssue', { n: i + 1, key, what });
 }
 
 /** Validates the editor like the core does for the meta part; compose is checked by the core. */
@@ -628,7 +663,7 @@ export function draftToTemplate(
   try {
     params = JSON.parse(d.params || '[]');
   } catch {
-    errors.params = 'Kein gültiges JSON. Beispiel siehe Hinweis.';
+    errors.params = t('noJson');
   }
   const ram = Number(d.minRamMb.trim());
   const hints = d.hints
@@ -662,19 +697,19 @@ export function draftToTemplate(
       errors[field] =
         field === 'params'
           ? paramIssue(issue.path, issue.message, params)
-          : (FIELD_TEXT[field] ?? 'Eingabe prüfen.');
+          : (FIELD_TEXT[field] ?? t('checkInput'));
     }
   }
   if (!errors.params && params !== undefined && !Array.isArray(params)) {
-    errors.params = 'Parameter als JSON-Liste [ … ].';
+    errors.params = t('jsonList');
   }
   const bytes = new TextEncoder().encode(d.compose).length;
-  if (!d.compose.trim()) errors.compose = 'compose.yml eintragen.';
-  else if (bytes > APP_COMPOSE_MAX_BYTES) errors.compose = 'Höchstens 64 KB.';
+  if (!d.compose.trim()) errors.compose = t('composeMissing');
+  else if (bytes > APP_COMPOSE_MAX_BYTES) errors.compose = t('composeMax');
   if (Object.keys(errors).length || !res.success) {
     return {
       ok: false,
-      errors: Object.keys(errors).length ? errors : { params: 'Eingabe prüfen.' },
+      errors: Object.keys(errors).length ? errors : { params: t('checkInput') },
     };
   }
   return { ok: true, body: { meta: res.data, compose: d.compose } };

@@ -16,6 +16,26 @@ import {
   SINCE_OPTIONS,
   type LogSearchDraft,
 } from '../../lib/ops.js';
+import { useT } from '../../i18n/dict.js';
+import { logsearchDict } from './i18n.js';
+
+type LogsearchKey = keyof typeof logsearchDict.en;
+
+const SINCE_KEY: Record<number, LogsearchKey> = {
+  15: 'since15',
+  60: 'since60',
+  360: 'since360',
+  1440: 'since1440',
+  10080: 'since10080',
+};
+
+const STATE_KEY: Record<keyof typeof LOG_SERVER_STATE, LogsearchKey> = {
+  ok: 'stOk',
+  offline: 'stOffline',
+  unsupported: 'stUnsupported',
+  failed: 'stFailed',
+  no_containers: 'stNoContainers',
+};
 
 const emptyDraft: LogSearchDraft = {
   query: '',
@@ -30,6 +50,7 @@ const emptyDraft: LogSearchDraft = {
  * One POST per search (rate limit 10/min), results newest first with the match marked.
  */
 export function LogSearchPage(): ReactElement {
+  const t = useT(logsearchDict);
   const servers = useServers();
   const [draft, setDraft] = useState<LogSearchDraft>(emptyDraft);
   const [allServers, setAllServers] = useState(true);
@@ -58,12 +79,12 @@ export function LogSearchPage(): ReactElement {
 
   return (
     <div className="app-stack">
-      <Tile title="Logs durchsuchen" icon="terminal">
+      <Tile title={t('title')} icon="terminal">
         <form className="hz-form" onSubmit={submit} noValidate role="search">
           <div className="app-fields">
             <Field
               className="app-fields-wide"
-              label="Suchtext"
+              label={t('query')}
               type="search"
               mono
               autoComplete="off"
@@ -71,38 +92,41 @@ export function LogSearchPage(): ReactElement {
               maxLength={200}
               value={draft.query}
               onChange={(e) => set('query', e.target.value)}
-              hint="Reine Textsuche, kein Regex. Mindestens 2 Zeichen."
+              hint={t('queryHint')}
               error={errors.query}
             />
             <SelectField
-              label="Zeitraum"
+              label={t('range')}
               value={String(draft.sinceMinutes)}
               onChange={(e) => set('sinceMinutes', Number(e.target.value))}
-              options={SINCE_OPTIONS.map((o) => ({ value: String(o.minutes), label: o.label }))}
+              options={SINCE_OPTIONS.map((o) => {
+                const k = SINCE_KEY[o.minutes];
+                return { value: String(o.minutes), label: k ? t(k) : o.label };
+              })}
             />
             <Field
-              label="Container"
+              label={t('container')}
               mono
               autoComplete="off"
               spellCheck={false}
               maxLength={128}
-              placeholder="alle"
+              placeholder={t('containerAll')}
               value={draft.container}
               onChange={(e) => set('container', e.target.value)}
-              hint="Teil des Namens, z. B. nginx."
+              hint={t('containerHint')}
               error={errors.container}
             />
           </div>
           <div className="app-rows">
             <Toggle
-              label="Groß/Klein beachten"
-              hint={draft.caseSensitive ? 'an · „Error“ findet nicht „error“' : 'aus'}
+              label={t('caseSensitive')}
+              hint={draft.caseSensitive ? t('caseOn') : t('off')}
               checked={draft.caseSensitive}
               onChange={(v) => set('caseSensitive', v)}
             />
             <Toggle
-              label="Alle Server"
-              hint={allServers ? 'an · jeder verbundene Server' : 'aus · Server unten wählen'}
+              label={t('allServers')}
+              hint={allServers ? t('allOn') : t('allOff')}
               checked={allServers}
               onChange={setAllServers}
             />
@@ -112,7 +136,7 @@ export function LogSearchPage(): ReactElement {
                   <Toggle
                     key={s.id}
                     label={s.name}
-                    hint={s.connected ? undefined : 'offline'}
+                    hint={s.connected ? undefined : t('offline')}
                     checked={draft.serverIds.includes(s.id)}
                     onChange={(on) =>
                       set(
@@ -127,13 +151,13 @@ export function LogSearchPage(): ReactElement {
           </div>
           {noServerPicked ? (
             <p className="app-text" role="status">
-              Mindestens einen Server wählen.
+              {t('pickServer')}
             </p>
           ) : null}
           {search.error ? <FormError title={logSearchErrorText(search.error)} /> : null}
           <div className="hz-form-actions">
             <Button variant="primary" type="submit" disabled={search.isPending || noServerPicked}>
-              {search.isPending ? 'Sucht …' : 'Suchen'}
+              {search.isPending ? t('searching') : t('search')}
             </Button>
           </div>
         </form>
@@ -152,6 +176,7 @@ export function LogSearchResults({
   result: LogSearchResponse;
   request: LogSearchRequest;
 }): ReactElement {
+  const t = useT(logsearchDict);
   const truncated =
     result.servers.some((s) => s.truncated) || result.hits.length >= request.maxMatches;
   const searched = result.servers.filter((s) => s.state === 'ok').length;
@@ -159,28 +184,30 @@ export function LogSearchResults({
   return (
     <>
       <Tile
-        title="Server"
+        title={t('servers')}
         icon="server"
         count={`${formatNumber(searched, 0)}/${formatNumber(result.servers.length, 0)}`}
         flush
       >
         {result.servers.length === 0 ? (
-          <p className="app-empty app-pad">Kein Server verbunden.</p>
+          <p className="app-empty app-pad">{t('noServer')}</p>
         ) : (
           result.servers.map((s) => {
-            const st = LOG_SERVER_STATE[s.state];
+            const st = { ...LOG_SERVER_STATE[s.state], label: t(STATE_KEY[s.state]) };
             return (
               <div className="hz-row" key={s.serverId} data-testid="logsearch-server">
                 <div className="hz-row-main">
                   <span className="hz-row-name">{s.name}</span>
                   <span className="hz-row-sub">
                     {s.state === 'ok'
-                      ? plural(s.scannedContainers, 'Container', 'Container') + ' durchsucht'
+                      ? t('scanned', {
+                          n: plural(s.scannedContainers, t('containerOne'), t('containerMany')),
+                        })
                       : st.label}
                   </span>
                 </div>
                 <div className="hz-row-meta app-meta-gap">
-                  {s.truncated ? <Badge tone="warn">gekürzt</Badge> : null}
+                  {s.truncated ? <Badge tone="warn">{t('truncatedBadge')}</Badge> : null}
                   <StatusDot status={st.status} label={st.label} />
                 </div>
               </div>
@@ -189,7 +216,7 @@ export function LogSearchResults({
         )}
       </Tile>
       <Tile
-        title="Treffer"
+        title={t('hits')}
         icon="terminal"
         count={formatNumber(result.hits.length, 0)}
         actions={<span className="app-hit-meta">{formatNumber(result.tookMs / 1000, 1)} s</span>}
@@ -197,16 +224,15 @@ export function LogSearchResults({
       >
         {truncated ? (
           <div className="app-pad">
-            <Alert tone="warn" title="Ergebnis gekürzt.">
-              Es gibt mehr Treffer oder mehr Zeilen, als durchsucht wurden. Zeitraum, Server oder
-              Container eingrenzen.
+            <Alert tone="warn" title={t('truncatedTitle')}>
+              {t('truncatedBody')}
             </Alert>
           </div>
         ) : null}
         {result.hits.length === 0 ? (
-          <p className="app-empty app-pad">Keine Treffer für „{request.query}“.</p>
+          <p className="app-empty app-pad">{t('noHits', { q: request.query })}</p>
         ) : (
-          <ol className="app-hits" aria-label="Treffer, neueste zuerst">
+          <ol className="app-hits" aria-label={t('hitsLabel')}>
             {result.hits.map((h, i) => (
               <LogHit key={i} hit={h} query={request.query} caseSensitive={request.caseSensitive} />
             ))}

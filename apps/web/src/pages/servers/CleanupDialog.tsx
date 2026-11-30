@@ -13,6 +13,8 @@ import {
   selectedKinds,
 } from '../../lib/serverAdmin.js';
 import { CLEANUP_LABEL, cleanupPreview, serverKey } from '../../lib/servers.js';
+import { useT } from '../../i18n/dict.js';
+import { serverToolsDict } from './i18n.js';
 
 export interface ServerActionDialogProps {
   open: boolean;
@@ -26,14 +28,20 @@ export interface ServerActionDialogProps {
  * (all on at the start), then clean up only the chosen ones.
  */
 export function CleanupDialog(props: ServerActionDialogProps): ReactElement {
+  const t = useT(serverToolsDict);
   return (
-    <Dialog open={props.open} onClose={props.onClose} title={`${props.serverName} aufräumen`}>
+    <Dialog
+      open={props.open}
+      onClose={props.onClose}
+      title={t('cleanupTitle', { name: props.serverName })}
+    >
       <CleanupBody {...props} />
     </Dialog>
   );
 }
 
 function CleanupBody({ serverId, serverName, onClose }: ServerActionDialogProps): ReactElement {
+  const t = useT(serverToolsDict);
   const qc = useQueryClient();
   // Items switched off; everything else from the preview is cleaned.
   const [off, setOff] = useState<ReadonlySet<CleanupKind>>(new Set());
@@ -54,10 +62,13 @@ function CleanupBody({ serverId, serverName, onClose }: ServerActionDialogProps)
   if (run.data) {
     return (
       <div className="hz-dialog-body">
-        <Alert tone="ok" title={`${formatBytes(run.data.freedBytes)} frei auf ${serverName}.`} />
+        <Alert
+          tone="ok"
+          title={t('freed', { bytes: formatBytes(run.data.freedBytes), name: serverName })}
+        />
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>
@@ -72,8 +83,7 @@ function CleanupBody({ serverId, serverName, onClose }: ServerActionDialogProps)
     <div className="hz-dialog-body">
       {preview.isPending ? (
         <p className="hz-dialog-text" aria-live="polite">
-          Vorschau läuft. {serverName} prüft apt-Cache, alte Kernel, Journal, Docker-Images und
-          Build-Cache …
+          {t('previewRunning', { name: serverName })}
         </p>
       ) : null}
       {preview.error ? <FormError title={errorText(preview.error)} /> : null}
@@ -91,17 +101,17 @@ function CleanupBody({ serverId, serverName, onClose }: ServerActionDialogProps)
           }
         />
       ) : null}
-      {nothing ? <p className="hz-dialog-text">Nichts zum Aufräumen.</p> : null}
+      {nothing ? <p className="hz-dialog-text">{t('nothing')}</p> : null}
       {run.error ? <FormError title={errorText(run.error)} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
-        {preview.error ? <Button onClick={() => preview.mutate()}>Erneut prüfen</Button> : null}
+        <Button onClick={onClose}>{t('cancel')}</Button>
+        {preview.error ? <Button onClick={() => preview.mutate()}>{t('checkAgain')}</Button> : null}
         <Button
           variant="primary"
           disabled={!data || nothing || items.length === 0 || run.isPending}
           onClick={() => run.mutate(items)}
         >
-          Aufräumen
+          {t('cleanup')}
         </Button>
       </div>
     </div>
@@ -118,9 +128,10 @@ export function CleanupChoice({
   selected: ReadonlySet<CleanupKind>;
   onToggle: (kind: CleanupKind, on: boolean) => void;
 }): ReactElement {
+  const t = useT(serverToolsDict);
   return (
     <>
-      <table className="app-table app-cleanup" aria-label="Was frei wird">
+      <table className="app-table app-cleanup" aria-label={t('whatFrees')}>
         <tbody>
           {data.items.map((it) => (
             <tr key={it.kind}>
@@ -138,12 +149,12 @@ export function CleanupChoice({
         </tbody>
         <tfoot>
           <tr>
-            <th scope="row">Summe der Auswahl</th>
+            <th scope="row">{t('selectionSum')}</th>
             <td>{formatBytes(selectedBytes(data.items, selected))}</td>
           </tr>
         </tfoot>
       </table>
-      <p className="hz-dialog-text">Container und Volumes bleiben immer.</p>
+      <p className="hz-dialog-text">{t('keepAlways')}</p>
     </>
   );
 }

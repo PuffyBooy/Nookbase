@@ -18,6 +18,8 @@ import {
   type WolErrors,
   type WolForm,
 } from '../../lib/wol.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { serverExtrasDict } from './i18n.js';
 
 export function useWol(serverId: string) {
   return useQuery({
@@ -43,13 +45,14 @@ export function senderOptions(
   servers: readonly ServerSummary[],
   current: string,
 ): { value: string; label: string }[] {
-  const opts = [{ value: 'core', label: 'Zentrale' }];
+  const t = tr(serverExtrasDict);
+  const opts = [{ value: 'core', label: t('hub') }];
   for (const s of servers) {
     if (s.id === serverId) continue;
-    opts.push({ value: s.id, label: s.connected ? s.name : `${s.name} (offline)` });
+    opts.push({ value: s.id, label: s.connected ? s.name : t('offlineSuffix', { name: s.name }) });
   }
   if (current !== 'core' && !opts.some((o) => o.value === current))
-    opts.push({ value: current, label: 'entfernter Server' });
+    opts.push({ value: current, label: t('removedServer') });
   return opts;
 }
 
@@ -63,10 +66,11 @@ export function WolTile({
   serverName: string;
   servers: readonly ServerSummary[];
 }): ReactElement {
+  const t = useT(serverExtrasDict);
   const qc = useQueryClient();
   const wol = useWol(serverId);
   return (
-    <Tile title="Wake-on-LAN" icon="power" span={2}>
+    <Tile title={t('wol')} icon="power" span={2}>
       {wol.data ? (
         <WolFormBody
           key={serverId}
@@ -79,7 +83,7 @@ export function WolTile({
       ) : wol.isError ? (
         <FormError title={errorText(wol.error)} />
       ) : (
-        <p className="app-empty">Lade Wake-on-LAN …</p>
+        <p className="app-empty">{t('loadingWol')}</p>
       )}
     </Tile>
   );
@@ -98,6 +102,7 @@ function WolFormBody({
   config: WolConfig;
   onSaved: (next: WolConfig) => void;
 }): ReactElement {
+  const t = useT(serverExtrasDict);
   const [form, setForm] = useState<WolForm>(() => wolToForm(config));
   const [errors, setErrors] = useState<WolErrors>({});
   const [saved, setSaved] = useState(false);
@@ -128,13 +133,11 @@ function WolFormBody({
   return (
     <form className="hz-form" onSubmit={submit} noValidate>
       <p className="app-text">
-        {config.mac
-          ? `Ist ${serverName} aus, weckt „Aufwecken“ ihn mit einem Magic Packet.`
-          : `Mit MAC-Adresse lässt sich ${serverName} aufwecken, wenn er aus ist. BIOS und Netzwerkkarte müssen Wake-on-LAN erlauben.`}
+        {config.mac ? t('wolOn', { name: serverName }) : t('wolOff', { name: serverName })}
       </p>
       <div className="app-fields">
         <Field
-          label="MAC-Adresse"
+          label={t('mac')}
           mono
           value={form.mac}
           autoComplete="off"
@@ -143,11 +146,11 @@ function WolFormBody({
           maxLength={17}
           placeholder="AA:BB:CC:DD:EE:FF"
           onChange={(e) => set('mac', e.target.value)}
-          hint="Leer lassen schaltet Wake-on-LAN für diesen Server ab."
+          hint={t('macHint')}
           error={errors.mac}
         />
         <Field
-          label="Broadcast-Adresse"
+          label={t('broadcast')}
           mono
           value={form.broadcast}
           autoComplete="off"
@@ -156,31 +159,31 @@ function WolFormBody({
           placeholder="255.255.255.255"
           inputMode="decimal"
           onChange={(e) => set('broadcast', e.target.value)}
-          hint="255.255.255.255 oder die des Netzes, z. B. 192.168.1.255."
+          hint={t('broadcastHint')}
           error={errors.broadcast}
         />
         <SelectField
-          label="Port"
+          label={t('port')}
           value={form.port}
           onChange={(e) => set('port', e.target.value === '7' ? '7' : '9')}
           options={[
-            { value: '9', label: '9 (Standard)' },
+            { value: '9', label: t('portDefault') },
             { value: '7', label: '7' },
           ]}
         />
         <SelectField
-          label="Sender"
+          label={t('sender')}
           value={form.via}
           onChange={(e) => set('via', e.target.value)}
           options={senderOptions(serverId, servers, form.via)}
-          hint="Muss im selben Netz wie der Server sein."
+          hint={t('senderHint')}
         />
       </div>
       {err ? <FormError title={err} /> : null}
-      {saved && !save.isPending ? <Alert tone="ok" title="Gespeichert." /> : null}
+      {saved && !save.isPending ? <Alert tone="ok" title={t('saved')} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" disabled={save.isPending}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>

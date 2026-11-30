@@ -39,6 +39,8 @@ import {
 } from '../../lib/updates.js';
 import { useAuthState } from '../../lib/useAuthState.js';
 import { useNow } from '../../lib/useNow.js';
+import { useT } from '../../i18n/dict.js';
+import { autoUpdateDict } from './i18n.js';
 
 /** The updates of all servers (GET /api/updates, live topic `updates`). */
 export function useUpdates() {
@@ -65,6 +67,7 @@ export function AutoUpdateTile({
   serverId: string;
   primaryAllowed?: boolean;
 }): ReactElement {
+  const t = useT(autoUpdateDict);
   const q = useUpdates();
   const auth = useAuthState();
   const now = useNow(30_000);
@@ -81,14 +84,12 @@ export function AutoUpdateTile({
           primaryAllowed={primaryAllowed}
         />
       ) : (
-        <Tile title="Auto-Update" icon="refresh" span={4}>
+        <Tile title={t('title')} icon="refresh" span={4}>
           {q.error ? (
             <FormError title={errorText(q.error)} />
           ) : (
             <p className="app-empty" role="status">
-              {q.data
-                ? 'Für diesen Server gibt es noch keinen Update-Stand.'
-                : 'Lade Auto-Update …'}
+              {q.data ? t('noState') : t('loading')}
             </p>
           )}
         </Tile>
@@ -110,6 +111,7 @@ export function AutoUpdateView({
   now: Date;
   primaryAllowed?: boolean;
 }): ReactElement {
+  const t = useT(autoUpdateDict);
   const qc = useQueryClient();
   const id = state.serverId;
   const check = useMutation({
@@ -127,71 +129,69 @@ export function AutoUpdateView({
   const targets: UpdateTarget[] = state.hostsCore && state.core ? ['agent', 'core'] : ['agent'];
   const primary = !primaryAllowed
     ? undefined
-    : targets.find((t) => hasUpdate(t === 'core' ? state.core : state.agent));
+    : targets.find((x) => hasUpdate(x === 'core' ? state.core : state.agent));
 
   return (
     <Tile
-      title="Auto-Update"
+      title={t('title')}
       icon="refresh"
       span={4}
       status={state.running ? 'busy' : undefined}
-      statusLabel={state.running ? `${RUN_TARGET_LABEL[state.running]} läuft` : undefined}
+      statusLabel={
+        state.running ? t('running', { target: RUN_TARGET_LABEL[state.running] }) : undefined
+      }
       footer={
         <span className="app-foot-text">
           {state.nextWindow
-            ? `Nächstes Fenster ${formatWhen(new Date(state.nextWindow), now)}`
-            : 'Kein Fenster geplant'}
-          {timeZone ? ` · Zeitzone ${timeZone}` : ''}
+            ? t('nextWindow', { when: formatWhen(new Date(state.nextWindow), now) })
+            : t('noWindow')}
+          {timeZone ? t('timeZone', { tz: timeZone }) : ''}
         </span>
       }
     >
       <div className="app-update">
-        <section aria-label="Versionen" className="app-stack">
-          {targets.map((t) => {
-            const c = t === 'core' ? state.core : state.agent;
+        <section aria-label={t('versions')} className="app-stack">
+          {targets.map((x) => {
+            const c = x === 'core' ? state.core : state.agent;
             if (!c) return null;
             return (
               <ComponentRow
-                key={t}
-                label={t === 'core' ? 'Zentrale' : 'Agent'}
+                key={x}
+                label={x === 'core' ? t('hub') : t('agent')}
                 c={c}
                 now={now}
-                running={state.running === t}
+                running={state.running === x}
                 disabled={offline || busy}
-                checking={check.isPending && check.variables === t}
-                primary={primary === t}
-                onCheck={() => check.mutate(t)}
-                onUpdate={() => apply.mutate(t)}
+                checking={check.isPending && check.variables === x}
+                primary={primary === x}
+                onCheck={() => check.mutate(x)}
+                onUpdate={() => apply.mutate(x)}
               />
             );
           })}
           <div className="app-update-row">
             <div className="app-update-main">
-              <span className="hz-label">OS-Pakete</span>
+              <span className="hz-label">{t('osPackages')}</span>
               <span className="app-text">
                 {osText(state.os)}
-                {state.rebootRequired ? ' · Neustart nötig' : ''}
+                {state.rebootRequired ? t('rebootNeeded') : ''}
               </span>
             </div>
             <div className="app-actions">
-              {state.running === 'os' ? <StatusDot status="busy" label="aktualisiert …" /> : null}
+              {state.running === 'os' ? <StatusDot status="busy" label={t('updating')} /> : null}
               <Button
                 size="sm"
                 disabled={offline || busy || !state.os || state.os.total === 0}
                 onClick={() => apply.mutate('os')}
               >
-                Pakete aktualisieren
+                {t('updatePackages')}
               </Button>
             </div>
           </div>
-          {offline ? (
-            <p className="app-text">Agent offline. Prüfen und Aktualisieren gehen dann nicht.</p>
-          ) : null}
+          {offline ? <p className="app-text">{t('offline')}</p> : null}
           {check.error ? <FormError title={errorText(check.error)} /> : null}
           {apply.error ? <FormError title={errorText(apply.error)} /> : null}
-          {apply.isSuccess && !state.running ? (
-            <Alert tone="info" title="Update gestartet. Das Ergebnis kommt als Meldung." />
-          ) : null}
+          {apply.isSuccess && !state.running ? <Alert tone="info" title={t('started')} /> : null}
           <LastRun last={last} now={now} />
         </section>
         <PolicyForm state={state} />
@@ -221,6 +221,7 @@ function ComponentRow({
   onCheck: () => void;
   onUpdate: () => void;
 }): ReactElement {
+  const t = useT(autoUpdateDict);
   const update = hasUpdate(c);
   return (
     <div className="app-update-row">
@@ -229,15 +230,15 @@ function ComponentRow({
         <span className="app-update-ver">{versionText(c.current)}</span>
         <span className="app-text">
           {running ? (
-            <StatusDot status="busy" label="wird aktualisiert …" />
+            <StatusDot status="busy" label={t('beingUpdated')} />
           ) : update ? (
             <StatusDot status="info" label={availableText(c)} />
           ) : c.upToDate ? (
-            <StatusDot status="ok" label="aktuell" />
+            <StatusDot status="ok" label={t('upToDate')} />
           ) : (
             availableText(c)
           )}
-          {c.checkedAt ? ` · geprüft ${formatAgo(new Date(c.checkedAt), now)}` : ''}
+          {c.checkedAt ? t('checked', { ago: formatAgo(new Date(c.checkedAt), now) }) : ''}
         </span>
       </div>
       <div className="app-actions">
@@ -245,19 +246,19 @@ function ComponentRow({
           size="sm"
           variant="ghost"
           disabled={disabled || checking}
-          aria-label={`${label}: jetzt prüfen`}
+          aria-label={t('checkAria', { label })}
           onClick={onCheck}
         >
-          {checking ? 'Prüft …' : 'Jetzt prüfen'}
+          {checking ? t('checking') : t('checkNow')}
         </Button>
         <Button
           size="sm"
           variant={primary ? 'primary' : 'secondary'}
           disabled={disabled || !update}
-          aria-label={`${label}: jetzt aktualisieren`}
+          aria-label={t('updateAria', { label })}
           onClick={onUpdate}
         >
-          Jetzt aktualisieren
+          {t('updateNow')}
         </Button>
       </div>
     </div>
@@ -265,16 +266,17 @@ function ComponentRow({
 }
 
 function LastRun({ last, now }: { last: UpdateRun | undefined; now: Date }): ReactElement {
-  if (!last) return <p className="app-text">Noch kein Update-Lauf.</p>;
+  const t = useT(autoUpdateDict);
+  if (!last) return <p className="app-text">{t('noRun')}</p>;
   const st = RUN_STATUS[last.status];
   return (
-    <div className="app-update-row" role="group" aria-label="Letzter Lauf">
+    <div className="app-update-row" role="group" aria-label={t('lastRun')}>
       <div className="app-update-main">
-        <span className="hz-label">Letzter Lauf</span>
+        <span className="hz-label">{t('lastRun')}</span>
         <span className="app-text">
           <StatusDot status={st.status} label={st.label} />{' '}
           {`${RUN_TARGET_LABEL[last.target]} · ${fromToText(last)} · ${formatWhen(new Date(last.startedAt), now)}`}
-          {last.trigger === 'manual' ? ' · von Hand' : ''}
+          {last.trigger === 'manual' ? t('manual') : ''}
         </span>
         {last.message ? <span className="app-text">{last.message}</span> : null}
       </div>
@@ -310,6 +312,7 @@ function draftOf(p: UpdatePolicy): Draft {
 }
 
 export function PolicyForm({ state }: { state: UpdateServerState }): ReactElement {
+  const t = useT(autoUpdateDict);
   const qc = useQueryClient();
   const daysId = useId();
   const [d, setD] = useState<Draft>(() => draftOf(state.policy));
@@ -331,8 +334,8 @@ export function PolicyForm({ state }: { state: UpdateServerState }): ReactElemen
     e.preventDefault();
     const start = parseStart(d.start);
     const errs: PolicyErrors = {};
-    if (!start) errs.start = 'Uhrzeit wie 03:00.';
-    if (!d.days.length) errs.days = 'Mindestens ein Tag.';
+    if (!start) errs.start = t('timeError');
+    if (!d.days.length) errs.days = t('daysError');
     setErrors(errs);
     if (!start || !d.days.length) return;
     save.mutate({
@@ -350,37 +353,37 @@ export function PolicyForm({ state }: { state: UpdateServerState }): ReactElemen
   const rebootOn = d.reboot && !state.policy.reboot;
 
   return (
-    <form className="hz-form" onSubmit={submit} noValidate aria-label="Richtlinie">
-      <span className="hz-label">Richtlinie</span>
+    <form className="hz-form" onSubmit={submit} noValidate aria-label={t('policy')}>
+      <span className="hz-label">{t('policy')}</span>
       <Toggle
-        label="Agent"
-        hint="Agent im Fenster aktualisieren"
+        label={t('agent')}
+        hint={t('agentHint')}
         checked={d.agent}
         onChange={(v) => set({ agent: v })}
       />
       {state.hostsCore ? (
         <Toggle
-          label="Zentrale"
-          hint="Läuft auf diesem Server. Wird zuletzt aktualisiert."
+          label={t('hub')}
+          hint={t('coreHint')}
           checked={d.core}
           onChange={(v) => set({ core: v })}
         />
       ) : null}
       <Toggle
-        label="OS-Pakete"
-        hint="apt-get upgrade, entfernt nichts"
+        label={t('osPackages')}
+        hint={t('osHint')}
         checked={d.os}
         onChange={(v) => set({ os: v })}
       />
       <Toggle
-        label="Neustart bei Bedarf"
-        hint="Nur im Fenster und nur wenn nötig. Einschalten braucht einen Code."
+        label={t('rebootLabel')}
+        hint={t('rebootHint')}
         checked={d.reboot}
         onChange={(v) => set({ reboot: v })}
       />
       <div className="hz-field">
         <span className="hz-field-label" id={daysId}>
-          Wochentage
+          {t('weekdays')}
         </span>
         <div className="app-days" role="group" aria-labelledby={daysId}>
           {ISO_WEEKDAYS.map((w) => {
@@ -406,7 +409,7 @@ export function PolicyForm({ state }: { state: UpdateServerState }): ReactElemen
       </div>
       <div className="app-update-fields">
         <Field
-          label="Start"
+          label={t('start')}
           mono
           inputMode="numeric"
           value={d.start}
@@ -420,19 +423,19 @@ export function PolicyForm({ state }: { state: UpdateServerState }): ReactElemen
           }}
         />
         <SelectField
-          label="Dauer"
+          label={t('duration')}
           value={String(d.durationMin)}
           options={durations.map((m) => ({ value: String(m), label: durationText(m) }))}
           onChange={(e) => set({ durationMin: Number(e.target.value) })}
         />
       </div>
       {save.error ? <FormError title={errorText(save.error)} /> : null}
-      {save.isSuccess ? <Alert tone="ok" title="Richtlinie gespeichert." /> : null}
+      {save.isSuccess ? <Alert tone="ok" title={t('policySaved')} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? 'Speichert …' : 'Speichern'}
+          {save.isPending ? t('saving') : t('save')}
         </Button>
-        {rebootOn ? <span className="app-text">Speichern fragt nach einem Code.</span> : null}
+        {rebootOn ? <span className="app-text">{t('needsCode')}</span> : null}
       </div>
     </form>
   );

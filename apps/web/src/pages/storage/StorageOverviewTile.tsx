@@ -9,6 +9,8 @@ import {
   storageListKey,
   storageStatus,
 } from '../../lib/storage.js';
+import { useT } from '../../i18n/dict.js';
+import { storageDict } from './i18n.js';
 
 /**
  * Overview tile "Speicher" (ROADMAP M13): one row per server with storage data
@@ -19,6 +21,7 @@ export function StorageOverviewTile({
 }: {
   serverId?: string | undefined;
 }): ReactElement | null {
+  const t = useT(storageDict);
   const q = useQuery({
     queryKey: storageListKey,
     queryFn: ({ signal }) => fetchStorageList(signal),
@@ -38,10 +41,10 @@ export function StorageOverviewTile({
   return (
     <div className="hz-grid app-grid">
       <Tile
-        title="Speicher"
+        title={t('title')}
         icon="server"
         span={2}
-        count={problems ? plural(problems, 'Problem', 'Probleme') : undefined}
+        count={problems ? plural(problems, t('problemOne'), t('problemMany')) : undefined}
         status={rows[0]?.status}
       >
         <div className="app-rows">
@@ -56,7 +59,7 @@ export function StorageOverviewTile({
                 host={
                   first
                     ? first.title
-                    : `${s.storage.arrays.length} RAID · ${plural(s.storage.disks.length, 'Platte', 'Platten')}${
+                    : `${s.storage.arrays.length} RAID · ${plural(s.storage.disks.length, t('diskOne'), t('diskMany'))}${
                         total > 0 ? ` · ${formatBytesOf(used, total)}` : ''
                       }`
                 }
@@ -64,7 +67,7 @@ export function StorageOverviewTile({
                 meta={STORAGE_STATUS_TEXT[status]}
                 actions={
                   <Link className="hz-btn hz-btn-ghost hz-btn-sm" to={`/servers/${s.serverId}`}>
-                    Ansehen
+                    {t('view')}
                   </Link>
                 }
               />

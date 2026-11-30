@@ -7,14 +7,17 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { rebootServer } from '../../lib/servers.js';
 import type { ServerActionDialogProps } from './CleanupDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { serverToolsDict } from './i18n.js';
 
 /** SPEC 5.2: Danger, confirmed by typing the server name. Step-up comes from lib/api. */
 export function RebootDialog(props: ServerActionDialogProps): ReactElement {
+  const t = useT(serverToolsDict);
   return (
     <Dialog
       open={props.open}
       onClose={props.onClose}
-      title={`${props.serverName} neu starten`}
+      title={t('rebootTitle', { name: props.serverName })}
       dismissable={false}
     >
       <RebootBody {...props} />
@@ -23,6 +26,7 @@ export function RebootDialog(props: ServerActionDialogProps): ReactElement {
 }
 
 function RebootBody({ serverId, serverName, onClose }: ServerActionDialogProps): ReactElement {
+  const t = useT(serverToolsDict);
   const [typed, setTyped] = useState('');
   const reboot = useMutation({ mutationFn: () => rebootServer(serverId, serverName) });
   const match = typed.trim() === serverName;
@@ -30,12 +34,12 @@ function RebootBody({ serverId, serverName, onClose }: ServerActionDialogProps):
   if (reboot.isSuccess) {
     return (
       <div className="hz-dialog-body">
-        <Alert tone="info" title={`Neustart von ${serverName} ausgelöst.`}>
-          Der Server ist gleich kurz offline und meldet sich danach wieder.
+        <Alert tone="info" title={t('rebootDone', { name: serverName })}>
+          {t('rebootDoneText')}
         </Alert>
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>
@@ -49,12 +53,9 @@ function RebootBody({ serverId, serverName, onClose }: ServerActionDialogProps):
 
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
-      <p className="hz-dialog-text">
-        Alle Container und Gameserver auf {serverName} sind während des Neustarts weg. Zum
-        Bestätigen den Servernamen eintippen.
-      </p>
+      <p className="hz-dialog-text">{t('rebootText', { name: serverName })}</p>
       <Field
-        label="Servername"
+        label={t('serverName')}
         mono
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
@@ -66,9 +67,9 @@ function RebootBody({ serverId, serverName, onClose }: ServerActionDialogProps):
       />
       {reboot.error ? <FormError title={errorText(reboot.error)} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="danger" type="submit" icon="power" disabled={!match || reboot.isPending}>
-          Neustart
+          {t('reboot')}
         </Button>
       </div>
     </form>

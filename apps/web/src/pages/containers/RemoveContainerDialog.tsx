@@ -4,6 +4,8 @@ import { useState, type ReactElement } from 'react';
 import { NameConfirmDialog } from '../../components/NameConfirmDialog.js';
 import { containersKey } from '../../lib/containers.js';
 import { dockerErrorText, removeContainer } from '../../lib/docker.js';
+import { useT } from '../../i18n/dict.js';
+import { containerPagesDict } from './i18n.js';
 
 export interface RemoveContainerDialogProps {
   container: ContainerSummary;
@@ -18,6 +20,7 @@ export function RemoveContainerDialog({
   container: c,
   onClose,
 }: RemoveContainerDialogProps): ReactElement {
+  const t = useT(containerPagesDict);
   const qc = useQueryClient();
   const [withVolumes, setWithVolumes] = useState(false);
   const run = useMutation({
@@ -31,14 +34,14 @@ export function RemoveContainerDialog({
   });
   return (
     <NameConfirmDialog
-      title={`${c.name} entfernen`}
+      title={t('removeTitle', { name: c.name })}
       name={c.name}
-      label="Containername"
-      action="Entfernen"
+      label={t('containerName')}
+      action={t('remove')}
       busy={run.isPending}
       error={run.error}
       errorTextOf={dockerErrorText}
-      done={run.isSuccess ? `${c.name} ist entfernt.` : null}
+      done={run.isSuccess ? t('removed', { name: c.name }) : null}
       onConfirm={() => run.mutate()}
       onClose={onClose}
       extra={
@@ -49,13 +52,11 @@ export function RemoveContainerDialog({
             disabled={run.isPending}
             onChange={(e) => setWithVolumes(e.target.checked)}
           />
-          <span>Anonyme Volumes mitlöschen</span>
+          <span>{t('withVolumes')}</span>
         </label>
       }
     >
-      Entfernt den gestoppten Container {c.name} auf {c.serverName} (docker rm). Benannte Volumes
-      bleiben immer erhalten. Zum Bestätigen den Containernamen eintippen, danach fragt die Zentrale
-      nach dem Code aus der App.
+      {t('removeText', { name: c.name, server: c.serverName })}
     </NameConfirmDialog>
   );
 }

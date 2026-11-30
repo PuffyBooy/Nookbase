@@ -11,6 +11,12 @@ import { api } from './api.js';
 import { useIntegrationSettings } from './integrations.js';
 import { formatBytesOf, formatNumber, formatPercent, plural } from './format.js';
 import type { StatusSentence } from './servers.js';
+import { tr } from '../i18n/dict.js';
+import { getLang } from '../i18n/lang.js';
+import { trRecord } from '../i18n/record.js';
+import { vmsDict } from '../pages/vms/i18n.js';
+
+const t = tr(vmsDict);
 
 /** Proxmox (SPEC 16, page "VMs"). Routes from packages/shared/src/api/integrations.ts. */
 
@@ -73,28 +79,26 @@ export function runGuestAction(
 
 export const TYPE_LABEL: Record<ProxmoxGuest['type'], string> = { qemu: 'VM', lxc: 'LXC' };
 
-export const ACTION_LABEL: Record<ProxmoxAction, string> = {
-  start: 'Starten',
-  shutdown: 'Herunterfahren',
-  stop: 'Stoppen',
-  reboot: 'Neu starten',
-};
+export const ACTION_LABEL: Readonly<Record<ProxmoxAction, string>> = trRecord(vmsDict, {
+  start: 'aStart',
+  shutdown: 'aShutdown',
+  stop: 'aStop',
+  reboot: 'aReboot',
+});
 
-export const ACTION_PENDING: Record<ProxmoxAction, string> = {
-  start: 'startet …',
-  shutdown: 'fährt herunter …',
-  stop: 'stoppt …',
-  reboot: 'startet neu …',
-};
+export const ACTION_PENDING: Readonly<Record<ProxmoxAction, string>> = trRecord(vmsDict, {
+  start: 'pStart',
+  shutdown: 'pShutdown',
+  stop: 'pStop',
+  reboot: 'pReboot',
+});
 
 /** Confirm text per action, status first: what happens to the guest. */
 export function confirmText(g: ProxmoxGuest, action: ProxmoxAction): string {
-  if (action === 'shutdown')
-    return `${g.name} bekommt ein ACPI-Signal und fährt sauber herunter. Dienste darin sind danach weg.`;
-  if (action === 'stop')
-    return `${g.name} wird sofort hart ausgeschaltet, wie Stecker ziehen. Ungespeicherte Daten gehen verloren.`;
-  if (action === 'reboot') return `${g.name} startet neu und ist dabei kurz nicht erreichbar.`;
-  return `${g.name} starten.`;
+  if (action === 'shutdown') return t('cShutdown', { name: g.name });
+  if (action === 'stop') return t('cStop', { name: g.name });
+  if (action === 'reboot') return t('cReboot', { name: g.name });
+  return t('cStart', { name: g.name });
 }
 
 export function isGuestRunning(g: Pick<ProxmoxGuest, 'status'>): boolean {
@@ -108,15 +112,13 @@ export function guestStatus(g: Pick<ProxmoxGuest, 'status' | 'template'>): Statu
   return 'warn';
 }
 
-export const GUEST_STATUS_TEXT: Record<ProxmoxGuest['status'], string> = {
-  running: 'läuft',
-  stopped: 'gestoppt',
-  paused: 'pausiert',
-  unknown: 'Status unbekannt',
-};
+export const GUEST_STATUS_TEXT: Readonly<Record<ProxmoxGuest['status'], string>> = trRecord(
+  vmsDict,
+  { running: 'sRunning', stopped: 'sStopped', paused: 'sPaused', unknown: 'sUnknown' },
+);
 
 export function guestStatusText(g: Pick<ProxmoxGuest, 'status' | 'template'>): string {
-  return g.template ? 'Vorlage' : GUEST_STATUS_TEXT[g.status];
+  return g.template ? t('template') : GUEST_STATUS_TEXT[g.status];
 }
 
 /** Paused and unknown guests are problems; templates never. */
@@ -132,7 +134,7 @@ export function sortGuests<T extends ProxmoxGuest>(list: readonly T[]): T[] {
     (a, b) =>
       Number(a.template) - Number(b.template) ||
       RANK[guestStatus(a)] - RANK[guestStatus(b)] ||
-      a.name.localeCompare(b.name, 'de') ||
+      a.name.localeCompare(b.name, getLang() === 'de' ? 'de' : 'en') ||
       a.vmid - b.vmid,
   );
 }
@@ -156,7 +158,7 @@ export function guestRamText(g: Pick<ProxmoxGuest, 'memBytes' | 'maxMemBytes'>):
 /** "CPU 12 % · 4 Kerne". */
 export function guestCpuText(g: Pick<ProxmoxGuest, 'cpu' | 'cpus'>): string {
   const pct = formatPercent(guestCpuPct(g));
-  return g.cpus ? `${pct} · ${plural(g.cpus, 'Kern', 'Kerne')}` : pct;
+  return g.cpus ? `${pct} · ${plural(g.cpus, t('coreOne'), t('coreMany'))}` : pct;
 }
 
 export function nodeRamPct(n: ProxmoxNode): number | null {
@@ -173,15 +175,16 @@ export function nodeCpuPct(n: ProxmoxNode): number | null {
 
 /** "4 von 6 Gästen laufen", "Alle 3 Gäste laufen", "1 Gast läuft". */
 function runningText(running: number, total: number): string {
-  if (total === 1) return running ? '1 Gast läuft' : 'Kein Gast läuft';
-  if (running === total) return `Alle ${formatNumber(total, 0)} Gäste laufen`;
-  return `${formatNumber(running, 0)} von ${formatNumber(total, 0)} Gästen ${
-    running === 1 ? 'läuft' : 'laufen'
-  }`;
+  if (total === 1) return running ? t('oneRunning') : t('noneRunning');
+  if (running === total) return t('allRunning', { n: formatNumber(total, 0) });
+  return t(running === 1 ? 'someRunningOne' : 'someRunningMany', {
+    n: formatNumber(running, 0),
+    total: formatNumber(total, 0),
+  });
 }
 
 function problemText(g: ProxmoxGuest): string {
-  return g.status === 'paused' ? `${g.name} ist pausiert` : `Status von ${g.name} unbekannt`;
+  return g.status === 'paused' ? t('paused', { name: g.name }) : t('unknown', { name: g.name });
 }
 
 /**
@@ -189,18 +192,18 @@ function problemText(g: ProxmoxGuest): string {
  * "web01 ist pausiert", then "4 von 6 Gästen laufen". Templates do not count as guests.
  */
 export function proxmoxSentence(data: ProxmoxGuests): StatusSentence {
-  if (data.error) return { em: `Proxmox nicht erreichbar: ${data.error}`, rest: '' };
+  if (data.error) return { em: t('unreachable', { error: data.error }), rest: '' };
   const guests = data.guests.filter((g) => !g.template);
   if (guests.length === 0 && data.nodes.every((n) => n.online)) {
-    return { em: null, rest: 'Keine VMs oder Container auf Proxmox.' };
+    return { em: null, rest: t('noGuests') };
   }
   const count = runningText(guests.filter(isGuestRunning).length, guests.length);
   const offline = data.nodes.filter((n) => !n.online);
   const problems = guests.filter(isGuestProblem);
   const n = offline.length + problems.length;
   if (n === 1 && offline[0])
-    return { em: `Knoten ${offline[0].node} ist offline`, rest: ` · ${count}` };
+    return { em: t('nodeOffline', { name: offline[0].node }), rest: ` · ${count}` };
   if (n === 1 && problems[0]) return { em: problemText(problems[0]), rest: ` · ${count}` };
-  if (n > 1) return { em: plural(n, 'Problem', 'Probleme'), rest: ` · ${count}` };
+  if (n > 1) return { em: plural(n, t('problemOne'), t('problemMany')), rest: ` · ${count}` };
   return { em: null, rest: `${count}.` };
 }
