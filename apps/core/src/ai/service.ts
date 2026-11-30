@@ -188,6 +188,11 @@ export class AiService {
     this.cache.clear();
   }
 
+  /** Host of the configured provider when it can answer, else null. */
+  cloudHost(): string | null {
+    return this.cloudReady() ? providerHost(this.stored()) : null;
+  }
+
   /** A cloud (or own Ollama URL) provider can answer: key set or URL set. */
   cloudReady(): boolean {
     const s = this.stored();
@@ -433,7 +438,12 @@ export class AiService {
   private guard(): void {
     const s = this.stored();
     const u = this.usageRow();
-    const free = this.targets().list.some((t) => t.scope === 'home' || t.cfg.provider === 'ollama');
+    const { list } = this.targets();
+    // local_only (or no cloud key) while the local model is not ready: say so, not "budget".
+    if (list.length === 0) {
+      throw new HttpError(409, 'conflict', undefined, 'Die lokale KI ist noch nicht bereit.');
+    }
+    const free = list.some((t) => t.scope === 'home' || t.cfg.provider === 'ollama');
     if (!free && u.costEur >= s.budgetEur) {
       throw new HttpError(
         409,

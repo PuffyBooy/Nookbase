@@ -987,6 +987,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     apps: features.apps.service,
     fetch: deps.aiLocalFetch ?? defaultLocalFetch,
     cloudReady: () => ai.cloudReady(),
+    cloudHost: () => ai.cloudHost(),
     enabled: () => modules.enabled('ai'),
     ...(deps.aiLocalSleep ? { sleep: deps.aiLocalSleep } : {}),
   });

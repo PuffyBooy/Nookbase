@@ -206,6 +206,8 @@ export const localAiStatusSchema = z.strictObject({
   routing: localAiRoutingSchema,
   /** A cloud key is set (fallback possible). */
   cloudReady: z.boolean(),
+  /** Host of that cloud provider ("api.anthropic.com"), null without key. */
+  cloudHost: z.string().max(200).nullable(),
   /** "100.64.0.9:11434", null when not installed. */
   host: z.string().max(64).nullable(),
   benchmark: localAiBenchmarkSchema.nullable(),

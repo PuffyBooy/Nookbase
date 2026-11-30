@@ -140,11 +140,9 @@ describe('M36 local AI end to end (fake agent, fake Ollama)', () => {
     );
   });
 
-  it('the container gets priority niedrig once it shows up', async () => {
+  it('the install job sets priority niedrig (no GET needed)', async () => {
     const s = await setup();
     await installLocal(s);
-    await s.sendInventory();
-    await appRequest(s, 'GET', '/api/ai/local');
     const row = s.t.app.hzCore.containers
       .list()
       .find((c) => c.serverId === s.serverId && c.name === 'ki-ollama');
@@ -303,5 +301,80 @@ describe('M36 local AI end to end (fake agent, fake Ollama)', () => {
     // Back to M24: the configured provider.
     const p = aiPreviewSchema.parse((await appRequest(s, 'POST', '/api/ai/preview', {})).json());
     expect(p.provider).toBe('anthropic');
+  });
+
+  it('GET status writes nothing (no side effects)', async () => {
+    const s = await setup();
+    await installLocal(s);
+    const before = s.t.db.sqlite
+      .prepare("SELECT updated_at FROM settings WHERE key = 'ai.local'")
+      .get() as { updated_at: number };
+    s.t.clock.advance(60_000);
+    await appRequest(s, 'GET', '/api/ai/local');
+    const after = s.t.db.sqlite
+      .prepare("SELECT updated_at FROM settings WHERE key = 'ai.local'")
+      .get() as { updated_at: number };
+    expect(after.updated_at).toBe(before.updated_at);
+  });
+
+  it('a failed model switch keeps the old model ready', async () => {
+    const s = await setup();
+    await installLocal(s);
+    s.ollama.override.set('/api/pull', { status: 500, body: '{}' });
+    const r = await appRequest(s, 'POST', '/api/ai/local/model', {
+      model: 'qwen2.5:1.5b-instruct-q4_K_M',
+    });
+    expect(r.statusCode).toBe(202);
+    await s.t.app.hzCore.localAi.idle();
+    const st = localAiStatusSchema.parse((await appRequest(s, 'GET', '/api/ai/local')).json());
+    expect(st.state).toBe('ready');
+    expect(st.model).toBe('qwen2.5:3b-instruct-q4_K_M');
+    expect(st.lastError).toContain('Modell laden');
+    expect(s.t.app.hzCore.localAi.target()?.model).toBe('qwen2.5:3b-instruct-q4_K_M');
+  });
+
+  it('remove is refused (409) while installing or pulling', async () => {
+    const s = await setup();
+    // The pull never answers until released: the job stays in "pulling".
+    let release: (() => void) | null = null;
+    const inner = s.ollama.fetch;
+    s.ollama.fetch = async (url, init) => {
+      if (url.endsWith('/api/pull')) {
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      }
+      return inner(url, init);
+    };
+    await stepUp(s.t, s.secret, s.cookie);
+    const res = await appRequest(s, 'POST', '/api/ai/local/install', {
+      serverId: s.serverId,
+      model: 'qwen2.5:3b-instruct-q4_K_M',
+    });
+    expect(res.statusCode).toBe(202);
+    const del = await appRequest(s, 'DELETE', '/api/ai/local', { confirmName: 'ki-ollama' });
+    expect(del.statusCode).toBe(409);
+    await until(() => release !== null);
+    expect(s.t.app.hzCore.localAi.stateOf()).toBe('pulling');
+    const del2 = await appRequest(s, 'DELETE', '/api/ai/local', { confirmName: 'ki-ollama' });
+    expect(del2.statusCode).toBe(409);
+    expect(rpcsOf(s, 'app.remove')).toHaveLength(0);
+    (release as unknown as () => void)();
+    await s.t.app.hzCore.localAi.idle();
+    expect(s.t.app.hzCore.localAi.stateOf()).toBe('ready');
+  });
+
+  it('local_only while not ready: "noch nicht bereit", not the budget text', async () => {
+    const s = await setup();
+    s.ollama.override.set('/api/pull', { status: 500, body: '{}' });
+    await installLocal(s);
+    await stepUp(s.t, s.secret, s.cookie);
+    await appRequest(s, 'PUT', '/api/ai/local/routing', { routing: 'local_only' });
+    const r = await appRequest(s, 'POST', '/api/ai/ask', { question: 'Hallo?' });
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toMatchObject({
+      error: 'conflict',
+      message: 'Die lokale KI ist noch nicht bereit.',
+    });
   });
 });

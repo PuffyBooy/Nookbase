@@ -51,8 +51,6 @@ const storedSchema = z.object({
   lastError: z.string().max(300).nullable().catch(null),
   benchmark: localAiBenchmarkSchema.nullable().catch(null),
   pulled: z.array(localAiModelSchema).max(10).catch([]),
-  /** Priority niedrig was set once (the admin may change it later). */
-  priorityDone: z.boolean().catch(false),
 });
 type Stored = z.infer<typeof storedSchema>;
 
@@ -65,7 +63,6 @@ const EMPTY: Stored = {
   lastError: null,
   benchmark: null,
   pulled: [],
-  priorityDone: false,
 };
 
 export interface LocalAiDeps {
@@ -78,6 +75,8 @@ export interface LocalAiDeps {
   fetch: LocalFetch;
   /** A cloud provider with key is configured (fallback possible). */
   cloudReady: () => boolean;
+  /** Its host for the status line, null without key. */
+  cloudHost: () => string | null;
   enabled: () => boolean;
   /** Tests: no real waiting between polls. */
   sleep?: (ms: number) => Promise<void>;
@@ -99,6 +98,7 @@ export class LocalAiService {
   private readonly tracked = new Set<Promise<void>>();
   private busyNow = false;
   private job = false;
+  private jobSeq = 0;
 
   constructor(private readonly deps: LocalAiDeps) {}
 
@@ -119,16 +119,15 @@ export class LocalAiService {
     return next;
   }
 
-  /** The app row is the truth: removed in the App-Store = not installed any more. */
+  /**
+   * The app row is the truth: removed in the App-Store = not installed any more.
+   * Read only (no settings write): GET /api/ai/local has no side effects.
+   */
   private current(): Stored {
     const s = this.stored();
     if (s.state === 'none' || s.appRowId === null) return s;
     const row = this.deps.apps.row(s.appRowId);
-    if (!row && s.state !== 'installing') {
-      const cleared = { ...EMPTY, routing: s.routing };
-      this.save(cleared);
-      return cleared;
-    }
+    if (!row && s.state !== 'installing') return { ...EMPTY, routing: s.routing };
     return s;
   }
 
@@ -139,7 +138,6 @@ export class LocalAiService {
 
   status(): LocalAiStatus {
     const s = this.current();
-    this.ensurePriority(s);
     const server = s.serverId ? this.deps.servers.row(s.serverId) : undefined;
     const ip = server?.tailscaleIp ?? null;
     return {
@@ -151,6 +149,7 @@ export class LocalAiService {
       pulled: s.pulled,
       routing: s.routing,
       cloudReady: this.deps.cloudReady(),
+      cloudHost: this.deps.cloudHost()?.slice(0, 200) ?? null,
       host: s.state !== 'none' && ip ? `${ip}:${OLLAMA_PORT}` : null,
       benchmark: s.benchmark,
       lastError: s.lastError,
@@ -268,10 +267,15 @@ export class LocalAiService {
       state: 'installing',
     });
     this.audit('ai.local.installed', { serverId, model, cpus, memMb });
-    this.run(async () => {
+    this.run(async (live) => {
       await this.waitForApp(app.id);
+      live();
+      await this.setLowPriority(serverId);
+      live();
       await this.waitForOllama(serverId);
-      await this.pull(serverId, model);
+      live();
+      await this.pull(serverId, model, live);
+      live();
       this.patch({ state: 'ready', lastError: null });
       await this.benchmarkSafe();
     });
@@ -291,11 +295,16 @@ export class LocalAiService {
     const serverId = s.serverId;
     this.patch({ state: 'pulling', lastError: null });
     this.audit('ai.local.model', { serverId, model });
-    this.run(async () => {
-      await this.pull(serverId, model);
-      this.patch({ state: 'ready', model, benchmark: null });
-      await this.benchmarkSafe();
-    });
+    this.run(
+      async (live) => {
+        await this.pull(serverId, model, live);
+        live();
+        this.patch({ state: 'ready', model, benchmark: null });
+        await this.benchmarkSafe();
+      },
+      // A failed switch keeps the old model in use.
+      (text) => this.patch({ state: 'ready', lastError: text }),
+    );
     return this.status();
   }
 
@@ -310,14 +319,22 @@ export class LocalAiService {
     const s = this.current();
     if (s.state === 'none' || s.appRowId === null) throw new HttpError(404, 'not_found');
     if (confirmName !== LOCAL_AI_APP_ID) throw new HttpError(400, 'confirm_mismatch');
-    if (s.state === 'removing') throw new HttpError(409, 'busy');
+    if (s.state === 'removing' || s.state === 'installing' || s.state === 'pulling' || this.job) {
+      throw new HttpError(
+        409,
+        'busy',
+        undefined,
+        'Die lokale KI wird gerade eingerichtet. Danach entfernen.',
+      );
+    }
     const appRowId = s.appRowId;
     // deleteData: the app folder with ./data/ollama (the models) goes too.
     this.deps.apps.remove(appRowId, LOCAL_AI_APP_ID, true);
     this.patch({ state: 'removing', lastError: null });
     this.audit('ai.local.removed', { serverId: s.serverId });
-    this.run(async () => {
+    this.run(async (live) => {
       for (let i = 0; i < 300; i += 1) {
+        live();
         const row = this.deps.apps.row(appRowId);
         if (!row) {
           this.save({ ...EMPTY, routing: this.stored().routing });
@@ -441,9 +458,10 @@ export class LocalAiService {
     throw new StepError(errText(last));
   }
 
-  private async pull(serverId: string, model: LocalAiModelId): Promise<void> {
+  private async pull(serverId: string, model: LocalAiModelId, live: () => void): Promise<void> {
     const def = localAiModel(model);
     if (!def) throw new StepError('Modell nicht erlaubt.');
+    live();
     this.patch({ state: 'pulling' });
     const ip = this.ipOf(serverId);
     let res: Record<string, unknown>;
@@ -477,29 +495,35 @@ export class LocalAiService {
     const pulled = LOCAL_AI_MODELS.map((m) => m.id as LocalAiModelId).filter((id) =>
       list.some((m) => m.name === id || m.model === id),
     );
+    live();
     this.patch({ pulled });
   }
 
-  /** Once after the container appears: priority niedrig, so M10 throttles it under load. */
-  private ensurePriority(s: Stored): void {
-    if (s.priorityDone || s.serverId === null || (s.state !== 'ready' && s.state !== 'pulling')) {
-      return;
-    }
-    const row = this.deps.db
-      .select({ id: containers.id })
-      .from(containers)
-      .where(and(eq(containers.serverId, s.serverId), eq(containers.composeDir, APP_DIR)))
-      .get();
-    if (!row) return;
-    this.patch({ priorityDone: true });
-    try {
-      if (this.deps.throttle.containerPriority(row.id).priority !== 'niedrig') {
-        void this.deps.throttle
-          .setContainerPriority(row.id, { priority: 'niedrig', allowStop: false })
-          .catch(() => undefined);
+  /**
+   * Install job, once the app runs: priority niedrig, so M10 throttles the
+   * container under load. Waits a little for the inventory; best effort.
+   */
+  private async setLowPriority(serverId: string): Promise<void> {
+    for (let i = 0; i < 30; i += 1) {
+      const row = this.deps.db
+        .select({ id: containers.id })
+        .from(containers)
+        .where(and(eq(containers.serverId, serverId), eq(containers.composeDir, APP_DIR)))
+        .get();
+      if (row) {
+        try {
+          if (this.deps.throttle.containerPriority(row.id).priority !== 'niedrig') {
+            await this.deps.throttle.setContainerPriority(row.id, {
+              priority: 'niedrig',
+              allowStop: false,
+            });
+          }
+        } catch {
+          // Container gone again or the agent refused: the admin can set it by hand.
+        }
+        return;
       }
-    } catch {
-      // Container gone again: the next status call does not retry (admin can set it).
+      await this.sleep(2000);
     }
   }
 
@@ -509,15 +533,28 @@ export class LocalAiService {
     return this.deps.sleep ? this.deps.sleep(ms) : new Promise((r) => setTimeout(r, ms));
   }
 
-  private run(fn: () => Promise<void>): void {
+  /**
+   * One background job at a time. `live()` throws once a newer job started, so
+   * an old job never overwrites the state of the new one (or its job flag).
+   */
+  private run(fn: (live: () => void) => Promise<void>, onFail?: (text: string) => void): void {
+    this.jobSeq += 1;
+    const id = this.jobSeq;
     this.job = true;
-    const p = fn()
+    const live = (): void => {
+      if (id !== this.jobSeq) throw new Superseded();
+    };
+    const p = fn(live)
       .catch((err: unknown) => {
-        const text = err instanceof StepError ? err.text : errText(err);
-        this.patch({
-          state: this.current().state === 'none' ? 'none' : 'error',
-          lastError: text.slice(0, 300),
-        });
+        if (err instanceof Superseded || id !== this.jobSeq) return;
+        const text = (err instanceof StepError ? err.text : errText(err)).slice(0, 300);
+        if (onFail) onFail(text);
+        else {
+          this.patch({
+            state: this.current().state === 'none' ? 'none' : 'error',
+            lastError: text,
+          });
+        }
         writeAudit(this.deps.db, this.deps.now(), {
           actor: 'system',
           action: 'ai.local.failed',
@@ -527,7 +564,7 @@ export class LocalAiService {
         this.deps.log.info({ mod: 'ai.local' }, 'local ai step failed');
       })
       .finally(() => {
-        this.job = false;
+        if (id === this.jobSeq) this.job = false;
         this.tracked.delete(p);
       });
     this.tracked.add(p);
@@ -545,6 +582,9 @@ export class LocalAiService {
     return this.current().state;
   }
 }
+
+/** A newer job took over; the old one stops without touching the state. */
+class Superseded extends Error {}
 
 /** A failed step with a fixed German text. */
 class StepError extends Error {

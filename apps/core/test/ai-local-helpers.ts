@@ -94,7 +94,7 @@ export async function withLocalAi(
     ...(opts.noTailscaleIp ? { noTailscaleIp: true } : {}),
     ...(opts.arch ? { arch: opts.arch } : {}),
     app: {
-      aiLocalFetch: ollama.fetch,
+      aiLocalFetch: (url, init) => ollama.fetch(url, init),
       aiLocalSleep: () => new Promise((r) => setTimeout(r, 5)),
       // Late bound: a test may wrap model.provider after the start.
       aiProvider: (cfg) => model.provider(cfg),

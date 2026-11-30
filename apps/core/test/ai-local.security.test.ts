@@ -160,6 +160,35 @@ describe('M36 security: bind never 0.0.0.0', () => {
     expect(rpcsOf(s, 'compose.write')).toHaveLength(0);
   });
 
+  it('port 11434 is fixed: not at install, not later through "Werte ändern"', async () => {
+    const s = await setup();
+    const body = {
+      templateId: 'ollama',
+      serverId: s.serverId,
+      appId: 'mein-ollama',
+      name: 'Ollama',
+      bind: 'tailnet',
+      params: { API_PORT: 12000 },
+    };
+    const r = await appRequest(s, 'POST', '/api/apps', body);
+    expect(r.statusCode).toBe(400);
+    await installLocal(s);
+    const appId = s.t.app.hzCore.features.apps.service.list()[0]?.id ?? '';
+    await stepUp(s.t, s.secret, s.cookie);
+    const upd = await appRequest(s, 'PUT', `/api/apps/${appId}/params`, {
+      params: { API_PORT: 12000 },
+    });
+    expect(upd.statusCode).toBe(400);
+    const same = await appRequest(s, 'PUT', `/api/apps/${appId}/params`, {
+      params: { CPUS: 2 },
+    });
+    expect(same.statusCode).toBe(202);
+    await s.idle();
+    const env = (rpcsOf(s, 'compose.write').at(-1)?.params as { files: Record<string, string> })
+      .files['.env'];
+    expect(env).toContain("API_PORT='11434'");
+  });
+
   it('without a Tailscale IP there is no install (no fallback to another bind)', async () => {
     const s = await setup({ noTailscaleIp: true });
     const c = await appRequest(s, 'POST', '/api/ai/local/check', { serverId: s.serverId });
