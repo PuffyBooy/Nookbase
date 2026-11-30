@@ -48,6 +48,11 @@ export const sharePermSchema = z.enum([
   'whitelist_request',
   /** M12: download the world as tar.zst (as long as the link is valid, 1 per hour). */
   'world_download',
+  /**
+   * M24 Wunschliste: suggest a mod, a setting or a new game and vote +1 (off by
+   * default). The admin decides; the friend only sees the status.
+   */
+  'wish',
 ]);
 export type SharePerm = z.infer<typeof sharePermSchema>;
 
@@ -90,7 +95,7 @@ export const shareListResponseSchema = z.strictObject({ shares: z.array(shareLin
 // POST /api/games/:id/shares -> 201
 export const shareCreateRequestSchema = z.strictObject({
   person: sharePersonSchema,
-  perms: z.array(sharePermSchema).min(1).max(7),
+  perms: z.array(sharePermSchema).min(1).max(8),
   expires: shareExpirySchema,
   pin: sharePinSchema.optional(),
 });
@@ -115,6 +120,8 @@ export const shareAuditActionSchema = z.enum([
   'whitelist_remove',
   'whitelist_request',
   'world_download',
+  'wish',
+  'wish_vote',
   'pin_failed',
   'pin_locked',
   'denied',

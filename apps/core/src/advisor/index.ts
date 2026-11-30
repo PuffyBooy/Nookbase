@@ -1,8 +1,13 @@
 import type Database from 'better-sqlite3';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { ContainerInfo, ServerDetail } from '@hz/shared';
 import { aiRoutes } from '../ai/routes.js';
+import { ExplainService } from '../ai/explain.js';
+import { aiExtrasRoutes } from '../ai/extras-routes.js';
+import type { AlertService } from '../alerts/service.js';
+import type { ContainerRow } from '../db/schema.js';
+import type { MetricsStore } from '../metrics/store.js';
 import { AiService } from '../ai/service.js';
 import {
   defaultAiFetch,
@@ -128,6 +133,12 @@ export interface AdvisorSetupDeps {
   aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
   /** Public GitHub release notes for the stack update advice (tests: a fake). */
   aiReleaseFetch?: ReleaseFetch;
+  /** M24 "Warum?": alerts, metrics and at most N log lines of a container. */
+  alerts: AlertService;
+  metrics: MetricsStore;
+  explainLogs: (row: ContainerRow, lines: number) => Promise<string[]>;
+  /** M24 Wunschliste: open wishes for the AI snapshot. */
+  wishes?: () => { gameId: string; label: string; votes: number; note: string }[];
 }
 
 function parse<T>(json: string | null): T | null {
@@ -147,7 +158,12 @@ function parse<T>(json: string | null): T | null {
 export async function setupAdvisor(
   app: FastifyInstance,
   d: AdvisorSetupDeps,
-): Promise<{ advisor: AdvisorService; ai: AiService; gameCache: GameFindingCache | null }> {
+): Promise<{
+  advisor: AdvisorService;
+  ai: AiService;
+  gameCache: GameFindingCache | null;
+  explain: ExplainService;
+}> {
   const rowsOf = (serverId: string) =>
     d.db.select().from(containersTable).where(eq(containersTable.serverId, serverId)).all();
   const cpuLimitOf = (infoJson: string): number | null =>
@@ -224,9 +240,37 @@ export async function setupAdvisor(
           return { ...c, cpuLimit: row ? cpuLimitOf(row.infoJson) : null };
         }),
       games: () => (d.modules.enabled('games') ? d.games.list() : []),
+      wishes: () => (d.modules.enabled('games') && d.wishes ? d.wishes() : []),
     },
   });
   advisor.addSource(() => ai.suggestions());
+
+  // M24 "Warum?": stage-1 next steps always, AI ones only while the module is on.
+  const explain = new ExplainService({
+    db: d.db,
+    now: d.now,
+    alerts: d.alerts,
+    container: (serverId, name) =>
+      d.db
+        .select()
+        .from(containersTable)
+        .where(and(eq(containersTable.serverId, serverId), eq(containersTable.name, name)))
+        .get(),
+    gameOf: (row) => {
+      if (!d.modules.enabled('games')) return null;
+      const gameId = d.containers.summary(row.id)?.gameId ?? null;
+      const g = gameId ? d.games.summary(gameId) : null;
+      if (!g) return null;
+      const mem = g.values.MEMORY;
+      return { id: g.id, name: g.name, memory: typeof mem === 'string' ? mem : null };
+    },
+    server: (id) => d.servers.detail(id),
+    samples: (serverId, since) => d.metrics.samples(serverId, since),
+    logs: d.explainLogs,
+    ai,
+  });
+  advisor.addSource(() => explain.suggestions('rule'));
+  ai.addSuggestionSource(() => explain.suggestions('ai'));
 
   // Daily analysis at the configured time, only while switched on (default off).
   let cancelAuto: (() => void) | null = null;
@@ -300,5 +344,6 @@ export async function setupAdvisor(
     root: app,
   });
   await app.register(aiRoutes, { prefix: '/api', db: d.db, now: d.now, ai });
-  return { advisor, ai, gameCache };
+  await app.register(aiExtrasRoutes, { prefix: '/api', db: d.db, now: d.now, ai, explain });
+  return { advisor, ai, gameCache, explain };
 }

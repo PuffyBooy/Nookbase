@@ -41,6 +41,10 @@ import { GameNotifier } from './games/notify.js';
 import { GameScheduleService } from './games/schedules.js';
 import { GameStatsService } from './games/stats.js';
 import { WhitelistRequests } from './games/whitelist-requests.js';
+import { WishService } from './share/wishes.js';
+import { ModpackService, modpackRoutes } from './games/modpacks.js';
+import { RecipeService, recipeRoutes } from './recipes/index.js';
+import { wishRoutes } from './share/wish-routes.js';
 import { nextWallClock } from './calendar.js';
 import { seedDemoGames } from './demo/games.js';
 import { seedDemoUpdates } from './demo/updates.js';
@@ -681,6 +685,19 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     if (deleted) throttle.forgetServer(id);
   });
 
+  // ---- M24: Wunschliste (share right wish) -------------------------------------
+  const wishes = new WishService({
+    db: db.db,
+    now,
+    games,
+    mods: gameMods,
+    settingsOf: (row) => gameSettings.settingsOf(row),
+    notify: (gameId) => gameNotifier.notifyWish(gameId),
+  });
+  games.onChange((id, deleted) => {
+    if (deleted) wishes.forget(id);
+  });
+
   // ---- M7: share links ----------------------------------------------------------
   const shares = new ShareService({
     db: db.db,
@@ -690,6 +707,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'share' }),
     whitelist: whitelistRequests,
     hub,
+    wishes,
+    mods: gameMods,
   });
 
   // ---- M8: Home Assistant -------------------------------------------------------
@@ -926,7 +945,12 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ...(deps.aiLookup ? { aiLookup: deps.aiLookup } : {}),
     ...(deps.aiProvider ? { aiProvider: deps.aiProvider } : {}),
     ...(deps.aiReleaseFetch ? { aiReleaseFetch: deps.aiReleaseFetch } : {}),
+    alerts,
+    metrics,
+    explainLogs: (row, lines) => logs.tail(row.id, lines),
+    wishes: () => wishes.open(),
   });
+  advisor.addFindingSource(() => (modules.enabled('games') ? wishes.findings() : []));
 
   // ---- M14: integrations (Proxmox, DNS filter, FRITZ!Box, Uptime Kuma) ------------
   const integrations = new Integrations({
@@ -1312,6 +1336,35 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     settings: gameSettings,
     advisor,
     ...(gameCache ? { gameCache } : {}),
+  });
+  await app.register(wishRoutes, { prefix: '/api', wishes, advisor });
+  // M24: Server-Rezept (export, preview, import step by step through the routes).
+  await app.register(recipeRoutes, {
+    prefix: '/api',
+    db: db.db,
+    now,
+    root: app,
+    recipes: new RecipeService({
+      db: db.db,
+      now,
+      servers,
+      containers,
+      games,
+      mods: gameMods,
+      apps: features.apps.service,
+      tasks: features.tasks.service,
+      selfheal: features.selfheal.service,
+      throttle,
+      modules,
+    }),
+  });
+  await app.register(modpackRoutes, {
+    prefix: '/api',
+    db: db.db,
+    now,
+    modpacks: new ModpackService({ games, mods: gameMods, ai }),
+    games,
+    root: app,
   });
   await app.register(migrateRoutes, {
     prefix: '/api',

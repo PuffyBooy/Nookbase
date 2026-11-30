@@ -3,6 +3,7 @@ import {
   aiKeySchema,
   aiModelSchema,
   aiTimeSchema,
+  type AiPreview,
   type AiProvider,
   type AiSettings,
   type AiSettingsUpdate,
@@ -401,43 +402,7 @@ export function AiPreviewDialog({
             Lade …
           </p>
         ) : null}
-        {p.data ? (
-          <>
-            <dl className="app-kv">
-              <dt>Ziel</dt>
-              <dd className="hz-mono">{p.data.host}</dd>
-              {p.data.scope === 'home' ? (
-                <>
-                  <dt>Wohin</dt>
-                  <dd>bleibt im Heimnetz</dd>
-                </>
-              ) : null}
-              {p.data.fallback ? (
-                <>
-                  <dt>Rückfall</dt>
-                  <dd>
-                    <span className="hz-mono">{p.data.fallback.host}</span>, nur wenn die lokale KI
-                    nicht antwortet
-                  </dd>
-                </>
-              ) : null}
-              <dt>Modell</dt>
-              <dd className="hz-mono">{p.data.model}</dd>
-              <dt>Namen</dt>
-              <dd>{p.data.pseudonymized ? 'pseudonymisiert' : 'echte Namen'}</dd>
-              <dt>Geschwärzt</dt>
-              <dd>{formatNumber(p.data.redactions, 0)} Werte</dd>
-              <dt>Länge</dt>
-              <dd>{formatNumber(p.data.chars, 0)} Zeichen</dd>
-            </dl>
-            <pre className="app-copy-code app-ai-preview" aria-label="Anweisung">
-              {p.data.system}
-            </pre>
-            <pre className="app-copy-code app-ai-preview" aria-label="Gesendeter Text">
-              {p.data.input}
-            </pre>
-          </>
-        ) : null}
+        {p.data ? <AiPreviewBody p={p.data} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
             Schließen
@@ -445,5 +410,46 @@ export function AiPreviewDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** The preview itself: target, model, redactions and the exact text. */
+export function AiPreviewBody({ p }: { p: AiPreview }): ReactElement {
+  return (
+    <>
+      <dl className="app-kv">
+        <dt>Ziel</dt>
+        <dd className="hz-mono">{p.host}</dd>
+        {p.scope === 'home' ? (
+          <>
+            <dt>Wohin</dt>
+            <dd>bleibt im Heimnetz</dd>
+          </>
+        ) : null}
+        {p.fallback ? (
+          <>
+            <dt>Rückfall</dt>
+            <dd>
+              <span className="hz-mono">{p.fallback.host}</span>, nur wenn die lokale KI nicht
+              antwortet
+            </dd>
+          </>
+        ) : null}
+        <dt>Modell</dt>
+        <dd className="hz-mono">{p.model}</dd>
+        <dt>Namen</dt>
+        <dd>{p.pseudonymized ? 'pseudonymisiert' : 'echte Namen'}</dd>
+        <dt>Geschwärzt</dt>
+        <dd>{formatNumber(p.redactions, 0)} Werte</dd>
+        <dt>Länge</dt>
+        <dd>{formatNumber(p.chars, 0)} Zeichen</dd>
+      </dl>
+      <pre className="app-copy-code app-ai-preview" aria-label="Anweisung">
+        {p.system}
+      </pre>
+      <pre className="app-copy-code app-ai-preview" aria-label="Gesendeter Text">
+        {p.input}
+      </pre>
+    </>
   );
 }
