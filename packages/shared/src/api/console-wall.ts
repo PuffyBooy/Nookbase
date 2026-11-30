@@ -185,6 +185,8 @@ export const wallStateSchema = z.strictObject({
   /** 22–7 Uhr local time (HZ_TIMEZONE): dim to 40 %, crit stays bright. */
   night: z.boolean(),
   updatedAt: z.iso.datetime(),
+  /** M31: door module on. Only then the wall asks /api/wall/door for the ring tile. */
+  door: z.boolean().optional(),
 });
 export type WallState = z.infer<typeof wallStateSchema>;
 

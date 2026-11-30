@@ -4,24 +4,62 @@
  * Plain script, no modules: it runs inside the service worker global scope.
  *
  * Payload: pushPayloadSchema from packages/shared/src/api/push.ts
- * ({ title, body, level, url, tag }). The text is the same as the alert.
+ * ({ title, body, level, url, tag, image? }). The text is the same as the alert.
+ * `image` (M31 door ring) is a path of a snapshot in this app: the worker fetches it
+ * with the session cookie (same origin) and shows it in the notification.
  */
 
 const HZ_LEVELS = ['ok', 'info', 'warn', 'crit'];
 const HZ_FALLBACK_PATH = '/alerts';
+const HZ_IMAGE_PATH = /^\/api\/door\/images\/\d{13}-[A-Za-z0-9_-]{16}$/;
+const HZ_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+const HZ_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** Same rules as pushPayloadSchema. Returns null for anything else. */
 function hzParsePayload(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { title, body, level, url, tag } = raw;
+  const { title, body, level, url, tag, image } = raw;
   const keys = Object.keys(raw);
-  if (keys.some((k) => !['title', 'body', 'level', 'url', 'tag'].includes(k))) return null;
+  if (keys.some((k) => !['title', 'body', 'level', 'url', 'tag', 'image'].includes(k))) {
+    return null;
+  }
+  if (image !== undefined && (typeof image !== 'string' || !HZ_IMAGE_PATH.test(image))) {
+    return null;
+  }
   if (typeof title !== 'string' || title.length > 200) return null;
   if (typeof body !== 'string' || body.length > 1000) return null;
   if (!HZ_LEVELS.includes(level)) return null;
   if (typeof url !== 'string' || !url.startsWith('/') || url.length > 200) return null;
   if (typeof tag !== 'string' || tag.length > 200) return null;
-  return { title, body, level, url, tag };
+  return image === undefined
+    ? { title, body, level, url, tag }
+    : { title, body, level, url, tag, image };
+}
+
+/**
+ * The snapshot as a data: URL, or null. Only the exact image path of this origin, only
+ * JPEG/PNG/WebP, at most 2 MiB, at most 4 s. Any failure: the notification has no image.
+ */
+async function hzFetchImage(path) {
+  if (typeof path !== 'string' || !HZ_IMAGE_PATH.test(path)) return null;
+  try {
+    const res = await fetch(new URL(path, self.location.origin).href, {
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    });
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+    if (!res.ok || !HZ_IMAGE_TYPES.includes(type)) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > HZ_IMAGE_MAX_BYTES) return null;
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    }
+    return `data:${type};base64,${btoa(bin)}`;
+  } catch {
+    return null;
+  }
 }
 
 function hzHasControlChars(s) {
@@ -119,9 +157,17 @@ async function hzOpen(path) {
   await self.clients.openWindow(target);
 }
 
+async function hzShow(payload) {
+  const n = hzNotification(payload);
+  if (payload && payload.image) {
+    const img = await hzFetchImage(payload.image);
+    if (img) n.options.image = img;
+  }
+  await self.registration.showNotification(n.title, n.options);
+}
+
 self.addEventListener('push', (event) => {
-  const n = hzNotification(hzReadPush(event));
-  event.waitUntil(self.registration.showNotification(n.title, n.options));
+  event.waitUntil(hzShow(hzReadPush(event)));
 });
 
 self.addEventListener('notificationclick', (event) => {

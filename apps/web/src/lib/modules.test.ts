@@ -33,6 +33,7 @@ const off = {
   cloud: false,
   ai: false,
   finance: false,
+  door: false,
 };
 
 describe('modules', () => {
