@@ -276,11 +276,18 @@ test('stop: row turns OFF live and a message appears', async () => {
   expect(navigations).toBe(before);
 
   // The crit toast for mosquitto floats bottom right and can cover row buttons
-  // (the M23 row has more actions); close it like an admin would.
+  // (the M23 row has more actions); close it like an admin would. The row and the
+  // toast come over different live topics, so wait for the toast before closing it.
   const toasts = page.getByLabel('Neue Meldungen');
+  await expect(
+    toasts
+      .locator('.hz-alert-crit')
+      .filter({ hasText: `mosquitto auf ${agentName} ist ausgefallen` }),
+  ).toBeVisible({ timeout: 15_000 });
   while ((await toasts.getByRole('button', { name: 'Schließen' }).count()) > 0) {
     await toasts.getByRole('button', { name: 'Schließen' }).first().click();
   }
+  await expect(toasts).toHaveCount(0);
   // Start again so the overview below is calm apart from the planted problems.
   await row('whoami').getByRole('button', { name: 'whoami starten' }).click();
   await expect(row('whoami').locator('.hz-status-label')).toHaveText('UP', { timeout: 15_000 });
