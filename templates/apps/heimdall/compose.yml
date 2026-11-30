@@ -1,0 +1,13 @@
+# Heimdall (templates/apps/README.md).
+services:
+  heimdall:
+    image: linuxserver/heimdall:v2.8.4-ls376
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:80'
+    volumes:
+      - ./data/config:/config

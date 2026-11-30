@@ -1,0 +1,14 @@
+# AdGuard Home (templates/apps/README.md).
+services:
+  adguardhome:
+    image: adguard/adguardhome:v0.107.80
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:3000'
+      - '${BIND}:${DNS_PORT}:53'
+      - '${BIND}:${DNS_UDP_PORT}:53/udp'
+    volumes:
+      - ./data/work:/opt/adguardhome/work
+      - ./data/conf:/opt/adguardhome/conf

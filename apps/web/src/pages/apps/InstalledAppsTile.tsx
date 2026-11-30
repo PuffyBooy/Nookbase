@@ -1,4 +1,4 @@
-import type { AppParam, AppParamsUpdateRequest, InstalledApp } from '@hz/shared';
+import type { AppException, AppParam, AppParamsUpdateRequest, InstalledApp } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { Alert, Button, ServiceRow, Tile, Toggle } from '@hz/ui';
@@ -23,6 +23,7 @@ import {
   fetchAppTemplate,
   paramsToForm,
   updateAppParams,
+  useAppTemplates,
   portsText,
   removeApp,
   sortApps,
@@ -32,7 +33,8 @@ import {
 } from '../../lib/apps.js';
 import { errorText } from '../../lib/errors.js';
 import { plural } from '../../lib/format.js';
-import { ParamField } from './InstallDialog.js';
+import { AppCareDialog } from './AppCareDialog.js';
+import { ExceptionsNotice, ParamField } from './InstallDialog.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
 
@@ -77,6 +79,12 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
   const [secrets, setSecrets] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [caring, setCaring] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const templates = useAppTemplates();
+  // M29: exceptions of the template the update renders (built-in only, the list says so).
+  const exceptions =
+    templates.data?.find((t) => t.id === a.templateId && t.source === a.source)?.exceptions ?? [];
   const act = useMutation({
     mutationFn: (action: AppAction) => appAction(a.id, action),
     onSuccess: (next) =>
@@ -151,7 +159,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
               aria-label={`${a.name} aktualisieren`}
               title="Aktualisieren (Images neu laden)"
               disabled={busy}
-              onClick={() => act.mutate('update')}
+              onClick={() => (exceptions.length ? setUpdating(true) : act.mutate('update'))}
             />
             {a.hasSecrets ? (
               <Button
@@ -171,6 +179,14 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
               onClick={() => setEditing(true)}
             >
               Werte ändern
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Versionen und Backups: ${a.name}`}
+              onClick={() => setCaring(true)}
+            >
+              Backups
             </Button>
             <Button
               size="sm"
@@ -197,7 +213,66 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
       {secrets ? <SecretsDialog app={a} onClose={() => setSecrets(false)} /> : null}
       {removing ? <RemoveAppDialog app={a} onClose={() => setRemoving(false)} /> : null}
       {editing ? <ParamsDialog app={a} onClose={() => setEditing(false)} /> : null}
+      {caring ? <AppCareDialog app={a} onClose={() => setCaring(false)} /> : null}
+      {updating ? (
+        <UpdateAppDialog app={a} exceptions={exceptions} onClose={() => setUpdating(false)} />
+      ) : null}
     </>
+  );
+}
+
+/** M29: update of an app whose template has exceptions: accept them, then a code. */
+export function UpdateAppDialog({
+  app,
+  exceptions,
+  onClose,
+}: {
+  app: InstalledApp;
+  exceptions: readonly AppException[];
+  onClose: () => void;
+}): ReactElement {
+  const qc = useQueryClient();
+  const [accept, setAccept] = useState(false);
+  const run = useMutation({
+    mutationFn: () => appAction(app.id, 'update', true),
+    onSuccess: (next) => {
+      qc.setQueryData<InstalledApp[]>(appsKey, (old) =>
+        old?.map((x) => (x.id === next.id ? next : x)),
+      );
+      onClose();
+    },
+  });
+  const err = shownError(run.error, text);
+  return (
+    <Dialog open onClose={onClose} title={`${app.name} aktualisieren`}>
+      <div className="hz-dialog-body" data-testid="app-update">
+        <p className="hz-dialog-text">
+          Aktualisieren lädt die Images neu und startet {app.name} auf {app.serverName} mit der
+          aktuellen Vorlage neu.
+        </p>
+        <ExceptionsNotice
+          exceptions={exceptions}
+          accept={accept}
+          doing="Zum Aktualisieren"
+          onAccept={(v) => {
+            setAccept(v);
+            run.reset();
+          }}
+        />
+        {err ? <FormError title={err} /> : null}
+        <div className="hz-dialog-foot">
+          <Button onClick={onClose}>Abbrechen</Button>
+          <Button
+            variant="primary"
+            icon="lock"
+            disabled={!accept || run.isPending}
+            onClick={() => run.mutate()}
+          >
+            {run.isPending ? 'Startet …' : 'Mit Code aktualisieren'}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -369,7 +444,16 @@ export function ParamsDialog({
       dismissable={false}
     >
       {q.data ? (
-        <ParamsForm app={app} params={q.data.meta.params} onClose={onClose} />
+        <ParamsForm
+          app={app}
+          params={q.data.meta.params}
+          exceptions={
+            q.data.source === 'builtin' && q.data.source === app.source
+              ? q.data.meta.exceptions
+              : []
+          }
+          onClose={onClose}
+        />
       ) : (
         <div className="hz-dialog-body">
           {q.isError ? (
@@ -389,12 +473,16 @@ export function ParamsDialog({
 export function ParamsForm({
   app,
   params,
+  exceptions = [],
   onClose,
 }: {
   app: InstalledApp;
   params: readonly AppParam[];
+  /** M29: exceptions of the template; saving re-renders the app and needs the accept. */
+  exceptions?: readonly AppException[];
   onClose: () => void;
 }): ReactElement {
+  const [accept, setAccept] = useState(false);
   const qc = useQueryClient();
   const fields = editableParams(params);
   const [form, setForm] = useState<Record<string, ParamValue>>(() =>
@@ -424,7 +512,7 @@ export function ParamsForm({
       setNotice('Nichts geändert.');
       return;
     }
-    save.mutate(res.body);
+    save.mutate({ ...res.body, acceptExceptions: exceptions.length > 0 && accept });
   }
   const err = shownError(save.error, text);
   return (
@@ -453,6 +541,15 @@ export function ParamsForm({
       ) : (
         <p className="app-empty">Diese Vorlage hat außer Ports keine Werte.</p>
       )}
+      <ExceptionsNotice
+        exceptions={exceptions}
+        accept={accept}
+        doing="Zum Speichern"
+        onAccept={(v) => {
+          setAccept(v);
+          save.reset();
+        }}
+      />
       {notice ? <Alert tone="ok" title={notice} /> : null}
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
@@ -461,7 +558,7 @@ export function ParamsForm({
           variant="primary"
           type="submit"
           icon="lock"
-          disabled={save.isPending || fields.length === 0}
+          disabled={save.isPending || fields.length === 0 || (exceptions.length > 0 && !accept)}
         >
           {save.isPending ? 'Speichert …' : 'Mit Code speichern'}
         </Button>

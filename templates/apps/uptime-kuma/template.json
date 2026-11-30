@@ -2,7 +2,7 @@
   "id": "uptime-kuma",
   "name": "Uptime Kuma",
   "description": "Überwacht Websites, Ports und Dienste mit Statusseiten und vielen Benachrichtigungswegen.",
-  "category": "netzwerk",
+  "category": "ueberwachung",
   "version": "2.5.12",
   "website": "https://uptime.kuma.pet",
   "arch": [
@@ -23,5 +23,26 @@
   "hints": [
     "Beim ersten Aufruf die Datenbank wählen (SQLite reicht) und das Admin-Konto anlegen.",
     "Die Zentrale prüft Websites selbst; Uptime Kuma lohnt sich für öffentliche Statusseiten oder als zweite Meinung."
-  ]
+  ],
+  "keywords": [
+    "uptime",
+    "monitoring",
+    "ueberwachung",
+    "status",
+    "statusseite",
+    "ping",
+    "alarm"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Ersten Monitor anlegen",
+    "Benachrichtigung einrichten"
+  ],
+  "related": [
+    "healthchecks",
+    "ntfy",
+    "changedetection"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

@@ -1,0 +1,46 @@
+{
+  "id": "stirling-pdf",
+  "name": "Stirling-PDF",
+  "description": "PDF-Werkzeugkasten im Browser: zusammenfügen, teilen, drehen, umwandeln, OCR und Unterschriften.",
+  "category": "dateien",
+  "version": "3.5.0",
+  "website": "https://www.stirlingpdf.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8086,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Dateien werden nur auf dem eigenen Server verarbeitet.",
+    "Ohne Anmeldung offen für alle im Tailnet."
+  ],
+  "keywords": [
+    "pdf",
+    "dokumente",
+    "documents",
+    "ocr",
+    "zusammenfuegen",
+    "merge",
+    "umwandeln",
+    "convert"
+  ],
+  "steps": [
+    "Web-Oberfläche öffnen",
+    "Für OCR deutsche Sprachdaten in data/tessdata/ ablegen"
+  ],
+  "related": [
+    "paperless-ngx"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

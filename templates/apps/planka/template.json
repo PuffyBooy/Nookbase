@@ -1,0 +1,80 @@
+{
+  "id": "planka",
+  "name": "Planka",
+  "description": "Kanban-Boards im Stil von Trello mit Karten, Listen, Anhängen und Echtzeit-Zusammenarbeit.",
+  "category": "produktivitaet",
+  "version": "2.3.1",
+  "website": "https://planka.app",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 1337,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "BASE_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "password",
+      "key": "SECRET_KEY",
+      "label": "Sitzungs-Schlüssel",
+      "generate": true,
+      "minLength": 48,
+      "length": 48
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    },
+    {
+      "type": "string",
+      "key": "ADMIN_EMAIL",
+      "label": "E-Mail des Admins",
+      "required": true,
+      "pattern": "^[^@ ]{1,64}@[A-Za-z0-9.-]{1,120}$"
+    },
+    {
+      "type": "password",
+      "key": "ADMIN_PASSWORD",
+      "label": "Passwort des Admins",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "BASE_URL muss genau die Adresse sein, mit der Planka im Browser geöffnet wird."
+  ],
+  "keywords": [
+    "kanban",
+    "trello",
+    "aufgaben",
+    "tasks",
+    "projekte",
+    "boards"
+  ],
+  "steps": [
+    "Mit admin anmelden",
+    "Erstes Projekt und Board anlegen"
+  ],
+  "related": [
+    "vikunja"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

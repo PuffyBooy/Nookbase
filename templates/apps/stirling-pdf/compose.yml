@@ -1,0 +1,14 @@
+# Stirling-PDF (templates/apps/README.md).
+services:
+  stirling-pdf:
+    image: stirlingtools/stirling-pdf:3.5.0
+    restart: unless-stopped
+    environment:
+      LANGS: 'de_DE'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/tessdata:/usr/share/tessdata
+      - ./data/configs:/configs
+      - ./data/logs:/logs

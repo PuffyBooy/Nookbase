@@ -1,0 +1,11 @@
+# ESPHome (templates/apps/README.md).
+services:
+  esphome:
+    image: ghcr.io/esphome/esphome:2026.11.1
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:6052'
+    volumes:
+      - ./data/config:/config

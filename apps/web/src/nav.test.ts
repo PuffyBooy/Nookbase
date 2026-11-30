@@ -166,6 +166,10 @@ describe('shortcuts', () => {
       cloud: false,
       ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
       projects: false,
     });
@@ -206,6 +210,10 @@ describe('shortcuts', () => {
       cloud: false,
       ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
       projects: false,
     });

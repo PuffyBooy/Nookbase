@@ -1,0 +1,9 @@
+# CyberChef (templates/apps/README.md).
+services:
+  cyberchef:
+    image: ghcr.io/gchq/cyberchef:11.6.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:80'

@@ -510,6 +510,13 @@ export const aiPreviewSchema = z.strictObject({
   pseudonymized: z.boolean(),
   /** Number of values the redactor replaced. */
   redactions: z.number().int().nonnegative(),
+  /** M36: home = the local model on an own server ("bleibt im Heimnetz"), cloud = a provider. */
+  scope: z.enum(['home', 'cloud']).optional(),
+  /** M36: where the same text goes when the local model fails (routing local_then_cloud). */
+  fallback: z
+    .strictObject({ provider: aiProviderSchema, host: z.string().max(200) })
+    .nullable()
+    .optional(),
 });
 export type AiPreview = z.infer<typeof aiPreviewSchema>;
 

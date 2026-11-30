@@ -1,4 +1,4 @@
-import type { SharePerm, ShareStatus } from '@hz/shared';
+import type { FriendOverview, SharePerm, ShareStatus } from '@hz/shared';
 
 /**
  * Pure logic of the share page (no DOM): token from the path, answers of the share API
@@ -6,7 +6,7 @@ import type { SharePerm, ShareStatus } from '@hz/shared';
  * The core checks every right again on every request; this only decides what to show.
  */
 
-export type { ShareStatus };
+export type { FriendOverview, ShareStatus };
 export type GameStatus = ShareStatus['game']['status'];
 export type ConsoleLine = { id: string; text: string; kind: 'out' | 'cmd' | 'err'; ts: string };
 
@@ -49,7 +49,9 @@ export type Screen =
   | { kind: 'revoked' }
   | { kind: 'pin'; wrong: boolean; triesLeft: number | null }
   | { kind: 'locked'; until: Date }
-  | { kind: 'ready'; status: ShareStatus };
+  | { kind: 'ready'; status: ShareStatus }
+  /** M26: a friend's link, overview of all game servers of the friend. */
+  | { kind: 'friend'; overview: FriendOverview };
 
 const LOCK_SECONDS = 15 * 60;
 
@@ -368,6 +370,44 @@ export function isShareStatus(x: unknown): x is ShareStatus {
   }
   return true;
 }
+
+const FRIEND_WL = new Set<string>(['none', 'pending', 'approved', 'rejected']);
+
+/** M26: answer of GET /s/api/friend (the games carry the same game part as the status). */
+export function isFriendOverview(x: unknown): x is FriendOverview {
+  if (!isObj(x) || !isStr(x.person) || !Array.isArray(x.games)) return false;
+  if (x.expiresAt !== null && !isStr(x.expiresAt)) return false;
+  if (x.minecraftName !== null && !isStr(x.minecraftName)) return false;
+  return x.games.every(
+    (g) =>
+      isObj(g) &&
+      isStr(g.key) &&
+      isStr(g.whitelist) &&
+      FRIEND_WL.has(g.whitelist) &&
+      isShareStatus({
+        person: x.person,
+        perms: g.perms,
+        expiresAt: null,
+        game: g.game,
+        whitelistRequests: [],
+      }),
+  );
+}
+
+/** M26: the friend can enter a Minecraft name for the whitelist on at least one game. */
+export function wantsMinecraftName(o: FriendOverview): boolean {
+  return o.games.some(
+    (g) =>
+      g.game.whitelist && (g.perms.includes('whitelist') || g.perms.includes('whitelist_request')),
+  );
+}
+
+export const FRIEND_WL_TEXT: Record<FriendOverview['games'][number]['whitelist'], string> = {
+  none: '',
+  pending: 'Whitelist: wartet auf Freigabe',
+  approved: 'Whitelist: freigegeben',
+  rejected: 'Whitelist: abgelehnt',
+};
 
 export function isConsoleResponse(x: unknown): x is { lines: ConsoleLine[] } {
   if (!isObj(x) || !Array.isArray(x.lines)) return false;

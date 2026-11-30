@@ -4,6 +4,7 @@ import { Dispatcher } from './actions/index.js';
 import { ContainerCollector, openDocker } from './collect/docker.js';
 import { DockerEventWatcher } from './collect/docker-events.js';
 import { hiddenDuringUpdate } from './actions/container-update.js';
+import { cleanupStaleAppRestores } from './actions/app-backup.js';
 import { cleanupPartialBackups } from './actions/game-backup.js';
 import { cleanupStaleTransfers } from './actions/game-transfer.js';
 import { WakeManager } from './actions/game-wake.js';
@@ -172,6 +173,8 @@ async function main(): Promise<void> {
       services: config.services,
       ...(updates ? { updates } : {}),
       ...(relay ? { relay } : {}),
+      allowShare: config.allowShare,
+      ...(config.imageVersion ? { imageVersion: config.imageVersion } : {}),
     },
     (event) => conn.send(event),
   );
@@ -184,6 +187,7 @@ async function main(): Promise<void> {
     allowTerminal: config.allowTerminal,
     allowTasks: config.allowTasks,
     allowRelay: config.allowRelay,
+    allowShare: config.allowShare,
     docker: docker !== null,
     version: await agentVersion(),
     arch: normalizeArch(os.arch()),
@@ -235,6 +239,7 @@ async function main(): Promise<void> {
     terminal: config.allowTerminal,
     tasks: config.allowTasks,
     relay: config.allowRelay,
+    share: config.allowShare,
   });
   // Temp archives of backups that died with a previous agent process (no backup runs yet).
   const stale = await cleanupPartialBackups(config.homelabRoot);
@@ -243,6 +248,12 @@ async function main(): Promise<void> {
   const staleTransfers = await cleanupStaleTransfers(config.homelabRoot);
   if (staleTransfers.length > 0) {
     log.info('removed stale transfer temp files', { count: staleTransfers.length });
+  }
+
+  // App restore staging folders left by a restore that died with it.
+  const staleRestores = await cleanupStaleAppRestores(config.homelabRoot);
+  if (staleRestores.length > 0) {
+    log.info('removed stale app restore folders', { count: staleRestores.length });
   }
 
   await conn.start();

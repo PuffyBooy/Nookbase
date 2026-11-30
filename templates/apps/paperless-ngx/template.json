@@ -60,5 +60,27 @@
   "hints": [
     "Neue Dokumente in /opt/homelab/apps/<App>/data/consume legen, Paperless holt sie dort ab.",
     "Die Texterkennung braucht viel CPU; auf einem Raspberry Pi dauert ein Dokument entsprechend länger."
-  ]
+  ],
+  "keywords": [
+    "dokumente",
+    "documents",
+    "scan",
+    "ocr",
+    "pdf",
+    "archiv",
+    "papierlos",
+    "rechnungen",
+    "briefe"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Erstes Dokument hochladen",
+    "Tags und Korrespondenten anlegen"
+  ],
+  "related": [
+    "stirling-pdf",
+    "nextcloud"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

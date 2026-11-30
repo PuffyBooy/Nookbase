@@ -13,6 +13,7 @@ import { composeFileNameSchema, type RpcParams } from '@hz/shared';
 import type { RunResult } from '../exec.js';
 import { resolveHomelabPath } from '../paths.js';
 import { withDirLock } from './dir-lock.js';
+import { ensureDataDirs } from './app-data.js';
 import { ActionError, type ActionContext } from './types.js';
 
 /**
@@ -334,6 +335,9 @@ export async function composeWrite(
         if (err instanceof ActionError) throw err;
         throw new ActionError('failed', `writing ${name} failed`);
       }
+    }
+    if (params.dataDirs && params.dataDirs.length > 0) {
+      await ensureDataDirs(params.dir, params.dataDirs);
     }
     return { dir: params.dir, files: names };
   });

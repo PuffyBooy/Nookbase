@@ -294,6 +294,15 @@ Wunsch des Admins vom 27.11.2026. Repo-Link einfügen → die Zentrale erkennt C
 ## M29: App-Store 2.0 mit Suche
 Wunsch des Admins vom 27.11.2026. Rund 80 eingebaute Apps in Kategorien, Suche (deutsch/englisch, tippfehlertolerant) und Filter (Architektur, RAM, installiert), Bundles, optionale Ausnahmen pro Vorlage mit Step-up (nie Docker-Socket oder privileged), optionaler Import von CasaOS-/Umbrel-Katalogen durch dieselbe Prüfung, Backup und Rollback pro App. Details: `docs/M29-APPSTORE-PLAN.md`.
 
+**Abnahme:**
+- Mindestens 75 eingebaute Vorlagen mit gepinnten, existierenden Images, ohne Docker-Socket und ohne `privileged` (Agent-Test über alle Vorlagen).
+- „passwort“ findet Vaultwarden, „fotos“ findet Immich und PhotoPrism, „jellyfn“ findet Jellyfin; Filter Architektur (auch „meine Server“), RAM, installiert, ohne Ausnahmen; Sortierung beliebt, neu, Name, RAM.
+- Pakete aus `store.json` installieren alle Apps mit Standardwerten auf einem Server; ist eine App nicht möglich, wird keine installiert.
+- Ausnahmen gibt es nur in eingebauten Vorlagen und nur aus der festen Liste; Installieren und Aktualisieren brauchen Step-up und die ausdrückliche Bestätigung. Socket, `privileged` und Host-Netz ohne Ausnahme werden abgelehnt (Sicherheitstests), Pfade außerhalb `./data/` ebenso.
+- Fremde Kataloge sind aus; CasaOS lässt sich mit Step-up einschalten, Umbrel nicht (keine Lizenz). Download nur von der festen URL, ohne Weiterleitung, mit Größenlimits; importierte Apps laufen durch dieselbe Prüfung, bekommen nie Ausnahmen, gesperrte Apps zeigen den Grund.
+- Pro App: frühere Versionen mit Zurücksetzen (Step-up, Name), Backups von `data/` sofort oder täglich, Wiederherstellen (Step-up, Name), alte Daten bleiben einmal liegen.
+- Kein neuer Menüpunkt; keine Migration (Zustand in `settings`). `pnpm check` grün.
+
 ---
 
 ## M30: 3D-Drucker Bambu Lab
@@ -341,6 +350,28 @@ Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.
 
 ---
 
+## M26: Freunde-Zugang mit einem Klick
+Wunsch des Admins, Plan in `docs/M26-FREUNDE-ZUGANG-PLAN.md`. Schemas: `packages/shared/src/api/friends.ts`, `packages/shared/src/api/share-setup.ts`, `packages/shared/src/agent-share.ts`. Keine Migration: Freunde und Einrichtung in `settings`, jedes Spiel eines Freundes ist ein normaler Benutzerlink.
+
+- **WP Schema** (`packages/shared`): Freund (Name, Ablauf, PIN, Spiele mit Rechten, Minecraft-Name), Freundes-Übersicht, Einrichtungs-Ansicht mit festen Fehlertexten, Agent-Aktionen `share.install|remove|status`.
+- **WP Agent ∥** (`apps/agent`, `deploy/`): feste Compose-Datei (Tailscale-Knoten `hz-share` + Gateway), Funnel nur für `/s/`, nur mit `HZ_AGENT_ALLOW_SHARE`, `install-agent.sh --share`.
+- **WP Core ∥** (`apps/core/src/share`): Freunde-Routen mit Step-up, Spiel-Schlüssel `X-Share-Game`, Einrichtung (Auth-Key mit Tag, ACL automatisch oder zum Kopieren, Installation, Prüfung, Aktivierung), Sperre aller Core-Routen für den Gateway-Knoten.
+- **WP Share ∥** (`apps/share`): Routen `friend` und `friend/minecraft`, Übersicht mit mehreren Spielen, Minecraft-Name.
+- **WP Web ∥** (`apps/web`): Seite „Freunde“ (Einladen mit Kopieren, QR, Teilen), Kachel „Freunde-Zugang“ in den Einstellungen.
+
+**Abnahme:** Ein Freund mit zwei Spielen startet eines davon über seinen Link, ein drittes Spiel gibt 403, Widerruf gibt sofort 410. Die Einrichtung läuft gegen eine Tailscale- und Agent-Attrappe bis „aktiv“ durch; ohne ACL-Recht wartet sie auf den Admin. Sicherheitstests: Gateway nur `/s/*`, Gateway-Knoten erreicht keine Core-Route außer `/api/share-gateway/*`, Spiel-Schlüssel nur aus den eigenen Freigaben, Rate-Limits, Minecraft-Name nur `[A-Za-z0-9_]{3,16}`, Einrichtung nur mit Step-up, Funnel am Host bricht ab, Secrets nie gespeichert oder in Fehlern.
+
+## M33: Cloud-Ausbau
+Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über alle Clouds, mehr Einstellungen und weitere Anbieter als Module neben Azure (M22). Keine Migration: alles in `settings`.
+
+- **WP Schema** (`packages/shared`): Anbieter, Regionen, Größen, Zugangsdaten, Preise, Budget mit harter Grenze, Ausschaltzeit, Löschschutz; Module `cloudhetzner`, `clouddigitalocean`, `cloudvultr`, `cloudoracle`.
+- **WP Core ∥** (`apps/core/src/cloud`): Treiber-Schnittstelle, Azure ohne Verhaltensänderung, Treiber für Hetzner, DigitalOcean, Vultr und Oracle (HTTP-Signatur), Budget-Durchsetzung und Ausschaltzeit im Takt.
+- **WP Web ∥** (`apps/web`): Cloud-Seite mit Budget-Kachel (Prognose, harte Grenze, pro Anbieter), Zugang pro Anbieter, Bestellung bei anderen Anbietern, Löschschutz und Ausschaltzeit pro Server. Kein neuer Menüpunkt.
+
+**Abnahme:** Gegen Attrappen aller Anbieter (kein Netz) läuft pro Anbieter Bestellen mit Minecraft, Agent über Tailscale, Firewall nur mit dem Spielport, Schlafen, Wecken und Löschen ohne Reste; bei 100 % werden laufende Server schlafen gelegt und Bestellungen abgelehnt, Überschreiben geht nur mit Step-up; die Prognose rechnet die Nutzung bis Monatsende hoch; ein geschützter Server lässt sich nicht löschen; die Ausschaltzeit legt den Server schlafen; die M22-Tests bleiben grün. Sicherheitstests: Modul aus = 404, nur Hosts aus der Liste, keine Weiterleitungen, Zugangsdaten nie in Antwort, Audit, Log oder Klartext in der DB, Step-up für Zugang, Budget-Ausnahme und Löschschutz, Port 22 nie offen, Metadaten-Dienst für Container zu, OCI-Signatur und Schlüssel geprüft. AWS und GCP sind offen (siehe Plan).
+
+---
+
 ## Definition of Done (für jeden PR)
 - Code, Tests und Doku sind aktuell (`docs/` mitpflegen, wenn sich etwas ändert)
 - Keine `any`, keine auskommentierten Blöcke, keine TODOs ohne Issue
@@ -364,3 +395,8 @@ Wünsche des Admins vom 27.11.2026, ohne die Einladungslinks (kommen nach M26). 
 - **WP Web** (`apps/web`): „Was ist kaputt?“, Kachel „Neues Gerät“, Seite „Aufräumen“, Update-Assistent über die vorhandenen Routen aus M17, M24 und M25.
 
 **Abnahme:** „Was ist kaputt?“ zeigt gegen simulierte Agents einen ausgefallenen Server, einen ungesunden Container und eine Website mit ablaufendem Zertifikat in fester Reihenfolge mit Erklärung, nächstem Schritt und Link; Einträge mit Meldung öffnen „Warum?“, die KI nur mit Modul `ai` und Vorschau. Ein neues FRITZ!Box-Gerät erscheint als Hinweis, „Anbinden“ öffnet den Dialog aus M11, „Ignorieren“ blendet es dauerhaft aus. Aufräumen zeigt ungenutzte Images, freie Volumes, gestoppte Container und System-Reste mit Größe und entfernt nur die Auswahl. Der Update-Assistent zeigt vor jedem Schritt, was passiert. Sicherheitstests: ohne Session 401, Aufräumen ohne Step-up 403, ein benutzt gewordenes Volume oder Image wird nicht gelöscht, geschützte und Gameserver-Container werden abgelehnt, ausgeschaltete Module liefern keine Einträge oder Geräte, die Geräte-Routen legen keinen Anmeldecode an, `/api/problems` ruft nie die KI, keine Tokens, URLs oder Agent-Texte in den Antworten.
+
+## M36: Lokale KI (optional)
+Wunsch des Admins vom 27.11.2026. Baut auf M24 (Modul `ai`). Ein kleines Sprachmodell läuft über Ollama auf einem eigenen Server (z. B. ThinkCentre, nur CPU). Alles bleibt optional: nichts wird ohne Klick installiert. Vorher prüft die Zentrale die Leistung (Kerne, AVX2, freier RAM mit M10-Reserve, freie Platte), empfiehlt eine Modellgröße (1,5B oder 3B, q4) und lehnt zu schwache Server ab. Ollama kommt als App über den M21-Installationsweg (gepinntes Image, Port nur auf der Tailnet-IP, CPU-Limit, Priorität `niedrig`), das Modell kommt nur aus einer festen Liste. Reihenfolge einstellbar: nur lokal, lokal dann Cloud, nur Cloud. Details: `docs/M36-LOKALE-KI-PLAN.md`.
+
+**Abnahme:** Leistungscheck auf einem Sim-Server mit 4 Kernen, AVX2 und 6 GB frei empfiehlt 3B; mit 1 Kern oder ohne AVX2 wird abgelehnt. Installation legt die App `ki-ollama` mit Bind auf die Tailnet-IP an, lädt ein Modell aus der Liste und misst Tokens pro Sekunde. „Lokal dann Cloud“ fragt zuerst Ollama, fällt bei Zeitüberschreitung auf die Cloud zurück; „nur lokal“ schickt nie etwas an die Cloud. „Was geht raus?“ zeigt den gleichen geschwärzten Text mit „bleibt im Heimnetz“. Entfernen braucht Step-up und Namensbestätigung und löscht Container und Modell-Daten. Sicherheitstests: Modul aus = 404, ohne Session 401, Installieren/Entfernen/Reihenfolge nur mit Step-up, Bind nie `0.0.0.0` (auch nicht über den App-Store), nur Tailnet-IP und Port 11434, nur erlaubte Pfade, keine Weiterleitungen, Antwortgröße begrenzt, Modell außerhalb der Liste 400, Schwärzer läuft auch lokal, nur eine lokale Anfrage gleichzeitig.

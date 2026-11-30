@@ -1,0 +1,76 @@
+{
+  "id": "pihole",
+  "name": "Pi-hole",
+  "description": "Bekannter DNS-Werbeblocker mit Web-Oberfläche, Blocklisten, Abfrageprotokoll und lokalen DNS-Einträgen.",
+  "category": "netzwerk",
+  "version": "2026.11.0",
+  "website": "https://pi-hole.net",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8089,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "DNS_PORT",
+      "label": "DNS über TCP (Port)",
+      "default": 53,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "port",
+      "key": "DNS_UDP_PORT",
+      "label": "DNS über UDP (Port)",
+      "default": 53,
+      "protocol": "udp",
+      "web": false
+    },
+    {
+      "type": "password",
+      "key": "WEB_PASSWORD",
+      "label": "Passwort der Web-Oberfläche",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "Die Web-Oberfläche liegt unter /admin.",
+    "DHCP braucht das Host-Netzwerk und ist in dieser Vorlage aus.",
+    "Auf einem Server darf nur ein DNS-Dienst Port 53 belegen (nicht zusammen mit AdGuard Home)."
+  ],
+  "keywords": [
+    "dns",
+    "werbeblocker",
+    "adblock",
+    "werbung",
+    "tracker",
+    "pihole",
+    "pi hole"
+  ],
+  "steps": [
+    "Mit dem Passwort aus den Geheimnissen unter /admin anmelden",
+    "Tailnet-DNS auf diesen Server stellen"
+  ],
+  "related": [
+    "unbound",
+    "adguard-home"
+  ],
+  "exceptions": [
+    {
+      "kind": "low_port",
+      "value": 53,
+      "reason": "DNS-Server antworten nur auf Port 53; Geräte und Tailscale-DNS fragen dort."
+    }
+  ],
+  "added": "2026-11-30"
+}

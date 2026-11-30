@@ -1,0 +1,12 @@
+# Wallos (templates/apps/README.md).
+services:
+  wallos:
+    image: bellamy/wallos:5.13.0
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:80'
+    volumes:
+      - ./data/db:/var/www/html/db
+      - ./data/logos:/var/www/html/images/uploads/logos

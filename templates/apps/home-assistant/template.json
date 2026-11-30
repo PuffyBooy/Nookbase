@@ -1,0 +1,52 @@
+{
+  "id": "home-assistant",
+  "name": "Home Assistant",
+  "description": "Zentrale fürs smarte Zuhause: Geräte, Automationen, Dashboards und Energie an einem Ort.",
+  "category": "smarthome",
+  "version": "2026.11.3",
+  "website": "https://www.home-assistant.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8123,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Ohne Host-Netzwerk findet Home Assistant Geräte nicht selbst (kein mDNS, kein Bluetooth); Geräte per IP-Adresse hinzufügen.",
+    "Für USB-Sticks (Zigbee, Z-Wave) Zigbee2MQTT mit Netzwerk-Koordinator nutzen.",
+    "Die Zentrale kann Home Assistant danach unter Module anbinden."
+  ],
+  "keywords": [
+    "smarthome",
+    "zuhause",
+    "home",
+    "automation",
+    "licht",
+    "heizung",
+    "energie",
+    "hass"
+  ],
+  "steps": [
+    "Konto anlegen",
+    "Ort und Einheiten festlegen",
+    "Mosquitto als MQTT-Integration hinzufügen",
+    "In der Zentrale unter Module verbinden"
+  ],
+  "related": [
+    "mosquitto",
+    "zigbee2mqtt",
+    "esphome",
+    "node-red"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

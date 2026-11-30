@@ -4,18 +4,30 @@ import {
   APP_CUSTOM_TEMPLATES_MAX,
   APP_LIMIT_PER_SERVER,
   APPS_ROOT,
+  APP_BACKUP_MAX_FILES,
+  appBackupDataSchema,
+  appBackupsDataSchema,
+  appIdSchema,
+  appRestoreDataSchema,
   appTemplateMetaSchema,
+  filterTemplates,
+  type AppBackupSchedule,
+  type AppBackupsResponse,
   type AppBind,
+  type AppBundleSummary,
   type AppPreviewResponse,
   type AppStatus,
   type AppTemplateDetail,
   type AppTemplateMeta,
   type AppTemplateSummary,
+  type AppTemplatesQuery,
+  type AppVersionsResponse,
   type InstalledApp,
   type ListeningPort,
   type PortMapping,
 } from '@hz/shared';
 import type { FeatureContext } from '../features.js';
+import { localTime } from '../calendar.js';
 import { randomToken } from '../crypto.js';
 import { writeAudit } from '../db/audit.js';
 import {
@@ -35,7 +47,18 @@ import type { HostPort } from '../games/render.js';
 import { dockerArch, rpcReason } from '../games/service.js';
 import { HttpError } from '../http/errors.js';
 import { timeZone } from '../timezone.js';
-import { checkCompose } from './compose-check.js';
+import {
+  backupStateIds,
+  forgetApp,
+  pushVersion,
+  readBackupState,
+  readHistory,
+  setSchedule,
+  writeBackupState,
+  writeHistory,
+} from './app-state.js';
+import type { CatalogService } from './catalog.js';
+import { analyzeCompose } from './compose-check.js';
 import {
   pemBody,
   renderCompose,
@@ -46,13 +69,26 @@ import {
   type ResolvedPort,
   type ResolvedValues,
 } from './render.js';
-import { checkTemplate, templateKeys, type AppTemplate } from './templates.js';
+import {
+  checkTemplate,
+  exceptionsOf,
+  lowPortsOf,
+  templateKeys,
+  trimChar,
+  type AppTemplate,
+  type StoreInfo,
+} from './templates.js';
 
 /**
  * Installed apps (M21): install from a template with compose.write + compose.up
  * into /opt/homelab/apps/<appId>/, start/stop/restart/update, remove with
  * app.remove. Work on the server runs in the background (routes answer 202);
  * one action per app at a time.
+ *
+ * M29: search and filters, bundles, imported catalog templates (same checks,
+ * never exceptions), exceptions of built-in templates (step-up and an explicit
+ * accept), version history with rollback, backups per app (app.backup /
+ * app.backups / app.restore on the agent) with an optional daily schedule.
  */
 
 export const SECRETS_AAD = 'apps.secrets';
@@ -62,6 +98,13 @@ const UP_TIMEOUT_MS = 15 * 60_000;
 const PULL_TIMEOUT_MS = 15 * 60_000;
 const DOWN_TIMEOUT_MS = 5 * 60_000;
 const REMOVE_TIMEOUT_MS = 5 * 60_000;
+const BACKUP_TIMEOUT_MS = 60 * 60_000;
+const RESTORE_TIMEOUT_MS = 60 * 60_000;
+const LIST_TIMEOUT_MS = 30_000;
+/** A scheduled backup runs at most once in this time (one per day at the chosen hour). */
+const BACKUP_MIN_GAP_MS = 20 * 3_600_000;
+export const APP_BACKUP_TICK_MS = 10 * 60_000;
+const DATA_DIR_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
 export type AppAction = 'start' | 'stop' | 'restart' | 'update';
 
@@ -73,6 +116,8 @@ export interface InstallInput {
   name: string;
   bind: AppBind;
   params: Record<string, ParamValue>;
+  /** M29: the admin accepted the template's exceptions (the route also asks for step-up). */
+  acceptExceptions?: boolean;
 }
 
 interface StoredPort {
@@ -102,6 +147,18 @@ const hint = (problems: readonly string[]): string => {
   return text.length > 200 ? `${text.slice(0, 197)}…` : text;
 };
 
+/** Folders below ./data the agent creates before up (names only). */
+const dataDirsOf = (dirs: readonly string[]): string[] =>
+  [...new Set(dirs)].filter((d) => DATA_DIR_RE.test(d)).slice(0, 20);
+
+const EXCEPTIONS_UNACCEPTED = 'Die Ausnahmen dieser Vorlage müssen bestätigt werden';
+const NOT_RESTORABLE =
+  'Backup enthält Verknüpfungen (Symlinks oder Hardlinks) und ist nicht wiederherstellbar';
+
+/** Template with exceptions that count (built-in only). */
+const hasExceptions = (t: AppTemplate): boolean =>
+  t.source === 'builtin' && t.meta.exceptions.length > 0;
+
 interface Prepared {
   template: AppTemplate;
   server: ServerRow;
@@ -110,6 +167,8 @@ interface Prepared {
   compose: string;
   env: string;
   maskedEnv: string;
+  /** Folders below data/ the agent creates (M29). */
+  dataDirs: string[];
   problems: string[];
   /** Problems that are conflicts (409) rather than input errors. */
   conflicts: string[];
@@ -124,6 +183,8 @@ export class AppService {
   constructor(
     private readonly ctx: FeatureContext,
     private readonly builtin: ReadonlyMap<string, AppTemplate>,
+    private readonly store: StoreInfo = { rank: new Map(), bundles: [] },
+    private readonly catalog: CatalogService | null = null,
   ) {}
 
   // ---- templates ---------------------------------------------------------------------
@@ -141,7 +202,21 @@ export class AppService {
   }
 
   template(id: string): AppTemplate | null {
-    return this.builtin.get(id) ?? this.customOf(id);
+    return this.builtin.get(id) ?? this.customOf(id) ?? this.catalog?.template(id) ?? null;
+  }
+
+  /** Installing this template needs step-up (it has exceptions). Unknown: false (404 later). */
+  needsStepUp(templateId: string): boolean {
+    const t = this.template(templateId);
+    return t !== null && hasExceptions(t);
+  }
+
+  /** Updating or rolling back this installed app needs step-up. */
+  appNeedsStepUp(id: string): boolean {
+    const row = this.row(id);
+    if (!row) return false;
+    const t = this.template(row.templateId);
+    return t !== null && t.source === row.source && hasExceptions(t);
   }
 
   private installedCount(): Map<string, number> {
@@ -153,14 +228,20 @@ export class AppService {
     return out;
   }
 
-  templateList(): AppTemplateSummary[] {
-    const counts = this.installedCount();
+  private allTemplates(): AppTemplate[] {
     const all: AppTemplate[] = [...this.builtin.values()];
     for (const row of this.customRows()) {
       const t = this.customOf(row.id);
       if (t) all.push(t);
     }
-    return all.map((t) => ({
+    if (this.catalog) all.push(...this.catalog.templates());
+    return all;
+  }
+
+  templateList(query?: AppTemplatesQuery): AppTemplateSummary[] {
+    const counts = this.installedCount();
+    const unranked = this.store.rank.size;
+    const items: AppTemplateSummary[] = this.allTemplates().map((t) => ({
       id: t.meta.id,
       source: t.source,
       name: t.meta.name,
@@ -170,26 +251,157 @@ export class AppService {
       arch: t.meta.arch,
       minRamMb: t.meta.minRamMb,
       installed: counts.get(`${t.source}:${t.meta.id}`) ?? 0,
+      keywords: t.meta.keywords,
+      related: t.meta.related,
+      exceptions: t.source === 'builtin' ? t.meta.exceptions : [],
+      added: t.meta.added ?? null,
+      rank: t.source === 'builtin' ? (this.store.rank.get(t.meta.id) ?? unranked) : unranked + 1,
+      catalog: t.origin?.catalog ?? null,
+      blocked:
+        t.problems !== undefined && t.problems.length > 0 ? hint(t.problems).slice(0, 300) : null,
     }));
+    if (!query) return items;
+    return filterTemplates(items, query);
   }
 
   templateDetail(id: string): AppTemplateDetail {
     const t = this.template(id);
     if (!t) throw new HttpError(404, 'not_found');
-    return { source: t.source, meta: t.meta, compose: t.compose };
+    return {
+      source: t.source,
+      meta: t.meta,
+      compose: t.compose,
+      ...(t.origin ? { origin: t.origin } : {}),
+      ...(t.problems ? { problems: t.problems.slice(0, 40).map((p) => p.slice(0, 300)) } : {}),
+    };
+  }
+
+  // ---- bundles -----------------------------------------------------------------------
+
+  bundleList(): AppBundleSummary[] {
+    return this.store.bundles.flatMap((b) => {
+      const ts = b.apps.map((id) => this.builtin.get(id));
+      if (ts.some((t) => t === undefined)) return [];
+      const list = ts as AppTemplate[];
+      const first = list[0]?.meta.arch ?? [];
+      return [
+        {
+          id: b.id,
+          name: b.name,
+          description: b.description,
+          apps: list.map((t) => ({ id: t.meta.id, name: t.meta.name })),
+          minRamMb: list.reduce((s, t) => s + t.meta.minRamMb, 0),
+          arch: first.filter((a) => list.every((t) => t.meta.arch.includes(a))),
+          exceptions: list.some(hasExceptions),
+        },
+      ];
+    });
+  }
+
+  bundleNeedsStepUp(bundleId: string): boolean {
+    return this.bundleList().find((b) => b.id === bundleId)?.exceptions ?? false;
+  }
+
+  /** The template id as app folder, or <id>-2 … <id>-9 when taken. */
+  private freeAppId(serverId: string, templateId: string): string | null {
+    const base = trimChar(templateId.slice(0, 29), '-', false);
+    for (let n = 1; n <= 9; n += 1) {
+      const id = n === 1 ? base : `${base}-${n}`;
+      if (!appIdSchema.safeParse(id).success) continue;
+      if (this.folderTaken(serverId, id).length === 0) return id;
+    }
+    return null;
+  }
+
+  /**
+   * Installs every app of a bundle with its defaults. All apps are checked
+   * first (values, ports among each other, summed RAM); nothing starts when one
+   * of them cannot be installed.
+   */
+  installBundle(
+    bundleId: string,
+    input: { serverId: string; bind: AppBind; acceptExceptions: boolean },
+  ): InstalledApp[] {
+    const bundle = this.store.bundles.find((b) => b.id === bundleId);
+    if (!bundle) throw new HttpError(404, 'not_found');
+    const server = this.serverRow(input.serverId);
+    if (!server) throw new HttpError(404, 'not_found');
+    const inputs: InstallInput[] = [];
+    const problems: string[] = [];
+    const conflicts: string[] = [];
+    const seen = new Set<string>();
+    let ram = 0;
+    for (const templateId of bundle.apps) {
+      const t = this.builtin.get(templateId);
+      if (!t) throw new HttpError(404, 'not_found');
+      const appId = this.freeAppId(server.id, templateId);
+      if (appId === null) {
+        conflicts.push(`${t.meta.name}: kein freier App-Ordner`);
+        continue;
+      }
+      const one: InstallInput = {
+        templateId,
+        serverId: server.id,
+        appId,
+        name: t.meta.name,
+        bind: input.bind,
+        params: {},
+        acceptExceptions: input.acceptExceptions,
+      };
+      const p = this.prepare(one);
+      problems.push(...p.problems.map((x) => `${t.meta.name}: ${x}`));
+      conflicts.push(...[...p.exists, ...p.conflicts].map((x) => `${t.meta.name}: ${x}`));
+      for (const port of p.resolved.ports) {
+        const k = `${port.protocol}/${port.port}`;
+        if (seen.has(k)) conflicts.push(`Port ${port.port}/${port.protocol} ist im Paket doppelt`);
+        seen.add(k);
+      }
+      ram += t.meta.minRamMb;
+      inputs.push(one);
+    }
+    if (problems.length > 0) throw new HttpError(400, 'invalid_input', undefined, hint(problems));
+    if (conflicts.length > 0) throw new HttpError(409, 'conflict', undefined, hint(conflicts));
+    const current = this.ctx.db
+      .select({ id: apps.id })
+      .from(apps)
+      .where(eq(apps.serverId, server.id))
+      .all().length;
+    if (current + inputs.length > APP_LIMIT_PER_SERVER) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        `Höchstens ${APP_LIMIT_PER_SERVER} Apps pro Server`,
+      );
+    }
+    if (!this.ctx.hub.isConnected(server.id)) throw new HttpError(409, 'agent_offline');
+    const short = this.ramProblem(server.id, ram);
+    if (short !== null) throw new HttpError(409, 'insufficient_ram', undefined, short);
+    this.audit('app.bundle_installed', bundle.id, {
+      serverId: server.id,
+      apps: inputs.map((i) => i.appId),
+    });
+    return inputs.map((i) => this.install(i));
   }
 
   private assertTemplateSafe(meta: AppTemplateMeta, compose: string): void {
-    const problems = checkTemplate(meta, compose).problems;
+    const problems = checkTemplate(meta, compose, 'custom').problems;
     if (problems.length > 0) {
       throw new HttpError(400, 'invalid_input', undefined, `Unsichere Vorlage: ${hint(problems)}`);
     }
   }
 
-  createCustom(meta: AppTemplateMeta, compose: string): AppTemplateDetail {
-    if (this.builtin.has(meta.id)) {
+  private assertCustomIdFree(id: string): void {
+    if (this.builtin.has(id)) {
       throw new HttpError(409, 'exists', undefined, 'Eine eingebaute Vorlage hat diese ID');
     }
+    if (this.catalog?.template(id)) {
+      throw new HttpError(409, 'exists', undefined, 'Eine importierte Vorlage hat diese ID');
+    }
+  }
+
+  createCustom(meta: AppTemplateMeta, compose: string): AppTemplateDetail {
+    this.assertCustomIdFree(meta.id);
     this.assertTemplateSafe(meta, compose);
     if (this.customRows().length >= APP_CUSTOM_TEMPLATES_MAX) {
       throw new HttpError(
@@ -321,6 +533,20 @@ export class AppService {
       .map((p) => `Port ${p.port}/${p.protocol} ist auf dem Server belegt`);
   }
 
+  /**
+   * Checks a rendered compose.yml with the template's keys and exceptions
+   * (built-in only). Returns problems and the data folders.
+   */
+  private checkRendered(
+    t: Pick<AppTemplate, 'source' | 'meta'>,
+    compose: string,
+    appId: string,
+  ): { problems: string[]; dataDirs: string[] } {
+    const { keys, portKeys } = templateKeys(t.meta);
+    const a = analyzeCompose(compose, { keys, portKeys, appId, exceptions: exceptionsOf(t) });
+    return { problems: a.problems, dataDirs: dataDirsOf(a.dataDirs) };
+  }
+
   /** Validates and renders an install request. Never throws for input problems. */
   private prepare(input: InstallInput): Prepared {
     const template = this.template(input.templateId);
@@ -330,14 +556,28 @@ export class AppService {
     const problems: string[] = [];
     const conflicts: string[] = [];
     const meta = template.meta;
-    problems.push(...checkTemplate(meta, template.compose).problems);
+    problems.push(...(template.problems ?? []));
+    problems.push(...checkTemplate(meta, template.compose, template.source).problems);
+    if (hasExceptions(template) && input.acceptExceptions !== true) {
+      problems.push(EXCEPTIONS_UNACCEPTED);
+    }
 
     const arch = dockerArch(server.arch);
     if (arch !== null && !meta.arch.includes(arch)) problems.push(`Läuft nicht auf ${arch}`);
 
-    const { resolved, problems: valueProblems } = resolveValues(meta, input.params);
+    const { resolved, problems: valueProblems } = resolveValues(
+      meta,
+      input.params,
+      undefined,
+      undefined,
+      lowPortsOf(template),
+    );
     problems.push(...valueProblems);
 
+    // M36: a template may restrict its bind addresses (Ollama: tailnet only).
+    if (meta.binds && !meta.binds.includes(input.bind)) {
+      problems.push('Diese Bind-Adresse ist für die Vorlage nicht erlaubt');
+    }
     const bindIp = this.bindIp(server, input.bind);
     if (bindIp === null) problems.push('Tailscale-IP unbekannt');
 
@@ -351,13 +591,15 @@ export class AppService {
       conflicts.push(`Höchstens ${APP_LIMIT_PER_SERVER} Apps pro Server`);
     conflicts.push(...this.portConflicts(server.id, resolved.ports));
 
-    const { keys, portKeys } = templateKeys(meta);
     let compose = template.compose;
     let env = '';
     let maskedEnv = '';
+    let dataDirs: string[] = [];
     try {
       compose = renderCompose(template.compose, input.appId);
-      problems.push(...checkCompose(compose, { keys, portKeys, appId: input.appId }));
+      const checked = this.checkRendered(template, compose, input.appId);
+      problems.push(...checked.problems);
+      dataDirs = checked.dataDirs;
     } catch (err) {
       if (!(err instanceof RenderError)) throw err;
       problems.push('Compose-Datei kann nicht gerendert werden');
@@ -380,6 +622,7 @@ export class AppService {
       compose,
       env,
       maskedEnv,
+      dataDirs,
       problems: [...new Set(problems)],
       conflicts: [...new Set(conflicts)],
       exists,
@@ -461,7 +704,8 @@ export class AppService {
     if (input.templateId !== templateId) {
       throw new HttpError(400, 'invalid_input', undefined, 'Vorlage passt nicht');
     }
-    const p = this.prepare(input);
+    // The preview shows the exceptions; accepting them is the install's job.
+    const p = this.prepare({ ...input, acceptExceptions: true });
     const ram = this.ramProblem(p.server.id, p.template.meta.minRamMb);
     const problems = [...p.problems, ...p.exists, ...p.conflicts, ...(ram ? [ram] : [])].map((x) =>
       x.slice(0, 300),
@@ -527,7 +771,7 @@ export class AppService {
       serverId: row.serverId,
       serverName: (server?.name ?? row.serverId).slice(0, 64),
       templateId: row.templateId,
-      source: row.source === 'custom' ? 'custom' : 'builtin',
+      source: row.source === 'custom' || row.source === 'catalog' ? row.source : 'builtin',
       templateName: (template?.meta.name ?? row.templateId).slice(0, 40),
       version: row.version,
       bind: row.bind === 'all' || row.bind === 'localhost' ? row.bind : 'tailnet',
@@ -619,6 +863,17 @@ export class AppService {
       );
     }
     this.syncPorts(p.server.id, input.appId, input.bind, ports);
+    pushVersion(
+      this.ctx.db,
+      id,
+      {
+        version: p.template.meta.version,
+        compose: p.compose,
+        meta: p.template.meta,
+        values: p.resolved.values,
+      },
+      now,
+    );
     this.audit('app.installed', id, {
       appId: input.appId,
       name: input.name,
@@ -628,6 +883,9 @@ export class AppService {
       bind: input.bind,
       ports: ports.map((x) => ({ port: x.port, protocol: x.protocol })),
       keys: Object.keys(input.params).sort(),
+      ...(hasExceptions(p.template)
+        ? { exceptions: p.template.meta.exceptions.map((e) => e.kind) }
+        : {}),
     });
     const secrets = Object.values(p.resolved.secrets);
     this.run(id, async () => {
@@ -637,7 +895,11 @@ export class AppService {
         await this.ctx.hub.call(
           p.server.id,
           'compose.write',
-          { dir, files: { 'compose.yml': p.compose, '.env': p.env } },
+          {
+            dir,
+            files: { 'compose.yml': p.compose, '.env': p.env },
+            ...(p.dataDirs.length > 0 ? { dataDirs: p.dataDirs } : {}),
+          },
           { timeoutMs: WRITE_TIMEOUT_MS },
         );
         what = 'Container starten';
@@ -662,14 +924,18 @@ export class AppService {
     this.ctx.ports.syncGame(serverId, portOwner(appId), list);
   }
 
-  action(id: string, action: AppAction): InstalledApp {
-    const row = this.requireRow(id);
+  private assertIdle(row: AppRow): void {
     if (this.busy.has(row.id)) throw new HttpError(409, 'busy');
     if (row.status === 'installing' || row.status === 'removing' || row.status === 'updating') {
       throw new HttpError(409, 'busy');
     }
     if (!this.ctx.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
-    if (action === 'update') return this.update(row);
+  }
+
+  action(id: string, action: AppAction, acceptExceptions = false): InstalledApp {
+    const row = this.requireRow(id);
+    this.assertIdle(row);
+    if (action === 'update') return this.update(row, {}, false, acceptExceptions);
     const dir = appDir(row.appId);
     const secrets = Object.values(this.secretsOf(row));
     const needsRam = action === 'start' && row.status !== 'running';
@@ -705,13 +971,13 @@ export class AppService {
    * Generated passwords cannot be changed (the app's database or encrypted data
    * keeps the old one), only pasted secrets (generate false) and plain values.
    */
-  updateParams(id: string, input: Record<string, ParamValue>): InstalledApp {
+  updateParams(
+    id: string,
+    input: Record<string, ParamValue>,
+    acceptExceptions = false,
+  ): InstalledApp {
     const row = this.requireRow(id);
-    if (this.busy.has(row.id)) throw new HttpError(409, 'busy');
-    if (row.status === 'installing' || row.status === 'removing' || row.status === 'updating') {
-      throw new HttpError(409, 'busy');
-    }
-    if (!this.ctx.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
+    this.assertIdle(row);
     const template = this.template(row.templateId);
     if (!template || template.source !== row.source) throw new HttpError(409, 'conflict');
     if (template.meta.version !== row.version) {
@@ -738,7 +1004,28 @@ export class AppService {
         );
       }
     }
-    return this.update(row, input, true);
+    return this.update(row, input, true, acceptExceptions);
+  }
+
+  /** Values of the row resolved for `meta` (missing keys take defaults). */
+  private resolveFor(
+    row: AppRow,
+    t: Pick<AppTemplate, 'source' | 'meta'>,
+    input: Record<string, ParamValue>,
+  ): { resolved: ResolvedValues; problems: string[]; prevSecrets: Record<string, string> } {
+    const prevSecrets = this.secretsOf(row);
+    const prevValues = parse<Record<string, ParamValue>>(row.paramsJson) ?? {};
+    const known = new Set(t.meta.params.map((p) => p.key));
+    const keep = (r: Record<string, ParamValue>) =>
+      Object.fromEntries(Object.entries(r).filter(([k]) => known.has(k)));
+    const { resolved, problems } = resolveValues(
+      t.meta,
+      input,
+      { values: keep(prevValues), secrets: keep(prevSecrets) as Record<string, string> },
+      undefined,
+      lowPortsOf(t),
+    );
+    return { resolved, problems, prevSecrets };
   }
 
   /**
@@ -750,42 +1037,49 @@ export class AppService {
     row: AppRow,
     input: Record<string, ParamValue> = {},
     paramsChanged = false,
+    acceptExceptions = false,
   ): InstalledApp {
     const template = this.template(row.templateId);
     const server = this.serverRow(row.serverId);
     if (!server) throw new HttpError(404, 'not_found');
-    const prevSecrets = this.secretsOf(row);
-    let files: { compose: string; env: string } | null = null;
-    let next: { resolved: ResolvedValues; version: string } | null = null;
+    let prevSecrets = this.secretsOf(row);
+    let next: Written | null = null;
     if (template && template.source === row.source) {
-      const prevValues = parse<Record<string, ParamValue>>(row.paramsJson) ?? {};
-      const known = new Set(template.meta.params.map((p) => p.key));
-      const keep = (r: Record<string, ParamValue>) =>
-        Object.fromEntries(Object.entries(r).filter(([k]) => known.has(k)));
-      const { resolved, problems } = resolveValues(template.meta, input, {
-        values: keep(prevValues),
-        secrets: keep(prevSecrets) as Record<string, string>,
-      });
-      const all = [...checkTemplate(template.meta, template.compose).problems, ...problems];
+      if (hasExceptions(template) && !acceptExceptions) {
+        throw new HttpError(400, 'invalid_input', undefined, EXCEPTIONS_UNACCEPTED);
+      }
+      const r = this.resolveFor(row, template, input);
+      prevSecrets = r.prevSecrets;
+      const all = [
+        ...(template.problems ?? []),
+        ...checkTemplate(template.meta, template.compose, template.source).problems,
+        ...r.problems,
+      ];
       const bindIp = this.bindIp(server, row.bind as AppBind);
       if (bindIp === null) all.push('Tailscale-IP unbekannt');
       if (all.length > 0) throw new HttpError(400, 'invalid_input', undefined, hint(all));
-      const conflicts = this.portConflicts(row.serverId, resolved.ports, row.appId);
+      const conflicts = this.portConflicts(row.serverId, r.resolved.ports, row.appId);
       if (conflicts.length > 0) throw new HttpError(409, 'conflict', undefined, hint(conflicts));
       const compose = renderCompose(template.compose, row.appId);
-      const { keys, portKeys } = templateKeys(template.meta);
-      const unsafe = checkCompose(compose, { keys, portKeys, appId: row.appId });
-      if (unsafe.length > 0) throw new HttpError(400, 'invalid_input', undefined, hint(unsafe));
+      const checked = this.checkRendered(template, compose, row.appId);
+      if (checked.problems.length > 0) {
+        throw new HttpError(400, 'invalid_input', undefined, hint(checked.problems));
+      }
       if (bindIp === null) throw new HttpError(400, 'invalid_input');
       const env = renderEnv(
         template.meta,
         { appId: row.appId, appDir: appDir(row.appId), bindIp, tz: timeZone() },
-        resolved,
+        r.resolved,
       );
-      files = { compose, env };
-      next = { resolved, version: template.meta.version };
+      next = {
+        compose,
+        env,
+        dataDirs: checked.dataDirs,
+        resolved: r.resolved,
+        version: template.meta.version,
+        meta: template.meta,
+      };
     }
-    this.setStatus(row.id, 'updating', null);
     this.audit(paramsChanged ? 'app.params_changed' : 'app.updated', row.id, {
       appId: row.appId,
       name: row.name,
@@ -793,6 +1087,37 @@ export class AppService {
       to: next?.version ?? row.version,
       ...(paramsChanged ? { keys: Object.keys(input).sort() } : {}),
     });
+    this.writeAndStart(row, next, prevSecrets, 'app.update_failed', (now) => {
+      if (next) {
+        pushVersion(
+          this.ctx.db,
+          row.id,
+          {
+            version: next.version,
+            compose: next.compose,
+            meta: next.meta,
+            values: next.resolved.values,
+          },
+          now,
+        );
+      }
+    });
+    return this.get(row.id);
+  }
+
+  /**
+   * Background part of update and rollback: compose.write (when there are new
+   * files), store the values, pull, up. `onWritten` runs after the files are on
+   * the server.
+   */
+  private writeAndStart(
+    row: AppRow,
+    next: Written | null,
+    prevSecrets: Record<string, string>,
+    failAction: string,
+    onWritten: (now: number) => void,
+  ): void {
+    this.setStatus(row.id, 'updating', null);
     const dir = appDir(row.appId);
     const raw = [...Object.values(prevSecrets), ...Object.values(next?.resolved.secrets ?? {})];
     // Also the one-line form of a pasted PEM key, as it stands in .env.
@@ -801,14 +1126,19 @@ export class AppService {
       const hub = this.ctx.hub;
       let what = 'Dateien schreiben';
       try {
-        if (files && next) {
+        if (next) {
           await hub.call(
             row.serverId,
             'compose.write',
-            { dir, files: { 'compose.yml': files.compose, '.env': files.env } },
+            {
+              dir,
+              files: { 'compose.yml': next.compose, '.env': next.env },
+              ...(next.dataDirs.length > 0 ? { dataDirs: next.dataDirs } : {}),
+            },
             { timeoutMs: WRITE_TIMEOUT_MS },
           );
           const ports: StoredPort[] = next.resolved.ports.map((x) => ({ ...x }));
+          const now = this.ctx.now();
           this.ctx.db
             .update(apps)
             .set({
@@ -819,11 +1149,12 @@ export class AppService {
                   ? null
                   : this.ctx.box.encrypt(JSON.stringify(next.resolved.secrets), SECRETS_AAD),
               portsJson: JSON.stringify(ports),
-              updatedAt: this.ctx.now(),
+              updatedAt: now,
             })
             .where(eq(apps.id, row.id))
             .run();
           this.syncPorts(row.serverId, row.appId, row.bind, ports);
+          onWritten(now);
         }
         what = 'Images laden';
         await hub.call(row.serverId, 'compose.pull', { dir }, { timeoutMs: PULL_TIMEOUT_MS });
@@ -831,10 +1162,282 @@ export class AppService {
         await hub.call(row.serverId, 'compose.up', { dir }, { timeoutMs: UP_TIMEOUT_MS });
         this.setStatus(row.id, 'running', null);
       } catch (err) {
-        this.fail(row.id, 'app.update_failed', rpcReason(err, what, secrets));
+        this.fail(row.id, failAction, rpcReason(err, what, secrets));
       }
     });
+  }
+
+  // ---- versions and rollback (M29) -----------------------------------------------------
+
+  versions(id: string): AppVersionsResponse {
+    const row = this.requireRow(id);
+    const h = readHistory(this.ctx.db, row.id);
+    const t = this.template(row.templateId);
+    return {
+      current: row.version,
+      available: t && t.source === row.source ? t.meta.version : null,
+      history: h.previous.map((e, index) => ({
+        index,
+        version: e.version,
+        replacedAt: e.replacedAt,
+        exceptions: row.source === 'builtin' ? e.meta.exceptions : [],
+      })),
+      exceptions: t && t.source === row.source && hasExceptions(t) ? t.meta.exceptions : [],
+    };
+  }
+
+  /**
+   * Rollback (route: step-up): the compose.yml of an earlier version (its pinned
+   * images) with the current values, checked again like an install. Data stays.
+   */
+  rollback(id: string, index: number, confirmName: string, acceptExceptions = false): InstalledApp {
+    const row = this.requireRow(id);
+    if (confirmName !== row.appId) throw new HttpError(400, 'confirm_mismatch');
+    this.assertIdle(row);
+    const server = this.serverRow(row.serverId);
+    if (!server) throw new HttpError(404, 'not_found');
+    const h = readHistory(this.ctx.db, row.id);
+    const entry = h.previous[index];
+    if (!entry) throw new HttpError(404, 'not_found');
+    const source = row.source === 'custom' || row.source === 'catalog' ? row.source : 'builtin';
+    const t = { source, meta: entry.meta } as const;
+    if (source === 'builtin' && entry.meta.exceptions.length > 0 && !acceptExceptions) {
+      throw new HttpError(400, 'invalid_input', undefined, EXCEPTIONS_UNACCEPTED);
+    }
+    const r = this.resolveFor(row, t, {});
+    const checked = this.checkRendered(t, entry.compose, row.appId);
+    const all = [...r.problems, ...checked.problems];
+    const bindIp = this.bindIp(server, row.bind as AppBind);
+    if (bindIp === null) all.push('Tailscale-IP unbekannt');
+    if (all.length > 0 || bindIp === null) {
+      throw new HttpError(400, 'invalid_input', undefined, hint(all));
+    }
+    const conflicts = this.portConflicts(row.serverId, r.resolved.ports, row.appId);
+    if (conflicts.length > 0) throw new HttpError(409, 'conflict', undefined, hint(conflicts));
+    let env: string;
+    try {
+      env = renderEnv(
+        entry.meta,
+        { appId: row.appId, appDir: appDir(row.appId), bindIp, tz: timeZone() },
+        r.resolved,
+      );
+    } catch (err) {
+      if (!(err instanceof RenderError)) throw err;
+      throw new HttpError(400, 'invalid_input', undefined, 'Werte passen nicht zur alten Version');
+    }
+    const next: Written = {
+      compose: entry.compose,
+      env,
+      dataDirs: checked.dataDirs,
+      resolved: r.resolved,
+      version: entry.version,
+      meta: entry.meta,
+    };
+    this.audit('app.rolled_back', row.id, {
+      appId: row.appId,
+      name: row.name,
+      from: row.version,
+      to: entry.version,
+    });
+    this.writeAndStart(row, next, r.prevSecrets, 'app.rollback_failed', (now) => {
+      const cur = readHistory(this.ctx.db, row.id);
+      const rest = cur.previous.filter((_, i) => i !== index);
+      const previous = cur.current ? [{ ...cur.current, replacedAt: now }, ...rest] : rest;
+      writeHistory(
+        this.ctx.db,
+        row.id,
+        {
+          current: {
+            version: entry.version,
+            compose: entry.compose,
+            meta: entry.meta,
+            values: r.resolved.values,
+            at: now,
+          },
+          previous: previous.slice(0, h.previous.length),
+        },
+        now,
+      );
+    });
     return this.get(row.id);
+  }
+
+  // ---- backups (M29) -------------------------------------------------------------------
+
+  private async backupFiles(row: AppRow): Promise<AppBackupsResponse['backups']> {
+    if (!this.ctx.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
+    let raw: unknown;
+    try {
+      raw = await this.ctx.hub.call(
+        row.serverId,
+        'app.backups',
+        { appId: row.appId },
+        { timeoutMs: LIST_TIMEOUT_MS },
+      );
+    } catch (err) {
+      throw new HttpError(502, 'agent_error', undefined, rpcReason(err, 'Backups lesen'));
+    }
+    const data = appBackupsDataSchema.safeParse(raw);
+    if (!data.success) throw new HttpError(502, 'agent_error');
+    const blocked = new Set(readBackupState(this.ctx.db, row.id).unrestorable);
+    return data.data.files
+      .map((f) => ({
+        fileName: f.fileName,
+        sizeBytes: f.sizeBytes,
+        createdAt: f.mtimeMs,
+        restorable: !blocked.has(f.fileName),
+      }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  private backupResponse(row: AppRow, backups: AppBackupsResponse['backups']): AppBackupsResponse {
+    const s = readBackupState(this.ctx.db, row.id);
+    return {
+      backups,
+      schedule: s.schedule,
+      running: this.busy.has(row.id),
+      lastBackupAt: s.lastBackupAt,
+      lastError: s.lastError,
+    };
+  }
+
+  async backups(id: string): Promise<AppBackupsResponse> {
+    const row = this.requireRow(id);
+    return this.backupResponse(row, await this.backupFiles(row));
+  }
+
+  setBackupSchedule(id: string, schedule: AppBackupSchedule): AppBackupsResponse {
+    const row = this.requireRow(id);
+    setSchedule(this.ctx.db, row.id, schedule, this.ctx.now());
+    this.audit('app.backup_schedule', row.id, { appId: row.appId, ...schedule });
+    return this.backupResponse(row, []);
+  }
+
+  /** Backup now (admin) or from the schedule (system). The app keeps running. */
+  backupNow(id: string, actor: 'admin' | 'system' = 'admin'): AppBackupsResponse {
+    const row = this.requireRow(id);
+    if (row.status === 'installing' || row.status === 'removing') throw new HttpError(409, 'busy');
+    if (this.busy.has(row.id)) throw new HttpError(409, 'busy');
+    if (!this.ctx.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
+    const keep = readBackupState(this.ctx.db, row.id).schedule.keep;
+    if (actor === 'admin') this.audit('app.backup', row.id, { appId: row.appId });
+    this.run(row.id, async () => {
+      let error: string | null = null;
+      let unrestorable: string | null = null;
+      try {
+        const raw = await this.ctx.hub.call(
+          row.serverId,
+          'app.backup',
+          { appId: row.appId, keep },
+          { timeoutMs: BACKUP_TIMEOUT_MS },
+        );
+        const d = appBackupDataSchema.safeParse(raw);
+        if (!d.success) error = 'Antwort des Agents ungültig';
+        else if (!d.data.restorable) unrestorable = d.data.fileName;
+      } catch (err) {
+        error = rpcReason(err, 'Backup');
+      }
+      const now = this.ctx.now();
+      const s = readBackupState(this.ctx.db, row.id);
+      writeBackupState(
+        this.ctx.db,
+        row.id,
+        {
+          ...s,
+          lastBackupAt: error === null ? now : s.lastBackupAt,
+          lastError:
+            error !== null ? error.slice(0, 300) : unrestorable !== null ? NOT_RESTORABLE : null,
+          unrestorable:
+            unrestorable === null
+              ? s.unrestorable
+              : [unrestorable, ...s.unrestorable].slice(0, APP_BACKUP_MAX_FILES),
+        },
+        now,
+      );
+      if (error !== null) {
+        writeAudit(this.ctx.db, now, {
+          actor: 'system',
+          action: 'app.backup_failed',
+          target: row.id,
+          details: { appId: row.appId, reason: error.slice(0, 300) },
+        });
+      }
+    });
+    return this.backupResponse(row, []);
+  }
+
+  /**
+   * Restore (route: step-up): stop the app, swap data/ for the archive's, start
+   * it again when it ran before.
+   */
+  restore(id: string, fileName: string, confirmName: string): AppBackupsResponse {
+    const row = this.requireRow(id);
+    if (confirmName !== row.appId) throw new HttpError(400, 'confirm_mismatch');
+    if (readBackupState(this.ctx.db, row.id).unrestorable.includes(fileName)) {
+      throw new HttpError(409, 'conflict', undefined, NOT_RESTORABLE);
+    }
+    this.assertIdle(row);
+    const wasRunning = row.status === 'running';
+    const release = wasRunning
+      ? this.admit(row.serverId, this.template(row.templateId)?.meta.minRamMb ?? 0)
+      : () => undefined;
+    this.audit('app.restored', row.id, { appId: row.appId, fileName });
+    this.setStatus(row.id, 'updating', null);
+    const dir = appDir(row.appId);
+    this.run(row.id, async () => {
+      const hub = this.ctx.hub;
+      let what = 'Stoppen';
+      let stopped = false;
+      try {
+        await hub.call(row.serverId, 'compose.down', { dir }, { timeoutMs: DOWN_TIMEOUT_MS });
+        stopped = true;
+        what = 'Wiederherstellen';
+        const raw = await hub.call(
+          row.serverId,
+          'app.restore',
+          { appId: row.appId, fileName },
+          { timeoutMs: RESTORE_TIMEOUT_MS },
+        );
+        if (!appRestoreDataSchema.safeParse(raw).success) throw new Error('bad result');
+        if (wasRunning) {
+          what = 'Container starten';
+          await hub.call(row.serverId, 'compose.up', { dir }, { timeoutMs: UP_TIMEOUT_MS });
+          this.setStatus(row.id, 'running', null);
+        } else {
+          this.setStatus(row.id, 'stopped', null);
+        }
+      } catch (err) {
+        this.fail(row.id, 'app.restore_failed', rpcReason(err, what));
+        // The old data stays in place when the restore fails: bring the app back up.
+        if (stopped && wasRunning && what === 'Wiederherstellen') {
+          await hub
+            .call(row.serverId, 'compose.up', { dir }, { timeoutMs: UP_TIMEOUT_MS })
+            .catch(() => undefined);
+        }
+      } finally {
+        release();
+      }
+    });
+    return this.backupResponse(row, []);
+  }
+
+  /** Schedule tick: at the chosen hour, at most once a day per app. */
+  backupTick(): void {
+    const now = this.ctx.now();
+    const hour = localTime(now).hour;
+    for (const id of backupStateIds(this.ctx.db)) {
+      const s = readBackupState(this.ctx.db, id);
+      if (!s.schedule.enabled || s.schedule.hour !== hour) continue;
+      if (s.lastBackupAt !== null && now - s.lastBackupAt < BACKUP_MIN_GAP_MS) continue;
+      const row = this.row(id);
+      if (!row || this.busy.has(row.id) || !this.ctx.hub.isConnected(row.serverId)) continue;
+      if (row.status === 'installing' || row.status === 'removing') continue;
+      try {
+        this.backupNow(row.id, 'system');
+      } catch {
+        // Busy or offline: the next tick of the hour tries again.
+      }
+    }
   }
 
   remove(id: string, confirmName: string, deleteData: boolean): void {
@@ -853,6 +1456,7 @@ export class AppService {
           { timeoutMs: REMOVE_TIMEOUT_MS },
         );
         this.ctx.db.delete(apps).where(eq(apps.id, row.id)).run();
+        forgetApp(this.ctx.db, row.id);
         this.ctx.ports.releaseGame(row.serverId, portOwner(row.appId));
         this.audit('app.removed', row.id, {
           appId: row.appId,
@@ -922,10 +1526,20 @@ export class AppService {
     return Promise.all([...this.tracked]).then(() => undefined);
   }
 
-  /** Running jobs finish on their own (idle); no timers to stop. */
+  /** Running jobs finish on their own (idle); the schedule tick is stopped by the handle. */
   stop(): void {
     this.busy.clear();
   }
+}
+
+/** Files and values of a version about to be written (update, rollback). */
+interface Written {
+  compose: string;
+  env: string;
+  dataDirs: string[];
+  resolved: ResolvedValues;
+  version: string;
+  meta: AppTemplateMeta;
 }
 
 /** Database id of an installed app (installedAppIdSchema: 16 URL-safe chars). */

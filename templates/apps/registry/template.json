@@ -1,0 +1,45 @@
+{
+  "id": "registry",
+  "name": "Docker-Registry",
+  "description": "Eigene Ablage für Container-Images, zum Beispiel für Builds aus der eigenen CI.",
+  "category": "entwicklung",
+  "version": "3.1.2",
+  "website": "https://distribution.github.io/distribution/",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Registry (Port)",
+      "default": 5001,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Ohne Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben.",
+    "Docker verlangt HTTPS; per tailscale serve freigeben oder die Adresse als insecure-registry eintragen."
+  ],
+  "keywords": [
+    "docker",
+    "registry",
+    "images",
+    "container",
+    "oci",
+    "build"
+  ],
+  "steps": [
+    "Per tailscale serve mit HTTPS freigeben",
+    "Image taggen und mit docker push hochladen"
+  ],
+  "related": [
+    "woodpecker",
+    "forgejo"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

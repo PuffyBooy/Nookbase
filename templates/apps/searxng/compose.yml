@@ -1,0 +1,14 @@
+# SearXNG (templates/apps/README.md).
+services:
+  searxng:
+    image: searxng/searxng:2026.11.29-ed70399f6
+    restart: unless-stopped
+    environment:
+      SEARXNG_BASE_URL: ${BASE_URL}
+      SEARXNG_SECRET: ${SECRET}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/config:/etc/searxng
+      - ./data/cache:/var/cache/searxng

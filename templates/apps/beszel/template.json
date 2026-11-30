@@ -1,0 +1,45 @@
+{
+  "id": "beszel",
+  "name": "Beszel",
+  "description": "Leichte Server-Überwachung mit Verlauf für CPU, RAM, Platten, Netzwerk und Container.",
+  "category": "ueberwachung",
+  "version": "0.21.2",
+  "website": "https://beszel.dev",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8091,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Die Vorlage ist der Hub. Die Agents auf den Servern brauchen Host-Zugriff und werden von Hand eingerichtet.",
+    "Die Zentrale zeigt CPU, RAM und Platten ihrer Server schon selbst."
+  ],
+  "keywords": [
+    "monitoring",
+    "ueberwachung",
+    "server",
+    "cpu",
+    "ram",
+    "statistik"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Agent auf einem Server einrichten"
+  ],
+  "related": [
+    "uptime-kuma",
+    "grafana"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

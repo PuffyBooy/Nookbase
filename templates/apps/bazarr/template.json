@@ -1,0 +1,46 @@
+{
+  "id": "bazarr",
+  "name": "Bazarr",
+  "description": "Sucht passende Untertitel für Filme und Serien aus Sonarr und Radarr.",
+  "category": "automatik",
+  "version": "1.6.2",
+  "website": "https://www.bazarr.media",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 6767,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf unter Einstellungen die Anmeldung einschalten.",
+    "Alle Medien liegen im eigenen Ordner der App (data/). Jede App hat ihren eigenen Datenordner; Ordner anderer Apps sind nicht sichtbar."
+  ],
+  "keywords": [
+    "untertitel",
+    "subtitles",
+    "srt",
+    "film",
+    "serien",
+    "automatik"
+  ],
+  "steps": [
+    "Anmeldung einschalten",
+    "Sonarr und Radarr verbinden",
+    "Sprachen wählen"
+  ],
+  "related": [
+    "sonarr",
+    "radarr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

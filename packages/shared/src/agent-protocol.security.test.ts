@@ -73,6 +73,9 @@ describe('agent protocol allowlist', () => {
         'game.mods.remove',
         'game.restore',
         'relay.set',
+        'share.install',
+        'share.remove',
+        'share.status',
         'project.inspect',
         'project.build',
         'project.status',
@@ -113,7 +116,10 @@ describe('agent protocol allowlist', () => {
         'speedtest.uninstall',
         'cert.write',
         'cert.remove',
+        'app.backup',
+        'app.backups',
         'app.remove',
+        'app.restore',
       ].sort(),
     );
   });
