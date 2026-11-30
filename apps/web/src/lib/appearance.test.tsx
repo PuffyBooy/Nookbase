@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ACCENTS, INSTANCE_THEMES, START_LAYOUTS, type AuthState } from '@hz/shared';
@@ -59,15 +60,33 @@ describe('accent presets (design/tokens.css)', () => {
         // Text on the primary button.
         expect(contrast(v['on-accent'] ?? '', v.accent ?? ''), label).toBeGreaterThanOrEqual(4.5);
         // Accent text on tiles and inputs.
-        for (const bg of ['bg-100', 'bg-200']) {
+        for (const bg of ['bg-100', 'bg-200', 'accent-soft']) {
           expect(
             contrast(v['accent-ink'] ?? '', v[bg] ?? ''),
             `${label} ${bg}`,
           ).toBeGreaterThanOrEqual(4.5);
         }
         expect(v['focus-ring'], label).toBeTruthy();
+        // Status colours never change with the accent.
+        for (const status of ['ok', 'warn', 'crit', 'info', 'off']) {
+          if (accent !== 'amber') expect(preset[status], `${label} ${status}`).toBeUndefined();
+        }
       }
     }
+  });
+
+  it('are generated from design/tokens.json (tokens.css up to date)', () => {
+    const script = fileURLToPath(new URL('../../../../design/build-tokens.mjs', import.meta.url));
+    expect(() => execFileSync(process.execPath, [script, '--check'])).not.toThrow();
+    const json = JSON.parse(
+      readFileSync(
+        fileURLToPath(new URL('../../../../design/tokens.json', import.meta.url)),
+        'utf8',
+      ),
+    ) as { color: { accents: { default: string; presets: { id: string }[] } } };
+    expect([json.color.accents.default, ...json.color.accents.presets.map((p) => p.id)]).toEqual([
+      ...ACCENTS,
+    ]);
   });
 });
 

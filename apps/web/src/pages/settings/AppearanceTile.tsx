@@ -36,8 +36,9 @@ export function AppearanceTile(): ReactElement {
   });
   const names: Record<Language, string> = { en: t('lang_en'), de: t('lang_de') };
 
+  // No gear icon in the design set (see nav.ts): text only, like Settings.
   return (
-    <Tile title={t('appearanceTile')} icon="cpu">
+    <Tile title={t('appearanceTile')}>
       <p className="app-text">{t('appearanceText')}</p>
       <div className="hz-form" data-testid="appearance">
         <SelectField

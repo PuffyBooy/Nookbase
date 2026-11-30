@@ -34,11 +34,10 @@ import { Brand } from '../../components/Brand.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { useT, type T } from '../../i18n/dict.js';
-import { setInstallLanguage } from '../../i18n/lang.js';
 import { isApiError } from '../../lib/api.js';
 import {
   appearanceKey,
-  applyPublicUi,
+  previewPublicUi,
   fetchAppearance,
   logoUrl,
   removeLogo,
@@ -144,10 +143,15 @@ function Wizard({ initial }: { initial: AppearanceResponse }): ReactElement {
     },
   });
 
-  // Live preview of colours and language while the wizard is open.
+  // Live preview of colours and language while the wizard is open. Leaving the wizard
+  // ends the preview, so nothing unsaved stays behind (the saved look comes back).
   useEffect(() => {
-    applyPublicUi({ language: draft.language, accent: draft.accent, theme: draft.theme });
-  }, [draft.language, draft.accent, draft.theme]);
+    previewPublicUi(
+      { language: draft.language, accent: draft.accent, theme: draft.theme },
+      draft.language !== initial.language,
+    );
+  }, [draft.language, draft.accent, draft.theme, initial.language]);
+  useEffect(() => () => previewPublicUi(null), []);
 
   function patch(p: Partial<Draft>): void {
     setDraft((d) => ({ ...d, ...p }));
@@ -218,14 +222,7 @@ function Wizard({ initial }: { initial: AppearanceResponse }): ReactElement {
         ) : step === 'look' ? (
           <LookStep t={t} draft={draft} onChange={patch} />
         ) : step === 'language' ? (
-          <LanguageStep
-            t={t}
-            value={draft.language}
-            onChange={(language) => {
-              patch({ language });
-              setInstallLanguage(language);
-            }}
-          />
+          <LanguageStep t={t} value={draft.language} onChange={(language) => patch({ language })} />
         ) : step === 'modules' ? (
           <ModulesStep t={t} />
         ) : (

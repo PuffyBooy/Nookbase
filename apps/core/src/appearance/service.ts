@@ -51,14 +51,38 @@ export class AppearanceService {
    * Runs once per database. An installation whose admin already existed before M42
    * keeps German (it was the only language) and is not sent through the wizard. A
    * fresh database only gets the marker, so a later restart never flips the language.
+   * Once an admin exists, the effective language and wizard state are stored (see
+   * pinDefaults), so a later change of HZ_DEFAULT_LANGUAGE or HZ_SETUP_WIZARD cannot
+   * flip them.
    */
   migrateLegacyInstall(adminExists: boolean): void {
-    if (readSetting(this.db, APPEARANCE_MARKER_SETTING) !== undefined) return;
-    if (adminExists) {
-      const stored = this.stored();
-      this.write({ ...stored, language: stored.language ?? 'de', wizard: stored.wizard ?? 'done' });
+    if (readSetting(this.db, APPEARANCE_MARKER_SETTING) === undefined) {
+      if (adminExists) {
+        const stored = this.stored();
+        this.write({
+          ...stored,
+          language: stored.language ?? 'de',
+          wizard: stored.wizard ?? 'done',
+        });
+      }
+      writeSetting(this.db, APPEARANCE_MARKER_SETTING, true, this.now());
     }
-    writeSetting(this.db, APPEARANCE_MARKER_SETTING, true, this.now());
+    if (adminExists) this.pinDefaults();
+  }
+
+  /**
+   * Stores the effective language and wizard state where nothing is stored yet. Called
+   * when the first admin is created and at every start with an admin.
+   */
+  pinDefaults(): void {
+    const stored = this.stored();
+    if (stored.language !== undefined && stored.wizard !== undefined) return;
+    const effective = this.get();
+    this.write({
+      ...stored,
+      language: stored.language ?? effective.language,
+      wizard: stored.wizard ?? effective.wizard,
+    });
   }
 
   private stored(): AppearanceStored {

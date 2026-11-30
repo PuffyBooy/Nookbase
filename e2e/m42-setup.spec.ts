@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { E2E_SETUP_TOKEN } from '../playwright.config.js';
 import { PASSWORD, USER, loopbackOrigin } from './helpers/auth.js';
@@ -67,10 +67,14 @@ async function shot(name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
 
-/** Answers the step-up dialog if it shows up (module switches with credentials). */
-async function stepUpIfAsked(): Promise<void> {
+/**
+ * Answers the step-up dialog if it shows up (module switches with credentials). Waits
+ * until either the dialog or `done` is visible, so a late dialog is not missed.
+ */
+async function stepUpIfAsked(done: Locator): Promise<void> {
   const dialog = page.getByRole('dialog', { name: /Confirm with code|Mit Code bestätigen/ });
-  if (await dialog.isVisible().catch(() => false)) {
+  await expect(dialog.or(done).first()).toBeVisible();
+  if (await dialog.isVisible()) {
     await dialog.getByLabel('Code').fill(await freshCode());
     await dialog.getByRole('button', { name: /Confirm|Bestätigen/ }).click();
   }
@@ -149,6 +153,12 @@ test('wizard: accent colour through the CSS variables', async () => {
     "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()",
   );
   expect(accent).toBe('#a78bfa');
+  // The theme preview applies at once; back to the device theme for the screenshots.
+  const themes = page.getByTestId('theme-choices');
+  await themes.getByText('Light', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await themes.getByText('Follow the device', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await shot('wizard-look-dark');
   await page.getByRole('button', { name: 'Next' }).click();
 });
@@ -160,9 +170,17 @@ test('wizard: language switch to German applies at once', async () => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'de-AT');
   await page.getByRole('button', { name: 'Weiter' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Module einschalten.');
-  await expect(page.getByTestId('wizard-modules')).toBeVisible();
+  // GitHub needs a fresh code to switch on (step-up).
+  const github = page.getByTestId('wizard-modules').getByRole('switch', { name: 'GitHub' });
+  await expect(github).toHaveAttribute('aria-checked', 'false');
+  await github.click();
+  await stepUpIfAsked(
+    page.locator(
+      '[data-testid="wizard-modules"] [role="switch"][aria-label="GitHub"][aria-checked="true"]',
+    ),
+  );
+  await expect(github).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: 'Weiter' }).click();
-  await stepUpIfAsked();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Startseite anordnen.');
   await page.getByTestId('layout-choices').getByText('Kompakt').click();
   await page.getByRole('button', { name: 'Fertig' }).click();
@@ -193,6 +211,15 @@ test('this device can switch back to English; the wizard opens again from the se
   await page.goto('/settings#darstellung');
   await page.getByRole('link', { name: 'Open setup wizard' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/welcome`);
+  // An unsaved preview does not stay behind after skipping.
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByTestId('accent-choices').getByText('Amber').click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-accent', 'violet');
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/`);
+  await expect(page.locator('html')).toHaveAttribute('data-accent', 'violet');
+  // Skipped stays skipped: the start page is not sent back to the wizard.
+  await page.goto('/');
+  await expect(page).toHaveURL(`${ORIGIN}/`);
+  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
 });

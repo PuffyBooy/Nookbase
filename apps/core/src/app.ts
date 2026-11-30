@@ -490,7 +490,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     wizard: config.setupWizard,
   });
   appearance.migrateLegacyInstall(auth.hasUser());
-  auth.appearance = { publicPart: () => appearance.publicPart(), full: () => appearance.get() };
+  auth.appearance = {
+    publicPart: () => appearance.publicPart(),
+    full: () => appearance.get(),
+    pinDefaults: () => appearance.pinDefaults(),
+  };
 
   await app.register(healthRoutes, { prefix: '/api' });
 

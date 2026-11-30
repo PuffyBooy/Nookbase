@@ -2,9 +2,10 @@ import { languageSchema, type Language } from '@hz/shared';
 import { setUiLanguage } from '@hz/ui';
 
 /**
- * M42: the language of the UI. Order: this device's own choice (Einstellungen →
- * Darstellung, localStorage), else the language of the installation (GET
- * /api/auth/state), else the last known one (first paint), else English.
+ * M42: the language of the UI. Order: an unsaved preview in the setup wizard (memory
+ * only), this device's own choice (Einstellungen → Darstellung, localStorage), else the
+ * language of the installation (GET /api/auth/state), else the last known one (first
+ * paint), else English.
  */
 
 export type Lang = Language;
@@ -31,6 +32,7 @@ function writeKey(key: string, value: Lang | null): void {
 
 let install: Lang | null = null;
 let device: Lang | null = null;
+let preview: Lang | null = null;
 let loaded = false;
 let current: Lang = 'en';
 const listeners = new Set<() => void>();
@@ -44,7 +46,7 @@ function load(): void {
 
 function apply(): void {
   load();
-  const next = device ?? install ?? 'en';
+  const next = preview ?? device ?? install ?? 'en';
   setUiLanguage(next);
   if (typeof document !== 'undefined') document.documentElement.lang = htmlLang(next);
   if (next === current) return;
@@ -69,6 +71,16 @@ export function setInstallLanguage(lang: Lang): void {
     install = lang;
     writeKey(INSTALL_LANG_KEY, lang);
   }
+  apply();
+}
+
+/**
+ * Setup wizard preview: shows a language before it is saved. Never written to
+ * localStorage; null ends the preview.
+ */
+export function previewLanguage(lang: Lang | null): void {
+  load();
+  preview = lang;
   apply();
 }
 
@@ -103,6 +115,7 @@ export function htmlLang(lang: Lang): string {
 export function resetLanguageForTests(lang: Lang): void {
   loaded = true;
   device = null;
+  preview = null;
   install = lang;
   current = lang === 'en' ? 'de' : 'en';
   apply();

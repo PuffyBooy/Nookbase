@@ -14,7 +14,7 @@ import { useEffect } from 'react';
 import { api } from './api.js';
 import { setInstanceTheme } from './theme.js';
 import { useAuthState } from './useAuthState.js';
-import { setInstallLanguage } from '../i18n/lang.js';
+import { previewLanguage, setInstallLanguage } from '../i18n/lang.js';
 
 /** M42: look, name and language of the installation (packages/shared/src/api/appearance.ts). */
 
@@ -49,13 +49,36 @@ export function logoUrl(version: number | null | undefined): string | null {
   return version == null ? null : `${APPEARANCE_LOGO_PATH}?v=${String(version)}`;
 }
 
+/** Saved look of the installation and the wizard's unsaved preview on top of it. */
+let saved: PublicAppearance | undefined;
+let preview: PublicAppearance | null = null;
+
+function applyLook(): void {
+  const look = preview ?? saved;
+  if (!look) return;
+  if (look.accent === 'amber') delete document.documentElement.dataset.accent;
+  else document.documentElement.dataset.accent = look.accent;
+  setInstanceTheme(look.theme);
+}
+
 /** Applies language, accent and default theme of the installation to the page. */
 export function applyPublicUi(ui: PublicAppearance | undefined): void {
   if (!ui) return;
+  saved = ui;
   setInstallLanguage(ui.language);
-  if (ui.accent === 'amber') delete document.documentElement.dataset.accent;
-  else document.documentElement.dataset.accent = ui.accent;
-  setInstanceTheme(ui.theme);
+  applyLook();
+}
+
+/**
+ * Setup wizard: shows accent, theme and language before they are saved, without
+ * touching the stored language cache. The language is previewed only once the admin
+ * picked one (`withLanguage`), so a device's own language stays until then. null ends
+ * the preview and the saved look returns.
+ */
+export function previewPublicUi(ui: PublicAppearance | null, withLanguage = true): void {
+  preview = ui;
+  previewLanguage(ui && withLanguage ? ui.language : null);
+  applyLook();
 }
 
 /** Keeps the page in line with the auth state (mounted once in App). */

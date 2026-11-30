@@ -44,7 +44,6 @@ export const appearanceRoutes: FastifyPluginAsync<AppearanceRoutesOptions> = asy
       .header('x-content-type-options', 'nosniff')
       .header('content-security-policy', "sandbox; default-src 'none'")
       .header('content-disposition', 'inline')
-      .header('cache-control', 'private, max-age=86400')
       .send(logo.data);
   });
 

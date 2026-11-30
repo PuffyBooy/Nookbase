@@ -19,6 +19,7 @@ import { defineDict, interpolate, translator, tr } from './dict.js';
 import {
   getLang,
   localeOf,
+  previewLanguage,
   resetLanguageForTests,
   setDeviceLanguage,
   setInstallLanguage,
@@ -109,6 +110,17 @@ describe('language', () => {
     expect(getLang()).toBe('en');
     setDeviceLanguage(null);
     expect(getLang()).toBe('de');
+  });
+
+  it('a wizard preview wins for the moment and ends without a trace', () => {
+    resetLanguageForTests('en');
+    setDeviceLanguage('en');
+    previewLanguage('de');
+    expect(getLang()).toBe('de');
+    previewLanguage(null);
+    expect(getLang()).toBe('en');
+    setDeviceLanguage(null);
+    expect(getLang()).toBe('en');
   });
 
   it('switches the component texts of @hz/ui too', () => {

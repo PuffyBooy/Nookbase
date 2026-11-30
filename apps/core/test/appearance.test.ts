@@ -106,6 +106,7 @@ describe('M42 appearance', () => {
     expect(get.statusCode).toBe(200);
     expect(get.headers['content-type']).toBe('image/png');
     expect(get.headers['x-content-type-options']).toBe('nosniff');
+    expect(get.headers['cache-control']).toBe('no-store');
     expect(String(get.headers['content-security-policy'])).toContain('sandbox');
     expect(get.rawPayload.equals(png)).toBe(true);
     const del = await t.app.inject({
@@ -148,7 +149,25 @@ describe('M42 existing installations keep German', () => {
     const a = await getAppearance(t, cookie);
     expect(a.language).toBe('en');
     expect(a.wizard).toBe('pending');
-    expect(readSetting(t.db.db, APPEARANCE_SETTING)).toBeUndefined();
+    // Pinned when the admin was created: a later env change cannot flip them.
+    expect(readSetting(t.db.db, APPEARANCE_SETTING)).toEqual({
+      language: 'en',
+      wizard: 'pending',
+    });
+  });
+
+  it('keeps the stored language and wizard state when the env changes later', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'hz-appearance-')), 'hz.sqlite');
+    t = await makeApp({ db: openDatabase(file) });
+    const { cookie } = await completeSetup(t);
+    await t.app.close();
+    t = await makeApp({
+      db: openDatabase(file),
+      env: { HZ_DEFAULT_LANGUAGE: 'de', HZ_SETUP_WIZARD: '0' },
+    });
+    const a = await getAppearance(t, cookie);
+    expect(a.language).toBe('en');
+    expect(a.wizard).toBe('pending');
   });
 });
 

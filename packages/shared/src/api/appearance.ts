@@ -38,7 +38,7 @@ export const DEFAULT_LANGUAGE: Language = 'en';
  * (`[data-accent=…]`), checked for contrast by a test. No free colour input: a free
  * colour could break contrast or look like a status colour.
  */
-export const ACCENTS = ['amber', 'violet', 'rose'] as const;
+export const ACCENTS = ['amber', 'violet'] as const;
 export const accentSchema = z.enum(ACCENTS);
 export type Accent = z.infer<typeof accentSchema>;
 

@@ -36,6 +36,8 @@ export class AuthService {
   appearance: {
     publicPart: () => PublicAppearance;
     full: () => AppearanceResponse;
+    /** Stores the effective language and wizard state once the admin exists. */
+    pinDefaults: () => void;
   } | null = null;
   private readonly db: Db;
   private readonly box: SecretBox;
@@ -159,6 +161,7 @@ export class AuthService {
         .run();
       return u;
     });
+    this.appearance?.pinDefaults();
     return { user, recoveryCodes: codes };
   }
 
