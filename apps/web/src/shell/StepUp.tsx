@@ -8,6 +8,8 @@ import { FormError } from '../components/FormError.js';
 import { configureApi, isApiError } from '../lib/api.js';
 import { authStateKey, stepUp } from '../lib/auth.js';
 import { errorText } from '../lib/errors.js';
+import { common } from '../i18n/common.js';
+import { useT } from '../i18n/dict.js';
 
 type Resolve = (ok: boolean) => void;
 
@@ -40,13 +42,9 @@ function StepUpDialog({
   open: boolean;
   onDone: (ok: boolean) => void;
 }): ReactElement {
+  const t = useT(common);
   return (
-    <Dialog
-      open={open}
-      onClose={() => onDone(false)}
-      title="Mit Code bestätigen"
-      dismissable={false}
-    >
+    <Dialog open={open} onClose={() => onDone(false)} title={t('stepUpTitle')} dismissable={false}>
       <StepUpForm onDone={onDone} />
     </Dialog>
   );
@@ -56,12 +54,13 @@ function StepUpForm({ onDone }: { onDone: (ok: boolean) => void }): ReactElement
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useT(common);
 
   async function submit(e: FormEvent): Promise<void> {
     e.preventDefault();
     const parsed = totpCodeSchema.safeParse(code.replace(/\s/g, ''));
     if (!parsed.success) {
-      setError('Code hat 6 Ziffern.');
+      setError(t('codeSixDigits'));
       return;
     }
     setBusy(true);
@@ -70,19 +69,16 @@ function StepUpForm({ onDone }: { onDone: (ok: boolean) => void }): ReactElement
       await stepUp(parsed.data);
       onDone(true);
     } catch (err) {
-      setError(isApiError(err, 'invalid_credentials') ? 'Code stimmt nicht.' : errorText(err));
+      setError(isApiError(err, 'invalid_credentials') ? t('codeWrong') : errorText(err));
       setBusy(false);
     }
   }
 
   return (
     <form className="hz-dialog-body" onSubmit={(e) => void submit(e)} noValidate>
-      <p className="hz-dialog-text">
-        Diese Aktion braucht einen frischen Code aus der Authenticator-App. Danach gilt die
-        Bestätigung {STEP_UP_MINUTES} Min.
-      </p>
+      <p className="hz-dialog-text">{t('stepUpText', { min: STEP_UP_MINUTES })}</p>
       <Field
-        label="Code"
+        label={t('code')}
         mono
         inputMode="numeric"
         autoComplete="one-time-code"
@@ -94,9 +90,9 @@ function StepUpForm({ onDone }: { onDone: (ok: boolean) => void }): ReactElement
       />
       {error ? <FormError title={error} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={() => onDone(false)}>Abbrechen</Button>
+        <Button onClick={() => onDone(false)}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" disabled={busy}>
-          Bestätigen
+          {t('confirm')}
         </Button>
       </div>
     </form>

@@ -26,6 +26,8 @@ export default defineConfig({
           name: dir.slice(dir.indexOf('/') + 1),
           root: dir,
           include: ['{src,test,ui}/**/*.test.{ts,tsx}'],
+          // M42: apps/web tests run with the German UI (src/test-setup.ts).
+          ...(dir === 'apps/web' ? { setupFiles: ['./src/test-setup.ts'] } : {}),
         },
       })),
     ],

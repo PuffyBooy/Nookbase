@@ -15,6 +15,10 @@ import {
 import type { ServerEntry, ServerInfo, Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatTime, formatUptimeShort, plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { overviewDict } from '../pages/overview/i18n.js';
+
+const ov = tr(overviewDict);
 
 export const serversKey = ['servers'] as const;
 export const serverKey = (id: string) => ['server', id] as const;
@@ -113,7 +117,7 @@ export const ALL_SERVERS = 'all';
 
 export function switchEntries(servers: ServerSummary[]): ServerEntry[] {
   return [
-    { id: ALL_SERVERS, name: 'Alle Server' },
+    { id: ALL_SERVERS, name: ov('allServers') },
     ...sortServers(servers).map((s) => ({ id: s.id, name: s.name, status: s.status as Status })),
   ];
 }
@@ -132,8 +136,10 @@ export interface ProblemAlert {
 }
 
 function runningText(running: number, total: number): string {
-  const verb = running === 1 ? 'läuft' : 'laufen';
-  return `${running} von ${plural(total, 'Server', 'Servern')} ${verb}`;
+  return ov(running === 1 ? 'runningOne' : 'runningMany', {
+    running,
+    total: plural(total, ov('serverOne'), ov('serverMany')),
+  });
 }
 
 /**
@@ -145,7 +151,7 @@ export function statusSentence(
   servers: ServerSummary[],
   alerts: ProblemAlert[] = [],
 ): StatusSentence {
-  if (servers.length === 0) return { em: null, rest: 'Noch nichts verbunden.' };
+  if (servers.length === 0) return { em: null, rest: ov('nothingConnected') };
   const ids = new Set(servers.map((s) => s.id));
   const bad = servers.filter((s) => s.status === 'crit' || s.status === 'warn');
   const other = alerts.filter(
@@ -158,21 +164,26 @@ export function statusSentence(
   const problems = bad.length + other;
   const rest = runningText(running, servers.length);
   if (problems === 0) {
-    return running === servers.length ? { em: null, rest: 'Alles läuft.' } : { em: null, rest };
+    return running === servers.length ? { em: null, rest: ov('allRunning') } : { em: null, rest };
   }
   const only = bad.length === 1 && other === 0 ? bad[0] : undefined;
-  const em = only ? `1 Problem auf ${only.name}` : plural(problems, 'Problem', 'Probleme');
+  const em = only
+    ? ov('oneProblemOn', { name: only.name })
+    : plural(problems, ov('problemOne'), ov('problemMany'));
   return { em, rest: ` · ${rest}` };
 }
 
 /** Statussatz for a single server (ServerSwitch filter or detail page). */
 export function serverSentence(s: ServerSummary): StatusSentence {
-  if (s.status === 'ok') return { em: null, rest: `${s.name} läuft.` };
-  if (s.status === 'off') return { em: null, rest: `${s.name} ist aus.` };
+  if (s.status === 'ok') return { em: null, rest: ov('serverRuns', { name: s.name }) };
+  if (s.status === 'off') return { em: null, rest: ov('serverOff', { name: s.name }) };
   const n = Math.max(1, s.reasons.length);
   const first = s.reasons[0]?.text;
   return {
-    em: `${plural(n, 'Problem', 'Probleme')} auf ${s.name}`,
+    em: ov('problemsOn', {
+      problems: plural(n, ov('problemOne'), ov('problemMany')),
+      name: s.name,
+    }),
     rest: first ? ` · ${first}` : '',
   };
 }

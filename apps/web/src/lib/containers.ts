@@ -1,3 +1,5 @@
+import { tr } from '../i18n/dict.js';
+import { containersDict } from '../pages/containers/i18n.js';
 import {
   containerActionResponseSchema,
   containerListResponseSchema,
@@ -187,7 +189,11 @@ export function containerMeta(c: ContainerSummary, now: Date, full = true): stri
 /** "13 von 14 laufen" */
 export function runningCount(list: readonly Pick<ContainerSummary, 'state'>[]): string {
   const running = list.filter(isRunning).length;
-  return `${formatNumber(running, 0)} von ${formatNumber(list.length, 0)} ${running === 1 ? 'läuft' : 'laufen'}`;
+  const t = tr(containersDict);
+  return t(running === 1 ? 'runningOne' : 'runningMany', {
+    running: formatNumber(running, 0),
+    total: formatNumber(list.length, 0),
+  });
 }
 
 /** Statussatz of the container page: problems first. */

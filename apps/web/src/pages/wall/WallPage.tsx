@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@hz/shared';
 import type { WallState } from '@hz/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
@@ -41,7 +42,7 @@ export function WallPage(): ReactElement {
   useEffect(() => {
     forceTheme('wall');
     const prevTitle = document.title;
-    document.title = 'Wandmodus · Homelab-Zentrale';
+    document.title = `Wandmodus · ${PRODUCT_NAME}`;
     return () => {
       forceTheme(null);
       document.title = prevTitle;

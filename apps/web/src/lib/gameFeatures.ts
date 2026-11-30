@@ -1,3 +1,5 @@
+import { tr } from '../i18n/dict.js';
+import { gamesDict } from '../pages/games/i18n.js';
 import {
   gameModSearchResponseSchema,
   gameModsResponseSchema,
@@ -17,7 +19,7 @@ import {
 } from '@hz/shared';
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
-import { formatNumber, formatTime, formatWhen, plural } from './format.js';
+import { formatNumber, formatTime, formatWhen } from './format.js';
 import type { GameEvent, TemplateInfo } from './games.js';
 
 /**
@@ -200,15 +202,15 @@ export function sleepText(
 
 /** "Alle 3 Gameserver sind gestoppt." or with sleep mode "… · 2 schlafen". */
 export function stoppedText(games: readonly Pick<GameSummary, 'sleeping'>[]): string {
-  if (!games.length) return 'Noch keine Gameserver.';
+  const t = tr(gamesDict);
+  if (!games.length) return t('noneYet');
   const asleep = games.filter((g) => g.sleeping).length;
-  if (games.length === 1) {
-    return asleep ? 'Der Gameserver schläft.' : 'Der Gameserver ist gestoppt.';
-  }
-  const all = `Alle ${plural(games.length, 'Gameserver', 'Gameserver')}`;
-  if (asleep === games.length) return `${all} schlafen.`;
-  if (asleep) return `${all} sind aus · ${asleep} ${asleep === 1 ? 'schläft' : 'schlafen'}.`;
-  return `${all} sind gestoppt.`;
+  if (games.length === 1) return asleep ? t('oneAsleep') : t('oneStopped');
+  const n = formatNumber(games.length, 0);
+  if (asleep === games.length) return t('allAsleep', { n });
+  if (asleep === 1) return t('allOffOneAsleep', { n });
+  if (asleep) return t('allOffSomeAsleep', { n, asleep: formatNumber(asleep, 0) });
+  return t('allStopped', { n });
 }
 
 /** "nach 15 Min ohne Spieler, weckt beim Verbinden" or "aus". */

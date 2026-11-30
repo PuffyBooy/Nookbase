@@ -31,9 +31,9 @@ import {
   anyModuleOn,
   isModuleOn,
   isNetworkOn,
-  MODULE_LABEL,
-  MODULE_PAGE,
+  moduleLabel,
   moduleLabels,
+  modulePage,
   modulesOfPath,
 } from '../lib/modules.js';
 import { networkSentence, networkSub } from '../lib/network.js';
@@ -45,6 +45,10 @@ import {
   type StatusSentence,
 } from '../lib/servers.js';
 import { navItems, settingsItem } from '../nav.js';
+import { tr } from '../i18n/dict.js';
+import { overviewDict } from '../pages/overview/i18n.js';
+
+const ov = tr(overviewDict);
 
 export interface PageMeta {
   /** Statussatz in the display style. Problems first. */
@@ -92,13 +96,13 @@ const plain = (rest: string): StatusSentence => ({ em: null, rest });
 /** Mono line under the Statussatz: live state first. */
 function liveSub(area: string, data: PageData, count?: string): string {
   const n = data.servers?.length ?? 0;
-  const parts = [area, count ?? plural(n, 'Server', 'Server')];
+  const parts = [area, count ?? plural(n, ov('countOne'), ov('countMany'))];
   if (data.live === 'open') {
-    parts.push(data.updatedAt ? `live · ${formatTime(data.updatedAt)}` : 'live');
+    parts.push(data.updatedAt ? ov('liveAt', { time: formatTime(data.updatedAt) }) : ov('live'));
   } else if (data.live === 'connecting') {
-    parts.push('verbindet …');
+    parts.push(ov('connecting'));
   } else if (data.live === 'closed') {
-    parts.push('Live-Verbindung getrennt · neuer Versuch läuft');
+    parts.push(ov('liveClosed'));
   }
   return parts.join(' · ');
 }
@@ -181,29 +185,26 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   const mods = modulesOfPath(pathname);
   const mod = mods[0];
   if (mod && !anyModuleOn(data.modules, mods)) {
-    const page = MODULE_PAGE[mod];
+    const page = modulePage(mod);
+    const names = moduleLabels(mods);
     return {
-      title: plain(`${moduleLabels(mods)} ${mods.length > 1 ? 'sind' : 'ist'} ausgeschaltet.`),
+      title: plain(ov(mods.length > 1 ? 'moduleOffMany' : 'moduleOffOne', { names })),
       sub:
         mods.length > 1
-          ? `${page} · ${mods.map((m) => MODULE_LABEL[m]).join(' oder ')} einschalten unter Einstellungen → Module`
-          : `${page} · Modul einschalten unter Einstellungen → Module`,
+          ? ov('moduleOffSubMany', { page, names: mods.map(moduleLabel).join(ov('or')) })
+          : ov('moduleOffSubOne', { page }),
       serverSwitch: false,
     };
   }
 
   if (pathname === '/' || pathname === '/servers') {
-    const area = pathname === '/' ? 'Übersicht' : 'Server';
+    const area = pathname === '/' ? ov('overview') : ov('servers');
     if (data.servers === undefined) {
-      return {
-        title: plain(pathname === '/' ? 'Übersicht' : 'Server'),
-        sub: 'lädt …',
-        serverSwitch: true,
-      };
+      return { title: plain(area), sub: ov('loading'), serverSwitch: true };
     }
     const title = filtered ? serverSentence(filtered) : statusSentence(servers, data.alerts);
     if (servers.length === 0 && pathname === '/servers') {
-      return { title: plain('Server'), sub: 'Noch nichts verbunden.', serverSwitch: true };
+      return { title: plain(area), sub: ov('nothingConnected'), serverSwitch: true };
     }
     return { title, sub: liveSub(area, data), serverSwitch: true };
   }
@@ -415,11 +416,7 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   }
 
   if (pathname === settingsItem.href) {
-    return {
-      title: plain('Einstellungen'),
-      sub: 'Einstellungen · Änderungen an Tokens und Zugängen brauchen einen Code',
-      serverSwitch: false,
-    };
+    return { title: plain(ov('settings')), sub: ov('settingsSub'), serverSwitch: false };
   }
   if (pathname === '/console') {
     if (data.servers === undefined)

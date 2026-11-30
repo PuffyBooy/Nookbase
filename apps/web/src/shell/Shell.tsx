@@ -44,6 +44,9 @@ import {
   serverDetailId,
 } from './pageMeta.js';
 import { ThemeButton } from './ThemeButton.js';
+import { useLang, useT } from '../i18n/dict.js';
+import { shellDict } from '../i18n/shell.js';
+import { useInstanceName } from '../lib/appearance.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -71,7 +74,11 @@ function ShellBody(): ReactElement {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const active = activeNavId(pathname);
   const modules = useModules();
-  const visible = useMemo(() => visibleNavItems(navItems, modules), [modules]);
+  const t = useT(shellDict);
+  const instanceName = useInstanceName();
+  // `lang` in the deps: the labels are getters that follow the language.
+  const lang = useLang();
+  const visible = useMemo(() => (lang ? visibleNavItems(navItems, modules) : []), [modules, lang]);
 
   useLiveTopic('servers');
   useLiveTopic('alerts');
@@ -168,8 +175,8 @@ function ShellBody(): ReactElement {
   }, [go, visible]);
 
   useEffect(() => {
-    document.title = `${title} · Homelab-Zentrale`;
-  }, [title]);
+    document.title = `${title} · ${instanceName.full}`;
+  }, [title, instanceName.full]);
 
   const entries = switchEntries(servers.data ?? []);
   const activeSwitch = detailId ?? (entries.some((e) => e.id === filter) ? filter : ALL_SERVERS);
@@ -177,13 +184,13 @@ function ShellBody(): ReactElement {
   return (
     <div className="hz-page app-shell">
       <div className="app-rail" onClick={interceptLinks(go)}>
-        <NavRail items={items} active={active} title="homelab" />
+        <NavRail items={items} active={active} title={instanceName.short} />
         <div className="app-rail-foot">
           <button type="button" className="hz-nav-item" onClick={() => setPaletteOpen(true)}>
             <span className="hz-nav-key" aria-hidden={true} />
-            <span>Suchen</span>
-            <span className="app-rail-hint" aria-label={isMac ? 'Befehl K' : 'Steuerung K'}>
-              {isMac ? '⌘K' : 'Strg K'}
+            <span>{t('search')}</span>
+            <span className="app-rail-hint" aria-label={t(isMac ? 'keyMac' : 'keyOther')}>
+              {isMac ? '⌘K' : t('keyOtherCap')}
             </span>
           </button>
           <a

@@ -4,6 +4,8 @@ import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+// Relative import: the config is bundled by Vite itself, without the @hz/source condition.
+import { PRODUCT_NAME, PRODUCT_SHORT_NAME } from '../../packages/shared/src/product.js';
 
 /** Colours from design/tokens.json (dark theme), for the manifest only. */
 const BG_000_DARK = '#0b0d10';
@@ -33,6 +35,14 @@ function stripGoogleFonts(): Plugin {
       if (!id.split('?')[0]?.endsWith('.css') || !code.includes('fonts.googleapis.com')) return;
       return { code: code.replace(GOOGLE_FONTS_IMPORT, ''), map: null };
     },
+  };
+}
+
+/** M42: the product name in index.html comes from packages/shared (one constant). */
+function productName(): Plugin {
+  return {
+    name: 'hz-product-name',
+    transformIndexHtml: (html) => html.replaceAll('%HZ_PRODUCT_NAME%', PRODUCT_NAME),
   };
 }
 
@@ -85,6 +95,7 @@ function precompress(): Plugin {
 export default defineConfig({
   plugins: [
     stripGoogleFonts(),
+    productName(),
     react(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -92,10 +103,10 @@ export default defineConfig({
       injectRegister: 'script',
       includeAssets: ['favicon.svg', 'fonts/*.woff2', 'icons/*.png'],
       manifest: {
-        name: 'Homelab-Zentrale',
-        short_name: 'Zentrale',
-        description: 'Server, Container, Gameserver, Websites und Wohnung an einem Ort.',
-        lang: 'de-AT',
+        name: PRODUCT_NAME,
+        short_name: PRODUCT_SHORT_NAME,
+        description: 'Servers, containers, game servers, websites and your home in one place.',
+        lang: 'en',
         start_url: '/',
         scope: '/',
         display: 'standalone',
