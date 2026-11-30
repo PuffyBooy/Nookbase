@@ -43,11 +43,13 @@ import {
   withTag,
 } from '../../lib/stackRevisions.js';
 import { ContainersNav } from './ContainersNav.js';
+import { useT } from '../../i18n/dict.js';
+import { stackPageDict } from './i18n.js';
 
 type Tab = 'versions' | 'images';
-const TABS: readonly { id: Tab; label: string }[] = [
-  { id: 'versions', label: 'Versionen' },
-  { id: 'images', label: 'Images' },
+const TABS: readonly { id: Tab; label: 'tabVersions' | 'tabImages' }[] = [
+  { id: 'versions', label: 'tabVersions' },
+  { id: 'images', label: 'tabImages' },
 ];
 
 /**
@@ -56,6 +58,7 @@ const TABS: readonly { id: Tab; label: string }[] = [
  * preview, pinning to digests and "Als Vorlage speichern".
  */
 export function StackPage(): ReactElement | null {
+  const t = useT(stackPageDict);
   const { serverId = '', project = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const tab: Tab = params.get('tab') === 'images' ? 'images' : 'versions';
@@ -88,7 +91,7 @@ export function StackPage(): ReactElement | null {
       </div>
       <Tile
         span={4}
-        title={`Stack ${project}`}
+        title={t('title', { project })}
         icon="container"
         count={server?.name ?? ''}
         actions={
@@ -98,29 +101,29 @@ export function StackPage(): ReactElement | null {
             disabled={offline && !q.data?.revisions.length}
             onClick={() => setTemplate(true)}
           >
-            Als Vorlage speichern
+            {t('saveAsTemplate')}
           </Button>
         }
       >
-        <nav className="app-settings-nav" aria-label={`Bereiche des Stacks ${project}`}>
-          {TABS.map((t) => (
+        <nav className="app-settings-nav" aria-label={t('areas', { project })}>
+          {TABS.map((x) => (
             <Link
-              key={t.id}
-              to={`?tab=${t.id}`}
+              key={x.id}
+              to={`?tab=${x.id}`}
               className="app-settings-link"
-              aria-current={tab === t.id ? 'page' : undefined}
+              aria-current={tab === x.id ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                setParams({ tab: t.id });
+                setParams({ tab: x.id });
               }}
             >
-              {t.label}
+              {t(x.label)}
             </Link>
           ))}
         </nav>
         {offline ? (
-          <Alert tone="warn" title={`${server?.name ?? 'Server'}: Agent offline.`}>
-            Versionen bleiben sichtbar, Wechseln geht erst wieder, wenn sich der Server meldet.
+          <Alert tone="warn" title={t('agentOffline', { name: server?.name ?? t('server') })}>
+            {t('offlineText')}
           </Alert>
         ) : null}
         {js ? (
@@ -161,8 +164,9 @@ interface StackProps {
 
 /** Image lines before and after; + and - mark the change (not colour alone). */
 export function DiffView({ lines }: { lines: readonly StackDiffLine[] }): ReactElement {
+  const t = useT(stackPageDict);
   return (
-    <pre className="hz-mono app-diff" aria-label="Änderung der Images">
+    <pre className="hz-mono app-diff" aria-label={t('diffAria')}>
       {lines.map((l, i) => (
         <span key={i} className={`app-diff-line app-diff-${l.op}`}>
           {diffPrefix(l.op)} {l.text}
@@ -174,6 +178,7 @@ export function DiffView({ lines }: { lines: readonly StackDiffLine[] }): ReactE
 }
 
 function PreviewBody({ p }: { p: StackPreviewResponse }): ReactElement {
+  const t = useT(stackPageDict);
   return (
     <>
       <DiffView lines={p.diff} />
@@ -182,10 +187,9 @@ function PreviewBody({ p }: { p: StackPreviewResponse }): ReactElement {
       ))}
       <p>
         {p.changes.length
-          ? `${plural(p.changes.length, 'Dienst', 'Dienste')} bekommen ein anderes Image.`
-          : 'Keine Änderung an den Images.'}{' '}
-        Danach wartet die Zentrale bis zu 3 Min auf gesunde Container und holt sonst die letzte gute
-        Version zurück. Volumes bleiben.
+          ? t('changes', { n: plural(p.changes.length, t('serviceOne'), t('serviceMany')) })
+          : t('noChanges')}{' '}
+        {t('gateText')}
       </p>
     </>
   );
@@ -206,6 +210,7 @@ function VersionsTile({
   revisions,
   disabled,
 }: StackProps & { revisions: readonly StackRevision[] }): ReactElement {
+  const t = useT(stackPageDict);
   const qc = useQueryClient();
   const save = useMutation({
     mutationFn: () => saveRevision(serverId, project),
@@ -225,7 +230,7 @@ function VersionsTile({
     <Tile
       span={4}
       flush
-      title="Versionen"
+      title={t('versions')}
       icon="refresh"
       count={revisions.length}
       actions={
@@ -235,7 +240,7 @@ function VersionsTile({
           disabled={disabled || save.isPending}
           onClick={() => save.mutate()}
         >
-          Version speichern
+          {t('saveVersion')}
         </Button>
       }
     >
@@ -245,12 +250,9 @@ function VersionsTile({
         </div>
       ) : null}
       {revisions.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch keine Version. Jede Aktualisierung und jeder Wechsel durch die Zentrale speichert
-          eine.
-        </p>
+        <p className="app-empty app-pad">{t('noVersions')}</p>
       ) : (
-        <ul className="app-rows" aria-label={`Versionen von ${project}`}>
+        <ul className="app-rows" aria-label={t('versionsOf', { project })}>
           {revisions.map((r, i) => {
             const st = revisionStatus(r);
             return (
@@ -260,7 +262,7 @@ function VersionsTile({
                     <StatusDot status={st.status} label={st.label} />
                     {formatDateTime(new Date(r.createdAt))}
                     <Badge>{REVISION_REASON[r.reason]}</Badge>
-                    {i === 0 ? <Badge tone="info">aktuell</Badge> : null}
+                    {i === 0 ? <Badge tone="info">{t('current')}</Badge> : null}
                   </span>
                   <span className="hz-row-sub hz-mono app-break">
                     {r.services.map((s) => `${s.service}: ${shortImage(s.image)}`).join(' · ')}
@@ -271,10 +273,10 @@ function VersionsTile({
                     size="sm"
                     variant="ghost"
                     disabled={disabled || i === 0}
-                    aria-label={`Zu dieser Version wechseln: ${formatDateTime(new Date(r.createdAt))}`}
+                    aria-label={t('switchToAria', { when: formatDateTime(new Date(r.createdAt)) })}
                     onClick={() => open(r)}
                   >
-                    Zu dieser Version wechseln
+                    {t('switchTo')}
                   </Button>
                 </div>
               </li>
@@ -284,8 +286,8 @@ function VersionsTile({
       )}
       {ask ? (
         <ConfirmDialog
-          title={`Stack ${project}: Version vom ${formatDateTime(new Date(ask.createdAt))}?`}
-          action="Wechseln"
+          title={t('switchTitle', { project, when: formatDateTime(new Date(ask.createdAt)) })}
+          action={t('switchAction')}
           busy={pv.isPending || job.isPending}
           error={pv.error ?? job.error}
           errorTextOf={dockerErrorText}
@@ -294,7 +296,7 @@ function VersionsTile({
             job.mutate({ kind: 'switch', revisionId: ask.id }, { onSuccess: () => setAsk(null) })
           }
         >
-          {pv.data ? <PreviewBody p={pv.data} /> : <StatusDot status="busy" label="Vorschau …" />}
+          {pv.data ? <PreviewBody p={pv.data} /> : <StatusDot status="busy" label={t('preview')} />}
         </ConfirmDialog>
       ) : null}
     </Tile>
@@ -307,6 +309,7 @@ function ImagesTile({
   latest,
   disabled,
 }: StackProps & { latest: StackRevision | null }): ReactElement {
+  const t = useT(stackPageDict);
   const job = useJob(serverId, project);
   const [pick, setPick] = useState<string | null>(null);
   const [pin, setPin] = useState<'pin' | 'unpin' | null>(null);
@@ -316,14 +319,14 @@ function ImagesTile({
     <Tile
       span={4}
       flush
-      title="Images"
+      title={t('images')}
       icon="cloud"
       count={services.length}
       actions={
         <>
           {pinned ? (
             <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setPin('unpin')}>
-              Festnageln lösen
+              {t('unpin')}
             </Button>
           ) : null}
           <Button
@@ -332,29 +335,27 @@ function ImagesTile({
             disabled={disabled || !services.some((s) => s.digest)}
             onClick={() => setPin('pin')}
           >
-            Auf Digest festnageln
+            {t('pinDigest')}
           </Button>
         </>
       }
     >
       {!latest ? (
-        <p className="app-empty app-pad">
-          Noch keine Version gespeichert: unter „Versionen“ zuerst „Version speichern“.
-        </p>
+        <p className="app-empty app-pad">{t('noSaved')}</p>
       ) : (
-        <ul className="app-rows" aria-label={`Images von ${project}`}>
+        <ul className="app-rows" aria-label={t('imagesOf', { project })}>
           {services.map((s) => (
             <li key={s.service} className="hz-row" data-testid="stack-service">
               <div className="hz-row-main">
                 <span className="hz-row-name">
                   {s.service}
                   {isPinned(latest.override?.[s.service] ?? s.image) ? (
-                    <Badge icon="lock">festgenagelt</Badge>
+                    <Badge icon="lock">{t('pinned')}</Badge>
                   ) : null}
                 </span>
                 <span className="hz-row-sub hz-mono app-break">
                   {shortImage(s.image)}
-                  {s.digest ? ` · ${s.digest.slice(7, 19)}` : ' · lokal gebaut'}
+                  {s.digest ? ` · ${s.digest.slice(7, 19)}` : t('localBuild')}
                 </span>
               </div>
               <div className="hz-row-actions">
@@ -362,13 +363,13 @@ function ImagesTile({
                   size="sm"
                   variant="ghost"
                   disabled={disabled}
-                  aria-label={`Tag wechseln: ${s.service}`}
+                  aria-label={t('switchTagAria', { service: s.service })}
                   onClick={() => {
                     job.reset();
                     setPick(s.service);
                   }}
                 >
-                  Tag wechseln
+                  {t('switchTag')}
                 </Button>
               </div>
             </li>
@@ -387,20 +388,15 @@ function ImagesTile({
       ) : null}
       {pin ? (
         <ConfirmDialog
-          title={
-            pin === 'pin' ? `Stack ${project} festnageln?` : `Stack ${project}: Festnageln lösen?`
-          }
-          action={pin === 'pin' ? 'Festnageln' : 'Lösen'}
+          title={pin === 'pin' ? t('pinTitle', { project }) : t('unpinTitle', { project })}
+          action={pin === 'pin' ? t('pinAction') : t('unpinAction')}
           busy={job.isPending}
           error={job.error}
           errorTextOf={dockerErrorText}
           onClose={() => setPin(null)}
           onConfirm={() => job.mutate({ kind: pin }, { onSuccess: () => setPin(null) })}
         >
-          {pin === 'pin'
-            ? 'Jeder Dienst läuft danach genau auf dem Image (Digest), das er jetzt hat. Aktualisieren holt dann nichts Neues mehr, bis du das Festnageln löst.'
-            : 'Die Dienste nehmen wieder die Images aus der Compose-Datei des Stacks.'}{' '}
-          Health-Gate und Rollback gelten wie bei jedem Wechsel.
+          {pin === 'pin' ? t('pinText') : t('unpinText')} {t('gateNote')}
         </ConfirmDialog>
       ) : null}
     </Tile>
@@ -422,6 +418,7 @@ function TagPicker({
   job: ReturnType<typeof useJob>;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(stackPageDict);
   const [filter, setFilter] = useState('');
   const current = tagOf(image) ?? 'latest';
   const [tag, setTag] = useState(current);
@@ -438,31 +435,31 @@ function TagPicker({
     mutationFn: () => fetchUpdateAdvice(serverId, project, service, tag),
   });
   const shown = tags.data ? filterTags(tags.data.tags, filter) : [];
-  const options = (shown.includes(tag) ? shown : [tag, ...shown]).map((t) => ({
-    value: t,
-    label: t === current ? `${t} (jetzt)` : t,
+  const options = (shown.includes(tag) ? shown : [tag, ...shown]).map((x) => ({
+    value: x,
+    label: x === current ? t('tagNow', { tag: x }) : x,
   }));
   return (
-    <Dialog open onClose={onClose} title={`${service}: Tag wechseln`} className="app-dialog-wide">
+    <Dialog open onClose={onClose} title={t('tagTitle', { service })} className="app-dialog-wide">
       <div className="hz-dialog-body">
         <p className="hz-mono app-break">{shortImage(image)}</p>
-        {tags.isLoading ? <StatusDot status="busy" label="Lade Tags aus der Registry …" /> : null}
+        {tags.isLoading ? <StatusDot status="busy" label={t('loadingTags')} /> : null}
         {tags.error ? <FormError title={dockerErrorText(tags.error)} /> : null}
         {tags.data ? (
           <>
             <Field
-              label="Tags filtern"
+              label={t('filterTags')}
               value={filter}
               mono
               onChange={(e) => setFilter(e.target.value)}
               hint={
                 tags.data.truncated
-                  ? 'Sehr viele Tags: nur die neuesten sind in der Liste.'
-                  : `${tags.data.tags.length} Tags von ${tags.data.registry}`
+                  ? t('truncated')
+                  : t('tagsFrom', { n: tags.data.tags.length, registry: tags.data.registry })
               }
             />
             <SelectField
-              label="Neuer Tag"
+              label={t('newTag')}
               value={tag}
               options={options}
               onChange={(e) => {
@@ -484,7 +481,7 @@ function TagPicker({
                       ? 'warn'
                       : 'info'
                 }
-                title={`${ADVICE_VERDICT[advice.data.verdict]} (KI, aus den Release-Notizen)`}
+                title={t('adviceTitle', { verdict: ADVICE_VERDICT[advice.data.verdict] })}
               >
                 <p className="app-text">{advice.data.summary}</p>
                 {advice.data.sources.map((u) => (
@@ -498,7 +495,7 @@ function TagPicker({
             ) : (
               <div>
                 <Button size="sm" disabled={advice.isPending} onClick={() => advice.mutate()}>
-                  {advice.isPending ? 'Fragt die KI …' : 'Lohnt sich das Update?'}
+                  {advice.isPending ? t('asking') : t('worthIt')}
                 </Button>
               </div>
             )}
@@ -511,7 +508,7 @@ function TagPicker({
         ) : null}
         <div className="hz-dialog-foot">
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('cancel')}
           </Button>
           {pv.data ? (
             <Button
@@ -519,7 +516,7 @@ function TagPicker({
               disabled={job.isPending || pv.data.changes.length === 0}
               onClick={() => job.mutate({ kind: 'images', images }, { onSuccess: onClose })}
             >
-              Wechseln
+              {t('switchAction')}
             </Button>
           ) : (
             <Button
@@ -527,7 +524,7 @@ function TagPicker({
               disabled={pv.isPending || tag === current}
               onClick={() => pv.mutate()}
             >
-              Vorschau
+              {t('previewButton')}
             </Button>
           )}
         </div>
@@ -545,6 +542,7 @@ function TemplateDialog({
   project: string;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(stackPageDict);
   const draft = useQuery({
     queryKey: ['stacks', serverId, project, 'template-draft'],
     queryFn: () => fetchTemplateDraft(serverId, project),
@@ -557,21 +555,22 @@ function TemplateDialog({
     <Dialog
       open
       onClose={onClose}
-      title={`Stack ${project} als Vorlage speichern`}
+      title={t('templateTitle', { project })}
       className="app-dialog-wide"
     >
       <div className="hz-dialog-body">
-        {draft.isLoading ? <StatusDot status="busy" label="Prüfe den Stack …" /> : null}
+        {draft.isLoading ? <StatusDot status="busy" label={t('checking')} /> : null}
         {draft.error ? <FormError title={dockerErrorText(draft.error)} /> : null}
         {d ? (
           <>
             <p>
-              Vorlage „{d.meta.name}“ mit {plural(d.meta.params.length, 'Parameter', 'Parametern')}.
-              Passwörter werden Parameter und beim Installieren neu erzeugt. Die Vorlage geht durch
-              dieselbe Sicherheitsprüfung wie im App-Store.
+              {t('templateText', {
+                name: d.meta.name,
+                params: plural(d.meta.params.length, t('paramOne'), t('paramMany')),
+              })}
             </p>
             {d.problems.length ? (
-              <Alert tone="warn" title="So nicht als Vorlage möglich">
+              <Alert tone="warn" title={t('notPossible')}>
                 <ul>
                   {d.problems.map((p) => (
                     <li key={p}>{p}</li>
@@ -579,27 +578,27 @@ function TemplateDialog({
                 </ul>
               </Alert>
             ) : null}
-            <pre className="hz-mono app-diff" aria-label="compose.yml der Vorlage">
+            <pre className="hz-mono app-diff" aria-label={t('composeAria')}>
               {d.compose}
             </pre>
           </>
         ) : null}
         {save.isSuccess ? (
-          <Alert tone="ok" title={`Vorlage ${save.data} gespeichert`}>
-            <Link to="/apps">Zum App-Store</Link>
+          <Alert tone="ok" title={t('templateSaved', { id: save.data })}>
+            <Link to="/apps">{t('toStore')}</Link>
           </Alert>
         ) : null}
         {save.error ? <FormError title={dockerErrorText(save.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button variant="ghost" onClick={onClose}>
-            Schließen
+            {t('close')}
           </Button>
           <Button
             variant="primary"
             disabled={!d || d.problems.length > 0 || save.isPending || save.isSuccess}
             onClick={() => d && save.mutate(d)}
           >
-            Vorlage speichern
+            {t('saveTemplate')}
           </Button>
         </div>
       </div>
