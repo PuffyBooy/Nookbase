@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Alert, Button, ServiceRow, Tile, Toggle } from '@hz/ui';
 import { Field } from '../../components/Field.js';
+import { SelectField } from '../../components/SelectField.js';
 import { FormError } from '../../components/FormError.js';
 import { isApiError } from '../../lib/api.js';
 import {
@@ -15,6 +16,7 @@ import {
   targetStatus,
 } from '../../lib/backup-target.js';
 import { useServers } from '../../lib/data.js';
+import { fetchNas, nasKey } from '../../lib/nas.js';
 import { errorText } from '../../lib/errors.js';
 import { formatDateTime } from '../../lib/format.js';
 
@@ -31,6 +33,7 @@ export function BackupTargetTile(): ReactElement {
     refetchInterval: (query) => (query.state.data?.running ? 3000 : 60_000),
   });
   const servers = useServers();
+  const nas = useQuery({ queryKey: nasKey, queryFn: ({ signal }) => fetchNas(signal) });
   // Edits; until the first edit the form shows the saved settings.
   const [form, setForm] = useState<BackupTargetSettings | null>(null);
 
@@ -80,6 +83,19 @@ export function BackupTargetTile(): ReactElement {
             label="Nachts aufs NAS kopieren"
             checked={f.enabled}
             onChange={(on) => setForm({ ...f, enabled: on })}
+          />
+          <SelectField
+            label="Ziel"
+            hint="Eine Freigabe, die ein Server selbst eingebunden hat (Kachel „NAS“). Nur dieser Server schreibt dorthin, die anderen weiter nach /opt/homelab/backup-target."
+            options={[
+              { value: '', label: '/opt/homelab/backup-target (von Hand eingebunden)' },
+              ...(nas.data?.mounts ?? []).map((m) => ({
+                value: m.name,
+                label: `NAS-Freigabe ${m.name} auf ${m.serverName} (${m.path})`,
+              })),
+            ]}
+            value={f.nasMount ?? ''}
+            onChange={(e) => setForm({ ...f, nasMount: e.target.value || null })}
           />
           {list.map((s) => (
             <div key={s.id}>

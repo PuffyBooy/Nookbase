@@ -27,6 +27,8 @@ export * from './api/updates.js';
 export * from './api/relay.js';
 export * from './agent-ops.js';
 export * from './agent-backup-target.js';
+export * from './agent-nas.js';
+export * from './api/nas.js';
 export * from './api/ops.js';
 export * from './api/integrations.js';
 export * from './agent-automation.js';

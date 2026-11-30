@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nasMountNameSchema } from './agent-nas.js';
 
 /**
  * M13b: second copy of backups on a NAS (or any other mounted disk).
@@ -38,9 +39,16 @@ export const coreDbFileNameSchema = z.string().regex(/^homelab-zentrale-\d{8}-\d
 /** Same rule as TRANSFER_CHUNK_BYTES chunks (48 KiB) for CORE_DB_MAX_BYTES. */
 const MAX_DB_CHUNKS = Math.ceil(CORE_DB_MAX_BYTES / (48 * 1024));
 
+/**
+ * M41: optional target. Missing: /opt/homelab/backup-target (M13b). Set: the share
+ * the agent mounted itself at /opt/homelab/nas/<nas> (agent-nas.ts); the same
+ * mount-point rules apply.
+ */
+const nasTarget = nasMountNameSchema.optional();
+
 export const backupTargetRpcParams = {
   /** Is /opt/homelab/backup-target a mount point, how full, which copies are there. Result: backupTargetStatusDataSchema. */
-  'backup.target.status': z.strictObject({}),
+  'backup.target.status': z.strictObject({ nas: nasTarget }),
   /**
    * Copies the game.backup archives of these games from /opt/homelab/backups/<gameId>/
    * to the target (only files not there yet or with a different size), verifies each
@@ -51,6 +59,7 @@ export const backupTargetRpcParams = {
   'backup.target.sync': z.strictObject({
     gameIds: z.array(gameId).max(BACKUP_TARGET_MAX_GAMES),
     keep: keep.default(14),
+    nas: nasTarget,
   }),
   /**
    * Stream, the core sends (like game.import): transfer.chunk seq 0..chunks-1, the
@@ -67,6 +76,7 @@ export const backupTargetRpcParams = {
       sha256,
       chunks: z.number().int().min(1).max(MAX_DB_CHUNKS),
       keep: keep.default(14),
+      nas: nasTarget,
     })
     .refine((p) => p.chunks === Math.ceil(p.bytes / (48 * 1024)), {
       message: 'chunks does not match bytes',

@@ -22,6 +22,7 @@ import { describeUserAgent, formatAgo, formatDateTime, formatTime } from '../../
 import { changePassword } from '../../lib/settings.js';
 import { useAuthState } from '../../lib/useAuthState.js';
 import { BackupTargetTile } from './BackupTargetTile.js';
+import { NasTile } from './NasTile.js';
 import { BackupTile } from './BackupTile.js';
 import { ChecksSettingsTile } from './ChecksSettingsTile.js';
 import { AgentsSettingsTile, ServersSettingsTile } from './ServerSettingsTiles.js';
@@ -187,6 +188,11 @@ export function SettingsPage(): ReactElement {
           // Wide: each target row has the share state and the last run.
           <Anchor id="backup-ziel" wide>
             <BackupTargetTile />
+          </Anchor>
+        ) : null}
+        {modules.storage ? (
+          <Anchor id="nas" wide>
+            <NasTile />
           </Anchor>
         ) : null}
       </div>
