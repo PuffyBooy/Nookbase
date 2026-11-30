@@ -32,6 +32,7 @@ import {
 } from '../../lib/apps.js';
 import { errorText } from '../../lib/errors.js';
 import { plural } from '../../lib/format.js';
+import { AppCareDialog } from './AppCareDialog.js';
 import { ParamField } from './InstallDialog.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
@@ -77,6 +78,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
   const [secrets, setSecrets] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [caring, setCaring] = useState(false);
   const act = useMutation({
     mutationFn: (action: AppAction) => appAction(a.id, action),
     onSuccess: (next) =>
@@ -175,6 +177,14 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
             <Button
               size="sm"
               variant="ghost"
+              aria-label={`Versionen und Backups: ${a.name}`}
+              onClick={() => setCaring(true)}
+            >
+              Backups
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
               aria-label={`${a.name} entfernen`}
               disabled={a.status === 'removing'}
               onClick={() => setRemoving(true)}
@@ -197,6 +207,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
       {secrets ? <SecretsDialog app={a} onClose={() => setSecrets(false)} /> : null}
       {removing ? <RemoveAppDialog app={a} onClose={() => setRemoving(false)} /> : null}
       {editing ? <ParamsDialog app={a} onClose={() => setEditing(false)} /> : null}
+      {caring ? <AppCareDialog app={a} onClose={() => setCaring(false)} /> : null}
     </>
   );
 }

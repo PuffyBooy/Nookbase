@@ -39,6 +39,13 @@ function summary(over: Partial<AppTemplateSummary> = {}): AppTemplateSummary {
     arch: ['amd64', 'arm64'],
     minRamMb: 512,
     installed: 0,
+    keywords: [],
+    related: [],
+    exceptions: [],
+    added: null,
+    rank: 0,
+    catalog: null,
+    blocked: null,
     ...over,
   };
 }
@@ -55,6 +62,10 @@ const tpl: AppTemplateDetail = {
     arch: ['amd64'],
     minRamMb: 64,
     hints: [],
+    keywords: [],
+    steps: [],
+    related: [],
+    exceptions: [],
     params: [
       {
         type: 'port',

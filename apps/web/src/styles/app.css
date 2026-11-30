@@ -2736,3 +2736,55 @@ a.hz-btn {
   font-size: 12px;
   color: var(--ink);
 }
+
+/* M29 App-Store 2.0: filters, monogram logos, tags, maintenance lists. */
+.app-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: end;
+}
+.app-filter-row > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.app-tpl-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.app-logo {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-200);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.app-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.app-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.app-list-row:last-child {
+  border-bottom: 0;
+}
+@media (max-width: 640px) {
+  .app-filter-row > * {
+    flex-basis: 100%;
+  }
+}
