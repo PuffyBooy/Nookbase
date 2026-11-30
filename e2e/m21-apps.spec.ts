@@ -7,9 +7,10 @@ import { SimAgent } from './helpers/sim-agent.js';
 /**
  * M21 Apps (docs/ROADMAP.md) against the real core and a simulated agent:
  * - Module apps on, the catalog shows the built-in template Vaultwarden.
- * - Install dialog: "Vorschau" without problems, "Installieren": the agent gets
- *   compose.write (compose.yml + .env under /opt/homelab/apps/<id>) and compose.up,
- *   the app shows up under "Installierte Apps" as running.
+ * - Install wizard (2026-11-30): overview, setup with the server picked and the rest
+ *   under "Erweitert", automatic check, "Installieren": the agent gets compose.write
+ *   (compose.yml + .env under /opt/homelab/apps/<id>) and compose.up, the wizard shows
+ *   what comes next, the app shows up under "Meine Apps" as running.
  * Screenshots in test-results/screenshots/m21/ in dark, light and wall, each checked with axe.
  */
 
@@ -92,7 +93,9 @@ test.afterAll(async () => {
 
 test('catalog shows Vaultwarden, preview without problems, install: the app shows up', async () => {
   await page.goto('/apps');
-  const catalog = tileByTitle(page, 'Katalog');
+  // First visit: the store explains itself.
+  await expect(tileByTitle(page, 'So funktioniert der App-Store')).toBeVisible();
+  const catalog = tileByTitle(page, 'App-Store');
   await expect(catalog).toBeVisible();
   const card = catalog.getByRole('button', { name: /Vaultwarden/ });
   await expect(card).toBeVisible();
@@ -101,16 +104,29 @@ test('catalog shows Vaultwarden, preview without problems, install: the app show
 
   const dialog = page.getByRole('dialog', { name: 'Vaultwarden installieren' });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Das erledigt die Zentrale für dich')).toBeVisible();
+  await shots(page, 'apps-schritt-1');
+  await dialog.getByRole('button', { name: 'Weiter', exact: true }).click();
+
+  await expect(dialog.getByText('Schritt 2 von 3 · Einrichten')).toBeVisible();
   await dialog.getByLabel('Server').selectOption(agent.serverId ?? '');
+  // Vaultwarden needs an https:// address, the Zentrale cannot know it: asked up front.
+  await dialog.getByLabel(/^Adresse mit https/).fill('https://vault.example.ts.net');
+  await dialog.getByText(/^Erweitert:/).click();
   await dialog.getByLabel('Name', { exact: true }).fill(APP_NAME);
   await dialog.getByLabel('App-Ordner').fill(APP_ID);
-  await dialog.getByLabel(/^Adresse mit https/).fill('https://vault.example.ts.net');
-  await dialog.getByRole('button', { name: 'Vorschau', exact: true }).click();
-  await expect(dialog.getByText('Vorschau ohne Probleme.')).toBeVisible();
+  await shots(page, 'apps-schritt-2');
+  await dialog.getByRole('button', { name: 'Weiter', exact: true }).click();
+
+  await expect(dialog.getByText('Alles bereit.')).toBeVisible();
+  await dialog.getByText(/^Technische Details/).click();
   await expect(dialog.getByText('compose.yml', { exact: true })).toBeVisible();
   await shots(page, 'apps-vorschau');
 
   await dialog.getByRole('button', { name: 'Installieren', exact: true }).click();
+  await expect(dialog.getByText('So geht es weiter')).toBeVisible();
+  await shots(page, 'apps-fertig');
+  await dialog.getByRole('button', { name: 'Fertig', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   const dir = `/opt/homelab/apps/${APP_ID}`;
@@ -123,7 +139,7 @@ test('catalog shows Vaultwarden, preview without problems, install: the app show
   expect(String(files['.env'])).toContain('100.64.0.21');
   expect(agent.rpcs.find((r) => r.action === 'compose.up')?.params.dir).toBe(dir);
 
-  const installed = tileByTitle(page, 'Installierte Apps');
+  const installed = tileByTitle(page, 'Meine Apps');
   const row = installed.locator('.hz-row', { hasText: APP_NAME });
   await expect(row).toBeVisible();
   await expect(row).toContainText('läuft', { timeout: 15_000 });

@@ -42,7 +42,7 @@ import {
   type ServerRow,
 } from '../db/schema.js';
 import { gigabytes } from '../format.js';
-import { collectUsed, type UsedPorts } from '../games/ports.js';
+import { collectUsed, firstFree, MIN_PORT, type UsedPorts } from '../games/ports.js';
 import type { HostPort } from '../games/render.js';
 import { dockerArch, rpcReason } from '../games/service.js';
 import { HttpError } from '../http/errors.js';
@@ -728,7 +728,47 @@ export class AppService {
       x.slice(0, 300),
     );
     if (!this.ctx.hub.isConnected(p.server.id)) problems.push('Agent offline');
-    return { compose: p.compose, env: p.maskedEnv, problems };
+    return {
+      compose: p.compose,
+      env: p.maskedEnv,
+      problems,
+      freePorts: this.freePorts(
+        p.server.id,
+        p.resolved.ports,
+        new Set(
+          p.template.meta.params.flatMap((x) => (x.type === 'port' && x.fixed ? [x.key] : [])),
+        ),
+      ),
+    };
+  }
+
+  /**
+   * For each port of the request that is taken on the server: the next free port
+   * upwards (2026-11-30, the install wizard takes it without asking). Ports below
+   * 1024 (DNS 53) and fixed ports (Ollama 11434) get no alternative, they only work
+   * on their own number.
+   */
+  private freePorts(
+    serverId: string,
+    ports: readonly ResolvedPort[],
+    fixed: ReadonlySet<string>,
+  ): Record<string, number> {
+    const used = this.usedPorts(serverId);
+    const out: Record<string, number> = {};
+    const mine: UsedPorts = { tcp: new Set(), udp: new Set() };
+    for (const p of ports) if (!used[p.protocol].has(p.port)) mine[p.protocol].add(p.port);
+    for (const p of ports) {
+      if (!used[p.protocol].has(p.port) || p.port < MIN_PORT || fixed.has(p.key)) continue;
+      const both: UsedPorts = {
+        tcp: new Set([...used.tcp, ...mine.tcp]),
+        udp: new Set([...used.udp, ...mine.udp]),
+      };
+      const free = firstFree(both, p.port + 1, p.protocol, 1);
+      if (free === null) continue;
+      out[p.key] = free;
+      mine[p.protocol].add(free);
+    }
+    return out;
   }
 
   // ---- installed apps ------------------------------------------------------------------

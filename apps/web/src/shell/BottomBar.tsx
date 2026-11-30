@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { Icon, type NavItem } from '@hz/ui';
 import { Dialog } from '../components/Dialog.js';
-import { bottomBarIds, navItems, settingsItem } from '../nav.js';
+import { bottomBarIds, groupNavItems, navItems, settingsItem } from '../nav.js';
 import { ThemeButton } from './ThemeButton.js';
 
 const inBar = (it: NavItem): boolean => (bottomBarIds as readonly string[]).includes(it.id);
@@ -24,7 +24,7 @@ export function BottomBar({
 }: BottomBarProps): ReactElement {
   const [more, setMore] = useState(false);
   const barItems = useMemo(() => items.filter(inBar), [items]);
-  const moreItems = useMemo(() => items.filter((it) => !inBar(it)), [items]);
+  const moreSections = useMemo(() => groupNavItems(items.filter((it) => !inBar(it))), [items]);
   const moreActive = !barItems.some((it) => it.id === active);
 
   return (
@@ -55,23 +55,37 @@ export function BottomBar({
       </nav>
       <Dialog open={more} onClose={() => setMore(false)} title="Mehr" className="hz-dialog-sheet">
         <div className="hz-dialog-body">
+          {moreSections.map((sec) => (
+            <div key={sec.id}>
+              {sec.label ? <h3 className="app-sheet-head">{sec.label}</h3> : null}
+              <ul className="app-sheet-list">
+                {sec.items.map((it) => (
+                  <li key={it.id}>
+                    <SheetLink
+                      label={it.label}
+                      current={it.id === active}
+                      onClick={() => {
+                        setMore(false);
+                        onNavigate(it.href ?? '/');
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <h3 className="app-sheet-head">Allgemein</h3>
           <ul className="app-sheet-list">
-            {[...moreItems, settingsItem].map((it) => (
-              <li key={it.id}>
-                <button
-                  type="button"
-                  className={it.id === active ? 'hz-nav-item hz-nav-active' : 'hz-nav-item'}
-                  aria-current={it.id === active ? 'page' : undefined}
-                  onClick={() => {
-                    setMore(false);
-                    onNavigate(it.href ?? '/');
-                  }}
-                >
-                  <span className="hz-nav-key" aria-hidden={true} />
-                  <span>{it.label}</span>
-                </button>
-              </li>
-            ))}
+            <li>
+              <SheetLink
+                label={settingsItem.label}
+                current={active === settingsItem.id}
+                onClick={() => {
+                  setMore(false);
+                  onNavigate(settingsItem.href);
+                }}
+              />
+            </li>
             <li>
               <button
                 type="button"
@@ -92,5 +106,27 @@ export function BottomBar({
         </div>
       </Dialog>
     </>
+  );
+}
+
+function SheetLink({
+  label,
+  current,
+  onClick,
+}: {
+  label: string;
+  current: boolean;
+  onClick: () => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className={current ? 'hz-nav-item hz-nav-active' : 'hz-nav-item'}
+      aria-current={current ? 'page' : undefined}
+      onClick={onClick}
+    >
+      <span className="hz-nav-key" aria-hidden={true} />
+      <span>{label}</span>
+    </button>
   );
 }

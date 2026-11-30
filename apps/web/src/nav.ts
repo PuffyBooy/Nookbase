@@ -39,6 +39,86 @@ export const navItems: NavItem[] = [
   { id: 'files', label: 'Sammel-Links', icon: 'link', href: '/files', key: 'u' },
 ];
 
+/**
+ * Sections of the side navigation (2026-11-30, "Oberfläche ordnen"). The flat `navItems`
+ * order above stays the source of the shortcut keys (1–9 by position), so muscle memory
+ * and the digits keep working; the rail only shows the items grouped. Items of
+ * switched-off modules are left out, empty sections disappear.
+ */
+export interface NavGroup {
+  id: string;
+  /** Section title; null for the top block (Übersicht, Meldungen) without a heading. */
+  label: string | null;
+  /** Item ids in display order. */
+  items: readonly string[];
+  /** Folded on first visit (rarely used tools). The section of the open page always unfolds. */
+  folded?: boolean;
+}
+
+export const navGroups: readonly NavGroup[] = [
+  { id: 'top', label: null, items: ['overview', 'alerts'] },
+  { id: 'servers', label: 'Server', items: ['servers', 'containers', 'vms', 'cloud'] },
+  {
+    id: 'apps',
+    label: 'Apps und Spiele',
+    items: ['apps', 'games', 'projects', 'github', 'files'],
+  },
+  { id: 'network', label: 'Netzwerk und Web', items: ['network', 'internet', 'websites'] },
+  { id: 'home', label: 'Zuhause', items: ['home', 'door', 'printer', 'finance'] },
+  {
+    id: 'tools',
+    label: 'Werkzeuge',
+    items: ['console', 'logs', 'security', 'automation', 'suggestions', 'map'],
+    folded: true,
+  },
+];
+
+export interface NavSection<T extends NavItem> {
+  id: string;
+  label: string | null;
+  items: T[];
+  folded: boolean;
+}
+
+/**
+ * Visible items in their sections. Items no section names land in "Werkzeuge" (a new
+ * module never disappears from the rail).
+ */
+export function groupNavItems<T extends NavItem>(items: readonly T[]): NavSection<T>[] {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const placed = new Set<string>();
+  const sections = navGroups.map((g) => {
+    const list: T[] = [];
+    for (const id of g.items) {
+      const it = byId.get(id);
+      if (it) {
+        list.push(it);
+        placed.add(id);
+      }
+    }
+    return { id: g.id, label: g.label, items: list, folded: g.folded === true };
+  });
+  const rest = items.filter((it) => !placed.has(it.id));
+  const tools = sections.find((s) => s.id === 'tools');
+  if (tools) tools.items.push(...rest);
+  return sections.filter((s) => s.items.length > 0);
+}
+
+/**
+ * Folded state of a section: the user's choice if any, else the default; the section of
+ * the active page is always open (a shortcut or link into it unfolds it).
+ */
+export function isSectionOpen(
+  section: Pick<NavSection<NavItem>, 'id' | 'label' | 'items' | 'folded'>,
+  active: string,
+  choice: Readonly<Record<string, boolean>>,
+): boolean {
+  if (section.label === null) return true;
+  if (section.items.some((it) => it.id === active)) return true;
+  const own = choice[section.id];
+  return own ?? !section.folded;
+}
+
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */
 export const settingsItem = {
   id: 'settings',

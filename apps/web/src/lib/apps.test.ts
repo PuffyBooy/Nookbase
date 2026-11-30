@@ -6,6 +6,14 @@ import { ApiError, configureApi } from './api.js';
 import { errorText } from './errors.js';
 import {
   appErrorText,
+  autoValues,
+  bestServer,
+  movedPortsText,
+  needsAnswer,
+  onlyPortProblems,
+  plainProblem,
+  refreshAuto,
+  withFreePorts,
   appStatus,
   appStatusText,
   appsSentence,
@@ -457,5 +465,119 @@ describe('password parameters (length, maxLength, multiline, optional)', () => {
     );
     expect(groups.map((g) => g.label)).toEqual(['Finanzen']);
     expect(groupTemplates([summary({ category: 'finanzen' })], 'finanzen')).toHaveLength(1);
+  });
+});
+
+describe('install wizard helpers', () => {
+  const url = {
+    type: 'string' as const,
+    key: 'APP_URL',
+    label: 'Adresse',
+    required: true,
+    pattern: '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$',
+  };
+  const httpsOnly = { ...url, key: 'DOMAIN', pattern: '^https://[A-Za-z0-9.-]+$' };
+  const web = {
+    type: 'port' as const,
+    key: 'WEB_PORT',
+    label: 'Web',
+    default: 8080,
+    protocol: 'tcp' as const,
+    web: true,
+  };
+  const trusted = {
+    type: 'string' as const,
+    key: 'TRUSTED_DOMAINS',
+    label: 'Adressen',
+    required: true,
+    default: 'localhost',
+  };
+
+  it('bestServer: connected, right architecture, least RAM in use', () => {
+    const tpl = { arch: ['amd64' as const] };
+    const s = (id: string, over: Record<string, unknown>) => ({
+      id,
+      name: id,
+      arch: 'x64',
+      connected: true,
+      ramPct: 50,
+      ...over,
+    });
+    expect(
+      bestServer(
+        [
+          s('a', { ramPct: 80 }),
+          s('b', { ramPct: 20 }),
+          s('c', { ramPct: 5, arch: 'aarch64' }),
+          s('d', { ramPct: 1, connected: false }),
+        ],
+        tpl,
+      ),
+    ).toBe('b');
+    expect(bestServer([s('d', { connected: false })], tpl)).toBe('');
+  });
+
+  it('autoValues: own address only where http:// is allowed, trusted domains', () => {
+    const v = autoValues([url, httpsOnly, web, trusted], { WEB_PORT: '8095' }, '100.64.0.20');
+    expect(v).toEqual({
+      APP_URL: 'http://100.64.0.20:8095',
+      TRUSTED_DOMAINS: 'localhost 100.64.0.20',
+    });
+    expect(autoValues([url, web], { WEB_PORT: '8095' }, null)).toEqual({});
+    expect(autoValues([url, web], { WEB_PORT: '8095' }, 'fd7a::1')).toEqual({});
+  });
+
+  it('refreshAuto: follows server and port, keeps what the user typed', () => {
+    const params = [url, web];
+    const a = refreshAuto(params, {}, { APP_URL: '', WEB_PORT: '8080' }, null, '100.64.0.1');
+    expect(a['APP_URL']).toBe('http://100.64.0.1:8080');
+    const b = refreshAuto(params, a, { ...a, WEB_PORT: '9000' }, '100.64.0.1', '100.64.0.1');
+    expect(b['APP_URL']).toBe('http://100.64.0.1:9000');
+    const typed = { APP_URL: 'https://app.example.ts.net', WEB_PORT: '9000' };
+    expect(refreshAuto(params, b, typed, '100.64.0.1', '100.64.0.2')['APP_URL']).toBe(
+      'https://app.example.ts.net',
+    );
+    // A server without a known address drops the stale automatic one.
+    expect(refreshAuto(params, b, { ...b }, '100.64.0.1', null)['APP_URL']).toBe('');
+    // A moved port takes the address along.
+    const moved = refreshAuto(
+      params,
+      b,
+      withFreePorts(b, { WEB_PORT: 9001 }),
+      '100.64.0.1',
+      '100.64.0.1',
+    );
+    expect(moved['APP_URL']).toBe('http://100.64.0.1:9001');
+  });
+
+  it('needsAnswer: empty required text and passwords it cannot make up', () => {
+    expect(needsAnswer(url, '')).toBe(true);
+    expect(needsAnswer(url, 'http://x')).toBe(false);
+    expect(needsAnswer(web, '8080')).toBe(false);
+    const gen = { type: 'password' as const, key: 'K', label: 'K', generate: true, minLength: 12 };
+    expect(needsAnswer(gen, '')).toBe(false);
+    expect(needsAnswer({ ...gen, generate: false }, '')).toBe(true);
+    expect(needsAnswer({ ...gen, generate: false, optional: true }, '')).toBe(false);
+  });
+
+  it('free ports: taken ones move, the note names old and new port', () => {
+    expect(withFreePorts({ WEB_PORT: '8080', X: 'y' }, { WEB_PORT: 8081, NOPE: 1 })).toEqual({
+      WEB_PORT: '8081',
+      X: 'y',
+    });
+    expect(movedPortsText([web], { WEB_PORT: '8080' }, { WEB_PORT: 8081 })).toEqual([
+      'Web: 8080 war schon belegt, nimmt jetzt 8081.',
+    ]);
+    expect(onlyPortProblems(['Port 8080/tcp ist auf dem Server belegt'])).toBe(true);
+    expect(onlyPortProblems(['Port 8080/tcp ist auf dem Server belegt', 'Agent offline'])).toBe(
+      false,
+    );
+    expect(onlyPortProblems([])).toBe(false);
+  });
+
+  it('plainProblem says what to do', () => {
+    expect(plainProblem('Agent offline')).toContain('nicht mit der Zentrale verbunden');
+    expect(plainProblem('Zu wenig RAM, 0,4 GB frei')).toContain('mehr freiem Speicher');
+    expect(plainProblem('etwas anderes')).toBe('etwas anderes');
   });
 });
