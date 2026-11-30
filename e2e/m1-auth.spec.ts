@@ -157,7 +157,7 @@ test('shortcuts, command palette and theme switch', async () => {
   // Digits typed into the palette do not navigate.
   await input.fill('2');
   await expect(page).toHaveURL(`${ORIGIN}/alerts`);
-  await input.fill('Game');
+  await input.fill('Gameserver'); // 'Game' also finds Freunde (/games/friends)
   await expect(palette.getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(palette).toBeHidden();
