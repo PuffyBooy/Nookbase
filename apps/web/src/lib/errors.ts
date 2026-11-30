@@ -60,7 +60,9 @@ export function errorText(err: unknown): string {
     case 'ai_error':
       return 'KI-Anbieter nicht erreichbar oder Antwort verworfen. Die Regel-Vorschläge laufen weiter.';
     case 'bad_response':
-      return 'Antwort der Zentrale unerwartet. Versionen von Core und Web prüfen.';
+      return err.request
+        ? `Antwort der Zentrale unerwartet (${err.request}). Seite neu laden; bleibt es, Versionen von Core und Web prüfen.`
+        : 'Antwort der Zentrale unerwartet. Seite neu laden; bleibt es, Versionen von Core und Web prüfen.';
     default:
       return 'Fehler in der Zentrale. Log des Core-Containers prüfen.';
   }

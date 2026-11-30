@@ -69,9 +69,16 @@ describe('api', () => {
 
   it('reports invalid answers and network errors', async () => {
     mockFetch(json(200, { ok: 'yes' }), new TypeError('Failed to fetch'));
-    await expect(api('/api/x', { schema: okResponseSchema })).rejects.toMatchObject({
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(api('/api/x?token=abc', { schema: okResponseSchema })).rejects.toMatchObject({
       error: 'bad_response',
+      request: 'GET /api/x',
     });
+    // Field paths only, never the values or the query.
+    expect(warn).toHaveBeenCalledWith('hz: unexpected response for GET /api/x', [
+      'ok [invalid_value]',
+    ]);
+    warn.mockRestore();
     await expect(api('/api/x', { schema: okResponseSchema })).rejects.toMatchObject({
       status: 0,
       error: 'network',
