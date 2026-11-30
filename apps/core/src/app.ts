@@ -872,6 +872,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     hub,
     servers: () => servers.list().map((s) => ({ id: s.id, name: s.name })),
     shares,
+    alerts,
     ...(deps.shareSetupOptions ?? {}),
   });
   shareNodeIps = () => shareSetup.gatewayNodeIps();

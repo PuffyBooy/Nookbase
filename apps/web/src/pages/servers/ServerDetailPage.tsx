@@ -24,6 +24,7 @@ import { useContainers, useServers } from '../../lib/data.js';
 import { useLiveState, useLiveTopic } from '../../lib/live.js';
 import { fetchServer, serverKey } from '../../lib/servers.js';
 import { useNow } from '../../lib/useNow.js';
+import { useModules } from '../../lib/useModules.js';
 import { ContainerGroups } from '../containers/ContainersPage.js';
 import { StorageTile } from '../storage/StorageTile.js';
 import { AutomatikTile } from '../throttle/AutomatikTile.js';
@@ -35,6 +36,7 @@ import { HistoryTile } from './HistoryTile.js';
 import { OpenPortsTile } from './OpenPortsTile.js';
 import { ProcessesTile } from './ProcessesTile.js';
 import { RecipeTile } from './RecipeTile.js';
+import { ShareAllowTile } from './ShareAllowTile.js';
 import { RebootDialog } from './RebootDialog.js';
 import { ServerSectionNav } from './ServerSectionNav.js';
 import { ServicesTile } from './ServicesTile.js';
@@ -89,6 +91,7 @@ function Detail({ d }: { d: ServerDetail }) {
   const [dialog, setDialog] = useState<'cleanup' | 'reboot' | 'shutdown' | null>(null);
   const { hash } = useLocation();
   const automatik = useRef<HTMLDivElement>(null);
+  const modules = useModules();
   // Settings → Server links to #automatik.
   useEffect(() => {
     if (hash === '#automatik') automatik.current?.scrollIntoView({ block: 'start' });
@@ -340,6 +343,8 @@ function Detail({ d }: { d: ServerDetail }) {
         <WolTile serverId={s.id} serverName={s.name} servers={servers.data ?? []} />
 
         <RecipeTile serverId={s.id} serverName={s.name} />
+
+        {modules.games ? <ShareAllowTile serverId={s.id} /> : null}
 
         <Tile title="Aktionen" icon="power" span={4}>
           <div className="app-actions">

@@ -8,6 +8,7 @@ import {
   friendListResponseSchema,
   friendResponseSchema,
   okResponseSchema,
+  shareAllowResponseSchema,
   shareSetupAclSchema,
   shareSetupViewSchema,
   sharePersonSchema,
@@ -15,6 +16,8 @@ import {
   type AdminFriendCreateRequest,
   type Friend,
   type FriendCreateQuota,
+  type ShareAllowRequest,
+  type ShareAllowResponse,
   type SharePerm,
   type ShareSetupView,
 } from '@hz/shared';
@@ -545,6 +548,15 @@ export function continueShareSetup(): Promise<ShareSetupView> {
     method: 'POST',
     body: {},
     schema: shareSetupViewSchema,
+  });
+}
+
+/** 2026-11-30: allow or forbid the friends gateway on a server (step-up via api()). */
+export function allowShareServer(body: ShareAllowRequest): Promise<ShareAllowResponse> {
+  return api('/api/share-setup/allow', {
+    method: 'POST',
+    body,
+    schema: shareAllowResponseSchema,
   });
 }
 

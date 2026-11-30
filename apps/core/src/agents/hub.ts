@@ -281,6 +281,15 @@ export class AgentHub {
     return this.conns.get(serverId)?.capabilities ?? null;
   }
 
+  /**
+   * share.allow answered: take the agent's own result as the share capability of the
+   * open connection (the agent no longer reconnects for it; the next hello agrees).
+   */
+  setShareCapability(serverId: string, share: boolean): void {
+    const conn = this.conns.get(serverId);
+    if (conn) conn.capabilities = { ...conn.capabilities, share };
+  }
+
   /** Entry point for every new /agent socket. */
   handleSocket(ws: WebSocket, ip: string): void {
     const log = this.deps.log;

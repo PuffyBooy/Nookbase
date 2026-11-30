@@ -1,3 +1,4 @@
+import { loadCapabilities, ShareCapability } from './capabilities.js';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import { Dispatcher } from './actions/index.js';
@@ -147,6 +148,13 @@ async function main(): Promise<void> {
     : undefined;
   // M30: printer sessions (MQTT/FTPS/camera to printers in the LAN), in memory only.
   const printers = new PrinterManager({ log });
+  // Share capability: env flag or the admin's choice from the Zentrale (share.allow).
+  const share = new ShareCapability({
+    dataDir: config.dataDir,
+    env: config.allowShare,
+    remoteDisabled: config.noRemoteCapabilities,
+    initial: (await loadCapabilities(config.dataDir)).share,
+  });
   const dispatcher = new Dispatcher(
     {
       name: config.name,
@@ -177,7 +185,18 @@ async function main(): Promise<void> {
       ...(updates ? { updates } : {}),
       ...(relay ? { relay } : {}),
       printers,
-      allowShare: config.allowShare,
+      get allowShare() {
+        return share.allowed;
+      },
+      setShareAllowed: async (allow: boolean) => {
+        const res = await share.set(allow);
+        if (res.changed) {
+          // No reconnect (that would cut consoles, streams and RPCs): the core takes the
+          // result as the new capability, the next hello reads the same getter.
+          log.info('share capability changed from the hub', { share: res.share });
+        }
+        return { share: res.share, fixed: res.fixed };
+      },
       ...(config.imageVersion ? { imageVersion: config.imageVersion } : {}),
     },
     (event) => conn.send(event),
@@ -191,7 +210,9 @@ async function main(): Promise<void> {
     allowTerminal: config.allowTerminal,
     allowTasks: config.allowTasks,
     allowRelay: config.allowRelay,
-    allowShare: config.allowShare,
+    get allowShare() {
+      return share.allowed;
+    },
     docker: docker !== null,
     version: await agentVersion(),
     arch: normalizeArch(os.arch()),
@@ -243,7 +264,7 @@ async function main(): Promise<void> {
     terminal: config.allowTerminal,
     tasks: config.allowTasks,
     relay: config.allowRelay,
-    share: config.allowShare,
+    share: share.allowed,
   });
   // Temp archives of backups that died with a previous agent process (no backup runs yet).
   const stale = await cleanupPartialBackups(config.homelabRoot);

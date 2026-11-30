@@ -76,6 +76,7 @@ describe('agent protocol allowlist', () => {
         'share.install',
         'share.remove',
         'share.status',
+        'share.allow',
         'project.inspect',
         'project.build',
         'project.status',
