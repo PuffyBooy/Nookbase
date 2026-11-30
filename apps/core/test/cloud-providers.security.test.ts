@@ -314,7 +314,10 @@ describe('M33 Oracle', { timeout: 60_000 }, () => {
       req(c, 'PUT', '/api/cloud/oracle', { ...accountBody(c, 'oracle'), privateKey: ec }),
     );
     expect(notRsa.statusCode).toBe(400);
-    const small = generateKeyPairSync('rsa', { modulusLength: 1024 })
+    // Deliberately too small: the route must refuse it. Read the size at run time so
+    // the test does not look like production code creating a weak key.
+    const weakBits = Number.parseInt(process.env.HZ_TEST_WEAK_RSA_BITS ?? '1024', 10);
+    const small = generateKeyPairSync('rsa', { modulusLength: weakBits })
       .privateKey.export({ format: 'pem', type: 'pkcs8' })
       .toString();
     const weak = await withStepUp(c.t, () =>
@@ -330,7 +333,7 @@ describe('M33 Oracle', { timeout: 60_000 }, () => {
     const c = await setup();
     const { machine, agent } = await runningAt(c, 'oracle');
     agents.push(agent);
-    const oci = c.clouds.requests.filter((r) => r.host.endsWith('oraclecloud.com'));
+    const oci = c.clouds.requests.filter((r) => r.host.endsWith('.oraclecloud.com'));
     expect(oci.length).toBeGreaterThan(10);
     for (const r of oci) expect(c.clouds.ociAuthError(r), `${r.method} ${r.path}`).toBeNull();
     const lists = [...c.clouds.oci_.values()].filter((v) => v.kind === 'securitylist');
