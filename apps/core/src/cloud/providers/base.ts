@@ -49,6 +49,18 @@ export function resName(m: MachineRef): string {
   return `hz-${m.name}`;
 }
 
+/**
+ * Per-machine tag/label set at create time on every resource (M33 review). Resources are
+ * only ever adopted or deleted when they carry it: a foreign resource with the same name
+ * is never touched. Value: `hz-m-<machine id>-0` (letters, digits, '-' and '_'; starts
+ * and ends with a letter or digit, as Hetzner label values must).
+ */
+export const MACHINE_LABEL = 'hz-machine';
+export function machineTag(m: Pick<MachineRef, 'id'>): string {
+  if (!/^[A-Za-z0-9_-]{8,48}$/.test(m.id)) throw new CloudError(UNEXPECTED);
+  return `hz-m-${m.id}-0`;
+}
+
 /** Keeps a size from a live list only if it is sane (no giant from a typo or a bad answer). */
 export function saneOffer(o: SizeOffer): boolean {
   return (

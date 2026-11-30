@@ -10,7 +10,9 @@ import { readSetting, writeSetting } from '../db/settings.js';
  * M33 state next to the cloud_machines table, in `settings` (no migration):
  * - `cloud.budget`: total budget over all clouds { limitEur, hardStop };
  * - `cloud.machine.<id>`: per machine the provider ids, deletion protection, auto-off,
- *   the price cap and the budget exemption of a start over budget.
+ *   the price cap and the budget exemption of a start over budget;
+ * - `cloud.spent`: cost of machines deleted this month, per provider (the budget keeps
+ *   counting them after the row is gone).
  */
 
 const BUDGET_KEY = 'cloud.budget';
@@ -22,6 +24,12 @@ const budgetSchema = z.object({
   hardStop: z.boolean().catch(true),
 });
 export type BudgetSettings = z.infer<typeof budgetSchema>;
+
+const SPENT_KEY = 'cloud.spent';
+const spentSchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  byProvider: z.record(z.string().regex(/^[a-z]{2,20}$/), z.number().nonnegative().max(1e6)),
+});
 
 export class BudgetStore {
   constructor(
@@ -39,6 +47,20 @@ export class BudgetStore {
       limitEur: legacy.success ? legacy.data.budgetEurPerMonth : CLOUD_BUDGET_DEFAULT_EUR,
       hardStop: true,
     };
+  }
+
+  /** Cost of machines deleted in `month`, per provider (other months: empty). */
+  spent(month: string): Record<string, number> {
+    const p = spentSchema.safeParse(readSetting(this.db, SPENT_KEY));
+    return p.success && p.data.month === month ? p.data.byProvider : {};
+  }
+
+  /** Freezes the month cost of a deleted machine (`month` from HZ_TIMEZONE). */
+  addSpent(month: string, provider: string, eur: number): void {
+    if (!(eur > 0)) return;
+    const byProvider = { ...this.spent(month) };
+    byProvider[provider] = Math.round(((byProvider[provider] ?? 0) + eur) * 10_000) / 10_000;
+    writeSetting(this.db, SPENT_KEY, { month, byProvider }, this.now());
   }
 
   set(patch: Partial<BudgetSettings>): BudgetSettings {

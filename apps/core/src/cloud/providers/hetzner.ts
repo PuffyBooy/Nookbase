@@ -11,7 +11,7 @@ import type {
 } from '../driver.js';
 import { CloudError } from '../errors.js';
 import { genericError, idSeg, parseJson, UNEXPECTED, type RawResponse } from '../http.js';
-import { ProviderDriver, resName } from './base.js';
+import { MACHINE_LABEL, machineTag, ProviderDriver, resName } from './base.js';
 import type { ProviderCredentials } from './store.js';
 
 /**
@@ -57,14 +57,15 @@ export function hetznerError(status: number, body: string): CloudError {
 const idObj = z.object({ id: z.number().int().positive() });
 
 /** First id of `key` in a list answer. */
-export function firstId(data: unknown, key: string): number | null {
+/** First item of a list answer whose label `hz-machine` is exactly `tag` (checked here too). */
+export function taggedId(data: unknown, key: string, tag: string): number | null {
   const obj = z.record(z.string(), z.unknown()).safeParse(data);
   const arr = z
-    .array(idObj)
+    .array(idObj.extend({ labels: z.record(z.string(), z.string()).optional() }))
     .max(200)
     .safeParse(obj.success ? obj.data[key] : undefined);
   if (!arr.success) throw new CloudError(UNEXPECTED);
-  return arr.data[0]?.id ?? null;
+  return arr.data.find((x) => x.labels?.[MACHINE_LABEL] === tag)?.id ?? null;
 }
 
 const serverSchema = z.object({
@@ -155,17 +156,23 @@ export class HetznerDriver extends ProviderDriver {
     return out;
   }
 
-  /** Id of the named resource in a list call, or null. */
-  private async findByName(
+  /**
+   * Id of the resource carrying this machine's label, or null. The name is never used:
+   * a foreign resource with the same name is neither adopted nor deleted.
+   */
+  private async findTagged(
     c: ProviderCredentials,
     kind: 'firewalls' | 'ssh_keys' | 'servers',
-    name: string,
+    m: MachineRef,
   ): Promise<number | null> {
-    const res = this.ok(
-      await this.api(c, 'GET', `/${kind}?name=${encodeURIComponent(name)}`),
-      [200],
-    );
-    return firstId(parseJson(res), kind);
+    const tag = machineTag(m);
+    const sel = encodeURIComponent(`${MACHINE_LABEL}==${tag}`);
+    const res = this.ok(await this.api(c, 'GET', `/${kind}?label_selector=${sel}`), [200]);
+    return taggedId(parseJson(res), kind, tag);
+  }
+
+  private labels(m: MachineRef): Record<string, string> {
+    return { hz: 'cloud', [MACHINE_LABEL]: machineTag(m) };
   }
 
   private async getServer(
@@ -182,7 +189,7 @@ export class HetznerDriver extends ProviderDriver {
 
   private async serverId(c: ProviderCredentials, m: MachineRef): Promise<string | null> {
     if (m.refs.server) return m.refs.server;
-    const id = await this.findByName(c, 'servers', m.name);
+    const id = await this.findTagged(c, 'servers', m);
     if (id === null) return null;
     m.saveRefs({ server: String(id) });
     return String(id);
@@ -192,7 +199,7 @@ export class HetznerDriver extends ProviderDriver {
     if (!isCloudRegion('hetzner', m.region)) throw new CloudError(UNEXPECTED);
     const name = resName(m);
     if (!m.refs.firewall) {
-      const id = await this.findByName(c, 'firewalls', name);
+      const id = await this.findTagged(c, 'firewalls', m);
       if (id !== null) m.saveRefs({ firewall: String(id) });
       else
         return {
@@ -200,7 +207,7 @@ export class HetznerDriver extends ProviderDriver {
           text: 'Firewall wird angelegt',
           run: async () => {
             const res = this.ok(
-              await this.api(c, 'POST', '/firewalls', { name, rules: [], labels: { hz: 'cloud' } }),
+              await this.api(c, 'POST', '/firewalls', { name, rules: [], labels: this.labels(m) }),
               [201],
             );
             const p = z.object({ firewall: idObj }).safeParse(parseJson(res));
@@ -210,7 +217,7 @@ export class HetznerDriver extends ProviderDriver {
         };
     }
     if (!m.refs.sshKey) {
-      const id = await this.findByName(c, 'ssh_keys', name);
+      const id = await this.findTagged(c, 'ssh_keys', m);
       if (id !== null) m.saveRefs({ sshKey: String(id) });
       else
         return {
@@ -221,7 +228,7 @@ export class HetznerDriver extends ProviderDriver {
               await this.api(c, 'POST', '/ssh_keys', {
                 name,
                 public_key: throwawaySshPublicKey(),
-                labels: { hz: 'cloud' },
+                labels: this.labels(m),
               }),
               [201],
             );
@@ -258,7 +265,7 @@ export class HetznerDriver extends ProviderDriver {
         // Without IPv4 the server still needs a way out (apt, Tailscale): IPv6 stays on.
         public_net: { enable_ipv4: m.publicIp, enable_ipv6: true },
         start_after_create: true,
-        labels: { hz: 'cloud' },
+        labels: this.labels(m),
       }),
       [201],
     );
@@ -346,12 +353,11 @@ export class HetznerDriver extends ProviderDriver {
       }
       m.saveRefs({ server: null });
     }
-    const name = resName(m);
     for (const [ref, kind, text] of [
       ['firewall', 'firewalls', 'Firewall'],
       ['sshKey', 'ssh_keys', 'SSH-Schlüssel'],
     ] as const) {
-      const rid = m.refs[ref] ?? (await this.findByName(c, kind, name))?.toString();
+      const rid = m.refs[ref] ?? (await this.findTagged(c, kind, m))?.toString();
       if (!rid) continue;
       return {
         kind: 'run',

@@ -11,7 +11,7 @@ import type {
 } from '../driver.js';
 import { CloudError } from '../errors.js';
 import { genericError, idSeg, parseJson, UNEXPECTED, type RawResponse } from '../http.js';
-import { ProviderDriver, resName } from './base.js';
+import { machineTag, ProviderDriver, resName } from './base.js';
 import type { ProviderCredentials } from './store.js';
 
 /**
@@ -147,7 +147,13 @@ export class VultrDriver extends ProviderDriver {
     return os.id;
   }
 
-  private async findFirewall(c: ProviderCredentials, name: string): Promise<string | null> {
+  /** Firewall groups have no tags: the description carries the machine tag. */
+  private fwDescription(m: MachineRef): string {
+    return `${resName(m)} ${machineTag(m)}`;
+  }
+
+  private async findFirewall(c: ProviderCredentials, m: MachineRef): Promise<string | null> {
+    const name = this.fwDescription(m);
     const res = this.ok(await this.api(c, 'GET', '/firewalls?per_page=500'), [200]);
     const p = z
       .object({
@@ -160,7 +166,9 @@ export class VultrDriver extends ProviderDriver {
     return p.data.firewall_groups.find((f) => f.description === name)?.id ?? null;
   }
 
-  private async findKey(c: ProviderCredentials, name: string): Promise<string | null> {
+  /** SSH keys have no tags: the key is named after the machine tag (unique per machine). */
+  private async findKey(c: ProviderCredentials, m: MachineRef): Promise<string | null> {
+    const name = machineTag(m);
     const res = this.ok(await this.api(c, 'GET', '/ssh-keys?per_page=500'), [200]);
     const p = z
       .object({ ssh_keys: z.array(z.object({ id: uuid, name: z.string().max(255) })).max(1000) })
@@ -183,15 +191,20 @@ export class VultrDriver extends ProviderDriver {
 
   private async instanceId(c: ProviderCredentials, m: MachineRef): Promise<string | null> {
     if (m.refs.instance) return m.refs.instance;
+    const tag = machineTag(m);
     const res = this.ok(
-      await this.api(c, 'GET', `/instances?label=${encodeURIComponent(m.name)}&per_page=20`),
+      await this.api(c, 'GET', `/instances?tag=${encodeURIComponent(tag)}&per_page=20`),
       [200],
     );
     const p = z
-      .object({ instances: z.array(z.object({ id: uuid, label: z.string().max(255) })).max(50) })
+      .object({
+        instances: z
+          .array(z.object({ id: uuid, tags: z.array(z.string().max(255)).max(50).optional() }))
+          .max(50),
+      })
       .safeParse(parseJson(res));
     if (!p.success) throw new CloudError(UNEXPECTED);
-    const i = p.data.instances.find((x) => x.label === m.name);
+    const i = p.data.instances.find((x) => x.tags?.includes(tag));
     if (!i) return null;
     m.saveRefs({ instance: i.id });
     return i.id;
@@ -199,9 +212,8 @@ export class VultrDriver extends ProviderDriver {
 
   async provision(c: ProviderCredentials, m: MachineRef): Promise<ProvisionStep> {
     if (!isCloudRegion('vultr', m.region)) throw new CloudError(UNEXPECTED);
-    const name = resName(m);
     if (!m.refs.firewall) {
-      const id = await this.findFirewall(c, name);
+      const id = await this.findFirewall(c, m);
       if (id !== null) m.saveRefs({ firewall: id });
       else
         return {
@@ -209,7 +221,7 @@ export class VultrDriver extends ProviderDriver {
           text: 'Firewall wird angelegt',
           run: async () => {
             const res = this.ok(
-              await this.api(c, 'POST', '/firewalls', { description: name }),
+              await this.api(c, 'POST', '/firewalls', { description: this.fwDescription(m) }),
               [201],
             );
             const p = z
@@ -221,7 +233,7 @@ export class VultrDriver extends ProviderDriver {
         };
     }
     if (!m.refs.sshKey) {
-      const id = await this.findKey(c, name);
+      const id = await this.findKey(c, m);
       if (id !== null) m.saveRefs({ sshKey: id });
       else
         return {
@@ -229,7 +241,10 @@ export class VultrDriver extends ProviderDriver {
           text: 'SSH-Schlüssel wird hinterlegt (ohne Passwort)',
           run: async () => {
             const res = this.ok(
-              await this.api(c, 'POST', '/ssh-keys', { name, ssh_key: throwawaySshPublicKey() }),
+              await this.api(c, 'POST', '/ssh-keys', {
+                name: machineTag(m),
+                ssh_key: throwawaySshPublicKey(),
+              }),
               [201],
             );
             const p = z.object({ ssh_key: z.object({ id: uuid }) }).safeParse(parseJson(res));
@@ -269,7 +284,7 @@ export class VultrDriver extends ProviderDriver {
         sshkey_id: [sshKey],
         enable_ipv6: true,
         backups: 'disabled',
-        tags: ['hz'],
+        tags: ['hz', machineTag(m)],
       }),
       [202, 201],
     );
@@ -384,8 +399,7 @@ export class VultrDriver extends ProviderDriver {
       }
       m.saveRefs({ instance: null });
     }
-    const name = resName(m);
-    const fw = m.refs.firewall ?? (await this.findFirewall(c, name));
+    const fw = m.refs.firewall ?? (await this.findFirewall(c, m));
     if (fw) {
       return {
         kind: 'run',
@@ -398,7 +412,7 @@ export class VultrDriver extends ProviderDriver {
         },
       };
     }
-    const key = m.refs.sshKey ?? (await this.findKey(c, name));
+    const key = m.refs.sshKey ?? (await this.findKey(c, m));
     if (key) {
       return {
         kind: 'run',

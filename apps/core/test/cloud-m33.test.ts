@@ -281,4 +281,84 @@ describe('M33 machine settings', { timeout: 90_000 }, () => {
       'Hetzner Cloud berechnet ihn auch ausgeschaltet weiter; nur Löschen spart Geld.',
     );
   });
+
+  it('a deleted machine keeps its month cost in the budget', async () => {
+    const c = await setup();
+    const { machine, agent } = await runningAt(c, 'oracle');
+    agents.push(agent);
+    followPower(c, agents);
+    setHours(c, machine.id, 20);
+    const before = c.t.app.hzCore.cloud.budget();
+    expect(before.monthEur).toBeGreaterThan(0);
+    const del = await withStepUp(c.t, () =>
+      req(c, 'DELETE', `/api/cloud/machines/${machine.id}`, { confirmName: machine.name }),
+    );
+    expect(del.statusCode).toBe(202);
+    for (let i = 0; i < 40 && c.t.app.hzCore.cloud.overview().machines.length > 0; i++)
+      await cloudTick(c, 5_000);
+    expect(c.t.app.hzCore.cloud.overview().machines).toHaveLength(0);
+    const after = c.t.app.hzCore.cloud.budget();
+    expect(after.monthEur).toBeGreaterThanOrEqual(before.monthEur);
+    expect(after.forecastEur).toBeGreaterThanOrEqual(after.monthEur);
+    expect(after.byProvider).toEqual([
+      expect.objectContaining({ provider: 'oracle', machines: 0 }),
+    ]);
+  });
+
+  it('a machine with this month override also wakes for a game start over budget', async () => {
+    const c = await setup();
+    const { machine, agent } = await runningAt(c, 'oracle');
+    agents.push(agent);
+    followPower(c, agents);
+    expect((await req(c, 'POST', `/api/cloud/machines/${machine.id}/stop`)).statusCode).toBe(202);
+    await pass(c, 60_000);
+    await untilState(c, machine.id, 'deallocated');
+    expect((await req(c, 'PUT', '/api/cloud/budget', { limitEur: 1 })).statusCode).toBe(200);
+    setHours(c, machine.id, 60);
+    const cloud = c.t.app.hzCore.cloud;
+    expect(cloud.budget().state).toBe('over');
+    const serverId = machineOf(c, machine.id).serverId ?? '';
+    expect(cloud.startGate(serverId)).toBe('over_budget');
+    // Started over budget with step-up this month: the gate lets it wake.
+    cloud.meta.patch(machine.id, { budgetExemptMonth: localMonth(c) });
+    expect(cloud.startGate(serverId)).toBe('wake');
+  });
+
+  it('Oracle: a network delete that keeps answering 409 gives up with a crit alert', async () => {
+    const c = await setup();
+    const m = await orderAt(c, 'oracle');
+    await untilState(c, m.id, 'installing', undefined, 40);
+    c.clouds.override = (r) =>
+      r.method === 'DELETE' && r.path.includes('/subnets/')
+        ? { status: 409, body: { code: 'IncorrectState', message: 'busy' } }
+        : null;
+    const del = await withStepUp(c.t, () =>
+      req(c, 'DELETE', `/api/cloud/machines/${m.id}`, { confirmName: m.name }),
+    );
+    expect(del.statusCode).toBe(202);
+    for (let i = 0; i < 60 && machineOf(c, m.id).state !== 'failed'; i++) await cloudTick(c, 5_000);
+    const failed = machineOf(c, m.id);
+    expect(failed.state).toBe('failed');
+    expect(failed.error).toBe('Löschen beim Anbieter hängt fest');
+    expect(c.t.app.hzCore.alerts.active(`cloud:${m.id}:failed`)?.level).toBe('crit');
+    const tries = c.clouds.requests.filter(
+      (r) => r.method === 'DELETE' && r.path.includes('/subnets/'),
+    ).length;
+    expect(tries).toBeLessThanOrEqual(40);
+    // The admin fixes it at Oracle and deletes again: a fresh counter, everything goes.
+    c.clouds.override = null;
+    const again = await withStepUp(c.t, () =>
+      req(c, 'DELETE', `/api/cloud/machines/${m.id}`, { confirmName: m.name }),
+    );
+    expect(again.statusCode).toBe(202);
+    for (let i = 0; i < 40 && c.t.app.hzCore.cloud.overview().machines.length > 0; i++)
+      await cloudTick(c, 5_000);
+    expect(c.t.app.hzCore.cloud.overview().machines).toHaveLength(0);
+    expect(c.clouds.oci_.size).toBe(0);
+  });
 });
+
+function localMonth(c: ProviderSetup): string {
+  const w = localTime(c.t.clock.t);
+  return `${w.year}-${String(w.month).padStart(2, '0')}`;
+}

@@ -46,6 +46,17 @@ export interface FakeVm {
   polls: number;
   userData: string;
   body: Record<string, unknown>;
+  /** Created outside the Zentrale (same name as ours, no machine tag). */
+  foreign?: boolean;
+}
+
+type Labels = Record<string, string>;
+
+/** Hetzner `label_selector=k==v` (only the form the drivers send). */
+function selects(sel: string | null, labels: Labels | undefined): boolean {
+  if (!sel) return true;
+  const [k, v] = sel.split('==');
+  return !!k && labels?.[k] === v;
 }
 
 interface Reply {
@@ -84,9 +95,12 @@ export class FakeClouds {
   /** firewall id -> { name, rules (as "tcp/25565"), attached vm ids } */
   readonly firewalls = new Map<
     string,
-    { provider: string; name: string; rules: string[]; tag?: string }
+    { provider: string; name: string; rules: string[]; tag?: string; labels?: Labels }
   >();
-  readonly sshKeys = new Map<string, { provider: string; name: string; key: string }>();
+  readonly sshKeys = new Map<
+    string,
+    { provider: string; name: string; key: string; labels?: Labels }
+  >();
   /** OCI network resources: id -> { kind, displayName, state, body } */
   readonly oci_ = new Map<
     string,
@@ -127,7 +141,68 @@ export class FakeClouds {
   }
 
   vmByName(name: string): FakeVm | undefined {
-    return [...this.vms.values()].find((v) => v.name === name);
+    return [...this.vms.values()].find((v) => v.name === name && !v.foreign);
+  }
+
+  /**
+   * A VM, firewall, SSH key (and for OCI the network) with our names but without the
+   * machine tag, as if someone made them by hand. Returns the ids to check afterwards.
+   */
+  addForeign(provider: FakeVm['provider'], name: string, region: string): string[] {
+    const res = `hz-${name}`;
+    const ids: string[] = [];
+    const vmId =
+      provider === 'vultr'
+        ? uuid()
+        : provider === 'oracle'
+          ? ocid('instance', region)
+          : String(nextId());
+    this.vms.set(vmId, {
+      provider,
+      id: vmId,
+      name,
+      size: 'x',
+      region,
+      status: 'running',
+      polls: 0,
+      userData: '',
+      body: { tags: ['hz'], labels: { hz: 'cloud' }, freeformTags: { hz: 'cloud' } },
+      foreign: true,
+    });
+    ids.push(vmId);
+    if (provider === 'oracle') {
+      for (const kind of ['vcn', 'internetgateway', 'networksecuritygroup', 'subnet']) {
+        const id = ocid(kind, region);
+        this.oci_.set(id, {
+          kind,
+          displayName: res,
+          state: 'AVAILABLE',
+          body: { freeformTags: { hz: 'cloud' } },
+        });
+        ids.push(id);
+      }
+      return ids;
+    }
+    const fw = provider === 'digitalocean' || provider === 'vultr' ? uuid() : String(nextId());
+    this.firewalls.set(fw, {
+      provider,
+      name: res,
+      rules: ['tcp/22'],
+      labels: { hz: 'cloud' },
+      tag: 'hz',
+    });
+    const key = provider === 'vultr' ? uuid() : String(nextId());
+    this.sshKeys.set(key, { provider, name: res, key: 'ssh-rsa foreign', labels: { hz: 'cloud' } });
+    ids.push(fw, key);
+    return ids;
+  }
+
+  /** Which of these ids still exist (VMs, firewalls, keys, OCI resources). */
+  existing(ids: readonly string[]): string[] {
+    return ids.filter(
+      (id) =>
+        this.vms.has(id) || this.firewalls.has(id) || this.sshKeys.has(id) || this.oci_.has(id),
+    );
   }
 
   onboardingCode(name: string): string | null {
@@ -213,9 +288,13 @@ export class FakeClouds {
         ],
       });
     }
+    const sel = req.query.get('label_selector');
     if (p === '/servers' && req.method === 'GET') {
       const list = [...this.vms.values()].filter(
-        (v) => v.provider === 'hetzner' && (!name || v.name === name),
+        (v) =>
+          v.provider === 'hetzner' &&
+          (!name || v.name === name) &&
+          selects(sel, v.body.labels as Labels | undefined),
       );
       return json(200, { servers: list.map((v) => this.hzServer(v)) });
     }
@@ -256,19 +335,24 @@ export class FakeClouds {
       if (p === `/${kind}` && req.method === 'GET') {
         const src = kind === 'firewalls' ? this.firewalls : this.sshKeys;
         const list = [...src.entries()].filter(
-          ([, v]) => v.provider === 'hetzner' && (!name || v.name === name),
+          ([, v]) =>
+            v.provider === 'hetzner' && (!name || v.name === name) && selects(sel, v.labels),
         );
-        return json(200, { [kind]: list.map(([id, v]) => ({ id: Number(id), name: v.name })) });
+        return json(200, {
+          [kind]: list.map(([id, v]) => ({ id: Number(id), name: v.name, labels: v.labels ?? {} })),
+        });
       }
       if (p === `/${kind}` && req.method === 'POST') {
         const id = String(nextId());
+        const labels = (b.labels ?? {}) as Labels;
         if (kind === 'firewalls')
-          this.firewalls.set(id, { provider: 'hetzner', name: String(b.name), rules: [] });
+          this.firewalls.set(id, { provider: 'hetzner', name: String(b.name), rules: [], labels });
         else
           this.sshKeys.set(id, {
             provider: 'hetzner',
             name: String(b.name),
             key: String(b.public_key),
+            labels,
           });
         return json(201, { [one]: { id: Number(id), name: b.name } });
       }
@@ -308,7 +392,13 @@ export class FakeClouds {
       (v.body.public_net as { enable_ipv4?: boolean } | undefined)?.enable_ipv4 === false
         ? null
         : { ip: '203.0.113.10' };
-    return { id: Number(v.id), name: v.name, status, public_net: { ipv4 } };
+    return {
+      id: Number(v.id),
+      name: v.name,
+      status,
+      public_net: { ipv4 },
+      labels: (v.body.labels ?? {}) as Labels,
+    };
   }
 
   // ---- DigitalOcean ----------------------------------------------------------------
@@ -341,8 +431,12 @@ export class FakeClouds {
     }
     if (p === '/droplets' && req.method === 'GET') {
       const name = req.query.get('name');
+      const tag = req.query.get('tag_name');
       const list = [...this.vms.values()].filter(
-        (v) => v.provider === 'digitalocean' && (!name || v.name === name),
+        (v) =>
+          v.provider === 'digitalocean' &&
+          (!name || v.name === name) &&
+          (!tag || ((v.body.tags ?? []) as string[]).includes(tag)),
       );
       return json(200, { droplets: list.map((v) => this.doDroplet(v)) });
     }
@@ -396,7 +490,9 @@ export class FakeClouds {
     }
     if (p === '/firewalls' && req.method === 'GET') {
       const list = [...this.firewalls.entries()].filter(([, v]) => v.provider === 'digitalocean');
-      return json(200, { firewalls: list.map(([id, v]) => ({ id, name: v.name })) });
+      return json(200, {
+        firewalls: list.map(([id, v]) => ({ id, name: v.name, tags: v.tag ? [v.tag] : [] })),
+      });
     }
     if (p === '/firewalls' && req.method === 'POST') {
       const id = uuid();
@@ -439,6 +535,7 @@ export class FakeClouds {
       id: Number(v.id),
       name: v.name,
       status,
+      tags: (v.body.tags ?? []) as string[],
       networks: {
         v4: [
           { ip_address: '203.0.113.20', type: 'public' },
@@ -482,8 +579,12 @@ export class FakeClouds {
     }
     if (p === '/instances' && req.method === 'GET') {
       const label = req.query.get('label');
+      const tag = req.query.get('tag');
       const list = [...this.vms.values()].filter(
-        (v) => v.provider === 'vultr' && (!label || v.name === label),
+        (v) =>
+          v.provider === 'vultr' &&
+          (!label || v.name === label) &&
+          (!tag || ((v.body.tags ?? []) as string[]).includes(tag)),
       );
       return json(200, { instances: list.map((v) => this.vuInstance(v)) });
     }
@@ -582,6 +683,7 @@ export class FakeClouds {
     return {
       id: v.id,
       label: v.name,
+      tags: (v.body.tags ?? []) as string[],
       status: v.status === 'creating' ? 'pending' : 'active',
       power_status:
         v.status === 'off'
@@ -595,9 +697,7 @@ export class FakeClouds {
 
   /** Vultr firewall rules as tcp/25565 (both IP versions merged). */
   vultrPorts(name: string): string[] {
-    const fw = [...this.firewalls.values()].find(
-      (f) => f.provider === 'vultr' && f.name === `hz-${name}`,
-    );
+    const fw = this.firewalls.get(String(this.vmByName(name)?.body.firewall_group_id ?? ''));
     return [...new Set((fw?.rules ?? []).map((r) => r.split('/').slice(1).join('/')))].sort();
   }
 
@@ -661,8 +761,18 @@ export class FakeClouds {
       return json(
         200,
         [...this.oci_.entries()]
-          .filter(([, v]) => v.kind === kind && (!dn || v.displayName === dn))
-          .map(([id, v]) => ({ id, lifecycleState: v.state, displayName: v.displayName })),
+          .filter(
+            ([, v]) =>
+              v.kind === kind &&
+              (!dn || v.displayName === dn) &&
+              (!req.query.get('vcnId') || v.body.vcnId === req.query.get('vcnId')),
+          )
+          .map(([id, v]) => ({
+            id,
+            lifecycleState: v.state,
+            displayName: v.displayName,
+            freeformTags: v.body.freeformTags ?? {},
+          })),
       );
     }
     if (kind && req.method === 'POST') {
@@ -758,7 +868,12 @@ export class FakeClouds {
       );
       return json(
         200,
-        list.map((v) => ({ id: v.id, lifecycleState: this.ociState(v), displayName: v.name })),
+        list.map((v) => ({
+          id: v.id,
+          lifecycleState: this.ociState(v),
+          displayName: v.name,
+          freeformTags: v.body.freeformTags ?? {},
+        })),
       );
     }
     if (p === '/instances' && req.method === 'POST') {

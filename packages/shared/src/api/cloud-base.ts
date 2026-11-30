@@ -19,6 +19,7 @@ export const CLOUD_ERRORS = [
   'Keine Berechtigung beim Anbieter',
   'Kein passendes Ubuntu-Image gefunden',
   'Keine Kapazität beim Anbieter',
+  'Löschen beim Anbieter hängt fest',
 ] as const;
 export type CloudErrorText = (typeof CLOUD_ERRORS)[number];
 

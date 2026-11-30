@@ -19,7 +19,7 @@ import type {
 } from '../driver.js';
 import { CloudError } from '../errors.js';
 import { genericError, idSeg, parseJson, UNEXPECTED, type RawResponse } from '../http.js';
-import { ProviderDriver, resName } from './base.js';
+import { MACHINE_LABEL, machineTag, ProviderDriver, resName } from './base.js';
 import type { ProviderCredentials } from './store.js';
 
 /**
@@ -70,7 +70,16 @@ export function oracleError(status: number, body: string): CloudError {
   return genericError(status);
 }
 
+/** Transient failures (409 while dependents go) before a network delete gives up. */
+const DELETE_TRIES = 40;
+
 const ocid = z.string().regex(/^ocid1\.[a-z0-9]+\.oc1\.[a-z0-9-]*\.[a-z0-9]{10,200}$/);
+/** A stored or answered OCID, or the generic error (never a ZodError with the value). */
+function ocidOf(v: unknown): string {
+  const p = ocid.safeParse(v);
+  if (!p.success) throw new CloudError(UNEXPECTED);
+  return p.data;
+}
 const lifecycle = z.object({ id: ocid, lifecycleState: z.string().max(40) });
 
 interface OciIdentity {
@@ -227,7 +236,10 @@ export class OracleDriver extends ProviderDriver {
     return p.data;
   }
 
-  /** Live (not terminated) resource with this display name in a list, or null. */
+  /**
+   * Live (not terminated) resource with this display name **and** this machine's freeform
+   * tag, or null. The name only narrows the list: without the tag nothing is adopted.
+   */
   private async find(
     c: ProviderCredentials,
     m: MachineRef,
@@ -245,12 +257,21 @@ export class OracleDriver extends ProviderDriver {
       [200],
     );
     const p = z
-      .array(lifecycle.extend({ displayName: z.string().max(255).optional() }))
+      .array(
+        lifecycle.extend({
+          displayName: z.string().max(255).optional(),
+          freeformTags: z.record(z.string(), z.string()).optional(),
+        }),
+      )
       .max(50)
       .safeParse(parseJson(res));
     if (!p.success) throw new CloudError(UNEXPECTED);
+    const tag = machineTag(m);
     const hit = p.data.find(
-      (x) => x.displayName === name && !/^TERMINAT|^DELET/.test(x.lifecycleState),
+      (x) =>
+        x.displayName === name &&
+        x.freeformTags?.[MACHINE_LABEL] === tag &&
+        !/^TERMINAT|^DELET/.test(x.lifecycleState),
     );
     return hit?.id ?? null;
   }
@@ -260,9 +281,10 @@ export class OracleDriver extends ProviderDriver {
     m: MachineRef,
     list: string,
     ref: string,
-    body: unknown,
+    body: Record<string, unknown>,
   ): Promise<void> {
-    const res = this.ok(await this.api(c, m.region, 'POST', `/${list}`, body), [200]);
+    const tagged = { ...body, freeformTags: { hz: 'cloud', [MACHINE_LABEL]: machineTag(m) } };
+    const res = this.ok(await this.api(c, m.region, 'POST', `/${list}`, tagged), [200]);
     const p = lifecycle.safeParse(parseJson(res));
     if (!p.success) throw new CloudError(UNEXPECTED);
     m.saveRefs({ [ref]: p.data.id });
@@ -288,7 +310,7 @@ export class OracleDriver extends ProviderDriver {
             }),
         };
     }
-    const vcnId = ocid.parse(m.refs.vcn);
+    const vcnId = ocidOf(m.refs.vcn);
     const vcnRes = this.ok(await this.api(c, m.region, 'GET', `/vcns/${idSeg(vcnId)}`), [200]);
     const vcn = lifecycle
       .extend({ defaultRouteTableId: ocid, defaultSecurityListId: ocid })
@@ -318,7 +340,7 @@ export class OracleDriver extends ProviderDriver {
             }),
         };
     }
-    const igwId = ocid.parse(m.refs.igw);
+    const igwId = ocidOf(m.refs.igw);
     // 3. default route to the gateway, 4. default security list without SSH
     if (m.refs.route !== '1') {
       return {
@@ -416,7 +438,7 @@ export class OracleDriver extends ProviderDriver {
             }),
         };
     }
-    const subnet = await this.get(c, m, `/subnets/${idSeg(ocid.parse(m.refs.subnet))}`);
+    const subnet = await this.get(c, m, `/subnets/${idSeg(ocidOf(m.refs.subnet))}`);
     if (!subnet) {
       m.saveRefs({ subnet: null });
       return { kind: 'wait' };
@@ -468,7 +490,7 @@ export class OracleDriver extends ProviderDriver {
   }
 
   private async image(c: ProviderCredentials, m: MachineRef, shape: string): Promise<string> {
-    if (m.refs.image) return ocid.parse(m.refs.image);
+    if (m.refs.image) return ocidOf(m.refs.image);
     const q = [
       `compartmentId=${this.comp(c)}`,
       `operatingSystem=${encodeURIComponent('Canonical Ubuntu')}`,
@@ -495,8 +517,8 @@ export class OracleDriver extends ProviderDriver {
     if (!shape) throw new CloudError(UNEXPECTED);
     const ad = await this.availabilityDomain(c, m.region);
     const imageId = await this.image(c, m, shape.shape);
-    const subnetId = ocid.parse(m.refs.subnet);
-    const nsgId = ocid.parse(m.refs.nsg);
+    const subnetId = ocidOf(m.refs.subnet);
+    const nsgId = ocidOf(m.refs.nsg);
     await this.create(c, m, 'instances', 'instance', {
       availabilityDomain: ad,
       compartmentId: this.identity(c).compartmentId,
@@ -511,7 +533,6 @@ export class OracleDriver extends ProviderDriver {
         ssh_authorized_keys: throwawaySshPublicKey(),
         user_data: Buffer.from(spec.userData, 'utf8').toString('base64'),
       },
-      freeformTags: { hz: 'cloud' },
     });
   }
 
@@ -560,7 +581,7 @@ export class OracleDriver extends ProviderDriver {
   async firewall(c: ProviderCredentials, m: MachineRef, rules: readonly NsgRule[]): Promise<void> {
     const nsg = m.refs.nsg;
     if (!nsg) throw new CloudError(UNEXPECTED);
-    const base = `/networkSecurityGroups/${idSeg(ocid.parse(nsg))}`;
+    const base = `/networkSecurityGroups/${idSeg(ocidOf(nsg))}`;
     const res = this.ok(
       await this.api(c, m.region, 'GET', `${base}/securityRules?direction=INGRESS&limit=500`),
       [200],
@@ -651,24 +672,34 @@ export class OracleDriver extends ProviderDriver {
       }
       m.saveRefs({ instance: null });
     }
-    // Network in reverse order; a 409 while dependents are still going is transient.
+    // Lost refs (crash between create and save): find leftovers by the machine tag once.
+    if (m.refs.swept !== '1') await this.sweep(c, m);
+    // Network in reverse order; a 409 while dependents are still going is transient, but
+    // after DELETE_TRIES of them the machine fails with a crit alert instead of looping.
     const del = (text: string, ref: string, path: string): DeleteStep => ({
       kind: 'run',
       text,
       vmGone: true,
       run: async () => {
-        const res = await this.api(c, m.region, 'DELETE', path);
-        if (res.status !== 404) this.ok(res, [204, 200]);
-        m.saveRefs({ [ref]: null });
+        const tries = Number(m.refs.delTries ?? '0');
+        if (tries >= DELETE_TRIES) throw new CloudError('Löschen beim Anbieter hängt fest');
+        try {
+          const res = await this.api(c, m.region, 'DELETE', path);
+          if (res.status !== 404) this.ok(res, [204, 200]);
+        } catch (err) {
+          if (err instanceof CloudError && err.transient)
+            m.saveRefs({ delTries: String(tries + 1) });
+          throw err;
+        }
+        m.saveRefs({ [ref]: null, delTries: null });
       },
     });
-    if (m.refs.subnet)
-      return del('Subnetz', 'subnet', `/subnets/${idSeg(ocid.parse(m.refs.subnet))}`);
+    if (m.refs.subnet) return del('Subnetz', 'subnet', `/subnets/${idSeg(ocidOf(m.refs.subnet))}`);
     if (m.refs.nsg)
-      return del('Firewall', 'nsg', `/networkSecurityGroups/${idSeg(ocid.parse(m.refs.nsg))}`);
+      return del('Firewall', 'nsg', `/networkSecurityGroups/${idSeg(ocidOf(m.refs.nsg))}`);
     if (m.refs.vcn && m.refs.route === '1') {
       // The gateway can only go once no route points at it.
-      const vcnId = ocid.parse(m.refs.vcn);
+      const vcnId = ocidOf(m.refs.vcn);
       return {
         kind: 'run',
         text: 'Route',
@@ -695,8 +726,36 @@ export class OracleDriver extends ProviderDriver {
       };
     }
     if (m.refs.igw)
-      return del('Internet-Gateway', 'igw', `/internetGateways/${idSeg(ocid.parse(m.refs.igw))}`);
-    if (m.refs.vcn) return del('Netzwerk', 'vcn', `/vcns/${idSeg(ocid.parse(m.refs.vcn))}`);
+      return del('Internet-Gateway', 'igw', `/internetGateways/${idSeg(ocidOf(m.refs.igw))}`);
+    if (m.refs.vcn) return del('Netzwerk', 'vcn', `/vcns/${idSeg(ocidOf(m.refs.vcn))}`);
     return { kind: 'gone' };
+  }
+
+  /** Fills missing network refs from resources that carry this machine's tag (never by name alone). */
+  private async sweep(c: ProviderCredentials, m: MachineRef): Promise<void> {
+    const name = resName(m);
+    const vcn = m.refs.vcn ?? (await this.find(c, m, 'vcns', name));
+    if (vcn) {
+      const inVcn = `&vcnId=${encodeURIComponent(vcn)}`;
+      const patch: Record<string, string> = { vcn };
+      if (!m.refs.subnet) {
+        const id = await this.find(c, m, 'subnets', name, inVcn);
+        if (id) patch.subnet = id;
+      }
+      if (!m.refs.nsg) {
+        const id = await this.find(c, m, 'networkSecurityGroups', name, inVcn);
+        if (id) patch.nsg = id;
+      }
+      if (!m.refs.igw) {
+        const id = await this.find(c, m, 'internetGateways', name, inVcn);
+        // The default route may point at it: clear it before the gateway goes.
+        if (id) {
+          patch.igw = id;
+          patch.route = '1';
+        }
+      }
+      m.saveRefs(patch);
+    }
+    m.saveRefs({ swept: '1' });
   }
 }

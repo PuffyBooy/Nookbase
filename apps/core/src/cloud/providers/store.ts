@@ -72,6 +72,8 @@ export function ociKeyFingerprint(pem: string): string {
     throw new KeyError('Privater Schlüssel nicht lesbar (PEM, ohne Passwort)');
   }
   if (key.asymmetricKeyType !== 'rsa') throw new KeyError('Oracle braucht einen RSA-Schlüssel');
+  const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
+  if (bits < 2048) throw new KeyError('Oracle braucht einen RSA-Schlüssel mit mindestens 2048 Bit');
   const der = createPublicKey(key).export({ format: 'der', type: 'spki' });
   return (createHash('md5').update(der).digest('hex').match(/../g) ?? []).join(':');
 }

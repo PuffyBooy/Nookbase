@@ -314,6 +314,16 @@ describe('M33 Oracle', { timeout: 60_000 }, () => {
       req(c, 'PUT', '/api/cloud/oracle', { ...accountBody(c, 'oracle'), privateKey: ec }),
     );
     expect(notRsa.statusCode).toBe(400);
+    const small = generateKeyPairSync('rsa', { modulusLength: 1024 })
+      .privateKey.export({ format: 'pem', type: 'pkcs8' })
+      .toString();
+    const weak = await withStepUp(c.t, () =>
+      req(c, 'PUT', '/api/cloud/oracle', { ...accountBody(c, 'oracle'), privateKey: small }),
+    );
+    expect(weak.statusCode).toBe(400);
+    expect(weak.json()).toMatchObject({
+      message: 'Oracle braucht einen RSA-Schlüssel mit mindestens 2048 Bit',
+    });
   });
 
   it('every request is signed (the fake checks it); the default security list loses SSH; no port 22 ever', async () => {
@@ -405,6 +415,28 @@ describe('M33 machines', { timeout: 60_000 }, () => {
     const doc = renderCloudInit({ ...base, blockMetadata: true });
     expect(doc).toContain('/etc/systemd/system/hz-imds-block.service');
     expect(doc).toContain('systemctl enable --now hz-imds-block.service');
+    // The chain as iptables builds it (-I = insert at the top), checked like a packet would be:
+    // DNS to the OCI VCN resolver passes, everything else to the metadata address is dropped.
+    const chain: string[] = [];
+    for (const line of doc.split('\n')) {
+      const r = /ExecStart=\/usr\/sbin\/iptables -I DOCKER-USER (.+)$/.exec(line.trim());
+      if (r?.[1]) chain.unshift(r[1]);
+    }
+    expect(chain).toHaveLength(3);
+    const verdict = (proto: string, port: number): string => {
+      for (const rule of chain) {
+        if (!rule.includes('-d 169.254.169.254/32')) continue;
+        const p = / -p (\w+) --dport (\d+)/.exec(rule);
+        if (p && (p[1] !== proto || Number(p[2]) !== port)) continue;
+        return rule.endsWith('-j ACCEPT') ? 'ACCEPT' : 'DROP';
+      }
+      return 'ACCEPT';
+    };
+    expect(verdict('udp', 53)).toBe('ACCEPT');
+    expect(verdict('tcp', 53)).toBe('ACCEPT');
+    expect(verdict('tcp', 80)).toBe('DROP');
+    expect(verdict('tcp', 443)).toBe('DROP');
+    expect(verdict('udp', 123)).toBe('DROP');
     expect(() => renderCloudInit({ ...base, name: 'hz-x; id' })).toThrow();
   });
 

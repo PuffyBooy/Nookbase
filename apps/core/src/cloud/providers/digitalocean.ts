@@ -11,7 +11,7 @@ import type {
 } from '../driver.js';
 import { CloudError } from '../errors.js';
 import { genericError, idSeg, parseJson, UNEXPECTED, type RawResponse } from '../http.js';
-import { ProviderDriver, resName } from './base.js';
+import { machineTag, ProviderDriver, resName } from './base.js';
 import type { ProviderCredentials } from './store.js';
 
 /**
@@ -139,11 +139,12 @@ export class DigitalOceanDriver extends ProviderDriver {
   }
 
   private tag(m: MachineRef): string {
-    if (!/^[A-Za-z0-9_-]{8,64}$/.test(m.id)) throw new CloudError(UNEXPECTED);
-    return `hz-m-${m.id}`;
+    return machineTag(m);
   }
 
-  private async findKey(c: ProviderCredentials, name: string): Promise<string | null> {
+  /** SSH keys have no tags: the key is named after the machine tag (unique per machine). */
+  private async findKey(c: ProviderCredentials, m: MachineRef): Promise<string | null> {
+    const name = this.tag(m);
     const res = this.ok(await this.api(c, 'GET', '/account/keys?per_page=200'), [200]);
     const p = z
       .object({ ssh_keys: z.array(z.object({ id: idNum, name: z.string().max(200) })).max(500) })
@@ -153,15 +154,19 @@ export class DigitalOceanDriver extends ProviderDriver {
     return k ? String(k.id) : null;
   }
 
-  private async findFirewall(c: ProviderCredentials, name: string): Promise<string | null> {
+  /** The firewall that applies to this machine's tag (never one found by name). */
+  private async findFirewall(c: ProviderCredentials, m: MachineRef): Promise<string | null> {
+    const tag = this.tag(m);
     const res = this.ok(await this.api(c, 'GET', '/firewalls?per_page=200'), [200]);
     const p = z
       .object({
-        firewalls: z.array(z.object({ id: z.uuid(), name: z.string().max(255) })).max(500),
+        firewalls: z
+          .array(z.object({ id: z.uuid(), tags: z.array(z.string().max(255)).max(50).optional() }))
+          .max(500),
       })
       .safeParse(parseJson(res));
     if (!p.success) throw new CloudError(UNEXPECTED);
-    return p.data.firewalls.find((f) => f.name === name)?.id ?? null;
+    return p.data.firewalls.find((f) => f.tags?.includes(tag))?.id ?? null;
   }
 
   private async getDroplet(
@@ -178,15 +183,20 @@ export class DigitalOceanDriver extends ProviderDriver {
 
   private async dropletId(c: ProviderCredentials, m: MachineRef): Promise<string | null> {
     if (m.refs.droplet) return m.refs.droplet;
+    const tag = this.tag(m);
     const res = this.ok(
-      await this.api(c, 'GET', `/droplets?name=${encodeURIComponent(m.name)}&per_page=20`),
+      await this.api(c, 'GET', `/droplets?tag_name=${encodeURIComponent(tag)}&per_page=20`),
       [200],
     );
     const p = z
-      .object({ droplets: z.array(z.object({ id: idNum, name: z.string().max(255) })).max(50) })
+      .object({
+        droplets: z
+          .array(z.object({ id: idNum, tags: z.array(z.string().max(255)).max(50).optional() }))
+          .max(50),
+      })
       .safeParse(parseJson(res));
     if (!p.success) throw new CloudError(UNEXPECTED);
-    const d = p.data.droplets.find((x) => x.name === m.name);
+    const d = p.data.droplets.find((x) => x.tags?.includes(tag));
     if (!d) return null;
     m.saveRefs({ droplet: String(d.id) });
     return String(d.id);
@@ -207,9 +217,8 @@ export class DigitalOceanDriver extends ProviderDriver {
 
   async provision(c: ProviderCredentials, m: MachineRef): Promise<ProvisionStep> {
     if (!isCloudRegion('digitalocean', m.region)) throw new CloudError(UNEXPECTED);
-    const name = resName(m);
     if (!m.refs.firewall) {
-      const id = await this.findFirewall(c, name);
+      const id = await this.findFirewall(c, m);
       if (id !== null) m.saveRefs({ firewall: id });
       else
         return {
@@ -227,7 +236,7 @@ export class DigitalOceanDriver extends ProviderDriver {
         };
     }
     if (!m.refs.sshKey) {
-      const id = await this.findKey(c, name);
+      const id = await this.findKey(c, m);
       if (id !== null) m.saveRefs({ sshKey: id });
       else
         return {
@@ -236,7 +245,7 @@ export class DigitalOceanDriver extends ProviderDriver {
           run: async () => {
             const res = this.ok(
               await this.api(c, 'POST', '/account/keys', {
-                name,
+                name: this.tag(m),
                 public_key: throwawaySshPublicKey(),
               }),
               [201],
@@ -349,8 +358,7 @@ export class DigitalOceanDriver extends ProviderDriver {
       }
       m.saveRefs({ droplet: null });
     }
-    const name = resName(m);
-    const fw = m.refs.firewall ?? (await this.findFirewall(c, name));
+    const fw = m.refs.firewall ?? (await this.findFirewall(c, m));
     if (fw) {
       return {
         kind: 'run',
@@ -363,7 +371,7 @@ export class DigitalOceanDriver extends ProviderDriver {
         },
       };
     }
-    const key = m.refs.sshKey ?? (await this.findKey(c, name));
+    const key = m.refs.sshKey ?? (await this.findKey(c, m));
     if (key) {
       return {
         kind: 'run',

@@ -567,6 +567,18 @@ export class CloudService implements GameCloudHost {
       e.forecastEur += u.forecast;
       per.set(p, e);
     }
+    // Machines deleted this month still count (their month cost was frozen on delete).
+    for (const [p, eur] of Object.entries(this.budgetStore.spent(monthKey(now)))) {
+      if (!(CLOUD_PROVIDERS as readonly string[]).includes(p)) continue;
+      month += eur;
+      projected += eur;
+      forecast += eur;
+      const key = p as CloudProvider;
+      const e = per.get(key) ?? { machines: 0, monthEur: 0, forecastEur: 0 };
+      e.monthEur += eur;
+      e.forecastEur += eur;
+      per.set(key, e);
+    }
     const { limitEur: limit, hardStop } = this.budgetStore.get();
     const percent = limit > 0 ? (month / limit) * 100 : 0;
     const state: CloudBudget['state'] =
@@ -1353,6 +1365,8 @@ export class CloudService implements GameCloudHost {
     }
     if (r.onboardingId) this.deps.onboarding.cancel(r.onboardingId);
     this.wantStart.delete(id);
+    // A new delete starts its give-up counter and the leftover sweep afresh.
+    this.meta.saveRefs(id, { delTries: null, swept: null });
     this.setState(id, 'deleting', { idleSince: null, pendingGameJson: null });
     this.resolveWaiters(id, false);
     writeAudit(this.deps.db, this.deps.now(), {
@@ -1413,8 +1427,13 @@ export class CloudService implements GameCloudHost {
     if (!r) return 'ready';
     const st = this.stateOf(r);
     if (st === 'starting') return 'wake';
-    if (this.canStart(r)) return this.overBudget() ? 'over_budget' : 'wake';
+    if (this.canStart(r)) return this.overBudget() && !this.exempt(r) ? 'over_budget' : 'wake';
     return 'ready';
+  }
+
+  /** Started (or ordered) over budget with step-up this month: the budget lets it run. */
+  private exempt(r: CloudMachineRow): boolean {
+    return this.meta.get(r.id).budgetExemptMonth === monthKey(this.deps.now());
   }
 
   ensureRunning(serverId: string, actor: string): Promise<boolean> {
@@ -1624,7 +1643,10 @@ export class CloudService implements GameCloudHost {
       return;
     }
     if (st === 'creating') this.fail(r, text);
-    else if (st === 'starting') {
+    else if (st === 'deleting' && text === 'Löschen beim Anbieter hängt fest') {
+      // Gave up after many tries: crit alert, the admin checks the console and deletes again.
+      this.fail(r, text);
+    } else if (st === 'starting') {
       // The start POST was refused (4xx): the VM stays off. A failure after it: the VM
       // may run, so it is put to sleep again.
       const started = this.startIssued.has(id);
@@ -2126,6 +2148,9 @@ export class CloudService implements GameCloudHost {
       this.deps.servers.delete(serverId);
     }
     this.deps.alerts.resolveAllWithPrefix(`cloud:${r.id}:`);
+    // The budget keeps this month's cost of the machine after the row is gone.
+    const now = this.deps.now();
+    this.budgetStore.addSpent(monthKey(now), this.providerOf(r), this.usageOf(r, now).eur);
     this.deps.db.delete(cloudMachines).where(eq(cloudMachines.id, r.id)).run();
     this.meta.remove(r.id);
     this.appliedNsg.delete(r.id);
@@ -2190,6 +2215,8 @@ export class CloudService implements GameCloudHost {
       const meta = this.meta.get(r.id);
       const p = this.providerOf(r);
       // Hard stop at 100 %: sleep, never delete. Started with override: left alone.
+      // Machines still creating/installing are stopped once they reach running (an
+      // order over budget needed the override anyway, so these are exempt or older).
       if (
         budget.state === 'over' &&
         budget.hardStop &&
