@@ -1,7 +1,10 @@
 import {
+  closeSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -235,8 +238,13 @@ describe('M40 file requests: guest', () => {
     });
     expect(existsSync(q)).toBe(false);
     const dest = join(s.root, 'Drucker', 'teil.stl');
-    expect(readFileSync(dest).equals(STL)).toBe(true);
-    expect(statSync(dest).mode & 0o777).toBe(0o640);
+    const fd = openSync(dest, 'r');
+    try {
+      expect(readFileSync(fd).equals(STL)).toBe(true);
+      expect(fstatSync(fd).mode & 0o777).toBe(0o640);
+    } finally {
+      closeSync(fd);
+    }
 
     // The same name again never overwrites.
     await upload(s, { token, name: 'teil.stl', body: binaryStl() });

@@ -213,13 +213,16 @@ export const fileRequestTailnetRoutes: FastifyPluginAsync<FileRequestTailnetOpti
     { prefix: '/api/file-request' },
   );
 
+  // Read once at start: the page is part of the image, and the handler stays free of
+  // file system access.
+  let page: Buffer | null = null;
+  try {
+    page = readFileSync(join(o.uiDir, 'upload.html'));
+  } catch {
+    page = null;
+  }
   app.get('/u/:token', async (_request, reply) => {
-    let page: Buffer;
-    try {
-      page = readFileSync(join(o.uiDir, 'upload.html'));
-    } catch {
-      return reply.code(503).type('text/plain; charset=utf-8').send(UI_MISSING);
-    }
+    if (page === null) return reply.code(503).type('text/plain; charset=utf-8').send(UI_MISSING);
     return reply.type('text/html; charset=utf-8').send(page);
   });
 };
