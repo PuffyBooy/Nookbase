@@ -57,7 +57,16 @@ export const DEVICE_API_ROUTES: readonly string[] = [
   // M30: printer tile and camera frame on the wall (read only, no ids).
   '/api/printer/wall',
   '/api/printer/wall/camera',
+  // M31 (module door): the ring tile and its snapshot while the ring window is open.
+  '/api/wall/door',
+  '/api/wall/door/image',
 ];
+/**
+ * The only POST that accepts the wall device cookie: opening the door from an
+ * allowed wall device inside the ring window, with a fresh TOTP code in the body
+ * (wall/door routes). Origin is checked like for every POST.
+ */
+export const DEVICE_POST_ROUTES: readonly string[] = ['/api/wall/door/open'];
 /**
  * Prefixes with their own auth (no session). The share gateway API authenticates
  * with a bearer token in a header, not a cookie, so it needs no Origin check
@@ -172,7 +181,9 @@ export function installAuthGuard(
 
     if (!isPublicApiPath(path) && !request.auth) {
       const deviceRoute =
-        (request.method === 'GET' || request.method === 'HEAD') && DEVICE_API_ROUTES.includes(path);
+        ((request.method === 'GET' || request.method === 'HEAD') &&
+          DEVICE_API_ROUTES.includes(path)) ||
+        (request.method === 'POST' && DEVICE_POST_ROUTES.includes(path));
       const device = deviceRoute
         ? (opts.wallDevices()?.(request.cookies[WALL_COOKIE]) ?? null)
         : null;

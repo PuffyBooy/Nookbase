@@ -121,6 +121,11 @@ const FinancePage = page(
   (m) => m.FinancePage,
 );
 
+const DoorPage = page(
+  () => import('../pages/door/DoorPage.js'),
+  (m) => m.DoorPage,
+);
+
 const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
   (m) => m.VmsPage,
@@ -187,6 +192,7 @@ const BUILT = new Set([
   '/cloud',
   '/printer',
   '/finance',
+  '/door',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -273,6 +279,7 @@ export function AppRoutes(): ReactElement {
         <Route path="printer" element={<G m="printer" c={PrinterPage} />} />
         <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
+        <Route path="door" element={<G m="door" c={DoorPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

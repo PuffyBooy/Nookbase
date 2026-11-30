@@ -39,6 +39,7 @@ export const ALL_MODULES_ON: Modules = {
   cloud: false,
   printer: false,
   finance: false,
+  door: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -63,6 +64,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   cloud: 'Cloud-Server',
   printer: '3D-Drucker',
   finance: 'Finanzen',
+  door: 'Tür und Gegensprechanlage',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -92,6 +94,7 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   printer: 'Bambu-Lab-Drucker im LAN: Status, Kamera, Pause, Dateien und Drucken über den Agent.',
   finance:
     'Einnahmen, Ausgaben und Sparziele aus Firefly III (Bankabgleich) und Ghostfolio (Depot). Nur lesend.',
+  door: 'Klingeln mit Bild aufs Handy und an die Wand, Öffnen mit Code. Braucht Home Assistant.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -117,6 +120,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   cloud: 'Cloud',
   printer: '3D-Drucker',
   finance: 'Finanzen',
+  door: 'Tür',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -141,6 +145,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   cloud: 'cloud',
   printer: 'plug',
   finance: 'lock',
+  door: 'door',
 };
 
 /**
@@ -161,6 +166,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   cloud: ['cloud'],
   printer: ['printer'],
   finance: ['finance'],
+  door: ['door'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -177,6 +183,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   cloud: ['cloud'],
   printer: ['printer'],
   finance: ['finance'],
+  door: ['door'],
 };
 
 /** First module of a nav item, if any. */

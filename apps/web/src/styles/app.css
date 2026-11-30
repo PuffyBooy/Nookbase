@@ -3019,3 +3019,72 @@ a.hz-btn {
   font-size: 12px;
   color: var(--ink);
 }
+
+/* ---- M31 Tür (module door) ---------------------------------------------------- */
+.app-door-img {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  background: var(--bg-200);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.app-door-events {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2);
+  display: grid;
+  gap: var(--space-1);
+}
+.app-door-thumb {
+  flex-shrink: 0;
+  width: 64px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-200);
+  overflow: hidden;
+  cursor: pointer;
+}
+.app-door-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.app-door-thumb:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.app-door-gone {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--ink-faint);
+}
+.app-wall-door .hz-tile-body {
+  padding: var(--space-5) var(--space-6) var(--space-6);
+}
+.app-wall-door-body {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+.app-wall-door-time {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 48px;
+  line-height: 56px;
+}
+.app-wall-door .hz-btn {
+  height: 72px;
+  padding: 0 var(--space-6);
+  font-size: 24px;
+}
+@media (max-width: 899px) {
+  .app-wall-door-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

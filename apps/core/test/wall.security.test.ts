@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { wallStateSchema, type ServerSummary } from '@hz/shared';
-import { DEVICE_API_ROUTES, PUBLIC_API_ROUTES } from '../src/auth/guard.js';
+import { DEVICE_API_ROUTES, DEVICE_POST_ROUTES, PUBLIC_API_ROUTES } from '../src/auth/guard.js';
 import { fromLocal } from '../src/calendar.js';
 import { isNight, maskAddresses, wallSentence } from '../src/wall/service.js';
 import {
@@ -389,14 +389,18 @@ describe('the wall cookie is read-only', () => {
       '/api/wall/state',
       '/api/printer/wall',
       '/api/printer/wall/camera',
+      '/api/wall/door',
+      '/api/wall/door/image',
     ]);
+    expect(DEVICE_POST_ROUTES).toEqual(['/api/wall/door/open']);
     expect((await getState(e, wallCookie(session))).statusCode).toBe(200);
 
     const routes = e.t.app.hzRoutes.filter(
       (r) =>
         r.url.startsWith('/api/') &&
         !PUBLIC_API_ROUTES.includes(r.url) &&
-        !(DEVICE_API_ROUTES.includes(r.url) && (r.method === 'GET' || r.method === 'HEAD')),
+        !(DEVICE_API_ROUTES.includes(r.url) && (r.method === 'GET' || r.method === 'HEAD')) &&
+        !(DEVICE_POST_ROUTES.includes(r.url) && r.method === 'POST'),
     );
     expect(routes.length).toBeGreaterThan(50);
     for (const r of routes) {
