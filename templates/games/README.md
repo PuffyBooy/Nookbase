@@ -46,6 +46,17 @@ Keine Compose-Modifier wie `${A:-b}`.
 - `rcon.sayCommand` (`say {msg}`) warnt Spieler vor geplanten Neustarts, `rcon.whitelistAddCommand` (`whitelist add {player}`) trägt bestätigte Whitelist-Anfragen ein. Ohne den Befehl gibt es die Funktion für die Vorlage nicht.
 - Factorio erzeugt sein RCON-Passwort selbst (`data/config/rconpw`), darum hat die Vorlage kein RCON. Rust bekommt kein RCON, damit kein Passwort auf der Kommandozeile steht; die Map liegt im Volume `server` (kein Backup, Rust wird monatlich gewiped).
 
+## Einstellungen als Formular (M24)
+
+`settings[]` beschreibt, was der Admin im Reiter „Einstellungen“ ändern kann (Schema `gameSettingSchema` in `packages/shared/src/api/game-settings.ts`):
+
+- `key`, `label`, `description` (Deutsch), `group`, `type` (`boolean`, `number` mit `min`/`max`, `select` mit `options` und optional `optionLabels`, `text` mit `maxLength`), `default`.
+- `target`: `{ "kind": "properties", "file": "server.properties", "key": … }` (nur Schlüssel aus `SERVER_PROPERTIES_KEYS`, nie welche, die das Image aus der Umgebung setzt), `{ "kind": "field", "field": … }` (ein Vorlagenfeld, kein Secret) oder `{ "kind": "gamerule", "rule": "keepInventory", "modernRule": "keep_inventory" }` (nur live; `rule` gilt bis Minecraft 1.21.10, `modernRule` ab 1.21.11, `null` = gibt es dort nicht; `live.rcon` muss `gamerule <rule> {value}` sein).
+- `live`: `"restart"` oder `{ "rcon": "<befehl> {value}", "values": { "true": "on" } }`. Nur Vorlagen mit RCON, nie für Text.
+- `stepUp: true` verlangt eine TOTP-Bestätigung (Whitelist).
+
+`templateSettingsProblems` prüft die Regeln beim Laden und im Vorlagen-Test.
+
 ## Geheimnisse
 
 Geheimnisse stehen **nie** in `compose.yml`. Der Core schreibt sie in die `.env` neben `compose.yml` (über `compose.write`, Modus 0600):

@@ -31,6 +31,7 @@ const off = {
   domains: false,
   apps: false,
   cloud: false,
+  ai: false,
   finance: false,
   cloudhetzner: false,
   clouddigitalocean: false,

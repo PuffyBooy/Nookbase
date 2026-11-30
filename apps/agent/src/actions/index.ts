@@ -29,6 +29,7 @@ import {
   volumeRemove,
 } from './docker-resources.js';
 import { stackOp } from './stack.js';
+import { stackApply, stackSnapshot } from './stack-revision.js';
 import { containerLogs } from './logs.js';
 import { logsSearch } from './logs-search.js';
 import { imageScan } from './image-scan.js';
@@ -40,6 +41,7 @@ import { deployKey } from './deploy-key.js';
 import { deployRemove } from './preview.js';
 import { gameBackup } from './game-backup.js';
 import { gameBackupsPurge } from './game-backups-purge.js';
+import { gameConfigRead, gameConfigSet } from './game-config.js';
 import { gameExport } from './game-export.js';
 import { gameImport } from './game-import.js';
 import { gameModsInstall, gameModsList, gameModsRemove } from './game-mods.js';
@@ -109,6 +111,8 @@ export const handlers: ActionHandlers = {
   'game.mods.list': gameModsList,
   'game.mods.install': gameModsInstall,
   'game.mods.remove': gameModsRemove,
+  'game.config.read': gameConfigRead,
+  'game.config.set': gameConfigSet,
   'game.restore': (p, ctx, id) => gameRestore(p, ctx, id),
   // M16 Server-Verwaltung
   'system.du': systemDu,
@@ -151,6 +155,9 @@ export const handlers: ActionHandlers = {
   'docker.networks': dockerNetworks,
   'network.remove': networkRemove,
   'stack.op': stackOp,
+  // M24 Docker schnell wechseln
+  'stack.snapshot': stackSnapshot,
+  'stack.apply': stackApply,
 };
 
 export function hasGitSegment(p: unknown): boolean {

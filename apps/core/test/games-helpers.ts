@@ -57,6 +57,10 @@ export interface AgentBehaviour {
   exportData: Buffer | null;
   /** M12: game.export fails before transfer.begin. */
   exportFail: boolean;
+  /** M24: server.properties per game folder (game.config.read/set). */
+  config: Map<string, Map<string, string>>;
+  /** M24: answer of game.rcon for a command (default: `ran <command>`). */
+  rconAnswer: ((command: string) => string) | null;
 }
 
 export interface GameSetup {
@@ -124,6 +128,8 @@ export async function withGames(
     restore: 'ok',
     exportData: null,
     exportFail: false,
+    config: new Map(),
+    rconAnswer: null,
   };
   const pongs = { n: 0 };
   const inventory = () =>
@@ -191,9 +197,32 @@ export async function withGames(
         } else ok(st);
         return;
       }
-      case 'game.rcon':
-        ok({ output: `ran ${String(params.command)}${behaviour.rconSuffix}` });
+      case 'game.rcon': {
+        const cmd = String(params.command);
+        const out = behaviour.rconAnswer ? behaviour.rconAnswer(cmd) : `ran ${cmd}`;
+        ok({ output: `${out}${behaviour.rconSuffix}` });
         return;
+      }
+      case 'game.config.read': {
+        const props = behaviour.config.get(String(params.gameId));
+        const values: Record<string, string> = {};
+        for (const k of params.keys as string[]) {
+          const v = props?.get(k);
+          if (v !== undefined) values[k] = v;
+        }
+        ok({ exists: props !== undefined, values });
+        return;
+      }
+      case 'game.config.set': {
+        const gid = String(params.gameId);
+        const props = behaviour.config.get(gid) ?? new Map<string, string>();
+        for (const [k, v] of Object.entries(params.values as Record<string, string>)) {
+          props.set(k, v);
+        }
+        behaviour.config.set(gid, props);
+        ok({ written: Object.keys(params.values as object).sort() });
+        return;
+      }
       case 'game.backups.purge':
         ok({ removed: 2 });
         return;

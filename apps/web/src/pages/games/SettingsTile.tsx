@@ -19,18 +19,25 @@ import { mergeById } from '../../lib/live.js';
 import { TemplateFields } from './TemplateFields.js';
 import { gameErrorText } from './useGameAction.js';
 
-/** Settings (SPEC 6.3): the same generated form as for "Aufsetzen", saved with a restart. */
+/**
+ * Basic settings (SPEC 6.3): the same generated form as for "Aufsetzen" (RAM,
+ * version, server type …), saved with a restart. First section of the tab
+ * "Einstellungen" (M24).
+ */
 export function SettingsTile({
   game,
   tpl,
+  hiddenFields = [],
 }: {
   game: GameSummary;
   tpl: TemplateInfo | undefined;
+  /** Fields that have their own control under "Spiel-Einstellungen" (each control once). */
+  hiddenFields?: readonly string[];
 }): ReactElement {
   return (
-    <Tile title="Einstellungen" icon="cpu" span={2}>
+    <Tile title="Grundeinstellungen" icon="cpu" span={2}>
       {tpl ? (
-        <SettingsForm key={game.id} game={game} tpl={tpl} />
+        <SettingsForm key={game.id} game={game} tpl={tpl} hiddenFields={hiddenFields} />
       ) : (
         <p className="app-empty">
           Vorlage {game.templateId} fehlt in templates/games/. Ohne sie lassen sich die Werte nicht
@@ -41,7 +48,15 @@ export function SettingsTile({
   );
 }
 
-function SettingsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): ReactElement {
+function SettingsForm({
+  game,
+  tpl,
+  hiddenFields,
+}: {
+  game: GameSummary;
+  tpl: TemplateInfo;
+  hiddenFields: readonly string[];
+}): ReactElement {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>(() => settingsDraft(game, tpl));
   const [errors, setErrors] = useState<CreateErrors>({});
@@ -69,7 +84,13 @@ function SettingsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): 
       );
       return;
     }
-    save.mutate(res.body);
+    // Hidden fields are changed under "Spiel-Einstellungen": never send a stale copy.
+    const values = res.body.values
+      ? Object.fromEntries(
+          Object.entries(res.body.values).filter(([k]) => !hiddenFields.includes(k)),
+        )
+      : undefined;
+    save.mutate({ ...res.body, ...(values ? { values } : {}) });
   }
 
   const fieldErrors: Record<string, string> = {};
@@ -80,7 +101,7 @@ function SettingsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): 
   return (
     <form ref={formRef} className="hz-form" onSubmit={submit} noValidate>
       <TemplateFields
-        fields={tpl.fields}
+        fields={tpl.fields.filter((f) => !hiddenFields.includes(f.key))}
         draft={draft.fields}
         errors={fieldErrors}
         onChange={(key, value) => {

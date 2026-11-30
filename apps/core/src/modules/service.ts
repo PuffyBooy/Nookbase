@@ -111,6 +111,7 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   domains: ['/api/domains'],
   apps: ['/api/apps'],
   cloud: ['/api/cloud'],
+  ai: ['/api/ai'],
   finance: ['/api/finance'],
   // M33: below /api/cloud, so both `cloud` and the provider module must be on.
   cloudhetzner: ['/api/cloud/hetzner'],

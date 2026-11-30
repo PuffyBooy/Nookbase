@@ -2466,6 +2466,70 @@ a.hz-btn {
   display: grid;
   gap: var(--space-1);
 }
+/* ---------- M24 Vorschläge ---------- */
+.app-suggestion + .app-suggestion {
+  border-top: 1px solid var(--line);
+}
+.app-suggestion-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+.app-suggestion-evidence {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+.app-ai-answer {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-copy-code.app-ai-preview {
+  max-height: 360px;
+}
+/* M24: game detail tabs (hz-servers/hz-server from design as the tab bar) and suggestions. */
+.app-tabs {
+  margin-bottom: var(--space-4);
+}
+.app-suggest-skipped {
+  margin-top: var(--space-3);
+  font-size: 12px;
+}
+
+/* ---------- M24 stack versions: diff of the images (+/- mark the change, not colour alone) ---------- */
+.app-stack-job {
+  margin: var(--space-2) 0 0;
+}
+.app-diff {
+  margin: 0;
+  padding: var(--space-3);
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-000);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-diff-line {
+  display: block;
+}
+.app-diff-add {
+  color: var(--ok);
+}
+.app-diff-del {
+  color: var(--crit);
+}
 
 /* ---------- M35: briefing (overview top, wall line) ---------- */
 .app-briefing {
