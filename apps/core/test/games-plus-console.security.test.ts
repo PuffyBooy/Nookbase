@@ -6,7 +6,7 @@ import {
   shareConsoleConfigResponseSchema,
   shareConsoleResponseSchema,
 } from '@hz/shared';
-import { chatLine } from '../src/share/console-blocks.js';
+import { chatLine, maskIps } from '../src/share/console-blocks.js';
 import { stepUp, type WsClient } from './agent-helpers.js';
 import { gameRequest, readyGame, REPO_TEMPLATES, rpcsOf, withGames } from './games-helpers.js';
 import type { TestApp } from './helpers.js';
@@ -80,6 +80,15 @@ describe('M27 friend console: parser (no free text to RCON)', () => {
       expect(chatLine(l), l).toBeNull();
     }
   });
+
+  it('chat lines never show IPv4 or IPv6 addresses', () => {
+    const line = (t: string) => chatLine(`[12:00:01] [Server thread/INFO]: <Steve> ${t}`);
+    expect(line('komm auf 203.0.113.7:25565')).toBe('<Steve> komm auf [IP]:25565');
+    expect(line('v6 2001:db8::1 oder fe80:0:0:0:1:2:3:4')).toBe('<Steve> v6 [IP] oder [IP]');
+    expect(line('::1')).toBe('<Steve> [IP]');
+    expect(line('treffen um 12:30, Haus 10.5')).toBe('<Steve> treffen um 12:30, Haus 10.5');
+    expect(maskIps('a'.repeat(5000) + ':'.repeat(5000))).toContain('[IP]');
+  });
 });
 
 describe('M27 friend console over the share API', () => {
@@ -151,6 +160,11 @@ describe('M27 friend console over the share API', () => {
 
   it('a link without `console` gets no blocks and no commands', async () => {
     const { s, share } = await setup(['power']);
+    await stepUp(s.t, s.secret, s.cookie);
+    const put = await gameRequest(s, 'PUT', `/api/shares/${share.id}/console`, {
+      blocks: ['time'],
+    });
+    expect(put.statusCode).toBe(409);
     expect((await friend(s, 'GET', 'console/blocks', { token: share.token })).statusCode).toBe(403);
     const res = await friend(s, 'POST', 'console', {
       token: share.token,

@@ -301,6 +301,11 @@ export class ShareService {
     return this.db.select().from(shareLinks).where(eq(shareLinks.id, id)).get();
   }
 
+  /** M27: the link carries this right. */
+  hasPerm(link: Pick<ShareLinkRow, 'permsJson'>, perm: SharePerm): boolean {
+    return parsePerms(link.permsJson).includes(perm);
+  }
+
   /** Newest first. */
   list(gameId: string): ShareLinkView[] {
     return this.db

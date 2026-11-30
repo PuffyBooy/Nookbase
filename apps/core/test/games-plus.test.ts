@@ -182,6 +182,31 @@ describe('M27 worlds', () => {
     ]);
   });
 
+  it('a stopped game switches worlds without being started', async () => {
+    const s = await setup();
+    const g = await readyGame(s);
+    await gameRequest(s, 'POST', `/api/games/${g.id}/stop`);
+    await gameRequest(s, 'POST', `/api/games/${g.id}/worlds`, { name: 'insel', label: 'Insel' });
+    const ups = rpcsOf(s, 'compose.up').length;
+    const backups = rpcsOf(s, 'game.backup').length;
+    const res = await gameRequest(s, 'POST', `/api/games/${g.id}/worlds/insel/activate`);
+    expect(res.statusCode, res.body).toBe(202);
+    await s.t.app.hzCore.gamePlus.worlds.idle();
+    await s.t.app.hzCore.games.idle();
+    const list = worldListResponseSchema.parse(
+      (await gameRequest(s, 'GET', `/api/games/${g.id}/worlds`)).json(),
+    );
+    expect(list.job).toEqual({
+      state: 'ok',
+      step: 'Insel ist aktiv und lädt beim nächsten Start.',
+    });
+    expect(list.worlds.find((w) => w.active)?.name).toBe('insel');
+    expect(rpcsOf(s, 'game.backup').length).toBe(backups + 1);
+    // update rewrites compose (compose.up only if it ran) but never starts the server.
+    expect(s.t.app.hzCore.games.isRunning(g.id)).toBe(false);
+    expect(rpcsOf(s, 'compose.up').length).toBe(ups);
+  });
+
   it('delete: step-up, typed name, never the active or the main world', async () => {
     const s = await setup();
     const g = await readyGame(s);

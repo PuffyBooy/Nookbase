@@ -1,6 +1,7 @@
 import { like } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  AUTOSCALE_BLOCK_TEXT,
   autoscaleRuleSchema,
   decideAutoscale,
   type AutoscaleBlock,
@@ -63,7 +64,15 @@ interface Mem {
   announced: boolean;
   lastMoveAt: number | null;
   lastText: string | null;
+  /** The last move failed (status crit until the next good one). */
+  lastFailed: boolean;
 }
+
+const POSITION_TEXT = {
+  small: 'Läuft auf dem normalen Server.',
+  big: 'Läuft auf dem großen Server.',
+  other: 'Läuft auf keinem der beiden Server, die Regel wartet.',
+} as const;
 
 const storedSchema = z.object({ rule: z.unknown() });
 
@@ -96,6 +105,7 @@ export class AutoscaleService {
         announced: false,
         lastMoveAt: null,
         lastText: null,
+        lastFailed: false,
       };
       this.mem.set(gameId, m);
     }
@@ -113,13 +123,40 @@ export class AutoscaleService {
     const m = this.memOf(gameId);
     const iso = (ms: number | null): string | null =>
       ms === null ? null : new Date(ms).toISOString();
+    const position = rule ? this.position(rule, this.deps.ops.serverOf(gameId)) : 'other';
+    const active = rule?.enabled === true;
+    const status = !active
+      ? 'off'
+      : m.lastFailed
+        ? 'crit'
+        : m.blocked !== null || position === 'other'
+          ? 'warn'
+          : 'ok';
+    const text = !rule
+      ? 'Keine Regel.'
+      : !active
+        ? 'Regel ausgeschaltet.'
+        : [
+            POSITION_TEXT[position],
+            m.pending === 'up'
+              ? 'Umzug auf den großen Server fällig.'
+              : m.pending === 'down'
+                ? 'Umzug zurück fällig.'
+                : null,
+            m.blocked ? AUTOSCALE_BLOCK_TEXT[m.blocked] : null,
+            m.lastText ? `Zuletzt: ${m.lastText}` : null,
+          ]
+            .filter((x): x is string => x !== null)
+            .join(' ');
     return {
-      position: rule ? this.position(rule, this.deps.ops.serverOf(gameId)) : 'other',
+      position,
       pending: m.pending,
       since: iso(m.since),
       blocked: m.blocked,
       lastMoveAt: iso(m.lastMoveAt),
       lastText: m.lastText,
+      status,
+      text,
     };
   }
 
@@ -192,6 +229,7 @@ export class AutoscaleService {
     const done = (ok: boolean, text: string): void => {
       m.lastMoveAt = this.deps.now();
       m.lastText = text;
+      m.lastFailed = !ok;
       m.pending = null;
       m.since = null;
       m.announced = false;

@@ -350,6 +350,7 @@ function CreateForm({
           ram={typeof memory === 'string' ? memory : null}
           aiOn={modules.ai}
           pending={create.isPending || order.pending}
+          blocked={isCloud && !order.ready}
           onPreset={pickPreset}
           onRam={(value) => {
             setDraft((d) => ({ ...d, fields: { ...d.fields, MEMORY: value } }));
@@ -517,7 +518,7 @@ function CreateForm({
             <Button onClick={() => void navigate('/games')}>Abbrechen</Button>
             {isCloud ? (
               <Button
-                variant="primary"
+                variant={entry ? 'secondary' : 'primary'}
                 type="submit"
                 icon="cloud"
                 disabled={!order.ready || order.pending}

@@ -101,6 +101,23 @@ describe('M27 autoscale: decision rules', () => {
     });
   });
 
+  it('an unknown player count (query failed) is never 0: no timer, no move', () => {
+    const due = { pending: 'down' as const, since: 0 };
+    for (const position of ['small', 'big'] as const) {
+      for (const rule of [RULE, { ...RULE, moveWhen: 'time' as const, moveTime: '12:00' }]) {
+        expect(
+          decideAutoscale({
+            ...base,
+            ...due,
+            rule,
+            position,
+            sample: { at: 60 * MIN, players: null, tps: 5 },
+          }),
+        ).toEqual({ pending: null, since: null, move: null, blocked: 'players_unknown' });
+      }
+    }
+  });
+
   it('back down after 30 minutes below the limit; off or elsewhere does nothing', () => {
     let d = decideAutoscale({ ...base, position: 'big', sample: { at: 0, players: 1, tps: 20 } });
     expect(d.pending).toBe('down');
@@ -129,7 +146,7 @@ describe('M27 autoscale: decision rules', () => {
 function sim() {
   const st = {
     server: 'home',
-    players: 0,
+    players: 0 as number | null,
     tps: 20 as number | null,
     overBudget: false,
     live: true,
@@ -211,6 +228,29 @@ describe('M27 autoscale: simulation', () => {
     for (let i = 0; i < 31; i++) await step(MIN);
     expect(st.server).toBe('home');
     expect(st.calls.at(-1)).toBe('migrate home');
+  });
+
+  it('player query fails on the big server: it stays, status warns with text', async () => {
+    const { st, step, svc } = await service();
+    st.server = 'azure-big';
+    st.azureRunning = true;
+    st.players = null;
+    for (let i = 0; i < 40; i++) await step(MIN);
+    expect(st.calls).toEqual([]);
+    expect(st.server).toBe('azure-big');
+    expect(svc.state('game0001')).toMatchObject({
+      position: 'big',
+      pending: null,
+      blocked: 'players_unknown',
+      status: 'warn',
+    });
+    expect(svc.state('game0001').text).toContain('Spielerzahl unbekannt');
+    // Known again and empty: the 30 minutes start from now, not from before.
+    st.players = 0;
+    for (let i = 0; i < 29; i++) await step(MIN);
+    expect(st.server).toBe('azure-big');
+    for (let i = 0; i < 2; i++) await step(MIN);
+    expect(st.server).toBe('home');
   });
 
   it('over budget or without live prices nothing moves', async () => {

@@ -5,6 +5,8 @@ import {
   gameModsListDataSchema,
   MODPACK_HOSTS,
   modpackPreviewSchema,
+  PACK_CONFIG_BATCH_BYTES,
+  PACK_CONFIG_BATCH_FILES,
   PACK_LOADER_TYPE,
   PACK_MAX_BYTES,
   ruleRamGb,
@@ -33,9 +35,11 @@ import {
   parseMrpack,
   parsePack,
   parsePackLink,
+  type PackConfigFile,
   type PackFile,
   type ParsedPack,
 } from './packs.js';
+import type { GameServerRow } from '../db/schema.js';
 import type { GameService } from './service.js';
 
 /**
@@ -372,7 +376,7 @@ export class PackImportService {
         origin: f.origin,
       })),
       skipped: pack.skipped,
-      overrides: pack.overrides,
+      overrides: { ...pack.overrides, configFiles: pack.configs.length },
       diff:
         before.length === 0
           ? { added: [], removed: [], updated: [] }
@@ -661,10 +665,11 @@ export class PackImportService {
       this.finish(gameId, 'failed', 'Backup fehlgeschlagen, nichts geändert.');
       return;
     }
-    const backupId = games.backups(gameId)[0]?.id;
+    // The backup this run made, not just the newest one in the list.
+    const backupId = backup.backupId;
     const row = games.row(gameId);
-    if (!row || backupId === undefined) {
-      this.finish(gameId, 'failed', 'Backup nicht gefunden, nichts geändert.');
+    if (!row) {
+      this.finish(gameId, 'failed', 'Gameserver nicht gefunden, nichts geändert.');
       return;
     }
     const { t } = this.requireMods(gameId);
@@ -714,6 +719,7 @@ export class PackImportService {
         this.step(gameId, `Mods laden ${n}/${pack.files.length} …`);
         await this.installFile(gameId, f);
       }
+      await this.writeConfigs(gameId, row, pack.configs);
       this.step(gameId, 'Server startet, Prüfung läuft …');
       await games.action(gameId, 'start');
       if (!(await this.startsOk(gameId))) throw new Error('start check');
@@ -737,6 +743,44 @@ export class PackImportService {
     );
     games.setModsRestartNeeded(gameId, false);
     this.finish(gameId, 'ok', `${pack.name} ${pack.version} läuft.`);
+  }
+
+  /** Config overrides in batches that fit one agent message (game.files.write). */
+  private async writeConfigs(
+    gameId: string,
+    row: GameServerRow,
+    configs: readonly PackConfigFile[],
+  ): Promise<void> {
+    let batch: PackConfigFile[] = [];
+    let bytes = 0;
+    let done = 0;
+    const flush = async (): Promise<void> => {
+      if (batch.length === 0) return;
+      this.step(gameId, `Konfiguration ${done + batch.length}/${configs.length} …`);
+      await this.deps.games.callAgent(
+        row,
+        'game.files.write',
+        {
+          gameId: row.name,
+          files: batch.map((c) => ({ path: c.path, data: c.data.toString('base64') })),
+        },
+        RPC_TIMEOUT_MS,
+      );
+      done += batch.length;
+      batch = [];
+      bytes = 0;
+    };
+    for (const c of configs) {
+      if (
+        batch.length >= PACK_CONFIG_BATCH_FILES ||
+        bytes + c.data.length > PACK_CONFIG_BATCH_BYTES
+      ) {
+        await flush();
+      }
+      batch.push(c);
+      bytes += c.data.length;
+    }
+    await flush();
   }
 
   /** MEMORY option from the RAM rule when it is larger than the current one. */

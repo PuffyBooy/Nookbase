@@ -303,6 +303,9 @@ export async function withGames(
       case 'game.world.remove':
         ok({ removed: true });
         return;
+      case 'game.files.write':
+        ok({ written: (params.files as unknown[]).length });
+        return;
       case 'game.mods.remove':
         behaviour.mods = behaviour.mods.filter((m) => m.fileName !== params.fileName);
         ok(null);

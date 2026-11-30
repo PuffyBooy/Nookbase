@@ -8,6 +8,8 @@ export interface ZipItem {
   method?: 0 | 8;
   /** Unix mode (e.g. 0o120777 for a symlink); sets "made by Unix". */
   unixMode?: number;
+  /** Host byte of "version made by" (default 3 with unixMode, else 0). */
+  madeBy?: number;
   /** Lie about the uncompressed size in the central directory. */
   declaredSize?: number;
   encrypted?: boolean;
@@ -44,7 +46,10 @@ export function buildZip(items: ZipItem[], opts: { sharedData?: boolean } = {}):
     }
     const cen = Buffer.alloc(46);
     cen.writeUInt32LE(0x02014b50, 0);
-    cen.writeUInt16LE(it.unixMode !== undefined ? 0x031e : 20, 4);
+    cen.writeUInt16LE(
+      it.madeBy !== undefined ? (it.madeBy << 8) | 0x1e : it.unixMode !== undefined ? 0x031e : 20,
+      4,
+    );
     cen.writeUInt16LE(20, 6);
     cen.writeUInt16LE(flags, 8);
     cen.writeUInt16LE(method, 10);

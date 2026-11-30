@@ -222,7 +222,9 @@ export class WorldService {
       this.jobs.set(gameId, { state: 'running', step: text });
       games.pushEvent(gameId, 'progress', `Welt: ${text}`);
     };
-    if (games.isRunning(gameId)) await games.action(gameId, 'stop');
+    // Only a server that ran before is started again.
+    const wasRunning = games.isRunning(gameId);
+    if (wasRunning) await games.action(gameId, 'stop');
     step('Backup der aktiven Welt …');
     const backup = await games.backupNow(gameId);
     if (!backup.ok) {
@@ -230,7 +232,7 @@ export class WorldService {
         state: 'failed',
         step: 'Backup fehlgeschlagen, Welt nicht gewechselt.',
       });
-      await games.action(gameId, 'start').catch(() => undefined);
+      if (wasRunning) await games.action(gameId, 'start').catch(() => undefined);
       return;
     }
     step(`${w.label} wird aktiviert …`);
@@ -240,6 +242,13 @@ export class WorldService {
       if (worlds.typeField) values[worlds.typeField] = WORLD_TYPE_VALUE[w.type];
     }
     await games.update(gameId, { values });
+    if (!wasRunning) {
+      this.jobs.set(gameId, {
+        state: 'ok',
+        step: `${w.label} ist aktiv und lädt beim nächsten Start.`,
+      });
+      return;
+    }
     step('Server startet …');
     await games.action(gameId, 'start');
     const list = this.all(gameId).map((x) => (x.name === w.name ? { ...x, generated: true } : x));

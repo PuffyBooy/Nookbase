@@ -50,7 +50,19 @@ export function setBlocks(db: Db, shareId: string, ids: readonly string[], now: 
 export function chatLine(raw: string): string | null {
   const msg = /\]:\s(.*)$/.exec(raw)?.[1] ?? raw;
   const m = msg.replace(/^\[Not Secure\]\s/, '');
-  if (/^<[A-Za-z0-9_]{3,16}> [^\p{Cc}\p{Cf}]{1,256}$/u.test(m)) return m;
+  if (/^<[A-Za-z0-9_]{3,16}> [^\p{Cc}\p{Cf}]{1,256}$/u.test(m)) return maskIps(m);
   if (/^[A-Za-z0-9_]{3,16} (?:joined|left) the game$/.test(m)) return m;
   return null;
+}
+
+/**
+ * Friends with only `console` never see addresses, also not typed into the chat:
+ * IPv4 and IPv6 (with `::` or at least four groups) become "[IP]". Linear patterns only.
+ */
+export function maskIps(text: string): string {
+  return text
+    .replace(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/g, '[IP]')
+    .replace(/[0-9A-Fa-f:]{2,45}/g, (c) =>
+      c.includes('::') || c.split(':').length >= 4 ? '[IP]' : c,
+    );
 }

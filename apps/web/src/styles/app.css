@@ -3227,8 +3227,9 @@ a.hz-btn {
   box-shadow: var(--focus-ring);
 }
 .app-profile-on {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--ink);
+  background: var(--bg-200);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .app-profile-name {
   font-weight: 600;

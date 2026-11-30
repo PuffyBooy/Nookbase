@@ -242,8 +242,15 @@ export const modpackPreviewSchema = z.strictObject({
   loaderVersion: z.string().max(40).nullable(),
   mods: z.array(packModSchema).max(PACK_MAX_MODS),
   skipped: z.array(packSkippedSchema).max(PACK_MAX_MODS),
-  /** Override files found (configs …); counted, applied only with the agent support. */
-  overrides: z.strictObject({ files: z.number().int().nonnegative(), bytes: z.number() }),
+  /**
+   * Override files found. `configFiles` of them (config/ and defaultconfigs/,
+   * text config types) are written on install; the rest is not applied.
+   */
+  overrides: z.strictObject({
+    files: z.number().int().nonnegative(),
+    bytes: z.number(),
+    configFiles: z.number().int().nonnegative(),
+  }),
   /** Compared with the pack installed before (empty on the first install). */
   diff: z.strictObject({
     added: z.array(z.string().max(120)).max(PACK_MAX_MODS),
@@ -562,6 +569,8 @@ export const autoscaleBlockSchema = z.enum([
   'no_prices',
   'not_cloud',
   'busy',
+  /** The player count could not be read: never guess 0. */
+  'players_unknown',
 ]);
 export type AutoscaleBlock = z.infer<typeof autoscaleBlockSchema>;
 export const AUTOSCALE_BLOCK_TEXT: Record<AutoscaleBlock, string> = {
@@ -570,6 +579,7 @@ export const AUTOSCALE_BLOCK_TEXT: Record<AutoscaleBlock, string> = {
   no_prices: 'Keine bestätigte Preisliste: kein Umzug.',
   not_cloud: 'Der große Server ist keine Azure-Maschine.',
   busy: 'Gerade läuft eine andere Aktion.',
+  players_unknown: 'Spielerzahl unbekannt: kein Umzug.',
 };
 
 export const autoscaleStateSchema = z.strictObject({
@@ -582,6 +592,10 @@ export const autoscaleStateSchema = z.strictObject({
   lastMoveAt: z.iso.datetime().nullable(),
   /** German result of the last move. */
   lastText: z.string().max(200).nullable(),
+  /** Status with shape and text (UP/WARN/DOWN/OFF): off without an active rule, crit after a failed move. */
+  status: z.enum(['ok', 'warn', 'crit', 'off']),
+  /** German one-line summary of the state. */
+  text: z.string().max(400),
 });
 export type AutoscaleState = z.infer<typeof autoscaleStateSchema>;
 
@@ -630,7 +644,11 @@ export function decideAutoscale(input: {
   const { rule, position, sample } = input;
   const none = { pending: null, since: null, move: null, blocked: null } as const;
   if (!rule.enabled || position === 'other') return none;
-  const players = sample.players ?? 0;
+  // Unknown is never 0: no timer runs and nothing moves until the count is known again.
+  if (sample.players === null) {
+    return { pending: null, since: null, move: null, blocked: 'players_unknown' };
+  }
+  const players = sample.players;
   let want: 'up' | 'down' | null = null;
   if (position === 'small') {
     const byPlayers = rule.upPlayers !== null && players >= rule.upPlayers;

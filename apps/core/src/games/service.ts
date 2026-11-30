@@ -1510,12 +1510,14 @@ export class GameService {
    * M24 Modpack-Assistent: a backup that is awaited (the install starts only
    * after it succeeded). Same lock as the backup button.
    */
-  async backupNow(id: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  async backupNow(
+    id: string,
+  ): Promise<{ ok: true; backupId: string } | { ok: false; reason: string }> {
     const row = this.requireRow(id);
     this.lock(row, 'Backup läuft');
     try {
       const r = await this.runBackup(row);
-      return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+      return r.ok ? { ok: true, backupId: r.backup.id } : { ok: false, reason: r.reason };
     } finally {
       this.unlock(id);
     }

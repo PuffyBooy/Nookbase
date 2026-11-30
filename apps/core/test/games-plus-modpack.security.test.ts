@@ -138,8 +138,7 @@ const cfZip = (): Buffer =>
     },
   ]);
 
-async function setup() {
-  const pack = mrpack();
+async function setup(pack = mrpack()) {
   const src = fakeSources(pack);
   const s = await withGames(clients, {
     templatesDir: REPO_TEMPLATES,
@@ -218,6 +217,44 @@ describe('M27 modpacks (acceptance + security)', () => {
       confirm: true,
     });
     expect(again.statusCode).toBe(404);
+  });
+
+  it('config overrides: written over game.files.write, server-overrides win, only config text files', async () => {
+    const { s, g, pack } = await setup(
+      mrpack({
+        extra: [
+          { name: 'overrides/config/create-common.toml', data: 'client = 1' },
+          { name: 'server-overrides/config/create-common.toml', data: 'server = 1' },
+          { name: 'overrides/defaultconfigs/ftb/quests.snbt', data: '{}' },
+          { name: 'overrides/server.properties', data: 'rcon.password=x' },
+          { name: 'overrides/resourcepacks/pack.png', data: 'png' },
+        ],
+      }),
+    );
+    const preview = modpackPreviewSchema.parse((await upload(s, g.id, pack)).json());
+    expect(preview.overrides.configFiles).toBe(3);
+    const job = await installPlan(s, g.id, preview.planId);
+    expect(job.state, job.step ?? '').toBe('ok');
+    const writes = rpcsOf(s, 'game.files.write').map(
+      (r) => r.params as { gameId: string; files: { path: string; data: string }[] },
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.gameId).toBe(g.name);
+    expect(
+      writes[0]?.files.map((f) => [f.path, Buffer.from(f.data, 'base64').toString('utf8')]),
+    ).toEqual([
+      ['config/create-common.toml', 'server = 1'],
+      ['config/lithium.properties', 'mixin.ai=true\n'],
+      ['defaultconfigs/ftb/quests.snbt', '{}'],
+    ]);
+    // Written before the start, after the mods.
+    const order = s.rpcs
+      .map((r) => String(r.action))
+      .filter((a) => ['game.mods.install', 'game.files.write', 'compose.up'].includes(a));
+    expect(order.lastIndexOf('game.files.write')).toBeGreaterThan(
+      order.lastIndexOf('game.mods.install'),
+    );
+    expect(order.at(-1)).toBe('compose.up');
   });
 
   it('acceptance: a broken pack (server does not start) falls back to the backup', async () => {

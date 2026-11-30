@@ -29,6 +29,7 @@ export function QuickOrderTile({
   ram,
   aiOn,
   pending,
+  blocked = false,
   onPreset,
   onRam,
   onOrder,
@@ -40,6 +41,8 @@ export function QuickOrderTile({
   ram: string | null;
   aiOn: boolean;
   pending: boolean;
+  /** Azure order not confirmed yet (the confirmation sits in the form below). */
+  blocked?: boolean;
   onPreset: (p: Preset | null) => void;
   onRam: (value: string) => void;
   onOrder: () => void;
@@ -131,7 +134,6 @@ export function QuickOrderTile({
             </p>
             {ai.data ? (
               <p className="app-text" data-testid="ram-ai">
-                {ai.data.usedAi ? 'KI: ' : ''}
                 {ai.data.text}
               </p>
             ) : null}
@@ -160,9 +162,11 @@ export function QuickOrderTile({
 
         <div className="hz-form-actions">
           <span className="app-foot-text">
-            Alle Werte stehen unten und lassen sich vor dem Bestellen ändern.
+            {blocked
+              ? 'Neuer Azure-Server: unten Größe und Kosten bestätigen, dann bestellen.'
+              : 'Alle Werte stehen unten und lassen sich vor dem Bestellen ändern.'}
           </span>
-          <Button variant="primary" icon="play" disabled={pending} onClick={onOrder}>
+          <Button variant="primary" icon="play" disabled={pending || blocked} onClick={onOrder}>
             {pending ? 'Wird bestellt …' : 'Bestellen'}
           </Button>
         </div>

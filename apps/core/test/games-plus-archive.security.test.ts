@@ -12,6 +12,7 @@ import {
   parseMrpack,
   parsePack,
   parsePackLink,
+  modBaseName,
   packDiff,
 } from '../src/games/packs.js';
 import { readZip, safeEntryName, ZipError } from '../src/games/zip.js';
@@ -58,6 +59,20 @@ describe('M27 zip reader: refuses evil archives', () => {
     expect(() =>
       readZip(buildZip([{ name: 'f', data: 'x', unixMode: 0o100644 }]), limits),
     ).not.toThrow();
+  });
+
+  it('a symlink mode is refused whatever host wrote it (OS X 19, MS-DOS 0, NTFS 10)', () => {
+    for (const madeBy of [19, 0, 10]) {
+      expect(() =>
+        readZip(
+          buildZip([{ name: 'link', data: '/etc/passwd', unixMode: 0o120777, madeBy }]),
+          limits,
+        ),
+      ).toThrow(/Symlinks/);
+      expect(() =>
+        readZip(buildZip([{ name: 'f', data: 'x', unixMode: 0o100644, madeBy }]), limits),
+      ).not.toThrow();
+    }
   });
 
   it('zip bomb: high ratio, too many bytes, too many entries, overlapping entries', () => {
@@ -335,5 +350,17 @@ describe('M27 packs: only allowed hosts, checksums and file types', () => {
         ['lithium-0.12.jar', 'same-2.0.jar', 'new-1.0.jar'],
       ),
     ).toEqual({ added: ['new-1.0.jar'], removed: ['old-1.0.jar'], updated: ['lithium-0.12.jar'] });
+  });
+
+  it('mod base names: linear scan, also on hostile names', () => {
+    expect(modBaseName('Create-mc1.21.1-0.5.1.jar')).toBe('create');
+    expect(modBaseName('sodium_0.6.0+mc1.21.1.jar')).toBe('sodium');
+    expect(modBaseName('jei+1.21.jar')).toBe('jei');
+    expect(modBaseName('mod2fast-3.jar')).toBe('mod2fast-3');
+    expect(modBaseName('1.2-start.jar')).toBe('');
+    const t0 = performance.now();
+    modBaseName('1'.repeat(50_000) + 'x');
+    modBaseName('1.'.repeat(25_000) + 'jar');
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 });

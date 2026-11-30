@@ -21,7 +21,7 @@ import { game, template } from '../../test-fixtures.js';
 import { CatalogGrid, runsOnText } from './CatalogGrid.js';
 import { GameAutoscaleTab, ruleOf } from './GameAutoscaleTab.js';
 import { GameWorldsTab } from './GameWorldsTab.js';
-import { previewSummary } from './PackImportTile.js';
+import { overridesText, previewSummary } from './PackImportTile.js';
 import { QuickOrderTile, ramOptions } from './QuickOrderTile.js';
 
 function html(el: ReactElement, seed: (qc: QueryClient) => void = () => {}): string {
@@ -140,6 +140,12 @@ describe('M27 modpacks, worlds, autoscale', () => {
     } as unknown as ModpackPreview;
     expect(previewSummary(p)).toMatch(/^2 Mods · 1 neu, 2 aktualisiert · 2/);
     expect(packLine(p)).toBe('NeoForge 21.1.77 · Minecraft 1.21.1');
+    expect(overridesText({ files: 5, bytes: 10, configFiles: 3 })).toBe(
+      '3 Konfigurationsdateien werden übernommen, 2 andere Dateien nicht (nur config/ und defaultconfigs/).',
+    );
+    expect(overridesText({ files: 1, bytes: 1, configFiles: 1 })).toBe(
+      '1 Konfigurationsdatei wird übernommen.',
+    );
   });
 
   it('world folder names from the label', () => {
@@ -214,6 +220,8 @@ describe('M27 modpacks, worlds, autoscale', () => {
         blocked: null,
         lastMoveAt: null,
         lastText: null,
+        status: 'off',
+        text: 'Keine Regel.',
       },
     };
     const out = html(<GameAutoscaleTab game={g} />, (qc) =>

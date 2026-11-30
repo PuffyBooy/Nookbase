@@ -101,7 +101,6 @@ export function readZip(buf: Buffer, limits: ZipLimits): ZipArchive {
   let p = cdOffset;
   for (let i = 0; i < count; i++) {
     if (p + 46 > eocd || buf.readUInt32LE(p) !== CEN_SIG) throw new ZipError('Archiv beschädigt');
-    const madeBy = buf.readUInt16LE(p + 4);
     const flags = buf.readUInt16LE(p + 8);
     const method = buf.readUInt16LE(p + 10);
     const crc = buf.readUInt32LE(p + 16);
@@ -122,12 +121,12 @@ export function readZip(buf: Buffer, limits: ZipLimits): ZipArchive {
     const name = buf.subarray(p + 46, p + 46 + nameLen).toString(flags & 0x800 ? 'utf8' : 'latin1');
     if (!safeEntryName(name)) throw new ZipError('Unsicherer Pfad im Archiv');
     const dir = name.endsWith('/');
-    // Unix mode (made by Unix): only regular files and folders, never symlinks.
-    if (madeBy >> 8 === 3) {
-      const mode = (external >>> 16) & S_IFMT;
-      if (mode !== 0 && mode !== (dir ? S_IFDIR : S_IFREG)) {
-        throw new ZipError('Symlinks und Sonderdateien sind nicht erlaubt');
-      }
+    // A Unix mode in the upper attribute bits (Unix 3, OS X 19 and any other host
+    // that writes one, e.g. 7-Zip on Windows): only regular files and folders.
+    // The extracting side may honour it whatever "made by" says.
+    const mode = (external >>> 16) & S_IFMT;
+    if (mode !== 0 && mode !== (dir ? S_IFDIR : S_IFREG)) {
+      throw new ZipError('Symlinks und Sonderdateien sind nicht erlaubt');
     }
     if (dir && size !== 0) throw new ZipError('Archiv beschädigt');
     const key = name.replace(/\/$/, '').toLowerCase();

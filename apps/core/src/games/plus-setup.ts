@@ -32,6 +32,8 @@ export interface GamePlus {
   packs: PackImportService;
   worlds: WorldService;
   autoscale: AutoscaleService;
+  /** The production wiring of the autoscaler (tested against M11/M15 in core tests). */
+  autoscaleOps: AutoscaleOps;
   routeOptions: PlusRoutesOptions;
 }
 
@@ -117,6 +119,9 @@ export function setupGamePlus(d: {
       const m = d.migration();
       if (!m) return false;
       m.begin(id, { targetServerId: target });
+      // The migration runs in the background of its service; wait for it, then poll
+      // in case it is still settling (e.g. the relay re-target).
+      await m.idle();
       for (let waited = 0; waited < WAIT_MAX_MS * 4; waited += WAIT_STEP_MS) {
         const phase = m.latest(id)?.phase;
         if (phase === 'done') return true;
@@ -153,5 +158,5 @@ export function setupGamePlus(d: {
     schedules: d.gameSchedules,
     settings: d.gameSettings,
   };
-  return { packs, worlds, autoscale, routeOptions };
+  return { packs, worlds, autoscale, autoscaleOps: ops, routeOptions };
 }

@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import {
   MOD_MAX_BYTES,
+  PACK_CONFIG_FILE_MAX,
+  PACK_CONFIG_MAX_FILES,
+  PACK_CONFIG_TOTAL_MAX,
+  packConfigPathSchema,
   MODPACK_HOSTS,
   modFileNameSchema,
   modrinthCdnUrlSchema,
@@ -62,6 +66,8 @@ export interface ParsedPack {
   files: PackFile[];
   skipped: { name: string; reason: string }[];
   overrides: { files: number; bytes: number };
+  /** Config overrides the agent writes (config/, defaultconfigs/, text types; game.files.write). */
+  configs: PackConfigFile[];
   /** CurseForge: file ids still to resolve over the API. */
   curseforgeFiles: { projectId: number; fileId: number }[];
 }
@@ -169,14 +175,25 @@ export function parsePackLink(ref: string): PackLink {
   throw new PackError('Link oder Code nicht erkannt.');
 }
 
-/** Checks every entry of a pack; refuses executables anywhere. Returns the override stats. */
+export interface PackConfigFile {
+  /** "config/create-common.toml" (packConfigPathSchema). */
+  path: string;
+  data: Buffer;
+}
+
+/**
+ * Checks every entry of a pack; refuses executables anywhere. Returns the
+ * override stats and the config files to write (later prefixes win, e.g.
+ * server-overrides over overrides), within the size and count limits.
+ */
 function scanOverrides(
   zip: ZipArchive,
   prefixes: readonly string[],
   skipped: ParsedPack['skipped'],
-): { files: number; bytes: number } {
+): { files: number; bytes: number; configs: PackConfigFile[] } {
   let files = 0;
   let bytes = 0;
+  const configs = new Map<string, { rank: number; size: number; name: string }>();
   for (const e of zip.entries) {
     if (EXECUTABLE.test(e.name)) {
       throw new PackError('Das Pack enthält ausführbare Dateien und wird nicht installiert.');
@@ -203,8 +220,25 @@ function scanOverrides(
     }
     files += 1;
     bytes += e.size;
+    if (packConfigPathSchema.safeParse(rel).success && e.size <= PACK_CONFIG_FILE_MAX) {
+      const rank = prefixes.indexOf(prefix);
+      const had = configs.get(rel);
+      if (!had || had.rank < rank) configs.set(rel, { rank, size: e.size, name: e.name });
+    }
   }
-  return { files, bytes };
+  const out: PackConfigFile[] = [];
+  let total = 0;
+  for (const [rel, c] of [...configs].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (out.length >= PACK_CONFIG_MAX_FILES || total + c.size > PACK_CONFIG_TOTAL_MAX) {
+      if (skipped.length < PACK_MAX_MODS) {
+        skipped.push({ name: clean(rel, 200), reason: 'Zu viele Konfigurationsdateien' });
+      }
+      continue;
+    }
+    total += c.size;
+    out.push({ path: rel, data: zip.read(c.name, PACK_CONFIG_FILE_MAX) });
+  }
+  return { files, bytes, configs: out };
 }
 
 function readJson(zip: ZipArchive, name: string): unknown {
@@ -311,7 +345,7 @@ export function parseMrpack(buf: Buffer): ParsedPack {
     });
   }
   if (files.length > PACK_MAX_MODS) throw new PackError('Zu viele Mods im Pack.');
-  const overrides = scanOverrides(zip, ['overrides', 'server-overrides'], skipped);
+  const { configs, ...overrides } = scanOverrides(zip, ['overrides', 'server-overrides'], skipped);
   return {
     source: 'modrinth',
     name: clean(idx.name, 120),
@@ -322,6 +356,7 @@ export function parseMrpack(buf: Buffer): ParsedPack {
     files,
     skipped: skipped.slice(0, PACK_MAX_MODS),
     overrides,
+    configs,
     curseforgeFiles: [],
   };
 }
@@ -365,7 +400,7 @@ export function parseCurseforgeZip(buf: Buffer): ParsedPack {
   const lm = /^(neoforge|forge|fabric|quilt)-([A-Za-z0-9.+_-]{1,40})$/.exec(primary?.id ?? '');
   if (!lm?.[1]) throw new PackError('Unbekannter Loader im Pack.');
   const skipped: ParsedPack['skipped'] = [];
-  const overrides = scanOverrides(zip, [m.overrides], skipped);
+  const { configs, ...overrides } = scanOverrides(zip, [m.overrides], skipped);
   return {
     source: 'curseforge',
     name: clean(m.name, 120),
@@ -376,6 +411,7 @@ export function parseCurseforgeZip(buf: Buffer): ParsedPack {
     files: [],
     skipped,
     overrides,
+    configs,
     curseforgeFiles: m.files
       .filter((f) => f.required !== false)
       .map((f) => ({ projectId: f.projectID, fileId: f.fileID })),
@@ -443,16 +479,37 @@ export function curseforgeFiles(data: z.infer<typeof cfFileSchema>[]): {
   return { files, skipped };
 }
 
+const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+
+/**
+ * "Create-mc1.21.1-0.5.jar" -> "create": the name before the first version
+ * (digits, a dot, a digit), without an "mc" prefix and one separator. A single
+ * linear scan, no regex backtracking.
+ */
+export function modBaseName(file: string): string {
+  const f = file.toLowerCase().endsWith('.jar') ? file.slice(0, -4) : file;
+  for (let i = 0; i < f.length; i++) {
+    if (!isDigit(f[i]) || isDigit(f[i - 1])) continue;
+    let j = i;
+    while (isDigit(f[j])) j++;
+    if (f[j] !== '.' || !isDigit(f[j + 1])) {
+      i = j;
+      continue;
+    }
+    let cut = i;
+    if (cut >= 2 && f.slice(cut - 2, cut).toLowerCase() === 'mc') cut -= 2;
+    if ('-_+'.includes(f[cut - 1] ?? 'x')) cut -= 1;
+    return f.slice(0, cut).toLowerCase();
+  }
+  return f.toLowerCase();
+}
+
 /** Added / removed / updated mods between two packs (by name without version). */
 export function packDiff(
   before: readonly string[],
   after: readonly string[],
 ): { added: string[]; removed: string[]; updated: string[] } {
-  const base = (f: string): string =>
-    f
-      .replace(/\.jar$/i, '')
-      .replace(/[-_+]?(?:mc)?\d+(?:\.\d+)+.*$/i, '')
-      .toLowerCase();
+  const base = modBaseName;
   const b = new Map(before.map((f) => [base(f), f]));
   const a = new Map(after.map((f) => [base(f), f]));
   const added: string[] = [];

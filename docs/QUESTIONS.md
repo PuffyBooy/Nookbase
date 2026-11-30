@@ -352,3 +352,11 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Ein getrennter Agent macht nur die Verbindung „getrennt“; der Server-Status selbst folgt den bestehenden Offline-Regeln (wie auf der Server-Seite).
 - Wandansicht: `/map?wand=1` mit Admin-Sitzung. Wandgeräte (Gerätecookie) sehen die Karte nicht, weil `/api/map` nur die Admin-Sitzung annimmt.
 - Navigation „Karte“ nutzt das Icon `link` (Verbindungen); das Icon-Set in `design/assets/Icons` hat kein Karten-Icon. Bitte bei Bedarf ein eigenes ergänzen.
+
+## M27: Gameserver Plus
+- 2026-11-30, M27: **Offen:** CurseForge-Server-Packs (eigene Server-Datei mit `serverPackFileId`) werden noch nicht bevorzugt. Die Zentrale installiert die Mods aus dem Client-Manifest über die CurseForge-API und übernimmt nur die Konfiguration. Ein Server-Pack bringt Jars direkt im ZIP mit (ohne Prüfsumme pro Datei aus der API); soll es trotzdem bevorzugt werden?
+- 2026-11-30, M27: **Annahme:** Pack-Overrides werden nur aus `config/` und `defaultconfigs/` übernommen, nur Text-Konfigurationen (`.toml`, `.json`, `.json5`, `.cfg`, `.properties`, `.txt`, `.snbt`, `.yml`, `.yaml`, höchstens 256 KiB je Datei, 16 MiB und 2000 Dateien pro Pack) über die Agent-Aktion `game.files.write`. KubeJS-Skripte, Datapacks, Resourcepacks und Dateien direkt im Datenordner (z. B. `server.properties`) bleiben weg. Mehr freischalten?
+- 2026-11-30, M27: **Offen:** Modrinth-Suche nach Packs im Katalog (heute: Link oder Code einfügen, Datei hochladen).
+- 2026-11-30, M27: **Offen:** Welt aus Backup oder aus einem hochgeladenen ZIP anlegen. Die Archivprüfung ist da, dem Agent fehlt das Entpacken in `worlds/<name>`.
+- 2026-11-30, M27: **Annahme:** Freunde laden die aktive Welt weiter als `tar.zst` (wie M12), nicht als ZIP. Umstellen braucht eine Änderung am Agent-Export.
+- 2026-11-30, M27: **Offen:** Auto-Skalierung nutzt eine vorhandene Azure-Maschine (starten, umziehen, zurück). Eine Maschine selbst bestellen oder ihre Größe ändern (Resize) macht sie nicht; gewünscht?

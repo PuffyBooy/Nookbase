@@ -419,6 +419,10 @@ export const plusRoutes: FastifyPluginAsync<PlusRoutesOptions> = async (app, o) 
   app.put('/shares/:id/console', { preHandler: stepUp }, async (request) => {
     const { link, game } = shareOf(request.params);
     const { blocks } = shareConsoleConfigRequestSchema.parse(request.body);
+    // Blocks only mean something on a link with the right `console`.
+    if (!o.shares.hasPerm(link, 'console')) {
+      throw new HttpError(409, 'conflict', undefined, 'Der Link hat das Recht „Konsole“ nicht.');
+    }
     const offered = new Set(templateBlocks(game.templateId).map((b) => b.id));
     if (blocks.some((b) => !offered.has(b))) {
       throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Baustein');

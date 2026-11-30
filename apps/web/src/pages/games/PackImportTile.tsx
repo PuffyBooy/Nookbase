@@ -35,6 +35,17 @@ export function previewSummary(p: ModpackPreview): string {
   return parts.join(' · ');
 }
 
+/** "12 Konfigurationsdateien werden übernommen, 3 andere Dateien nicht." */
+export function overridesText(o: ModpackPreview['overrides']): string {
+  const rest = o.files - o.configFiles;
+  const head =
+    o.configFiles === 1
+      ? '1 Konfigurationsdatei wird übernommen'
+      : `${o.configFiles} Konfigurationsdateien werden übernommen`;
+  if (rest <= 0) return `${head}.`;
+  return `${head}, ${rest === 1 ? '1 andere Datei' : `${rest} andere Dateien`} nicht (nur config/ und defaultconfigs/).`;
+}
+
 /**
  * M27 modpack import: upload a .mrpack or CurseForge zip, or paste a code/link.
  * The core checks the archive and only downloads from the official hosts.
@@ -151,8 +162,8 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
               {previewSummary(preview)} · {preview.ramText}
             </p>
             {preview.overrides.files ? (
-              <p className="app-text">
-                {`${preview.overrides.files} Konfigurationsdateien im Pack werden nicht übernommen.`}
+              <p className="app-text" data-testid="pack-overrides">
+                {overridesText(preview.overrides)}
               </p>
             ) : null}
             {preview.skipped.length ? (

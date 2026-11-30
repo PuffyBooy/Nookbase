@@ -1,5 +1,4 @@
 import {
-  AUTOSCALE_BLOCK_TEXT,
   autoscaleRuleSchema,
   type AutoscaleResponse,
   type AutoscaleRule,
@@ -7,7 +6,7 @@ import {
 } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
-import { Alert, Button, Tile, Toggle } from '@hz/ui';
+import { Alert, Button, StatusDot, Tile, Toggle } from '@hz/ui';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { SelectField } from '../../components/SelectField.js';
@@ -15,12 +14,6 @@ import { useServers } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
 import { formatWhen } from '../../lib/format.js';
 import { autoscaleKey, fetchAutoscale, saveAutoscale } from '../../lib/gamePlus.js';
-
-const POSITION_TEXT = {
-  small: 'Läuft auf dem normalen Server.',
-  big: 'Läuft auf dem großen Server.',
-  other: 'Läuft auf keinem der beiden Server: die Regel wartet.',
-} as const;
 
 interface Draft {
   enabled: boolean;
@@ -131,22 +124,13 @@ function AutoscaleForm({
       <Tile title="Auto-Skalierung" icon="cloud" span={4}>
         <div className="app-stack" data-testid="autoscale">
           {data.rule ? (
-            <p className="app-text" data-testid="autoscale-state">
-              {[
-                POSITION_TEXT[st.position],
-                st.pending === 'up'
-                  ? `Umzug nach oben fällig${st.since ? ` seit ${formatWhen(new Date(st.since))}` : ''}.`
-                  : st.pending === 'down'
-                    ? `Zurück fällig${st.since ? ` seit ${formatWhen(new Date(st.since))}` : ''}.`
-                    : null,
-                st.blocked ? AUTOSCALE_BLOCK_TEXT[st.blocked] : null,
-                st.lastText && st.lastMoveAt
-                  ? `Zuletzt ${formatWhen(new Date(st.lastMoveAt))}: ${st.lastText}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            </p>
+            <div className="app-actions" data-testid="autoscale-state">
+              <StatusDot status={st.status} />
+              <p className="app-text">
+                {st.text}
+                {st.lastMoveAt ? ` (${formatWhen(new Date(st.lastMoveAt))})` : ''}
+              </p>
+            </div>
           ) : (
             <p className="app-text">
               Viele Spieler oder niedrige TPS: der Server zieht auf eine größere Azure-Maschine um,
