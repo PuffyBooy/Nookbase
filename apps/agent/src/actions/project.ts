@@ -183,6 +183,8 @@ function textOf(s: string): string | null {
   return s.includes('\0') ? null : s;
 }
 
+export const NO_REDIRECTS = ['-c', 'http.followRedirects=false'] as const;
+
 export type Git = (
   sub: readonly string[],
   timeoutMs?: number,
@@ -197,7 +199,8 @@ export function gitRunner(
 ): Git {
   const env = gitEnv(dir, keyFile);
   return async (sub, timeoutMs = GIT_TIMEOUTS.local, maxBuffer) => {
-    const r = await ctx.run('git', gitArgs(dir, protocols, sub), {
+    // A project link may be any https host: never follow a redirect to another one.
+    const r = await ctx.run('git', gitArgs(dir, protocols, [...NO_REDIRECTS, ...sub]), {
       env,
       timeoutMs,
       ...(maxBuffer !== undefined ? { maxBuffer } : {}),

@@ -16,7 +16,9 @@ import {
   runBuild,
 } from '../src/actions/project.js';
 import {
+  blocks443,
   isLocalAddress,
+  listenersOn443,
   proxySet,
   renderCaddyfile,
   renderProxyCompose,
@@ -450,7 +452,7 @@ describe('proxy', () => {
         ],
       },
       ctx,
-      { allowPublic: false, isLocal: () => true },
+      { allowPublic: false, isLocal: () => true, listeners443: async () => [] },
     );
     expect(res.routes).toEqual([
       { host: 'ok.example.com', status: 'ok' },
@@ -464,5 +466,49 @@ describe('proxy', () => {
     expect(caddy).toContain(`bind ${TS_IP}`);
     expect(runs.at(-1)?.args).toContain('up');
     expect(runs.at(-1)?.args).toContain('hz-proxy');
+  });
+
+  it('never takes port 443 from another program (tailscale serve of the core)', async () => {
+    const head =
+      '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n';
+    const tcp = `${head}   0: 67666564:01BB 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0\n   1: 0100007F:1F90 00000000:0000 0A 0\n   2: 67666564:01BB 0A0A0A0A:D431 01 0\n`;
+    const tcp6 = `${head}   0: 00000000000000000000000000000000:01BB 00000000000000000000000000000000:0000 0A 0\n`;
+    expect(listenersOn443(tcp, '')).toEqual([TS_IP]);
+    expect(listenersOn443('', tcp6)).toEqual(['::']);
+    expect(blocks443([TS_IP], TS_IP, false)).toBe(true);
+    expect(blocks443(['::'], TS_IP, false)).toBe(true);
+    expect(blocks443(['192.168.1.2'], TS_IP, false)).toBe(false);
+    expect(blocks443(['192.168.1.2'], TS_IP, true)).toBe(true);
+
+    await mkdir(path.join(root, 'certs', 'ok-example-com'), { recursive: true });
+    await writeFile(path.join(root, 'certs', 'ok-example-com', 'fullchain.pem'), 'c');
+    await writeFile(path.join(root, 'certs', 'ok-example-com', 'privkey.pem'), 'k');
+    const env = { allowPublic: false, isLocal: () => true, listeners443: async () => [TS_IP] };
+    // Held by something else (no running hz.role=proxy container): refused, nothing started.
+    const { ctx, runs } = ctxWith();
+    await expect(
+      proxySet({ bindIp: TS_IP, routes: [route('ok.example.com')] }, ctx, env),
+    ).rejects.toThrow(/Port 443/);
+    expect(runs.some((r) => r.args.includes('up'))).toBe(false);
+    // Held by our own proxy: updated as usual.
+    const own = ctxWith({
+      run: async (_file, args) => ({
+        code: 0,
+        stdout: args.includes('ps') ? 'abcdef012345\n' : '',
+        stderr: '',
+      }),
+    });
+    const res = await proxySet({ bindIp: TS_IP, routes: [route('ok.example.com')] }, own.ctx, env);
+    expect(res.running).toBe(true);
+  });
+});
+
+describe('project git', () => {
+  it('never follows an http redirect to another host', async () => {
+    const { ctx, runs } = ctxWith();
+    await gitRunner(ctx, '/opt/homelab/projects/app/src', undefined, ['https'])(['fetch']);
+    const args = runs[0]?.args ?? [];
+    expect(args).toContain('http.followRedirects=false');
+    expect(args.indexOf('http.followRedirects=false')).toBeLessThan(args.indexOf('fetch'));
   });
 });

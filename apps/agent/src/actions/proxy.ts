@@ -27,6 +27,8 @@ import { ActionError, type ActionContext } from './types.js';
  *   it listens on :443 of every address; then each non-public site still aborts every
  *   client outside the tailnet (100.64.0.0/10, fd7a:115c:a1e0::/48), as it always does.
  * - A route whose certificate files are missing is left out (`waiting_cert`).
+ * - Port 443 already held by another program (tailscale serve of the core) on bindIp or a
+ *   wildcard: refused (`busy`), the proxy is not started.
  * - No route left: the proxy is stopped (compose down).
  */
 
@@ -136,9 +138,60 @@ async function readOrNull(p: string): Promise<string | null> {
   }
 }
 
+/**
+ * Local addresses with a TCP listener on port 443, from /proc/net/tcp and tcp6 (the agent
+ * runs in the host network namespace). IPv4 as dotted quad, the IPv6 wildcard as `::`,
+ * other IPv6 addresses as `v6`.
+ */
+export function listenersOn443(tcp: string, tcp6: string): string[] {
+  const out: string[] = [];
+  for (const [text, v6] of [
+    [tcp, false],
+    [tcp6, true],
+  ] as const) {
+    for (const line of text.split('\n').slice(1)) {
+      const f = line.trim().split(/\s+/);
+      const local = f[1] ?? '';
+      if (f[3] !== '0A') continue; // LISTEN
+      const [hex = '', port = ''] = local.split(':');
+      if (port.toUpperCase() !== '01BB') continue;
+      if (!v6) {
+        if (!/^[0-9A-Fa-f]{8}$/.test(hex)) continue;
+        const b = (hex.match(/../g) ?? []).map((x) => parseInt(x, 16)).reverse();
+        out.push(b.join('.'));
+      } else {
+        out.push(/^0{32}$/.test(hex) ? '::' : 'v6');
+      }
+    }
+  }
+  return out;
+}
+
+async function readListeners443(): Promise<string[]> {
+  const [tcp, tcp6] = await Promise.all([
+    readFile('/proc/net/tcp', 'utf8').catch(() => ''),
+    readFile('/proc/net/tcp6', 'utf8').catch(() => ''),
+  ]);
+  return listenersOn443(tcp, tcp6);
+}
+
+/** Whether a listener blocks the proxy: on bindIp or a wildcard, or anything when public. */
+export function blocks443(
+  listeners: readonly string[],
+  bindIp: string,
+  anyPublic: boolean,
+): boolean {
+  return listeners.some((a) => anyPublic || a === bindIp || a === '0.0.0.0' || a === '::');
+}
+
+export const PORT_443_TAKEN =
+  'Port 443 auf diesem Server ist schon belegt (z. B. tailscale serve der Zentrale). Der Projekt-Proxy startet hier nicht, sonst wäre die Zentrale nicht mehr erreichbar.';
+
 export interface ProxyEnv {
   allowPublic: boolean;
   isLocal: (ip: string) => boolean;
+  /** Local addresses listening on 443 (default: /proc/net/tcp{,6}). */
+  listeners443?: () => Promise<string[]>;
 }
 
 export async function proxySet(
@@ -216,6 +269,24 @@ export async function proxySet(
     if (active.length === 0) {
       if (await readOrNull(composeFile)) await run(['down', '--remove-orphans']);
       return { routes: status, running: false };
+    }
+    // Never take 443 from another program (tailscale serve of the core on this server):
+    // a listener is only fine while it is our own proxy container.
+    const listeners = await (env.listeners443 ?? readListeners443)();
+    if (
+      blocks443(
+        listeners,
+        params.bindIp,
+        active.some((r) => r.public),
+      )
+    ) {
+      const ps = await ctx.run(
+        'docker',
+        ['ps', '-q', '--filter', 'label=hz.role=proxy', '--filter', 'status=running'],
+        { env: composeEnv(ctx.dockerSocket), timeoutMs: 30_000 },
+      );
+      if (ps.code !== 0 || ps.stdout.trim() === '')
+        throw new ActionError('busy', PORT_443_TAKEN, false);
     }
     const caddyfile = renderCaddyfile(active, params.bindIp);
     const compose = renderProxyCompose(confDir, certsDir);
