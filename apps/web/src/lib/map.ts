@@ -194,6 +194,8 @@ export interface MapLayout {
   frames: Frame[];
   width: number;
   height: number;
+  /** Bottom of the server row (services, core and every server box above it). */
+  head: number;
 }
 
 const SERVICE_KINDS: ReadonlySet<MapNodeKind> = new Set([
@@ -296,7 +298,8 @@ export function layoutMap(nodes: readonly MapNode[], colW: number = LAYOUT.colW)
     bottom = Math.max(bottom, cy);
   });
   const height = Math.max(bottom, y) + L.pad;
-  return { boxes, frames, width, height };
+  const head = servers.length > 0 ? y + L.boxH + L.pad : height;
+  return { boxes, frames, width, height, head };
 }
 
 /** SVG path of an edge; null when one end has no box. */
@@ -332,23 +335,36 @@ export interface View {
   k: number;
 }
 
+/** Smallest zoom of the zoom buttons, wheel and pinch (labels still readable). */
 export const ZOOM_MIN = 0.25;
+/** Fitting may go below ZOOM_MIN so that every server stays on screen. */
+export const ZOOM_FIT_MIN = 0.04;
 export const ZOOM_MAX = 3;
 
-export function clampZoom(k: number): number {
-  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, k));
+export function clampZoom(k: number, min: number = ZOOM_MIN): number {
+  return Math.min(ZOOM_MAX, Math.max(min, k));
 }
 
-/** Fits the whole map into a viewport of w × h (never larger than 1:1). */
+/**
+ * Fits the map into a viewport of w × h (never larger than 1:1). If the whole map
+ * only fits below ZOOM_MIN, it fits the width and the top bands down to the server
+ * row instead (columns run on below), going under ZOOM_MIN only as far as needed:
+ * every server box is on screen and clickable without panning.
+ */
 export function fitView(layout: MapLayout, w: number, h: number): View {
   if (w <= 0 || h <= 0) return { x: 0, y: 0, k: 1 };
-  const k = clampZoom(Math.min(1, w / layout.width, h / layout.height));
+  const wide = w / layout.width;
+  let k = Math.min(1, wide, h / layout.height);
+  if (k < ZOOM_MIN) k = Math.max(ZOOM_FIT_MIN, Math.min(ZOOM_MIN, wide, h / layout.head));
   return { k, x: (w - layout.width * k) / 2, y: Math.max(0, (h - layout.height * k) / 2) };
 }
 
-/** Zoom by `factor` around the viewport point (px, py). */
+/**
+ * Zoom by `factor` around the viewport point (px, py). Below ZOOM_MIN (after a fit
+ * of a big map) zooming out stops at the current zoom; zooming in works as usual.
+ */
 export function zoomAt(v: View, factor: number, px: number, py: number): View {
-  const k = clampZoom(v.k * factor);
+  const k = clampZoom(v.k * factor, Math.min(ZOOM_MIN, v.k));
   const f = k / v.k;
   return { k, x: px - (px - v.x) * f, y: py - (py - v.y) * f };
 }

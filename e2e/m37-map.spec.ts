@@ -1,6 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { enrollServer, ORIGIN, setModules, signIn, type Totp } from './helpers/auth.js';
+import {
+  enrollServer,
+  ORIGIN,
+  pageFetch,
+  setModules,
+  signIn,
+  stepUpCall,
+  type Totp,
+} from './helpers/auth.js';
 import { hexId, SimAgent, type SimContainer } from './helpers/sim-agent.js';
 
 /**
@@ -24,6 +32,8 @@ const STACK = `mapcloud-${TAG}`;
 const DB = `mapc-db-${TAG}`;
 const APP = `mapc-app-${TAG}`;
 const PIHOLE = `pihole-${TAG}`;
+/** Extra servers of the "many servers" test; removed again in afterAll (any attempt). */
+const FILL = 'm37fill-';
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -33,6 +43,7 @@ let totp: Totp;
 let home: SimAgent;
 let nas: SimAgent;
 let homeId = '';
+const fillers: SimAgent[] = [];
 const findings: string[] = [];
 
 function ctr(name: string, project?: string): SimContainer {
@@ -105,6 +116,17 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   home?.disconnect();
   nas?.disconnect();
+  for (const a of fillers) a.disconnect();
+  if (page && totp) {
+    const list = await pageFetch<{ servers: { id: string; name: string }[] }>(
+      page,
+      'GET',
+      '/api/servers',
+    );
+    for (const s of list.data?.servers ?? []) {
+      if (s.name.startsWith(FILL)) await stepUpCall(page, totp, 'DELETE', `/api/servers/${s.id}`);
+    }
+  }
   await context?.close();
 });
 
@@ -205,4 +227,46 @@ test('list view and wall view', async () => {
   await page.getByRole('link', { name: 'Wandansicht beenden' }).click();
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'wall');
   expect(findings).toEqual([]);
+});
+
+test('with 30 servers every server is on screen and opens on click without panning', async () => {
+  test.setTimeout(240_000);
+  const names: string[] = [];
+  for (let i = 0; i < 28; i++) {
+    const name = `${FILL}${TAG}-${String(i).padStart(2, '0')}`;
+    const e = await enrollServer(page, totp, name);
+    expect(e.status).toBe(200);
+    // A server shows up on the map once its agent has connected.
+    const agent = new SimAgent({ url: AGENT_URL, name, token: e.data.token, containers: [] });
+    fillers.push(agent);
+    await agent.connect();
+    names.push(name);
+  }
+  const first = names[0] ?? '';
+  const last = names[names.length - 1] ?? '';
+
+  await page.goto('/map');
+  await expect(node(page, last)).toBeVisible({ timeout: 15_000 });
+  const v = await page.locator('.app-map-viewport').boundingBox();
+  if (!v) throw new Error('no viewport');
+  const servers = page.locator('[data-node^="server:"]');
+  const count = await servers.count();
+  expect(count).toBeGreaterThanOrEqual(30);
+  for (let i = 0; i < count; i++) {
+    const b = await servers.nth(i).boundingBox();
+    if (!b) throw new Error(`no box for server ${i}`);
+    expect(b.x).toBeGreaterThanOrEqual(v.x - 1);
+    expect(b.y).toBeGreaterThanOrEqual(v.y - 1);
+    expect(b.x + b.width).toBeLessThanOrEqual(v.x + v.width + 1);
+    expect(b.y + b.height).toBeLessThanOrEqual(v.y + v.height + 1);
+  }
+
+  // Straight from the first view, as a user would: no panning, no zooming.
+  for (const label of [first, HOME, last]) {
+    await page.goto('/map');
+    await expect(node(page, label)).toBeVisible({ timeout: 15_000 });
+    await node(page, label).click({ timeout: 10_000 });
+    await expect(page.getByTestId('map-details')).toContainText('Tailscale');
+    await expect(node(page, label)).toHaveAttribute('aria-pressed', 'true');
+  }
 });
