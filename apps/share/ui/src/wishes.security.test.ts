@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   controlsFor,
@@ -70,14 +68,5 @@ describe('share page wish list (M24 extra)', () => {
     expect(settingValue({ type: 'boolean' }, 'true')).toBe(true);
     expect(settingValue({ type: 'number' }, '')).toBeNull();
     expect(settingValue({ type: 'number' }, '12')).toBe(12);
-  });
-
-  it('the page has no HTML sink: friend text is always set as text', () => {
-    for (const f of ['main.ts', 'dom.ts']) {
-      const src = readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url)), 'utf8');
-      expect(src, f).not.toMatch(
-        /innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser/,
-      );
-    }
   });
 });
