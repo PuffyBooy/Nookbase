@@ -49,6 +49,22 @@ const RepoDetailPage = page(
   () => import('../pages/github/RepoDetailPage.js'),
   (m) => m.RepoDetailPage,
 );
+const PullsPage = page(
+  () => import('../pages/github/PullsPage.js'),
+  (m) => m.PullsPage,
+);
+const ActionsPage = page(
+  () => import('../pages/github/ActionsPage.js'),
+  (m) => m.ActionsPage,
+);
+const ReleasesPage = page(
+  () => import('../pages/github/ReleasesPage.js'),
+  (m) => m.ReleasesPage,
+);
+const GithubAutomationPage = page(
+  () => import('../pages/github/GithubAutomationPage.js'),
+  (m) => m.GithubAutomationPage,
+);
 const GamesPage = page(
   () => import('../pages/games/GamesPage.js'),
   (m) => m.GamesPage,
@@ -229,6 +245,10 @@ export function AppRoutes(): ReactElement {
         <Route path="games/new" element={<G m="games" c={GameCreatePage} />} />
         <Route path="games/:id" element={<G m="games" c={GameDetailPage} />} />
         <Route path="github" element={<G m="github" c={GithubPage} />} />
+        <Route path="github/pulls" element={<G m="github" c={PullsPage} />} />
+        <Route path="github/actions" element={<G m="github" c={ActionsPage} />} />
+        <Route path="github/releases" element={<G m="github" c={ReleasesPage} />} />
+        <Route path="github/automation" element={<G m="github" c={GithubAutomationPage} />} />
         <Route path="github/:id" element={<G m="github" c={RepoDetailPage} />} />
         <Route path="websites" element={<WebsitesPage />} />
         <Route path="websites/:id" element={<CheckDetailPage />} />

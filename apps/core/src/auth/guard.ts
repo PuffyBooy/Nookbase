@@ -36,13 +36,18 @@ export const PUBLIC_API_ROUTES: readonly string[] = [
   '/api/wall/session',
   // M11: install.sh swaps a one-time onboarding code (own rate limit, see below for Origin).
   ONBOARDING_EXCHANGE_PATH,
+  // M25: CI hint "poll now" (HMAC-signed, tailnet only, see github/ext-routes.ts).
+  '/api/github/notify',
 ];
 /**
  * Exact public routes called by scripts (curl sends no Origin). A request
  * without Origin passes; one with an Origin still has to match, so a web page
  * cannot post there from another site.
  */
-export const SCRIPT_API_ROUTES: readonly string[] = [ONBOARDING_EXCHANGE_PATH];
+export const SCRIPT_API_ROUTES: readonly string[] = [
+  ONBOARDING_EXCHANGE_PATH,
+  '/api/github/notify',
+];
 /**
  * The only routes (GET) that accept the read-only wall device cookie instead of an
  * admin session. Every other route ignores that cookie.

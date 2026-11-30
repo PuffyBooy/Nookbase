@@ -233,7 +233,7 @@ describe('step-up and session', () => {
     });
     expect(res.statusCode).toBe(403);
     expect((await onboardingState(t, s.cookie, o.id)).state).toBe('waiting');
-    expect(SCRIPT_API_ROUTES).toEqual(['/api/onboarding/exchange']);
+    expect(SCRIPT_API_ROUTES).toEqual(['/api/onboarding/exchange', '/api/github/notify']);
   });
 
   it('the exchange can never enroll a name that got taken meanwhile', async () => {

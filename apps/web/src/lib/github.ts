@@ -421,6 +421,7 @@ export const TRIGGER_LABEL: Record<Deploy['trigger'], string> = {
   manual: 'per Knopf',
   auto: 'automatisch',
   rollback: 'Rollback',
+  release: 'Release',
 };
 
 /** "42 s", "3 Min 5 s"; null while running. */
