@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, type Browser, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
-import { E2E_ORIGIN, E2E_SETUP_TOKEN } from '../../playwright.config.js';
+import { E2E_SETUP_TOKEN } from '../../playwright.config.js';
 
 /**
  * Shared login for e2e specs. The core wipes test-results/data when it starts, so the
@@ -10,7 +10,7 @@ import { E2E_ORIGIN, E2E_SETUP_TOKEN } from '../../playwright.config.js';
  * kept next to the DB. Codes are single-use, so the last used 30-s step is kept too.
  */
 
-export const ORIGIN = E2E_ORIGIN;
+export const ORIGIN = `http://127.0.0.1:${process.env.HZ_E2E_PORT ?? '8099'}`;
 export const USER = 'admin';
 export const PASSWORD = 'korrekt-pferd-batterie-heftklammer';
 const STATE_FILE = 'test-results/data/e2e-admin.json';

@@ -306,6 +306,25 @@ Wunsch des Admins vom 27.11.2026 (BTicino Classe 100X mit WLAN plus zweite Stati
 
 ---
 
+## M37: Live-Karte des Homelabs
+Wunsch des Admins: eine Live-Karte aller Geräte und Verbindungen, ein Klick auf einen Knoten zeigt die Details. Kein Modul, keine Migration, keine Agent-Aktion. Schema: `packages/shared/src/api/map.ts`. Details: `docs/M37-LIVE-KARTE-PLAN.md`.
+
+- **WP Schema** (`packages/shared`): strikte Knoten und Kanten, nur Name, kurzer Text, Status und App-Link.
+- **WP Core ∥** (`apps/core/src/map`): `GET /api/map` aus Servern, Containern/Stacks, Gameservern, Relay-Eingängen, NAS/Backup-Ziel, Integrationen, Home Assistant und Checks.
+- **WP Web ∥** (`apps/web`): eigenes SVG-Layout (deterministisch) mit Zoomen/Verschieben, Tastatur, Detail-Panel, Listenansicht und Wandansicht, live über die bestehenden Topics.
+
+**Abnahme:** Gegen simulierte Agents zeigt `/map` Server, Stacks mit Containern und das NAS mit Form und Text; Klick öffnet die Details mit der Tailscale-Verbindung; ein getrennter Agent wird ohne Neuladen „getrennt“; Liste und Wandansicht ohne ernste Axe-Funde. Sicherheitstests: ohne Session 401, keine Schreibmethode, keine IP, URL, Token oder Secret in der Antwort, ausgeschaltete Module ohne Knoten.
+## M41: NAS-Integration tiefer
+Wunsch des Admins vom 29.11.2026 (UGREEN DH2300 im LAN des Heimservers, SMB und SSH). Teil des Moduls `storage`, keine Migration. Details: `docs/M41-NAS-PLAN.md`.
+- **WP Schema** (`packages/shared`): Agent-Aktionen `nas.mount`, `nas.unmount`, `nas.status` (`agent-nas.ts`), API `api/nas.ts`, optionales Ziel `nas` bei `backup.target.*`.
+- **WP Agent ∥** (`apps/agent`): CIFS-Mount über den Host nur nach `/opt/homelab/nas/<name>`, Zugangsdatei 0600, Zustand, Aushängen, Vergessen.
+- **WP Core ∥** (`apps/core/src/storage`): Freigaben (Passwort verschlüsselt), automatisches Neu-Einbinden mit Meldung, SSH-Status mit eigenem ed25519-Schlüssel, gepinntem Host-Schlüssel und fester Befehlsliste.
+- **WP Web ∥** (`apps/web`): Kachel „NAS“ unter Einstellungen → Backup mit Anleitung, Freigaben und SSH-Status; Auswahl des Ziels in „NAS als Backup-Ziel“.
+
+**Abnahme:** Gegen Attrappen (kein echtes SMB/SSH) wird eine Freigabe eingebunden, als Backup-Ziel gewählt, nach Verlust neu eingebunden (Meldung und OK) und ausgehängt; der SSH-Status zeigt Belegung, RAID, SMART und Freigaben. Sicherheitstests: keine öffentlichen oder Loopback-Hosts, keine Sonderzeichen in Freigabe, Benutzer, Domäne und Passwort (keine Injektion in Mount-Optionen oder die Zugangsdatei), Mountpunkt nur unter `/opt/homelab/nas/`, Zugangsdaten nie in Antwort, Log oder Argumenten, Zugangsdatei 0600 ohne Symlinks, nur Befehle aus der SSH-Allowlist (Plattenname geprüft), abweichender Host-Schlüssel wird abgelehnt, Routen nur mit Session, Ändern nur mit Step-up, Modul aus antwortet 404.
+
+---
+
 ## M32: Automatische Portfreigabe
 Wunsch des Admins vom 27.11.2026. Die Zentrale legt über die FRITZ!Box-Anbindung (M14, TR-064) Portfreigaben für Gameserver selbst an: auf beim Start, zu beim Stopp, Löschen, Umzug und beim Core-Start-Abgleich, Ziel ist die LAN-IP des Hosts, Lease mit Erneuerung. Nur Gameserver-Ports, harte Sperrliste für Zentrale, Core, Agent und Tailscale, erste Freigabe pro Gameserver mit Step-up, Freunde und KI lösen nie etwas aus. Kachel „Offene Ports“ (Netzwerk) mit allen Freigaben der Zentrale (Schließen) und fremden (nur lesen), Hinweis „Selbstständige Portfreigaben“ mit Prüfung. Keine Migration.
 
@@ -327,3 +346,10 @@ Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.
 - Keine `any`, keine auskommentierten Blöcke, keine TODOs ohne Issue
 - UI nur aus `packages/ui` plus Tokens; neue Komponenten zuerst als Vorschlag in `docs/QUESTIONS.md`
 - Sicherheitsregeln aus `SECURITY.md` eingehalten
+
+---
+
+## M35: Briefing auf der Startseite
+Wunsch des Admins vom 27.11.2026. Ganz oben in der Übersicht steht, was seit dem letzten Besuch passiert ist (Meldungen, Neustarts, Selbstheilung, Updates, Backups, Aufgaben, Deploys, Spieler, Websites, Speedtest-Ausreißer), wie es jetzt steht und was offen ist. Kein Push, Text aus Regeln ohne KI. Details: `docs/M35-BRIEFING-PLAN.md`.
+
+**Abnahme:** Der letzte Besuch wird pro Admin im Core gemerkt; „Gelesen“ klappt das Briefing ein, bis etwas Neues passiert; der Wandmodus zeigt eine kompakte Zeile; ausgeschaltete Module fehlen. Status immer mit Form und Text. Sicherheitstests: ohne Session 401, Wand-Cookie bekommt kein `/api/briefing`, fremde Felder im Body 400, `at` in der Zukunft wird gekappt, keine Werte aus `audit_log.details_json` in Antwort oder Wandzustand.

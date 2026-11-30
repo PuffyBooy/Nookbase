@@ -55,6 +55,7 @@ describe('Einstellungen → Anbindungen', () => {
         cloud: false,
         ai: false,
         finance: false,
+        door: false,
       }),
     ).toEqual(['proxmox', 'fritzbox']);
   });

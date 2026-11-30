@@ -29,6 +29,8 @@ import { ContainerService } from './containers/service.js';
 import { createSecretBox } from './crypto.js';
 import { openDatabase, type DbHandle } from './db/index.js';
 import { seedDemo } from './demo/seed.js';
+import { githubExtRoutes } from './github/ext-routes.js';
+import { GithubExt } from './github/ext.js';
 import { githubRoutes } from './github/routes.js';
 import { GithubService } from './github/service.js';
 import type { FetchLike as GithubFetch } from './github/client.js';
@@ -87,6 +89,8 @@ import { Scheduler } from './scheduler.js';
 import { serverRoutes } from './servers/routes.js';
 import { serverAdminRoutes } from './servers/admin-routes.js';
 import { setupUpdates } from './updates/index.js';
+import { briefingRoutes } from './briefing/routes.js';
+import { BriefingService } from './briefing/service.js';
 import { installScriptRoutes, onboardingRoutes } from './servers/onboarding-routes.js';
 import { OnboardingService } from './servers/onboarding.js';
 import { tailscaleApiBase, TailscaleJoin, type TailscaleFetch } from './servers/tailscale.js';
@@ -111,6 +115,10 @@ import { installModuleGate, ModuleService } from './modules/service.js';
 import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
 import { storageRoutes } from './storage/routes.js';
+import { mapRoutes } from './map/routes.js';
+import { NasService } from './storage/nas.js';
+import { nasRoutes } from './storage/nas-routes.js';
+import { createSshClient, type SshClient } from './storage/nas-ssh.js';
 import { seedDemoRelay } from './demo/relay.js';
 import { relayRoutes } from './relay/routes.js';
 import { relayDnsFrom } from './relay/domains-dns.js';
@@ -120,6 +128,7 @@ import { setupOps, type OpsServices } from './ops/index.js';
 import { setupDiscordBot, type DiscordBotHandle } from './discord/index.js';
 import type { FetchLike as DiscordFetch } from './discord/rest.js';
 import { setupVoice, type VoiceHandle } from './voice/index.js';
+import { setupDoor, type DoorHandle } from './door/index.js';
 import { setupCloud } from './cloud/index.js';
 import type { AzureFetch } from './cloud/azure.js';
 import type { CloudService } from './cloud/service.js';
@@ -186,6 +195,8 @@ export interface AppDeps {
   tailscaleFetch?: TailscaleFetch;
   /** M24: transport to the image registries (tests: a fake registry). */
   registryFetch?: FetchLike;
+  /** M41: SSH to the NAS (tests: a fake). */
+  nasSsh?: SshClient;
 }
 
 /** Core services, decorated on the app as `hzCore` (routes, tests). */
@@ -203,6 +214,7 @@ export interface CoreServices {
   push: PushService;
   notifier: Notifier;
   github: GithubService;
+  githubExt: GithubExt;
   games: GameService;
   gameSchedules: GameScheduleService;
   gameNotifier: GameNotifier;
@@ -224,6 +236,8 @@ export interface CoreServices {
   discordBot: DiscordBotHandle;
   /** Echo Show / Alexa through Home Assistant helpers (voice/index.ts). */
   voice: VoiceHandle;
+  /** M31 Tür und Gegensprechanlage over Home Assistant (door/index.ts). */
+  door: DoorHandle;
   /** M22 cloud servers (cloud/index.ts). */
   cloud: CloudService;
   /** M24 Vorschläge (stage 1) and the AI module. */
@@ -238,6 +252,8 @@ export interface CoreServices {
   backupTarget: BackupTargetService;
   /** M24 stack revisions; the AI module registers "Lohnt sich das Update?" here. */
   stacks: { store: RevisionStore; setAdvisor(fn: StackUpdateAdvisor | null): void };
+  /** M41 NAS-Integration. */
+  nas: NasService;
   db: DbHandle;
 }
 
@@ -546,6 +562,17 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     snapshot: (topic) => github.deployer.snapshot(topic),
   });
   github.deployer.setPublisher(live);
+  // M25: permission report, PRs, Actions, releases.
+  const githubExt = new GithubExt({
+    db: db.db,
+    now,
+    github,
+    alerts,
+    scheduler,
+    log: app.log.child({ mod: 'github' }),
+    box,
+    hub,
+  });
   github.onChange((id, deleted) => live.mark('github', id, deleted ? 'remove' : 'upsert'));
   // Targets of a deleted server are gone (cascade); the repo summaries change.
   servers.onChange((_id, deleted) => {
@@ -630,6 +657,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'throttle' }),
   });
   containers.setControl((row) => throttle.control(row));
+  // M25 previews: the M10 RAM reserve holds there too.
+  githubExt.previews.setRamControl({
+    ramCheck: (serverId, needed, own) => throttle.ramCheck(serverId, needed, own),
+    holdRam: (serverId, bytes) => throttle.holdRam(serverId, bytes),
+  });
   games.setControl({
     throttleOf: (gameId) => throttle.throttleOf(gameId),
     ramCheck: (serverId, needed, own) => throttle.ramCheck(serverId, needed, own),
@@ -700,6 +732,14 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   const closedConsoles = consoles.recover();
   if (closedConsoles > 0) app.log.warn({ n: closedConsoles }, 'closed console sessions left open');
+  // M35: briefing on the overview; `updates` is wired below (called only after ready).
+  const briefing = new BriefingService({
+    db: db.db,
+    now,
+    modules,
+    servers: () => servers.list(),
+    updates: () => updates.response(),
+  });
   const wall = new WallService({
     db: db.db,
     now,
@@ -708,7 +748,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       servers: () => servers.list(),
       games: () => games.list(),
       ha: () => ha.state(),
+      briefing: () => briefing.wall(),
     },
+    // Only the error class: a message could carry data.
+    onError: (err) =>
+      app.log.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'wall briefing failed'),
   });
   auth.wallDevices = (token) => wall.resolve(token);
 
@@ -778,6 +822,18 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'backup-target' }),
   });
   backupTarget.setEnabled(modules.enabled('storage'));
+  // ---- M41: NAS-Integration (module storage) -----------------------------------
+  const nas = new NasService({
+    db: db.db,
+    hub,
+    alerts,
+    box,
+    now,
+    ssh: deps.nasSsh ?? createSshClient(),
+    log: app.log.child({ mod: 'nas' }),
+  });
+  nas.setEnabled(modules.enabled('storage'));
+  backupTarget.setNasLookup((name) => nas.serverOf(name));
   servers.onInventoryStored((id, inv) => {
     try {
       storage.onInventory(id, inv.storage);
@@ -819,6 +875,22 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'voice' }),
     ha,
     games,
+  });
+  // ---- M31: door and intercom (module door, over Home Assistant) ------------------
+  const door = await setupDoor(app, {
+    db: db.db,
+    now,
+    log: app.log.child({ mod: 'door' }),
+    dataDir: config.dataDir,
+    ha,
+    push,
+    channels: notify,
+    notifySettings: () => readNotifySettings(db.db),
+    wallDevice: (id) => wall.get(id),
+    consumeTotp: (code) => auth.consumeAdminTotp(code),
+    onWallRelink: (fn) => wall.onRelink(fn),
+    modules,
+    scheduler,
   });
 
   // ---- M22: cloud servers (Azure) -------------------------------------------------
@@ -939,6 +1011,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   app.decorate('hzCore', {
     backupTarget,
     stacks,
+    nas,
     scheduler,
     tokens,
     hub,
@@ -952,6 +1025,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     push,
     notifier,
     github,
+    githubExt,
     games,
     gameSchedules,
     gameNotifier,
@@ -970,6 +1044,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ops,
     discordBot,
     voice,
+    door,
     cloud,
     advisor,
     ai,
@@ -985,6 +1060,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   scheduler.every('console.limits', 5_000, () => consoles.check());
   scheduler.every('agents.heartbeat', 30_000, () => hub.heartbeat());
   scheduler.every('backupTarget.tick', 60_000, () => backupTarget.tick());
+  scheduler.every('nas.tick', 60_000, () => nas.tick());
   scheduler.every('metrics.rollup5m', 5 * 60_000, () => void metrics.rollup5m(), { align: true });
   scheduler.every('metrics.rollup1h', HOUR, () => void metrics.rollup1h(), { align: true });
   scheduler.every('metrics.prune', HOUR, () => void metrics.prune());
@@ -1019,14 +1095,16 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     else if (m === 'storage') {
       storage.setEnabled(on);
       backupTarget.setEnabled(on);
+      nas.setEnabled(on);
     } else if (m === 'discordbot') discordBot.setEnabled(on);
     else if (m === 'voice') voice.setEnabled(on);
-    // M14 integrations; M20/M21/M43 modules (features.ts) and cloud (cloud/index.ts) switch themselves.
-    else if (m !== 'cloud') integrations.setModule(m, on);
+    // M14 integrations; M20/M21/M43 modules (features.ts), cloud and door switch themselves.
+    else if (m !== 'cloud' && m !== 'door') integrations.setModule(m, on);
     app.log.info({ module: m, on }, 'module switched');
   });
   checks.start();
   github.start();
+  githubExt.start();
   games.start();
   gameSchedules.start();
   scheduler.every('ha.tick', 1_000, () => ha.tick());
@@ -1081,11 +1159,13 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         checks.idle(),
         push.idle(),
         github.idle(),
+        githubExt.idle(),
         games.idle(),
         gameNotifier.idle(),
         relay.idle(),
         discordBot.idle(),
         voice.idle(),
+        door.idle(),
         integrations.idle(),
         notify.idle(),
         featuresIdle(features),
@@ -1095,6 +1175,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ha.stop();
     discordBot.shutdown();
     voice.shutdown();
+    door.shutdown();
     stopFeatures(features);
     github.deployer.shutdown();
     consoles.closeAll();
@@ -1154,9 +1235,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(installScriptRoutes, { onboarding });
   await app.register(portRoutes, { prefix: '/api', db: db.db, now, servers, ports });
   await app.register(moduleRoutes, { prefix: '/api', db: db.db, now, modules });
+  await app.register(briefingRoutes, { prefix: '/api', briefing });
   await app.register(storageRoutes, { prefix: '/api', storage });
   await registerFeatureRoutes(app, features);
   await app.register(backupTargetRoutes, { prefix: '/api', backupTarget, now });
+  await app.register(nasRoutes, { prefix: '/api', nas, now });
   await app.register(alertRoutes, { prefix: '/api', db: db.db, now, alerts });
   await app.register(containerRoutes, {
     prefix: '/api',
@@ -1203,7 +1286,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   await app.register(checkRoutes, { prefix: '/api', db: db.db, now, checks });
   await app.register(pushRoutes, { prefix: '/api', db: db.db, now, push });
-  await app.register(githubRoutes, { prefix: '/api', db: db.db, now, github });
+  await app.register(githubRoutes, { prefix: '/api', db: db.db, now, github, ext: githubExt });
+  await app.register(githubExtRoutes, { prefix: '/api', db: db.db, now, github, ext: githubExt });
   await app.register(gameRoutes, { prefix: '/api', db: db.db, now, games });
   await app.register(gameFeatureRoutes, {
     prefix: '/api',
@@ -1277,6 +1361,30 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(integrationRoutes, { prefix: '/api', db: db.db, now, integrations });
   await app.register(notifyRoutes, { prefix: '/api', db: db.db, now, notify });
   await app.register(wolRoutes, { prefix: '/api', db: db.db, now, wol });
+  // ---- M37: live map (read only, built from the data above) ------------------------
+  await app.register(mapRoutes, {
+    prefix: '/api',
+    now,
+    sources: () => {
+      const gamesOn = modules.enabled('games');
+      const storageOn = modules.enabled('storage');
+      return {
+        servers: servers.list(),
+        containers: containers.list(),
+        gamesOn,
+        games: gamesOn ? games.list() : [],
+        ingresses: gamesOn ? relay.ingresses() : [],
+        storage: storageOn ? storage.list() : [],
+        backupTarget: storageOn ? backupTarget.view() : null,
+        integrations: integrations
+          .all()
+          .filter((i) => modules.enabled(i.id))
+          .map((i) => ({ id: i.id, label: i.label, status: i.status() })),
+        ha: modules.enabled('homeassistant') ? ha.state().status : null,
+        checks: checks.list(),
+      };
+    },
+  });
   await app.register(shareGatewayRoutes, { prefix: '/api/share-gateway', shares, now });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',

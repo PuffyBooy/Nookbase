@@ -1,0 +1,637 @@
+import { desc, inArray } from 'drizzle-orm';
+import type { FastifyBaseLogger } from 'fastify';
+import { z } from 'zod';
+import {
+  DOOR_ARRIVAL_COOLDOWN_MS,
+  DOOR_CAMERA_PER_MIN,
+  DOOR_EVENTS_MAX,
+  DOOR_IMAGE_MAX_BYTES,
+  DOOR_OPEN_INTERVAL_MS,
+  DOOR_RING_COOLDOWN_MS,
+  DOOR_RING_WINDOW_MS,
+  DOOR_SETTINGS_DEFAULTS,
+  doorAnnounceEntitySchema,
+  doorArrivalEntitySchema,
+  doorCameraEntitySchema,
+  doorImageIdSchema,
+  doorOpenerEntitySchema,
+  doorRingEntitySchema,
+  doorSettingsNeedStepUp,
+  doorSourceSchema,
+  type DoorEvent,
+  type DoorSettings,
+  type DoorState,
+  type NotifySettings,
+  type PushPayload,
+  type WallDoorState,
+} from '@hz/shared';
+import { FailureLimiter } from '../auth/rate-limit.js';
+import { inQuietHours } from '../calendar.js';
+import type { Clock } from '../clock.js';
+import { writeAudit } from '../db/audit.js';
+import type { Db } from '../db/index.js';
+import { auditLog } from '../db/schema.js';
+import { readSetting, writeSetting } from '../db/settings.js';
+import { clockTime } from '../format.js';
+import { HaCameraError, type HaService } from '../homeassistant/service.js';
+import { HttpError } from '../http/errors.js';
+import type { FilterLevel } from '../push/notifier.js';
+import { WindowLimiter } from '../share/limits.js';
+import { DoorImages, type DoorImageType } from './images.js';
+
+export const DOOR_SETTINGS_KEY = 'door.settings';
+/** A ring snapshot may take this long (the push goes out within 2 s). */
+export const DOOR_SNAPSHOT_TIMEOUT_MS = 1_500;
+/** Live camera image timeout. */
+export const DOOR_CAMERA_TIMEOUT_MS = 5_000;
+/** Wall open attempts (right or wrong code) per device and 5 minutes. */
+export const DOOR_WALL_ATTEMPTS = 5;
+export const DOOR_WALL_WINDOW_MS = 5 * 60_000;
+/** Wrong codes of all wall devices together before every wall open is blocked (15 min). */
+export const DOOR_WALL_GLOBAL_FAILURES = 10;
+export const DOOR_WALL_GLOBAL_WINDOW_MS = 15 * 60_000;
+export const DOOR_RING_TITLE = 'Es klingelt an der Haustür';
+export const DOOR_ARRIVAL_TITLE = 'Tür öffnen?';
+
+const ACTIONS = ['door.ring', 'door.open', 'door.open_failed', 'door.arrival'] as const;
+type DoorAction = (typeof ACTIONS)[number];
+
+const storedSchema = z.object({
+  ringEntity: doorRingEntitySchema.nullable().catch(null),
+  openerEntity: doorOpenerEntitySchema.nullable().catch(null),
+  cameraEntity: doorCameraEntitySchema.nullable().catch(null),
+  announceEntity: doorAnnounceEntitySchema.nullable().catch(null),
+  arrivalEntity: doorArrivalEntitySchema.nullable().catch(null),
+  retentionDays: z.number().int().min(1).max(30).catch(DOOR_SETTINGS_DEFAULTS.retentionDays),
+  ringIgnoresQuietHours: z.boolean().catch(true),
+  discord: z.boolean().catch(false),
+  wallOpenDevices: z
+    .array(z.string().regex(/^[A-Za-z0-9_-]{8,64}$/))
+    .max(20)
+    .catch([]),
+});
+
+const detailsSchema = z.object({
+  source: doorSourceSchema.nullable().optional().catch(null),
+  device: z.string().max(60).nullable().optional().catch(null),
+  reason: z.string().max(120).nullable().optional().catch(null),
+  imageId: doorImageIdSchema.nullable().optional().catch(null),
+});
+
+export interface DoorDeps {
+  db: Db;
+  now: Clock;
+  log: FastifyBaseLogger;
+  dataDir: string;
+  ha: Pick<
+    HaService,
+    | 'ready'
+    | 'entityState'
+    | 'entityInfo'
+    | 'onEntityState'
+    | 'onChange'
+    | 'pressOpener'
+    | 'cameraImage'
+    | 'setHelper'
+  >;
+  /** Phone push with urgency high (PushService.sendUrgent). */
+  push: { sendUrgent(payload: PushPayload): Promise<number> };
+  /** Alert channels (NotifyService.deliver): only Discord, only text. */
+  channels: {
+    deliver(
+      payload: PushPayload,
+      level: FilterLevel,
+      only?: ReadonlySet<'discord'>,
+    ): Promise<number>;
+  };
+  notifySettings: () => NotifySettings;
+  /** Wall device names (WallService.get). */
+  wallDevice: (id: string) => { id: string; name: string } | null;
+  /** Fresh TOTP code of the admin, with replay protection (AuthService.consumeAdminTotp). */
+  consumeTotp: (code: string) => boolean;
+  /**
+   * Subscribes to "Neuer Link" of a wall device (WallService.onRelink). A relinked
+   * device loses its door permission: the admin has to allow it again (step-up).
+   */
+  onWallRelink?: (fn: (deviceId: string) => void) => () => void;
+}
+
+function parseJson(text: string | null): unknown {
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return {};
+  }
+}
+
+/** Unavailable or unknown: no transition counts from or to these. */
+function unusable(state: string | null): boolean {
+  return state === null || state === 'unavailable' || state === 'unknown' || state === '';
+}
+
+/**
+ * M31 Tür und Gegensprechanlage (api/door.ts). Watches the ring and arrival
+ * entities over the existing HA connection, stores ring snapshots, sends the ring
+ * push (with image), the Echo announcement and the Discord note, and opens the
+ * door through the HA door opener path only after the caller checked step-up
+ * (phone) or permission, ring window and TOTP code (wall). Nothing opens by itself.
+ */
+export class DoorService {
+  private enabled = false;
+  private cache: DoorSettings | null = null;
+  private readonly images: DoorImages;
+  private readonly lastSeen = new Map<string, string | null>();
+  private ring: { at: number; imageId: string | null } | null = null;
+  private lastRingAt: number | null = null;
+  private lastArrivalAt: number | null = null;
+  private lastOpenAt: number | null = null;
+  /** No open before this time (DOOR_OPEN_INTERVAL_MS after the last attempt that reached HA). */
+  private openBlockedUntil = 0;
+  private readonly wallAttempts: WindowLimiter;
+  private readonly wallFailures: FailureLimiter;
+  /** Wrong codes of all wall devices together (someone tries several tablets). */
+  private readonly wallFailuresAll: FailureLimiter;
+  private readonly cameraLimiter: WindowLimiter;
+  private readonly background = new Set<Promise<unknown>>();
+  private readonly unsubscribe: (() => void)[] = [];
+  private haWasReady = false;
+
+  constructor(private readonly deps: DoorDeps) {
+    this.images = new DoorImages(deps.dataDir);
+    this.wallAttempts = new WindowLimiter(DOOR_WALL_ATTEMPTS, DOOR_WALL_WINDOW_MS, deps.now);
+    // Three wrong codes in 5 minutes block that device for 15 minutes (then doubling).
+    this.wallFailures = new FailureLimiter(
+      {
+        max: 3,
+        windowMs: DOOR_WALL_WINDOW_MS,
+        baseBlockMs: 15 * 60_000,
+        maxBlockMs: 24 * 60 * 60_000,
+        forgetMs: 24 * 60 * 60_000,
+      },
+      deps.now,
+    );
+    this.wallFailuresAll = new FailureLimiter(
+      {
+        max: DOOR_WALL_GLOBAL_FAILURES,
+        windowMs: DOOR_WALL_GLOBAL_WINDOW_MS,
+        baseBlockMs: DOOR_WALL_GLOBAL_WINDOW_MS,
+        maxBlockMs: 24 * 60 * 60_000,
+        forgetMs: 24 * 60 * 60_000,
+      },
+      deps.now,
+    );
+    this.cameraLimiter = new WindowLimiter(DOOR_CAMERA_PER_MIN, 60_000, deps.now);
+    if (deps.onWallRelink) {
+      this.unsubscribe.push(deps.onWallRelink((id) => this.revokeWall(id, 'relink')));
+    }
+    this.unsubscribe.push(
+      deps.ha.onEntityState((id, state) => this.onEntity(id, state)),
+      deps.ha.onChange(() => {
+        const r = deps.ha.ready;
+        if (r && !this.haWasReady) this.seed();
+        this.haWasReady = r;
+      }),
+    );
+    this.haWasReady = deps.ha.ready;
+  }
+
+  setEnabled(on: boolean): void {
+    if (on === this.enabled) return;
+    this.enabled = on;
+    this.ring = null;
+    if (on) this.seed();
+  }
+
+  get isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  // ---- settings ------------------------------------------------------------------------
+
+  settings(): DoorSettings {
+    if (this.cache) return this.cache;
+    const p = storedSchema.safeParse(readSetting(this.deps.db, DOOR_SETTINGS_KEY) ?? {});
+    this.cache = p.success ? p.data : { ...DOOR_SETTINGS_DEFAULTS };
+    return this.cache;
+  }
+
+  needsStepUp(next: DoorSettings): boolean {
+    return doorSettingsNeedStepUp(this.settings(), next);
+  }
+
+  /** Full replace. Unknown wall devices are refused (400). */
+  setSettings(next: DoorSettings): DoorSettings {
+    for (const id of next.wallOpenDevices) {
+      if (this.deps.wallDevice(id) === null) {
+        throw new HttpError(400, 'invalid_input', undefined, 'Unbekanntes Wandgerät');
+      }
+    }
+    const clean: DoorSettings = { ...next, wallOpenDevices: [...new Set(next.wallOpenDevices)] };
+    writeSetting(this.deps.db, DOOR_SETTINGS_KEY, clean, this.deps.now());
+    this.cache = null;
+    this.seed();
+    return this.settings();
+  }
+
+  /** Remembers the current state of the watched entities (no ring on the first event). */
+  private seed(): void {
+    this.lastSeen.clear();
+    const s = this.settings();
+    for (const id of [s.ringEntity, s.arrivalEntity]) {
+      if (id !== null) this.lastSeen.set(id, this.deps.ha.entityState(id));
+    }
+  }
+
+  // ---- HA events -----------------------------------------------------------------------
+
+  private onEntity(entityId: string, state: string | null): void {
+    if (!this.enabled) return;
+    const s = this.settings();
+    if (entityId !== s.ringEntity && entityId !== s.arrivalEntity) return;
+    const prev = this.lastSeen.has(entityId) ? (this.lastSeen.get(entityId) ?? null) : null;
+    this.lastSeen.set(entityId, state);
+    if (entityId === s.ringEntity && this.isRing(entityId, prev, state)) this.onRing();
+    if (entityId === s.arrivalEntity && this.isArrival(prev, state)) this.onArrival();
+  }
+
+  private isRing(entityId: string, prev: string | null, next: string | null): boolean {
+    if (unusable(next) || next === prev) return false;
+    if (entityId.startsWith('binary_sensor.')) return prev === 'off' && next === 'on';
+    // event.*: the state is the time of the last event. A restored old time (HA
+    // restart, entity back from unavailable) is no ring.
+    const ms = Date.parse(next ?? '');
+    return Number.isFinite(ms) && Math.abs(this.deps.now() - ms) <= DOOR_RING_WINDOW_MS;
+  }
+
+  private isArrival(prev: string | null, next: string | null): boolean {
+    return !unusable(prev) && prev !== 'home' && next === 'home';
+  }
+
+  private track(p: Promise<unknown>): void {
+    this.background.add(p);
+    void p.finally(() => this.background.delete(p));
+  }
+
+  async idle(): Promise<void> {
+    while (this.background.size > 0) await Promise.allSettled([...this.background]);
+  }
+
+  shutdown(): void {
+    for (const off of this.unsubscribe.splice(0)) off();
+  }
+
+  private quiet(at: number): boolean {
+    const n = this.deps.notifySettings();
+    return inQuietHours(at, n.quietStart, n.quietEnd);
+  }
+
+  private onRing(): void {
+    const at = this.deps.now();
+    if (this.lastRingAt !== null && at - this.lastRingAt < DOOR_RING_COOLDOWN_MS) return;
+    this.lastRingAt = at;
+    const ring = { at, imageId: null as string | null };
+    this.ring = ring;
+    this.track(this.handleRing(ring));
+  }
+
+  private async handleRing(ring: { at: number; imageId: string | null }): Promise<void> {
+    const s = this.settings();
+    if (s.cameraEntity !== null) {
+      try {
+        const img = await this.deps.ha.cameraImage(s.cameraEntity, {
+          timeoutMs: DOOR_SNAPSHOT_TIMEOUT_MS,
+          maxBytes: DOOR_IMAGE_MAX_BYTES,
+        });
+        ring.imageId = await this.images.write(ring.at, img.data);
+      } catch (err) {
+        const kind = err instanceof HaCameraError ? err.kind : 'store';
+        this.deps.log.info({ kind }, 'door snapshot failed');
+      }
+    }
+    const time = clockTime(ring.at);
+    const loud = s.ringIgnoresQuietHours || !this.quiet(ring.at);
+    let pushed = 0;
+    if (loud) {
+      const payload: PushPayload = {
+        title: DOOR_RING_TITLE,
+        body: `${time} · Tippen, um die Tür zu öffnen`,
+        level: 'warn',
+        url: '/door',
+        tag: 'door:ring',
+        ...(ring.imageId !== null ? { image: `/api/door/images/${ring.imageId}` } : {}),
+      };
+      const tasks: Promise<unknown>[] = [
+        this.deps.push.sendUrgent(payload).then((n) => (pushed = n)),
+      ];
+      if (s.announceEntity !== null) {
+        tasks.push(
+          this.deps.ha
+            .setHelper(s.announceEntity, `${DOOR_RING_TITLE} (${time})`)
+            .catch(() => this.deps.log.info('door announcement failed')),
+        );
+      }
+      if (s.discord) {
+        // Text only, never the image (it would leave the tailnet).
+        tasks.push(
+          this.deps.channels.deliver(
+            { title: DOOR_RING_TITLE, body: time, level: 'warn', url: '/door', tag: 'door:ring' },
+            'warn',
+            new Set(['discord'] as const),
+          ),
+        );
+      }
+      await Promise.allSettled(tasks);
+    }
+    this.audit('door.ring', 'ha', {
+      imageId: ring.imageId,
+      pushed,
+      ...(loud ? {} : { quiet: true }),
+    });
+  }
+
+  private onArrival(): void {
+    const at = this.deps.now();
+    if (this.lastArrivalAt !== null && at - this.lastArrivalAt < DOOR_ARRIVAL_COOLDOWN_MS) return;
+    this.lastArrivalAt = at;
+    // Only a question: the button leads to /door, where opening needs step-up as always.
+    this.track(
+      this.deps.push
+        .sendUrgent({
+          title: DOOR_ARRIVAL_TITLE,
+          body: 'Du bist zu Hause angekommen. Öffnen nur in der Zentrale, mit Code.',
+          level: 'info',
+          url: '/door?open=1',
+          tag: 'door:arrival',
+        })
+        .then((pushed) => this.audit('door.arrival', 'ha', { pushed })),
+    );
+  }
+
+  // ---- state ---------------------------------------------------------------------------
+
+  private activeRing(): { at: number; imageId: string | null } | null {
+    const r = this.ring;
+    if (!r || this.deps.now() - r.at > DOOR_RING_WINDOW_MS) return null;
+    return r;
+  }
+
+  state(): DoorState {
+    const s = this.settings();
+    const ready = this.deps.ha.ready;
+    const r = this.activeRing();
+    const info = s.openerEntity !== null ? this.deps.ha.entityInfo(s.openerEntity) : null;
+    const iso = (ms: number | null): string | null =>
+      ms === null ? null : new Date(ms).toISOString();
+    return {
+      status: !ready
+        ? 'ha_off'
+        : s.openerEntity === null && s.ringEntity === null
+          ? 'not_configured'
+          : 'ready',
+      ring: r
+        ? {
+            at: new Date(r.at).toISOString(),
+            imageId: r.imageId,
+            until: new Date(r.at + DOOR_RING_WINDOW_MS).toISOString(),
+          }
+        : null,
+      lastRingAt: iso(this.lastRingAt ?? this.lastEventAt('door.ring')),
+      lastOpenAt: iso(this.lastOpenAt ?? this.lastEventAt('door.open')),
+      opener:
+        s.openerEntity !== null
+          ? {
+              entityId: s.openerEntity,
+              label: info?.label ?? s.openerEntity,
+              available: info?.available ?? false,
+            }
+          : null,
+      camera: s.cameraEntity !== null,
+    };
+  }
+
+  private lastEventAt(action: DoorAction): number | null {
+    const row = this.deps.db
+      .select({ ts: auditLog.ts })
+      .from(auditLog)
+      .where(inArray(auditLog.action, [action]))
+      .orderBy(desc(auditLog.ts), desc(auditLog.id))
+      .limit(1)
+      .get();
+    return row?.ts ?? null;
+  }
+
+  events(): DoorEvent[] {
+    const rows = this.deps.db
+      .select()
+      .from(auditLog)
+      .where(inArray(auditLog.action, [...ACTIONS]))
+      .orderBy(desc(auditLog.ts), desc(auditLog.id))
+      .limit(DOOR_EVENTS_MAX)
+      .all();
+    return rows.map((r) => {
+      const d = detailsSchema.safeParse(parseJson(r.detailsJson));
+      const det = d.success ? d.data : {};
+      return {
+        id: r.id,
+        at: new Date(r.ts).toISOString(),
+        kind: r.action.slice('door.'.length) as DoorEvent['kind'],
+        source: det.source ?? null,
+        device: det.device ?? null,
+        reason: det.reason ?? null,
+        imageId: det.imageId ?? null,
+      };
+    });
+  }
+
+  private audit(action: DoorAction, actor: string, details: Record<string, unknown>): void {
+    writeAudit(this.deps.db, this.deps.now(), { actor, action, target: 'door', details });
+  }
+
+  // ---- open ----------------------------------------------------------------------------
+
+  /**
+   * Opens the door through the HA opener. The caller has checked step-up (phone) or
+   * permission, window and code (wall). One open per DOOR_OPEN_INTERVAL_MS, plus the
+   * door opener limit of the HA module (3 per minute).
+   */
+  async open(
+    source: 'phone' | 'wall',
+    device: { id: string; name: string } | null,
+  ): Promise<number> {
+    const s = this.settings();
+    const actor = device ? `wall:${device.id}` : 'admin';
+    const base = { source, device: device?.name ?? null };
+    if (s.openerEntity === null) {
+      throw new HttpError(409, 'conflict', undefined, 'Kein Türöffner eingestellt');
+    }
+    const now = this.deps.now();
+    if (now < this.openBlockedUntil) {
+      this.audit('door.open_failed', actor, { ...base, reason: 'Zu schnell hintereinander' });
+      const wait = Math.max(1, Math.ceil((this.openBlockedUntil - now) / 1000));
+      throw new HttpError(429, 'rate_limited', wait, 'Die Tür wurde gerade erst geöffnet');
+    }
+    const previous = this.openBlockedUntil;
+    this.openBlockedUntil = now + DOOR_OPEN_INTERVAL_MS;
+    try {
+      await this.deps.ha.pressOpener(s.openerEntity);
+    } catch (err) {
+      // The door did not open (HA down, timeout, refused): the slot is given back.
+      this.openBlockedUntil = previous;
+      const reason =
+        err instanceof HttpError && err.userMessage ? err.userMessage : 'Öffnen fehlgeschlagen';
+      this.audit('door.open_failed', actor, { ...base, reason: reason.slice(0, 120) });
+      throw err;
+    }
+    const at = this.deps.now();
+    this.lastOpenAt = at;
+    this.audit('door.open', actor, base);
+    return at;
+  }
+
+  // ---- wall ----------------------------------------------------------------------------
+
+  private wallAllowed(deviceId: string): boolean {
+    return (
+      this.settings().wallOpenDevices.includes(deviceId) && this.deps.wallDevice(deviceId) !== null
+    );
+  }
+
+  /**
+   * Removes a wall device from the open permission (relinked device). Writes
+   * `door.wall_revoked` to the audit log when it had the permission.
+   */
+  revokeWall(deviceId: string, reason: 'relink'): boolean {
+    const s = this.settings();
+    if (!s.wallOpenDevices.includes(deviceId)) return false;
+    writeSetting(
+      this.deps.db,
+      DOOR_SETTINGS_KEY,
+      { ...s, wallOpenDevices: s.wallOpenDevices.filter((id) => id !== deviceId) },
+      this.deps.now(),
+    );
+    this.cache = null;
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'admin',
+      action: 'door.wall_revoked',
+      target: deviceId,
+      details: { device: this.deps.wallDevice(deviceId)?.name ?? null, reason },
+    });
+    return true;
+  }
+
+  /**
+   * The ring tile for a wall device (deviceId) or an admin session (null). The
+   * snapshot is only for allowed devices: the others see "Es klingelt" without image.
+   */
+  wallState(deviceId: string | null): WallDoorState {
+    const r = this.activeRing();
+    const s = this.settings();
+    const allowed = deviceId !== null && this.wallAllowed(deviceId);
+    return {
+      ring: r
+        ? {
+            at: new Date(r.at).toISOString(),
+            until: new Date(r.at + DOOR_RING_WINDOW_MS).toISOString(),
+            image: r.imageId !== null && (deviceId === null || allowed),
+          }
+        : null,
+      canOpen: allowed && s.openerEntity !== null,
+    };
+  }
+
+  /** Snapshot of the current ring (ring window; for a wall device only if allowed). */
+  async wallImage(deviceId: string | null): Promise<{ data: Buffer; type: DoorImageType } | null> {
+    if (deviceId !== null && !this.wallAllowed(deviceId)) return null;
+    const r = this.activeRing();
+    if (!r || r.imageId === null) return null;
+    return this.images.read(r.imageId);
+  }
+
+  /**
+   * Open from a wall device: attempt limit, permission, ring window, then the TOTP
+   * code (consumed, so it cannot be replayed). Every refusal is in the history.
+   */
+  async wallOpen(deviceId: string, code: string): Promise<number> {
+    const dev = this.deps.wallDevice(deviceId);
+    const device = { id: deviceId, name: dev?.name ?? 'Wandgerät' };
+    const actor = `wall:${deviceId}`;
+    const fail = (reason: string): void =>
+      this.audit('door.open_failed', actor, { source: 'wall', device: device.name, reason });
+    const all = this.wallFailuresAll.check('all');
+    if (all.blocked) {
+      throw new HttpError(429, 'rate_limited', all.retryAfter, 'Öffnen an der Wand gesperrt');
+    }
+    const blocked = this.wallFailures.check(deviceId);
+    if (blocked.blocked) {
+      throw new HttpError(429, 'rate_limited', blocked.retryAfter, 'Zu viele falsche Codes');
+    }
+    const wait = this.wallAttempts.hit(deviceId);
+    if (wait !== null) throw new HttpError(429, 'rate_limited', wait, 'Zu viele Versuche');
+    if (!this.wallAllowed(deviceId)) {
+      fail('Gerät nicht freigeschaltet');
+      throw new HttpError(403, 'forbidden', undefined, 'Dieses Gerät darf die Tür nicht öffnen');
+    }
+    if (this.activeRing() === null) {
+      fail('Kein Klingeln in der letzten Minute');
+      throw new HttpError(409, 'conflict', undefined, 'Öffnen nur bis 60 s nach dem Klingeln');
+    }
+    if (!this.deps.consumeTotp(code)) {
+      this.wallFailures.fail(deviceId);
+      this.wallFailuresAll.fail('all');
+      fail('Falscher Code');
+      if (this.wallFailuresAll.check('all').blocked) this.onWallLockout();
+      throw new HttpError(403, 'invalid_credentials', undefined, 'Falscher Code');
+    }
+    this.wallFailures.reset(deviceId);
+    return this.open('wall', device);
+  }
+
+  /** Too many wrong codes on all wall devices: every wall open is blocked, the admin is told. */
+  private onWallLockout(): void {
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'system',
+      action: 'door.wall_locked',
+      target: 'door',
+      details: { minutes: DOOR_WALL_GLOBAL_WINDOW_MS / 60_000 },
+    });
+    this.track(
+      this.deps.push.sendUrgent({
+        title: 'Tür: zu viele falsche Codes',
+        body: `Öffnen an Wandgeräten ist für ${DOOR_WALL_GLOBAL_WINDOW_MS / 60_000} Min gesperrt.`,
+        level: 'crit',
+        url: '/door',
+        tag: 'door:wall-locked',
+      }),
+    );
+  }
+
+  // ---- images --------------------------------------------------------------------------
+
+  readImage(id: string): Promise<{ data: Buffer; type: DoorImageType } | null> {
+    return this.images.read(id);
+  }
+
+  /** A fresh image of the configured camera (never another entity), not stored. */
+  async cameraNow(): Promise<{ data: Buffer; type: DoorImageType }> {
+    const cam = this.settings().cameraEntity;
+    if (cam === null) throw new HttpError(404, 'not_found', undefined, 'Keine Kamera eingestellt');
+    const wait = this.cameraLimiter.hit('camera');
+    if (wait !== null) throw new HttpError(429, 'rate_limited', wait);
+    try {
+      return await this.deps.ha.cameraImage(cam, {
+        timeoutMs: DOOR_CAMERA_TIMEOUT_MS,
+        maxBytes: DOOR_IMAGE_MAX_BYTES,
+      });
+    } catch (err) {
+      if (!(err instanceof HaCameraError)) throw err;
+      throw new HttpError(502, 'ha_error', undefined, 'Kamerabild nicht verfügbar');
+    }
+  }
+
+  /** Deletes snapshots older than the retention (scheduler, hourly). */
+  async prune(): Promise<number> {
+    const days = this.settings().retentionDays;
+    return this.images.prune(this.deps.now() - days * 24 * 60 * 60_000);
+  }
+}

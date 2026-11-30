@@ -53,6 +53,22 @@ const RepoDetailPage = page(
   () => import('../pages/github/RepoDetailPage.js'),
   (m) => m.RepoDetailPage,
 );
+const PullsPage = page(
+  () => import('../pages/github/PullsPage.js'),
+  (m) => m.PullsPage,
+);
+const ActionsPage = page(
+  () => import('../pages/github/ActionsPage.js'),
+  (m) => m.ActionsPage,
+);
+const ReleasesPage = page(
+  () => import('../pages/github/ReleasesPage.js'),
+  (m) => m.ReleasesPage,
+);
+const GithubAutomationPage = page(
+  () => import('../pages/github/GithubAutomationPage.js'),
+  (m) => m.GithubAutomationPage,
+);
 const GamesPage = page(
   () => import('../pages/games/GamesPage.js'),
   (m) => m.GamesPage,
@@ -94,6 +110,10 @@ const CloudPage = page(
   () => import('../pages/cloud/CloudPage.js'),
   (m) => m.CloudPage,
 );
+const MapPage = page(
+  () => import('../pages/map/MapPage.js'),
+  (m) => m.MapPage,
+);
 
 const SuggestionsPage = page(
   () => import('../pages/suggestions/SuggestionsPage.js'),
@@ -106,6 +126,11 @@ const AskPage = page(
 const FinancePage = page(
   () => import('../pages/finance/FinancePage.js'),
   (m) => m.FinancePage,
+);
+
+const DoorPage = page(
+  () => import('../pages/door/DoorPage.js'),
+  (m) => m.DoorPage,
 );
 
 const VmsPage = page(
@@ -174,6 +199,7 @@ const BUILT = new Set([
   '/cloud',
   '/suggestions',
   '/finance',
+  '/door',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -233,6 +259,10 @@ export function AppRoutes(): ReactElement {
         <Route path="games/new" element={<G m="games" c={GameCreatePage} />} />
         <Route path="games/:id" element={<G m="games" c={GameDetailPage} />} />
         <Route path="github" element={<G m="github" c={GithubPage} />} />
+        <Route path="github/pulls" element={<G m="github" c={PullsPage} />} />
+        <Route path="github/actions" element={<G m="github" c={ActionsPage} />} />
+        <Route path="github/releases" element={<G m="github" c={ReleasesPage} />} />
+        <Route path="github/automation" element={<G m="github" c={GithubAutomationPage} />} />
         <Route path="github/:id" element={<G m="github" c={RepoDetailPage} />} />
         <Route path="websites" element={<WebsitesPage />} />
         <Route path="websites/:id" element={<CheckDetailPage />} />
@@ -256,7 +286,9 @@ export function AppRoutes(): ReactElement {
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
         <Route path="suggestions" element={<L c={SuggestionsPage} />} />
         <Route path="suggestions/ask" element={<G m="ai" c={AskPage} />} />
+        <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
+        <Route path="door" element={<G m="door" c={DoorPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

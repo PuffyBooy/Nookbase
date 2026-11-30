@@ -137,6 +137,67 @@ describe('push event', () => {
     expect(title).toBe('Homelab-Zentrale');
     expect(opts.data.url).toBe('/alerts');
   });
+
+  const ring = (image: string) => ({
+    title: 'Es klingelt an der Haustür',
+    body: '23:04 · Tippen, um die Tür zu öffnen',
+    level: 'warn',
+    url: '/door',
+    tag: 'door:ring',
+    image,
+  });
+  const IMG = '/api/door/images/1764072000000-AAAAAAAAAAAAAAAA';
+
+  it('door ring: fetches the snapshot with the session and shows it', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), {
+          headers: { 'content-type': 'image/jpeg' },
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const sw = load();
+      await sw.fire('push', pushEvent(ring(IMG)));
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${ORIGIN}${IMG}`,
+        expect.objectContaining({ credentials: 'same-origin', redirect: 'error' }),
+      );
+      const [title, opts] = sw.showNotification.mock.calls[0] as unknown as [
+        string,
+        { image?: string; data: { url: string } },
+      ];
+      expect(title).toBe('Es klingelt an der Haustür');
+      expect(opts.image).toBe('data:image/jpeg;base64,/9j/4A==');
+      expect(opts.data.url).toBe('/door');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('door ring: no image when the fetch fails or is no image; foreign paths are refused', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const sw = load();
+      await sw.fire('push', pushEvent(ring(IMG)));
+      const [, opts] = sw.showNotification.mock.calls[0] as unknown as [string, { image?: string }];
+      expect(opts.image).toBeUndefined();
+      // Anything but a door image path makes the whole payload invalid.
+      for (const bad of ['https://evil.example/x.jpg', '/api/door/images/../../x', '//evil/x']) {
+        const other = load();
+        await other.fire('push', pushEvent(ring(bad)));
+        const [title] = other.showNotification.mock.calls[0] as unknown as [string];
+        expect(title).toBe('Homelab-Zentrale');
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('notificationclick', () => {

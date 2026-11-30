@@ -486,7 +486,7 @@ export function draftFromValues(
 
 function anchored(pattern: string): RegExp | null {
   try {
-    return new RegExp(`^(?:${pattern})$`);
+    return new RegExp(`^(?:${pattern})$`, 'u');
   } catch {
     return null;
   }

@@ -448,10 +448,24 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/map') {
+    return {
+      title: plain('Karte'),
+      sub: 'Karte · alle Geräte und Verbindungen · live',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/finance') {
     return {
       title: plain('Finanzen'),
       sub: 'Finanzen · Firefly III und Ghostfolio · nur lesend',
+      serverSwitch: false,
+    };
+  }
+  if (pathname === '/door') {
+    return {
+      title: plain('Tür'),
+      sub: 'Tür · Gegensprechanlage über Home Assistant · Öffnen nur mit Code',
       serverSwitch: false,
     };
   }

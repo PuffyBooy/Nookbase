@@ -26,6 +26,7 @@ import { useModules } from '../../lib/useModules.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { consumersOf, fetchTopConsumers, topConsumersKey } from '../../lib/throttle.js';
 import { ContainersTile } from '../containers/ContainersTile.js';
+import { DoorRingAlert } from '../door/DoorRingAlert.js';
 import { GamesTile } from '../games/GamesTile.js';
 import { GithubTile } from '../github/GithubTile.js';
 import { HomeTile } from '../home/HomeTile.js';
@@ -33,12 +34,13 @@ import { HeimnetzTile } from '../network/HeimnetzTile.js';
 import { NoServers, ServerListTile } from '../servers/ServerListTile.js';
 import { TopConsumersTile } from '../throttle/TopConsumersTile.js';
 import { ChecksTile } from '../websites/ChecksTile.js';
+import { BriefingTile } from './BriefingTile.js';
 
 const MAX_ALERTS = 3;
 
 /**
  * Overview after design/reference/previews/Dashboard.html: Statussatz (shell header),
- * open crit alerts, ServerList over the full width, "Wer frisst gerade?" (M10) under it
+ * the M35 briefing (whole hub only), open crit alerts, ServerList over the full width, "Wer frisst gerade?" (M10) under it
  * because it explains the server load, then the pairs (SPEC 4):
  * Gameserver/Websites and GitHub/Container, then "Heimnetz" (M14, FRITZ!Box/DNS-Filter;
  * above the server list while the internet is down) and "Wohnung" when HA is set up.
@@ -75,7 +77,13 @@ export function OverviewPage(): ReactElement | null {
   });
 
   if (!servers.data) return null;
-  if (servers.data.length === 0) return <NoServers />;
+  if (servers.data.length === 0)
+    return (
+      <>
+        {modules.door ? <DoorRingAlert /> : null}
+        <NoServers />
+      </>
+    );
 
   const list = one ? servers.data.filter((s) => s.id === one) : servers.data;
   const crit = openCrit(alerts.data ?? [], one);
@@ -95,6 +103,9 @@ export function OverviewPage(): ReactElement | null {
 
   return (
     <>
+      {modules.door ? <DoorRingAlert /> : null}
+      {/* M35: briefing first, for the whole hub (not filtered by the server switch). */}
+      {!one ? <BriefingTile /> : null}
       {shown.length ? (
         <div className="app-stack" aria-label="Offene Probleme">
           {shown.map((a) => (

@@ -6,6 +6,7 @@ import {
   type GameSummary,
   type HaState,
   type ServerSummary,
+  type WallBriefing,
   type WallState,
 } from '@hz/shared';
 import type { z } from 'zod';
@@ -57,10 +58,12 @@ export function maskAddresses(text: string): string {
 
 interface Sources {
   /** Optional modules that are on; switched-off modules have no tiles. Default: all on. */
-  modules?: () => { games: boolean; homeassistant: boolean };
+  modules?: () => { games: boolean; homeassistant: boolean; door?: boolean };
   servers: () => ServerSummary[];
   games: () => GameSummary[];
   ha: () => HaState;
+  /** M35 compact briefing (since 22:00, counts only). */
+  briefing?: () => WallBriefing;
 }
 
 /**
@@ -90,13 +93,33 @@ export function wallSentence(
 
 /** Wall devices (SPEC 12) and the read-only wall state. */
 export class WallService {
+  private readonly relinkListeners = new Set<(id: string) => void>();
+
+  /** Called after a device got a fresh link (M31: the door permission is removed). */
+  onRelink(fn: (id: string) => void): () => void {
+    this.relinkListeners.add(fn);
+    return () => this.relinkListeners.delete(fn);
+  }
+
   constructor(
     private readonly deps: {
       db: Db;
       now: Clock;
       sources: Sources;
+      /** Called when an optional source fails (logged without details). */
+      onError?: (err: unknown) => void;
     },
   ) {}
+
+  /** M35 line; an error there must never break the wall. */
+  private briefing(): WallBriefing | null {
+    try {
+      return this.deps.sources.briefing?.() ?? null;
+    } catch (err) {
+      this.deps.onError?.(err);
+      return null;
+    }
+  }
 
   private toDevice(r: WallDeviceRow): WallDevice {
     return {
@@ -151,6 +174,7 @@ export class WallService {
       .where(eq(wallDevices.id, id))
       .run().changes;
     if (changed === 0) return null;
+    for (const fn of this.relinkListeners) fn(id);
     const device = this.get(id);
     return device ? { device, token } : null;
   }
@@ -274,6 +298,8 @@ export class WallService {
       sentence: wallSentence(servers, open),
       night: isNight(now),
       updatedAt: new Date(now).toISOString(),
+      briefing: this.briefing(),
+      door: mods.door === true,
     });
   }
 }

@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button, Metric, StatusDot, Tile, cx } from '@hz/ui';
 import { Brand } from '../../components/Brand.js';
+import { WallDoor } from './WallDoor.js';
 import { isApiError } from '../../lib/api.js';
+import { briefingStatusLabel } from '../../lib/briefing.js';
 import { formatTime } from '../../lib/format.js';
 import { forceTheme } from '../../lib/theme.js';
 import {
@@ -78,14 +80,26 @@ export function WallPage(): ReactElement {
         {unauthorized ? (
           <h1 className="app-wall-sentence">Gerät nicht verbunden.</h1>
         ) : data ? (
-          <h1
-            className={cx(
-              'app-wall-sentence',
-              data.tiles.some((t) => t.tone === 'crit') && 'app-wall-crit',
-            )}
-          >
-            {data.sentence}
-          </h1>
+          <div>
+            <h1
+              className={cx(
+                'app-wall-sentence',
+                data.tiles.some((t) => t.tone === 'crit') && 'app-wall-crit',
+              )}
+            >
+              {data.sentence}
+            </h1>
+            {data.briefing ? (
+              <p className="app-wall-briefing" data-testid="wall-briefing">
+                <StatusDot
+                  status={data.briefing.tone}
+                  label={briefingStatusLabel(data.briefing.tone)}
+                />
+                <span className="app-wall-briefing-label">{data.briefing.label}</span>
+                <span>{data.briefing.sentence}</span>
+              </p>
+            ) : null}
+          </div>
         ) : (
           <h1 className="app-wall-sentence">Verbinde mit der Zentrale …</h1>
         )}
@@ -117,6 +131,8 @@ function WallBoard({ state }: { state: WallState }): ReactElement {
   const tiles = sortWallTiles(state.tiles);
   return (
     <>
+      {/* Only with the door module on: a plain wall asks nothing beyond its state. */}
+      {state.door ? <WallDoor /> : null}
       <div className="app-wall-grid">
         {tiles.map((t) => (
           <Tile

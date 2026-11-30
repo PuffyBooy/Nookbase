@@ -106,6 +106,8 @@ export const repoSummarySchema = z.strictObject({
   ci: ciStatusSchema,
   targets: z.array(deployTargetSchema),
   updatedAt: z.iso.datetime().nullable(),
+  /** M25: writing GitHub calls (merge, re-run, release …) are switched on for this repo. */
+  writeEnabled: z.boolean().default(false),
 });
 export type RepoSummary = z.infer<typeof repoSummarySchema>;
 
@@ -155,7 +157,8 @@ export const deployTargetResponseSchema = z.strictObject({ target: deployTargetS
 // POST /api/github/targets/:id/deploy-key -> agent creates (or returns) the key -> { target }
 
 export const deployStatusSchema = z.enum(['queued', 'running', 'ok', 'failed', 'cancelled']);
-export const deployTriggerSchema = z.enum(['manual', 'auto', 'rollback']);
+/** release: deploy of a release tag (M25); a failed one falls back with a rollback. */
+export const deployTriggerSchema = z.enum(['manual', 'auto', 'rollback', 'release']);
 
 export const deploySchema = z.strictObject({
   id: idSchema,

@@ -58,6 +58,8 @@ export async function makeApp(
     aiProvider?: AppDeps['aiProvider'];
     aiReleaseFetch?: AppDeps['aiReleaseFetch'];
     registryFetch?: AppDeps['registryFetch'];
+    /** M41: fake SSH to the NAS. */
+    nasSsh?: AppDeps['nasSsh'];
     haOptions?: AppDeps['haOptions'];
     consoleOptions?: AppDeps['consoleOptions'];
     /**
@@ -83,6 +85,10 @@ export async function makeApp(
     HZ_SECRET_KEY: KEY,
     NODE_ENV: 'test',
     HZ_WEB_DIR: emptyDir(),
+    // Own data dir per app: the default ./data is shared by parallel test files, and
+    // every start removes stale export temp files there (removeStaleExports), which
+    // deleted a concurrent test's running export (500).
+    HZ_DATA_DIR: emptyDir(),
     HZ_SETUP_TOKEN: SETUP_TOKEN,
     ...opts.env,
   });
@@ -108,6 +114,7 @@ export async function makeApp(
     ...(opts.aiProvider ? { aiProvider: opts.aiProvider } : {}),
     aiReleaseFetch: opts.aiReleaseFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     registryFetch: opts.registryFetch ?? (() => Promise.reject(new Error('no network in tests'))),
+    ...(opts.nasSsh ? { nasSsh: opts.nasSsh } : {}),
     pushTransport: opts.pushTransport ?? {
       send: () => Promise.reject(new Error('no network in tests')),
     },

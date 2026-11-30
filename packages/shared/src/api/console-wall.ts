@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { alertSchema } from './alerts.js';
+import { wallBriefingSchema } from './briefing.js';
 
 /**
  * Web console, wall mode, settings export (SPEC 11, 12, 13; SECURITY).
@@ -185,6 +186,10 @@ export const wallStateSchema = z.strictObject({
   /** 22–7 Uhr local time (HZ_TIMEZONE): dim to 40 %, crit stays bright. */
   night: z.boolean(),
   updatedAt: z.iso.datetime(),
+  /** M35: compact briefing since 22:00 (counts only); absent on older cores. */
+  briefing: wallBriefingSchema.nullable().optional(),
+  /** M31: door module on. Only then the wall asks /api/wall/door for the ring tile. */
+  door: z.boolean().optional(),
 });
 export type WallState = z.infer<typeof wallStateSchema>;
 

@@ -25,12 +25,15 @@ import type { Db } from '../db/index.js';
 import { HttpError } from '../http/errors.js';
 import { rpcHttpError } from '../servers/routes.js';
 import { toDeploy } from './deploys.js';
+import type { GithubExt } from './ext.js';
 import type { GithubService } from './service.js';
 
 export interface GithubRoutesOptions {
   db: Db;
   now: Clock;
   github: GithubService;
+  /** M25: permission report is refreshed when the token changes. */
+  ext?: GithubExt;
 }
 
 /** /api/github/* (SPEC 7). Admin session everywhere; changing the token needs step-up. */
@@ -49,11 +52,13 @@ export const githubRoutes: FastifyPluginAsync<GithubRoutesOptions> = async (app,
     const { token } = githubTokenRequestSchema.parse(request.body);
     const result = await g.setToken(token);
     audit('github.token_set', null, { login: result.login });
+    if (o.ext) o.ext.track(o.ext.check());
     return githubSettingsSchema.parse(result);
   });
 
   app.delete('/github/token', { preHandler: stepUp }, async () => {
     g.clearToken();
+    o.ext?.clearReport();
     audit('github.token_cleared', null);
     return okResponseSchema.parse({ ok: true });
   });
