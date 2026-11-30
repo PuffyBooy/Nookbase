@@ -50,7 +50,7 @@ async function lstatOrNull(p: string) {
 }
 
 /** Real path of apps/<appId>, or null when it does not exist. */
-async function resolveAppDir(appId: string, homelabRoot: string): Promise<string | null> {
+export async function resolveAppDir(appId: string, homelabRoot: string): Promise<string | null> {
   if (!appIdSchema.safeParse(appId).success) throw new ActionError('bad_path', 'invalid appId');
   let root: string;
   try {
