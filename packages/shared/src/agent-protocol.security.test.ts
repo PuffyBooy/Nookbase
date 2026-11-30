@@ -99,7 +99,10 @@ describe('agent protocol allowlist', () => {
         'speedtest.uninstall',
         'cert.write',
         'cert.remove',
+        'app.backup',
+        'app.backups',
         'app.remove',
+        'app.restore',
       ].sort(),
     );
   });

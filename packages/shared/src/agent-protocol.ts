@@ -3,6 +3,7 @@ import { backupTargetRpcParams } from './agent-backup-target.js';
 import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
 import { automationRpcParams } from './agent-automation.js';
+import { appBackupRpcParams } from './agent-apps.js';
 
 /**
  * Agent <-> core protocol (docs/ARCHITECTURE.md, "Agent-Protokoll").
@@ -988,7 +989,19 @@ export const rpcParamsByAction = {
   'compose.up': dirParams,
   'compose.down': dirParams,
   'compose.pull': dirParams,
-  'compose.write': z.strictObject({ dir: homelabPathSchema, files: composeFilesSchema }),
+  'compose.write': z.strictObject({
+    dir: homelabPathSchema,
+    files: composeFilesSchema,
+    /**
+     * M29: folders below <dir>/data the agent creates before up (never through a
+     * symlink) and hands to 1000:1000 when it created them, so images that run as
+     * PUID/PGID can write. Names only, no path.
+     */
+    dataDirs: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/))
+      .max(20)
+      .optional(),
+  }),
   'game.rcon': z.strictObject({
     gameDir: homelabPathSchema,
     command: z
@@ -1215,6 +1228,7 @@ export const rpcParamsByAction = {
   'pty.close': z.strictObject({ streamId: streamIdSchema }),
   /** M20/M21: task.exec, speedtest.run/install/uninstall, cert.write, cert.remove, app.remove. */
   ...automationRpcParams,
+  ...appBackupRpcParams,
 
   // M16 Server-Verwaltung ----------------------------------------------------
   /**
