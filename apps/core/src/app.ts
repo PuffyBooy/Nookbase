@@ -102,6 +102,7 @@ import { installModuleGate, ModuleService } from './modules/service.js';
 import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
 import { storageRoutes } from './storage/routes.js';
+import { mapRoutes } from './map/routes.js';
 import { NasService } from './storage/nas.js';
 import { nasRoutes } from './storage/nas-routes.js';
 import { createSshClient, type SshClient } from './storage/nas-ssh.js';
@@ -1152,6 +1153,30 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     shares,
     now,
     printJobs: features.printer.jobs,
+  });
+  // ---- M37: live map (read only, built from the data above) ------------------------
+  await app.register(mapRoutes, {
+    prefix: '/api',
+    now,
+    sources: () => {
+      const gamesOn = modules.enabled('games');
+      const storageOn = modules.enabled('storage');
+      return {
+        servers: servers.list(),
+        containers: containers.list(),
+        gamesOn,
+        games: gamesOn ? games.list() : [],
+        ingresses: gamesOn ? relay.ingresses() : [],
+        storage: storageOn ? storage.list() : [],
+        backupTarget: storageOn ? backupTarget.view() : null,
+        integrations: integrations
+          .all()
+          .filter((i) => modules.enabled(i.id))
+          .map((i) => ({ id: i.id, label: i.label, status: i.status() })),
+        ha: modules.enabled('homeassistant') ? ha.state().status : null,
+        checks: checks.list(),
+      };
+    },
   });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',

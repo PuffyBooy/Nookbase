@@ -90,6 +90,10 @@ const CloudPage = page(
   () => import('../pages/cloud/CloudPage.js'),
   (m) => m.CloudPage,
 );
+const MapPage = page(
+  () => import('../pages/map/MapPage.js'),
+  (m) => m.MapPage,
+);
 
 const PrinterPage = page(
   () => import('../pages/printer/PrinterPage.js'),
@@ -247,6 +251,7 @@ export function AppRoutes(): ReactElement {
         <Route path="security" element={<G m={SECURITY_MODULES} c={SecurityPage} />} />
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
         <Route path="printer" element={<G m="printer" c={PrinterPage} />} />
+        <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
