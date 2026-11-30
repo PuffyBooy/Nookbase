@@ -3,6 +3,7 @@ import {
   friendGameKeySchema,
   friendMinecraftRequestSchema,
   friendOverviewResponseSchema,
+  friendPortalSchema,
   shareActionRequestSchema,
   shareCommandRequestSchema,
   shareCommandResponseSchema,
@@ -42,7 +43,8 @@ export interface ApiRoute {
     | 'wishes/vote'
     | 'wishes/mods'
     | 'console/blocks'
-    | 'modpack';
+    | 'modpack'
+    | 'friend/portal';
   request?: z.ZodType;
   query?: z.ZodType;
   response: z.ZodType;
@@ -184,6 +186,16 @@ export const API_ROUTES: readonly ApiRoute[] = [
     name: 'friend/minecraft',
     request: friendMinecraftRequestSchema,
     response: friendOverviewResponseSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  // M38 Freunde-Portal: everything of the friend in one answer (strict schema).
+  {
+    method: 'GET',
+    name: 'friend/portal',
+    query: z.strictObject({}),
+    response: friendPortalSchema,
     freeText: false,
     budget: 'api',
     friend: true,

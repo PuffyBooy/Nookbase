@@ -1,4 +1,10 @@
-import type { FriendOverview, SharePerm, SharePrintStatus, ShareStatus } from '@hz/shared';
+import type {
+  FriendOverview,
+  FriendPortal,
+  SharePerm,
+  SharePrintStatus,
+  ShareStatus,
+} from '@hz/shared';
 
 /**
  * Pure logic of the share page (no DOM): token from the path, answers of the share API
@@ -50,8 +56,8 @@ export type Screen =
   | { kind: 'pin'; wrong: boolean; triesLeft: number | null }
   | { kind: 'locked'; until: Date }
   | { kind: 'ready'; status: ShareStatus }
-  /** M26: a friend's link, overview of all game servers of the friend. */
-  | { kind: 'friend'; overview: FriendOverview };
+  /** M26/M38: a friend's link, the friend's portal (games, print jobs, shared things). */
+  | { kind: 'friend'; portal: FriendPortal };
 
 const LOCK_SECONDS = 15 * 60;
 
@@ -402,7 +408,7 @@ export function isFriendOverview(x: unknown): x is FriendOverview {
 }
 
 /** M26: the friend can enter a Minecraft name for the whitelist on at least one game. */
-export function wantsMinecraftName(o: FriendOverview): boolean {
+export function wantsMinecraftName(o: Pick<FriendOverview, 'games'>): boolean {
   return o.games.some(
     (g) =>
       g.game.whitelist && (g.perms.includes('whitelist') || g.perms.includes('whitelist_request')),

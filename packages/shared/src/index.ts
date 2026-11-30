@@ -69,3 +69,4 @@ export * from './api/gameserver-plus.js';
 export * from './api/comfort.js';
 export * from './agent-projects.js';
 export * from './api/projects.js';
+export * from './api/friend-portal.js';

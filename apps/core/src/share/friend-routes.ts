@@ -15,6 +15,7 @@ import {
   FRIEND_GAME_HEADER,
   friendMinecraftRequestSchema,
   friendOverviewResponseSchema,
+  friendPortalSchema,
   shareActionRequestSchema,
   shareCommandRequestSchema,
   shareCommandResponseSchema,
@@ -42,6 +43,7 @@ import { sendError } from '../http/errors.js';
 import type { PrintJobService } from '../printer/jobs.js';
 import type { FriendService } from './friends.js';
 import { WindowLimiter } from './limits.js';
+import type { FriendPortalService } from './portal.js';
 import {
   ResponseShapeError,
   SHARE_CONSOLE_IP_LIMIT,
@@ -148,6 +150,8 @@ interface FriendApiOptions {
   ip: (request: FastifyRequest) => string;
   /** M30 friends' print jobs (right `print`). */
   printJobs?: PrintJobService;
+  /** M38 Freunde-Portal (GET friend/portal). */
+  portal?: FriendPortalService;
 }
 
 /**
@@ -239,6 +243,16 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       await o.friends.setMinecraft(friend, player, ip, o.via),
     );
   });
+
+  // M38: everything of the friend on one page (games, print jobs, shared things).
+  const portal = o.portal;
+  if (portal) {
+    app.get('/friend/portal', async (request) => {
+      shareEmptyQuerySchema.parse(request.query ?? {});
+      const { friend, ip } = await friendOf(request);
+      return strictOut(friendPortalSchema, portal.portal(friend, ip, o.via));
+    });
+  }
 
   app.get('/status', async (request) => {
     const ctx = await ctxOf(request);
@@ -390,6 +404,7 @@ export interface ShareTailnetOptions {
   /** Directory of the built share UI (index.html, assets/). */
   uiDir: string;
   printJobs?: PrintJobService;
+  portal?: FriendPortalService;
 }
 
 function shareTokenFromAuthorization(request: FastifyRequest): string | undefined {
@@ -430,6 +445,7 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
         token: shareTokenFromAuthorization,
         ip: (request) => request.ip,
         ...(o.printJobs ? { printJobs: o.printJobs } : {}),
+        ...(o.portal ? { portal: o.portal } : {}),
       });
     },
     { prefix: '/api' },
@@ -477,6 +493,7 @@ export interface ShareGatewayOptions {
   friends: FriendService;
   now: Clock;
   printJobs?: PrintJobService;
+  portal?: FriendPortalService;
 }
 
 function bearer(request: FastifyRequest): string | undefined {
@@ -521,5 +538,6 @@ export const shareGatewayRoutes: FastifyPluginAsync<ShareGatewayOptions> = async
     token: (request) => header(request, 'x-share-token'),
     ip: (request) => request.shareClientIp ?? request.ip,
     ...(o.printJobs ? { printJobs: o.printJobs } : {}),
+    ...(o.portal ? { portal: o.portal } : {}),
   });
 };

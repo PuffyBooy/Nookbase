@@ -102,6 +102,7 @@ import { PortAuditService } from './servers/ports.js';
 import { portRoutes } from './servers/ports-routes.js';
 import { ServerService } from './servers/service.js';
 import { shareGatewayRoutes, shareTailnetRoutes } from './share/friend-routes.js';
+import { FriendPortalService } from './share/portal.js';
 import { FriendService } from './share/friends.js';
 import { friendRoutes } from './share/friends-routes.js';
 import { shareNodeFence } from './share/fence.js';
@@ -1494,12 +1495,15 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     setup: shareSetup,
     baseUrl: config.baseUrl,
   });
+  // ---- M38: Freunde-Portal (one page per friend) ---------------------------------------
+  const friendPortal = new FriendPortalService({ friends, printJobs: features.printer.jobs });
   await app.register(shareGatewayRoutes, {
     prefix: '/api/share-gateway',
     shares,
     friends,
     now,
     printJobs: features.printer.jobs,
+    portal: friendPortal,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1574,6 +1578,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     baseUrl: config.baseUrl,
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
     printJobs: features.printer.jobs,
+    portal: friendPortal,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);
