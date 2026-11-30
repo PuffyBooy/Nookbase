@@ -7,6 +7,7 @@ import {
   sharePlayerNameSchema,
   shareStatusResponseSchema,
 } from './share.js';
+import { friendCreateQuotaSchema } from './friend-create.js';
 
 /**
  * M26 "Freunde": one personal link per friend that works for several game servers,
@@ -65,6 +66,8 @@ export const friendSchema = z.strictObject({
   /** Minecraft name the friend entered on the page, null until then. */
   minecraftName: sharePlayerNameSchema.nullable(),
   grants: z.array(friendGrantSchema),
+  /** M26b: may create own game servers within this quota (null: no). */
+  create: friendCreateQuotaSchema.nullable(),
   expiresAt: z.iso.datetime().nullable(),
   revokedAt: z.iso.datetime().nullable(),
   lastUsedAt: z.iso.datetime().nullable(),
@@ -80,18 +83,29 @@ const uniqueGames = (grants: { gameId: string }[]): boolean =>
 export const friendListResponseSchema = z.strictObject({ friends: z.array(friendSchema) });
 
 // POST /api/friends (step-up) -> 201
-export const friendCreateRequestSchema = z.strictObject({
-  name: sharePersonSchema,
-  discordId: discordUserIdSchema.optional(),
-  expires: shareExpirySchema,
-  pin: sharePinSchema.optional(),
-  autoWhitelist: z.boolean().default(false),
-  grants: z
-    .array(friendGrantInputSchema)
-    .min(1)
-    .max(FRIEND_GRANTS_MAX)
-    .refine(uniqueGames, { message: 'Jeder Gameserver nur einmal' }),
-});
+export const friendCreateRequestSchema = z
+  .strictObject({
+    name: sharePersonSchema,
+    discordId: discordUserIdSchema.optional(),
+    expires: shareExpirySchema,
+    pin: sharePinSchema.optional(),
+    autoWhitelist: z.boolean().default(false),
+    /** Empty is fine when `create` is set (the friend makes own servers). */
+    grants: z
+      .array(friendGrantInputSchema)
+      .max(FRIEND_GRANTS_MAX)
+      .refine(uniqueGames, { message: 'Jeder Gameserver nur einmal' }),
+    /** M26b: right to create own game servers (needs a PIN). */
+    create: friendCreateQuotaSchema.optional(),
+  })
+  .refine((r) => r.grants.length > 0 || r.create !== undefined, {
+    message: 'Mindestens einen Gameserver wählen oder „Darf Server erstellen“',
+    path: ['grants'],
+  })
+  .refine((r) => r.create === undefined || r.pin !== undefined, {
+    message: 'Wer Server erstellen darf, braucht eine PIN',
+    path: ['pin'],
+  });
 export type FriendCreateRequest = z.input<typeof friendCreateRequestSchema>;
 
 /** Shown once: tailnet link always, public link only while the share gateway is on. */
@@ -105,13 +119,15 @@ export const friendCreateResponseSchema = z.strictObject({
 });
 
 // PUT /api/friends/:id (step-up): replaces the grants (removed games are revoked at once).
+// M26b: `create` null takes the right away (own servers stay, new requests are refused);
+// omitted keeps it. Setting it on a friend without PIN is 400.
 export const friendUpdateRequestSchema = z.strictObject({
   autoWhitelist: z.boolean(),
   grants: z
     .array(friendGrantInputSchema)
-    .min(1)
     .max(FRIEND_GRANTS_MAX)
     .refine(uniqueGames, { message: 'Jeder Gameserver nur einmal' }),
+  create: friendCreateQuotaSchema.nullable().optional(),
 });
 
 // POST /api/friends/:id/adopt { shareId } (step-up): an existing share link becomes a
@@ -140,6 +156,8 @@ export const friendOverviewResponseSchema = z.strictObject({
         game: friendGameSchema,
         /** Minecraft name of the friend on this game's whitelist request, if any. */
         whitelist: z.enum(['none', 'pending', 'approved', 'rejected']),
+        /** M26c: the friend created this server (may invite players to it). */
+        own: z.boolean(),
       }),
     )
     .max(FRIEND_GRANTS_MAX),

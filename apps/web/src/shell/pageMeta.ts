@@ -49,10 +49,13 @@ import { tr } from '../i18n/dict.js';
 import { navDict } from '../i18n/shell.js';
 import { overviewDict } from '../pages/overview/i18n.js';
 import { pageMetaDict } from './i18n.js';
+import { gameFriendCreateDict, gameFriendsDict } from '../pages/games/i18n.js';
 
 const ov = tr(overviewDict);
 const t = tr(pageMetaDict);
 const nav = tr(navDict);
+const fr = tr(gameFriendsDict);
+const frc = tr(gameFriendCreateDict);
 
 export interface PageMeta {
   /** Statussatz in the display style. Problems first. */
@@ -333,6 +336,14 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     return {
       title: plain(t('newGame')),
       sub: t('newGameSub'),
+      serverSwitch: false,
+    };
+  }
+
+  if (pathname === '/games/friends') {
+    return {
+      title: plain(fr('title')),
+      sub: frc('pageSub'),
       serverSwitch: false,
     };
   }

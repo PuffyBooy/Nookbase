@@ -1,6 +1,7 @@
 import { ICON_PATHS } from '../../../../packages/ui/src/icon-paths.js';
 import type { IconName } from '../../../../packages/ui/src/types.js';
 import { STATUS_TAG, type GameStatus } from './logic.js';
+import { encodeQr, qrPath, type QrCode } from './qr.js';
 import { tr } from './i18n.js';
 import { domDict } from './texts.js';
 
@@ -180,4 +181,33 @@ export function field(label: string, attrs: Record<string, Attr>, hint?: string)
       }
     },
   };
+}
+
+/**
+ * M26c: QR code of a text as SVG (light background, dark modules from tokens via
+ * share.css). Null when the text is too long for the encoder.
+ */
+export function qrSvg(text: string, label: string): SVGSVGElement | null {
+  let qr: QrCode;
+  try {
+    qr = encodeQr(text);
+  } catch {
+    return null;
+  }
+  const box = qr.size + 8;
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'sh-qr-svg');
+  svg.setAttribute('viewBox', `0 0 ${box} ${box}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  const bg = document.createElementNS(SVG, 'rect');
+  bg.setAttribute('class', 'sh-qr-light');
+  bg.setAttribute('width', String(box));
+  bg.setAttribute('height', String(box));
+  const dark = document.createElementNS(SVG, 'path');
+  dark.setAttribute('class', 'sh-qr-dark');
+  dark.setAttribute('d', qrPath(qr));
+  svg.append(bg, dark);
+  return svg;
 }

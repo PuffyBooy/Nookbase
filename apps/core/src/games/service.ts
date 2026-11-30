@@ -893,6 +893,11 @@ export class GameService {
 
   // ---- suggestion ------------------------------------------------------------------
 
+  /** M26c: ports in use on a server (friend servers behind an ingress pick around them). */
+  usedPortsOn(serverId: string): UsedPorts {
+    return this.usedPorts(serverId);
+  }
+
   private usedPorts(serverId: string, exceptGameId?: string): UsedPorts {
     const st = this.deps.db
       .select({ listening: serverState.listeningPortsJson })

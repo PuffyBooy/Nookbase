@@ -59,6 +59,7 @@ export * from './agent-apps.js';
 export * from './api/apps-search.js';
 export * from './agent-share.js';
 export * from './api/friends.js';
+export * from './api/friend-create.js';
 export * from './api/share-setup.js';
 export * from './api/wishes.js';
 export * from './api/ai-extras.js';

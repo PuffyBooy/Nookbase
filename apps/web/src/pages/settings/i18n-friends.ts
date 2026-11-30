@@ -157,3 +157,49 @@ export const settingsFriendsDict = defineDict({
       'Das Gateway wird gestoppt und gelöscht, der Gateway-Token erneuert. Links gehen danach nur noch im Tailnet. Den Knoten „hz-share“ in der Tailscale-Konsole bei Bedarf löschen.',
   },
 });
+
+/** Which servers may carry the friends gateway (ShareServers, servers/ShareAllowTile). */
+export const shareServersDict = defineDict({
+  en: {
+    fixed: '{name}: the server decides this itself (setting on the server).',
+    allowedNow: '{name} may carry the gateway now.',
+    notAllowedNow: '{name} may no longer carry the gateway.',
+    section: 'Servers for the gateway',
+    heading: 'Which servers may carry the gateway',
+    offline: 'offline, only once it is back',
+    notTornDown: 'gateway not fully removed',
+    carries: 'carries the gateway right now',
+    mayCarry: 'may carry the gateway',
+    mayNotCarry: 'may not carry the gateway',
+    tagAllowed: 'ALLOWED',
+    tagOff: 'OFF',
+    revoke: 'Revoke',
+    allow: 'Allow',
+    actionLabel: '{action}: {name}',
+    tileTitle: 'Friends access',
+    tileBefore:
+      'For friends to open their links without Tailscale, a server needs the small friends gateway. Here you allow it for this server; you set it up afterwards under',
+    tileLink: 'Settings → Friends access',
+  },
+  de: {
+    fixed: '{name}: Das legt der Server selbst fest (Einstellung am Server).',
+    allowedNow: '{name} darf jetzt das Gateway tragen.',
+    notAllowedNow: '{name} darf das Gateway nicht mehr tragen.',
+    section: 'Server für das Gateway',
+    heading: 'Welche Server das Gateway tragen dürfen',
+    offline: 'offline, erst wenn er wieder da ist',
+    notTornDown: 'Gateway nicht fertig abgebaut',
+    carries: 'trägt gerade das Gateway',
+    mayCarry: 'darf das Gateway tragen',
+    mayNotCarry: 'darf das Gateway nicht tragen',
+    tagAllowed: 'ERLAUBT',
+    tagOff: 'AUS',
+    revoke: 'Entziehen',
+    allow: 'Erlauben',
+    actionLabel: '{action}: {name}',
+    tileTitle: 'Freunde-Zugang',
+    tileBefore:
+      'Damit Freunde ihre Links ohne Tailscale öffnen, braucht ein Server das kleine Freunde-Gateway. Hier erlaubst du es für diesen Server, einrichten kannst du es dann unter',
+    tileLink: 'Einstellungen → Freunde-Zugang',
+  },
+});

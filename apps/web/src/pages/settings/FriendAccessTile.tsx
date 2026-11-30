@@ -1,6 +1,6 @@
 import { useT } from '../../i18n/dict.js';
 import { tr } from '../../i18n/dict.js';
-import { settingsFriendsDict } from './i18n-friends.js';
+import { settingsFriendsDict, shareServersDict } from './i18n-friends.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
@@ -261,6 +261,8 @@ export function FriendAccessTile(): ReactElement {
   );
 }
 
+const ssx = tr(shareServersDict);
+
 /**
  * 2026-11-30: which servers may carry the gateway, with "Erlauben"/"Entziehen" per
  * server (step-up), instead of install-agent.sh --share on the server. The core takes
@@ -273,6 +275,7 @@ export function ShareServers({
   view: ShareSetupView;
   onChanged: () => void;
 }): ReactElement {
+  const ss = useT(shareServersDict);
   const [note, setNote] = useState<{ text: string; fixed: boolean } | null>(null);
   const change = useMutation({
     mutationFn: allowShareServer,
@@ -281,18 +284,18 @@ export function ShareServers({
       setNote({
         fixed: r.fixed,
         text: r.fixed
-          ? `${name}: Das legt der Server selbst fest (Einstellung am Server).`
+          ? ssx('fixed', { name })
           : r.share
-            ? `${name} darf jetzt das Gateway tragen.`
-            : `${name} darf das Gateway nicht mehr tragen.`,
+            ? ssx('allowedNow', { name })
+            : ssx('notAllowedNow', { name }),
       });
       onChanged();
     },
   });
   const err = shownError(change.error);
   return (
-    <section className="app-stack" aria-label="Server für das Gateway">
-      <h3 className="hz-label">Welche Server das Gateway tragen dürfen</h3>
+    <section className="app-stack" aria-label={ss('section')}>
+      <h3 className="hz-label">{ss('heading')}</h3>
       <div className="app-rows">
         {view.candidates.map((c) => {
           const allowed = c.reason !== 'no_share';
@@ -304,32 +307,35 @@ export function ShareServers({
                 <span className="hz-row-name">{c.name}</span>
                 <span className="hz-row-sub">
                   {c.reason === 'offline'
-                    ? 'offline, erst wenn er wieder da ist'
+                    ? ss('offline')
                     : holds
                       ? view.state === 'off'
-                        ? 'Gateway nicht fertig abgebaut'
-                        : 'trägt gerade das Gateway'
+                        ? ss('notTornDown')
+                        : ss('carries')
                       : allowed
-                        ? 'darf das Gateway tragen'
-                        : 'darf das Gateway nicht tragen'}
+                        ? ss('mayCarry')
+                        : ss('mayNotCarry')}
                 </span>
               </div>
               <div className="hz-row-meta">
                 <StatusDot
                   status={c.reason === 'offline' ? 'off' : allowed ? 'ok' : 'off'}
-                  label={c.reason === 'offline' ? 'OFF' : allowed ? 'ERLAUBT' : 'AUS'}
+                  label={c.reason === 'offline' ? 'OFF' : allowed ? ss('tagAllowed') : ss('tagOff')}
                 />
                 {c.reason !== 'offline' && !holds ? (
                   <Button
                     size="sm"
                     disabled={change.isPending}
-                    aria-label={`${allowed ? 'Entziehen' : 'Erlauben'}: ${c.name}`}
+                    aria-label={ss('actionLabel', {
+                      action: allowed ? ss('revoke') : ss('allow'),
+                      name: c.name,
+                    })}
                     onClick={() => {
                       setNote(null);
                       change.mutate({ serverId: c.serverId, allow: !allowed });
                     }}
                   >
-                    {allowed ? 'Entziehen' : 'Erlauben'}
+                    {allowed ? ss('revoke') : ss('allow')}
                   </Button>
                 ) : null}
               </div>

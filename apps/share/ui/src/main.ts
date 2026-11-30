@@ -1,5 +1,5 @@
 import { download, request, type Credentials, type RequestSpec, type Result } from './api.js';
-import { alertBox, append, button, field, h, icon, statusDot, tile } from './dom.js';
+import { alertBox, append, button, field, h, icon, qrSvg, statusDot, tile } from './dom.js';
 import {
   ACTION_TEXT,
   commandError,
@@ -54,8 +54,20 @@ import {
   type WishTarget,
 } from './logic.js';
 import {
+  canAddPlayers,
   canStart,
+  inviteShareText,
+  portalQuotaText,
+  createBlocked,
+  createErrorLine,
+  createQuotaText,
+  CREATE_STATE_TEXT,
+  freeRamGb,
   hasMore,
+  isFriendCreateInfo,
+  suggestRamGb,
+  validateCreateForm,
+  type FriendCreateInfo,
   INVITE_KIND_TEXT,
   inviteFailure,
   inviteTerms,
@@ -76,9 +88,10 @@ import {
   type PortalGame,
 } from './portal-logic.js';
 import { loadShareLang, tr } from './i18n.js';
-import { mainDict, portalDict } from './texts.js';
+import { friendOwnDict, mainDict, portalDict } from './texts.js';
 
 const tm = tr(mainDict);
+const tf = tr(friendOwnDict);
 const tp = tr(portalDict);
 // M42: installation language first, else the browser language (i18n.ts).
 await loadShareLang();
@@ -519,13 +532,82 @@ function friendGameTile(g: PortalGame): HTMLElement {
     body: [
       h('p', { class: 'sh-text' }, g.game.game + (g.game.version ? ` · ${g.game.version}` : '')),
       h('p', { class: 'sh-text' }, statusLine(g.game)),
-      g.game.address ? addressButton(g.game.address) : null,
-      h('p', { class: 'sh-text' }, tm('mayDo', { rights: rightsText(g.perms) })),
+      g.game.address ? addressBlock(g.game.address, g.game.name) : null,
+      h(
+        'p',
+        { class: 'sh-text' },
+        g.own
+          ? tf('ownServer', { rights: rightsText(g.perms) })
+          : tm('mayDo', { rights: rightsText(g.perms) }),
+      ),
       wl ? h('p', { class: 'sh-text' }, wl) : null,
       out,
     ],
     footer,
   });
+}
+
+/**
+ * M26c: the address players type in (click copies it) and a QR code (behind a toggle,
+ * so the tiles stay calm). The QR code is always dark on light, so phones can scan it.
+ */
+function addressBlock(address: string, name: string): HTMLElement {
+  const svg = qrSvg(address, tf('qrLabel', { name }));
+  // The address button copies on click (one copy button only).
+  const root = h('div', { class: 'sh-addr' }, addressButton(address));
+  if (!svg) return root;
+  const box = h('div', { class: 'sh-qr', 'data-theme': 'light', hidden: true }, svg);
+  const qrBtn = button({ label: tf('qrButton'), size: 'sm', variant: 'ghost' });
+  qrBtn.setAttribute('aria-expanded', 'false');
+  qrBtn.addEventListener('click', () => {
+    box.hidden = !box.hidden;
+    qrBtn.setAttribute('aria-expanded', String(!box.hidden));
+  });
+  root.append(qrBtn);
+  return h('div', { class: 'hz-form' }, root, box);
+}
+
+/**
+ * M26c: on an own server the friend invites players without the admin: a text to share
+ * (phone share menu, else copy) and, for Minecraft with whitelist, the player form.
+ */
+function ownInviteTile(g: PortalGame): HTMLElement | null {
+  const text = inviteShareText(g);
+  const players = canAddPlayers(g);
+  if (!text && !players) return null;
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const body: HTMLElement[] = [];
+  if (text) {
+    const share = button({ label: tf('share'), icon: 'link' });
+    share.addEventListener('click', () => void shareInvite(text, out));
+    body.push(
+      h('p', { class: 'sh-text' }, tf('sendThis')),
+      h('p', { class: 'sh-share-text' }, text),
+      h('div', { class: 'hz-form-actions' }, share),
+      out,
+    );
+  } else {
+    body.push(h('p', { class: 'sh-text' }, tf('noAddress')));
+  }
+  if (players) body.push(whitelistForm(g.key, tf('addPlayer')));
+  return tile({ title: tf('inviteTitle', { name: g.game.name }), icon: 'users', body });
+}
+
+async function shareInvite(text: string, out: HTMLElement): Promise<void> {
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ text });
+      return;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    }
+  }
+  const ok = await copy(text);
+  out.replaceChildren(
+    ok
+      ? alertBox('ok', tf('copiedTitle'), tf('copiedText'))
+      : alertBox('warn', tf('copyFailTitle'), tf('copyFailText')),
+  );
 }
 
 /** M38: start a game right from the portal (same API and checks as on the game page). */
@@ -735,11 +817,172 @@ function portalInvitesTile(p: FriendPortal): HTMLElement | null {
   });
 }
 
+/** Only screen-changing failures (revoked, PIN, locked …) leave the portal. */
+function failHard(f: Failure): boolean {
+  return screenFor(f) ? fail(f) : false;
+}
+
+/**
+ * M26b: "Server erstellen". Loaded after the portal; stays empty when the friend has no
+ * quota (404). The friend never sees which server it lands on.
+ */
+function portalCreateSlot(): HTMLElement {
+  const slot = h('div', { class: 'sh-slot' });
+  const myGen = gen;
+  void call({ path: '/s/api/friend/create', guard: isFriendCreateInfo }).then((r) => {
+    if (myGen !== gen) return;
+    if (r.ok) slot.replaceChildren(createTile(r.data, slot));
+    else if (r.failure.error !== 'not_found' && !failHard(r.failure)) {
+      slot.replaceChildren(
+        tile({
+          title: tf('createTitle'),
+          icon: 'plus',
+          body: [alertBox('warn', errorLine(r.failure))],
+        }),
+      );
+    }
+  });
+  return slot;
+}
+
+function createRequestRows(requests: FriendCreateInfo['requests']): HTMLElement[] {
+  return requests.map((q) => {
+    const st = CREATE_STATE_TEXT[q.state];
+    return h(
+      'div',
+      { class: 'hz-row' },
+      statusDot(st.status, st.text),
+      h(
+        'div',
+        { class: 'hz-row-main' },
+        h('span', { class: 'hz-row-name' }, q.name),
+        h(
+          'span',
+          { class: 'hz-row-sub' },
+          tf('requestRow', {
+            state: st.text,
+            template: q.templateName,
+            ram: q.memoryGb,
+            when: formatWhen(new Date(q.createdAt)),
+          }),
+        ),
+        q.reason ? h('span', { class: 'hz-row-sub' }, q.reason) : null,
+      ),
+    );
+  });
+}
+
+function createTile(info: FriendCreateInfo, slot: HTMLElement): HTMLElement {
+  const blocked = createBlocked(info);
+  const body: HTMLElement[] = [h('p', { class: 'sh-text' }, createQuotaText(info.quota))];
+  if (blocked) {
+    body.push(alertBox('info', blocked));
+  } else {
+    body.push(createForm(info, slot));
+  }
+  body.push(
+    info.requests.length
+      ? h('div', { class: 'sh-requests' }, ...createRequestRows(info.requests))
+      : h('p', { class: 'sh-text' }, tf('noOwnServers')),
+  );
+  return tile({ title: tf('createTitle'), icon: 'plus', body });
+}
+
+function createForm(info: FriendCreateInfo, slot: HTMLElement): HTMLFormElement {
+  const game = select(
+    tf('game'),
+    info.templates.map((t) => ({ value: t.id, label: t.name })),
+  );
+  const gameErr = h('span', { class: 'hz-field-error', hidden: true });
+  game.root.append(gameErr);
+  const name = field(
+    tf('name'),
+    {
+      autocomplete: 'off',
+      autocapitalize: 'none',
+      spellcheck: 'false',
+      maxlength: 32,
+    },
+    tf('nameHint'),
+  );
+  const free = freeRamGb(info.quota);
+  const ram = field(
+    tf('ramGb'),
+    {
+      type: 'number',
+      inputmode: 'numeric',
+      min: 1,
+      max: free,
+      step: 1,
+      value: String(suggestRamGb(info, game.el.value)),
+    },
+    tf('ramFree', { n: free }),
+  );
+  game.el.addEventListener('change', () => {
+    ram.input.value = String(suggestRamGb(info, game.el.value));
+  });
+  const submit = button({ label: tf('createTitle'), variant: 'primary', type: 'submit' });
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    game.root,
+    name.root,
+    ram.root,
+    h(
+      'p',
+      { class: 'sh-text' },
+      info.quota.approval === 'confirm' ? tf('approvalConfirm') : tf('approvalAuto'),
+    ),
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { errors, body } = validateCreateForm(info, {
+      templateId: game.el.value,
+      name: name.input.value,
+      memoryGb: ram.input.value,
+    });
+    gameErr.textContent = errors.templateId ?? '';
+    gameErr.hidden = !errors.templateId;
+    name.setError(errors.name ?? null);
+    ram.setError(errors.memoryGb ?? null);
+    if (!body) {
+      (errors.name ? name.input : ram.input).focus();
+      return;
+    }
+    submit.disabled = true;
+    out.replaceChildren();
+    const myGen = gen;
+    void call({
+      method: 'POST',
+      path: '/s/api/friend/create',
+      body,
+      guard: isFriendCreateInfo,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      submit.disabled = false;
+      if (r.ok) {
+        say(
+          info.quota.approval === 'confirm'
+            ? tf('requested', { name: body.name })
+            : tf('creating', { name: body.name }),
+        );
+        slot.replaceChildren(createTile(r.data, slot));
+      } else if (!failHard(r.failure)) {
+        out.replaceChildren(alertBox('crit', createErrorLine(r.failure)));
+      }
+    });
+  });
+  return form;
+}
+
 function friendScreen(o: FriendPortal): HTMLElement {
   document.title = tm('docTitle', { title: tm('yourPortal') });
   const games = o.games.length
-    ? o.games.map(friendGameTile)
-    : [alertBox('info', tm('noGames'), tm('askAdmin'))];
+    ? o.games.flatMap((g) => [friendGameTile(g), g.own ? ownInviteTile(g) : null])
+    : [alertBox('info', tf('noGamesYet'), tf('noGamesYetText'))];
   return h(
     'main',
     { class: 'sh-page' },
@@ -748,8 +991,11 @@ function friendScreen(o: FriendPortal): HTMLElement {
       { class: 'sh-head' },
       heading(tm('hello', { name: o.person })),
       h('p', { class: 'sh-sub' }, tm('portalSub')),
+      o.quota ? h('p', { class: 'sh-quota' }, portalQuotaText(o.quota)) : null,
     ),
     ...games,
+    // Only friends with a create quota ask for it (saves a call against the rate limit).
+    o.quota ? portalCreateSlot() : null,
     o.print ? portalPrintTile(o.print) : null,
     o.projects.length ? portalProjectsTile(o.projects) : null,
     portalInvitesTile(o),
@@ -1004,8 +1250,20 @@ async function loadConsole(): Promise<void> {
 // ---- whitelist ---------------------------------------------------------------------------
 
 function whitelistTile(): HTMLElement {
+  return tile({
+    title: tm('whitelist'),
+    icon: 'users',
+    body: [whitelistForm(null, tm('playerName'))],
+  });
+}
+
+/**
+ * Add or remove a player on the whitelist. `gameKey` set: from the friend portal (M26c,
+ * own server), the game goes along as X-Share-Game and only page-ending errors leave it.
+ */
+function whitelistForm(gameKey: string | null, label: string): HTMLFormElement {
   const player = field(
-    tm('playerName'),
+    label,
     {
       autocomplete: 'off',
       autocapitalize: 'none',
@@ -1028,7 +1286,7 @@ function whitelistTile(): HTMLElement {
     }
     add.disabled = remove.disabled = true;
     const myGen = gen;
-    void call({
+    void request(gameKey ? { ...cred, game: gameKey } : cred, {
       method: 'POST',
       path: '/s/api/whitelist',
       body: { op, player: name },
@@ -1045,7 +1303,7 @@ function whitelistTile(): HTMLElement {
           ),
         );
         player.input.value = '';
-      } else if (!fail(r.failure)) {
+      } else if (!(gameKey ? failHard(r.failure) : fail(r.failure))) {
         out.replaceChildren(alertBox('crit', errorLine(r.failure)));
       }
     });
@@ -1062,7 +1320,7 @@ function whitelistTile(): HTMLElement {
     run('add');
   });
   remove.addEventListener('click', () => run('remove'));
-  return tile({ title: tm('whitelist'), icon: 'users', body: [form] });
+  return form;
 }
 
 // ---- M12: whitelist request -----------------------------------------------------------

@@ -1,4 +1,4 @@
-import type { FriendPortal, InviteInfo, SharePerm } from '@hz/shared';
+import type { FriendCreateInfo, FriendPortal, InviteInfo, SharePerm } from '@hz/shared';
 import {
   errorLine,
   formatWhen,
@@ -9,9 +9,10 @@ import {
   type GameStatus,
 } from './logic.js';
 import { lazyRecord, tr } from './i18n.js';
-import { portalDict } from './texts.js';
+import { friendOwnDict, portalDict } from './texts.js';
 
 const tp = tr(portalDict);
+const tf = tr(friendOwnDict);
 
 /**
  * M38 Freunde-Portal: pure logic of the friend's page (no DOM). The core checks every
@@ -46,6 +47,14 @@ export function isFriendPortal(x: unknown): x is FriendPortal {
     if (!isSharePrintStatus(p)) return false;
   }
   if (!Array.isArray(x.projects) || !Array.isArray(x.invitations)) return false;
+  // M26c: own flag per game and the create quota at a glance.
+  if (!(x.games as unknown[]).every((g) => isObj(g) && typeof g.own === 'boolean')) return false;
+  if (x.quota !== null) {
+    const q = x.quota;
+    if (!isObj(q)) return false;
+    const nums = [q.maxServers, q.usedServers, q.maxRamGb, q.usedRamGb];
+    if (!nums.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) return false;
+  }
   const projectsOk = x.projects.every(
     (p) =>
       isObj(p) &&
@@ -237,4 +246,150 @@ export function inviteFailure(f: Failure): InviteMessage {
     default:
       return { final: false, title: tp('failTitle'), text: errorLine(f) };
   }
+}
+
+// ---- M26b: friends create own game servers --------------------------------------------
+
+export type { FriendCreateInfo };
+export type FriendCreateState = FriendCreateInfo['requests'][number]['state'];
+
+const CREATE_STATES = new Set(['pending', 'approved', 'rejected', 'failed']);
+const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
+
+/** Answer of GET/POST /s/api/friend/create. */
+export function isFriendCreateInfo(x: unknown): x is FriendCreateInfo {
+  if (!isObj(x) || !isObj(x.quota)) return false;
+  const q = x.quota;
+  if (![q.maxServers, q.maxRamGb, q.usedServers, q.usedRamGb].every(isInt)) return false;
+  if (q.approval !== 'confirm' && q.approval !== 'auto') return false;
+  if (!Array.isArray(x.templates) || !Array.isArray(x.requests)) return false;
+  const templatesOk = x.templates.every(
+    (t) => isObj(t) && isStr(t.id) && isStr(t.name) && isInt(t.ramGb),
+  );
+  const requestsOk = x.requests.every(
+    (r) =>
+      isObj(r) &&
+      isStr(r.id) &&
+      isStr(r.templateName) &&
+      isStr(r.name) &&
+      isInt(r.memoryGb) &&
+      isStr(r.state) &&
+      CREATE_STATES.has(r.state) &&
+      isIso(r.createdAt) &&
+      (r.reason === null || isStr(r.reason)),
+  );
+  return templatesOk && requestsOk;
+}
+
+/** "1 von 1 Server, 2 von 4 GB" */
+export function createQuotaText(q: FriendCreateInfo['quota']): string {
+  return tf('quotaLine', {
+    usedServers: q.usedServers,
+    maxServers: q.maxServers,
+    usedRam: q.usedRamGb,
+    maxRam: q.maxRamGb,
+  });
+}
+
+/** GB still free for a new server (0 when no server slot is left). */
+export function freeRamGb(q: FriendCreateInfo['quota']): number {
+  if (q.usedServers >= q.maxServers) return 0;
+  return Math.max(0, q.maxRamGb - q.usedRamGb);
+}
+
+/** Language at load time; the page uses quotaFull(). Kept for tests. */
+export const QUOTA_FULL = tf('quotaFull');
+
+export function quotaFull(): string {
+  return tf('quotaFull');
+}
+
+/** What the friend can still pick; null when nothing is possible. */
+export function createBlocked(info: FriendCreateInfo): string | null {
+  if (info.templates.length === 0) return tf('noTemplates');
+  return freeRamGb(info.quota) < 1 ? quotaFull() : null;
+}
+
+/** Suggested RAM for a template: its recommendation, at most what is free, at least 1. */
+export function suggestRamGb(info: FriendCreateInfo, templateId: string): number {
+  const t = info.templates.find((x) => x.id === templateId);
+  return Math.max(1, Math.min(t?.ramGb ?? 1, freeRamGb(info.quota)));
+}
+
+export const CREATE_STATE_TEXT: Record<FriendCreateState, { status: GameStatus; text: string }> =
+  lazyRecord(() => ({
+    pending: { status: 'warn', text: tf('statePending') },
+    approved: { status: 'ok', text: tf('stateApproved') },
+    rejected: { status: 'off', text: tf('stateRejected') },
+    failed: { status: 'crit', text: tf('stateFailed') },
+  }));
+
+/** Same rule as the core (gameNameSchema): a-z, 0-9 and -, 2 to 32, not starting or ending with -. */
+export function gameNameError(name: string): string | null {
+  if (!name) return tf('nameEnter');
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)) {
+    return tf('nameRule');
+  }
+  return null;
+}
+
+export interface CreateFormInput {
+  templateId: string;
+  name: string;
+  memoryGb: string;
+}
+
+export type CreateFormErrors = Partial<Record<'templateId' | 'name' | 'memoryGb', string>>;
+
+export function validateCreateForm(
+  info: FriendCreateInfo,
+  input: CreateFormInput,
+): {
+  errors: CreateFormErrors;
+  body: { templateId: string; name: string; memoryGb: number } | null;
+} {
+  const errors: CreateFormErrors = {};
+  if (!info.templates.some((t) => t.id === input.templateId)) errors.templateId = tf('pickGame');
+  const name = input.name.trim().toLowerCase();
+  const nameErr = gameNameError(name);
+  if (nameErr) errors.name = nameErr;
+  const free = freeRamGb(info.quota);
+  const raw = input.memoryGb.trim();
+  const ram = Number(raw);
+  if (!/^\d+$/.test(raw) || ram < 1) errors.memoryGb = tf('wholeNumber');
+  else if (ram > free) errors.memoryGb = tf('ramFree', { n: free });
+  if (Object.keys(errors).length) return { errors, body: null };
+  return { errors, body: { templateId: input.templateId, name, memoryGb: ram } };
+}
+
+/** Errors of POST friend/create: the core says busy (no slot) or insufficient_ram (quota). */
+export function createErrorLine(f: Failure): string {
+  if (f.error === 'busy') return quotaFull();
+  if (f.error === 'insufficient_ram') return tf('ramQuota');
+  if (f.error === 'invalid_input') return tf('createInvalid');
+  return errorLine(f);
+}
+
+// ---- M26c: own servers, invite players, quota at a glance ------------------------------
+
+/** "Noch 1 von 2 Servern frei, 2 von 4 GB RAM frei." */
+export function portalQuotaText(q: NonNullable<FriendPortal['quota']>): string {
+  const free = Math.max(0, q.maxServers - q.usedServers);
+  const ram = Math.max(0, q.maxRamGb - q.usedRamGb);
+  const servers =
+    free === 0
+      ? tf('noServerFree')
+      : tf(q.maxServers === 1 ? 'serversFreeOne' : 'serversFree', { free, max: q.maxServers });
+  return tf('portalQuota', { servers, ram, maxRam: q.maxRamGb });
+}
+
+/** "Komm auf meinen Minecraft-Server: spiele.example.at:25565" */
+export function inviteShareText(g: PortalGame): string | null {
+  if (!g.game.address) return null;
+  return tf('shareText', { game: g.game.game, address: g.game.address });
+}
+
+/** Own Minecraft server with whitelist: the friend adds players directly. */
+export function canAddPlayers(g: PortalGame): boolean {
+  return g.own && g.game.whitelist && g.perms.includes('whitelist');
 }
