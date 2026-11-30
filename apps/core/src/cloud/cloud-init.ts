@@ -95,7 +95,12 @@ const IMDS_UNIT = [
   'Requires=docker.service',
   '[Service]',
   'Type=oneshot',
+  // -I inserts at the top: the DNS exceptions end up above the DROP. Oracle's VCN
+  // resolver is 169.254.169.254:53 (containers get it from the host's resolv.conf);
+  // elsewhere nothing listens on 53 there, so the exception is harmless.
   'ExecStart=/usr/sbin/iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP',
+  'ExecStart=/usr/sbin/iptables -I DOCKER-USER -d 169.254.169.254/32 -p udp --dport 53 -j ACCEPT',
+  'ExecStart=/usr/sbin/iptables -I DOCKER-USER -d 169.254.169.254/32 -p tcp --dport 53 -j ACCEPT',
   'RemainAfterExit=yes',
   '[Install]',
   'WantedBy=multi-user.target',
