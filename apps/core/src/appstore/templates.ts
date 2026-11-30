@@ -13,11 +13,19 @@ import { z } from 'zod';
 import {
   APP_COMPOSE_MAX_BYTES,
   APP_RESERVED_KEYS,
+  appStoreFileSchema,
   appTemplateIdSchema,
   appTemplateMetaSchema,
+  type AppBundle,
   type AppTemplateMeta,
+  type AppTemplateSource as SharedSource,
 } from '@hz/shared';
-import { analyzeCompose, type ComposeAnalysis, type PortProto } from './compose-check.js';
+import {
+  analyzeCompose,
+  type ComposeAnalysis,
+  type ComposeExceptions,
+  type PortProto,
+} from './compose-check.js';
 import { valueProblem } from './render.js';
 
 /**
@@ -26,13 +34,49 @@ import { valueProblem } from './render.js';
  * custom ones from the table app_templates. Both pass the same checks.
  */
 
-export type AppTemplateSource = 'builtin' | 'custom';
+export type AppTemplateSource = SharedSource;
+
+export interface AppTemplateOrigin {
+  catalog: string;
+  name: string;
+  license: string;
+  commit: string;
+  path: string;
+}
 
 export interface AppTemplate {
   source: AppTemplateSource;
   meta: AppTemplateMeta;
   /** compose.yml with placeholders, as in the template. */
   compose: string;
+  /** M29 imported templates: where they come from. */
+  origin?: AppTemplateOrigin;
+  /** M29 imported templates: why they cannot be installed (empty = installable). */
+  problems?: string[];
+}
+
+/**
+ * M29: the compose exceptions a template may use. Only built-in templates (read
+ * from the repo's templates/apps at start) ever get any; custom and imported
+ * templates always get none, whatever their metadata says.
+ */
+export function exceptionsOf(t: Pick<AppTemplate, 'source' | 'meta'>): ComposeExceptions {
+  if (t.source !== 'builtin') return { caps: new Set(), devices: new Set(), networkHost: false };
+  const caps = new Set<string>();
+  const devices = new Set<string>();
+  let networkHost = false;
+  for (const e of t.meta.exceptions) {
+    if (e.kind === 'cap_add') caps.add(e.value);
+    else if (e.kind === 'device') devices.add(e.value);
+    else if (e.kind === 'network_host') networkHost = true;
+  }
+  return { caps, devices, networkHost };
+}
+
+/** Host ports below 1024 a template may publish (low_port exceptions, built-in only). */
+export function lowPortsOf(t: Pick<AppTemplate, 'source' | 'meta'>): Set<number> {
+  if (t.source !== 'builtin') return new Set();
+  return new Set(t.meta.exceptions.flatMap((e) => (e.kind === 'low_port' ? [e.value] : [])));
 }
 
 const MAX_JSON_BYTES = 64 * 1024;
@@ -83,8 +127,14 @@ export const isHostEnvKey = (k: string): boolean =>
   HOST_ENV_KEYS.has(k) || HOST_ENV_PREFIXES.some((p) => k.startsWith(p));
 
 /** Rules of the metadata beyond the zod schema (German problems). */
-export function metaProblems(meta: AppTemplateMeta): string[] {
+export function metaProblems(
+  meta: AppTemplateMeta,
+  source: AppTemplateSource = 'builtin',
+): string[] {
   const out: string[] = [];
+  if (source !== 'builtin' && meta.exceptions.length > 0) {
+    out.push('Ausnahmen (exceptions) gibt es nur für eingebaute Vorlagen');
+  }
   const ports = new Set<string>();
   for (const p of meta.params) {
     if (isHostEnvKey(p.key)) {
@@ -144,11 +194,22 @@ export interface TemplateCheck extends ComposeAnalysis {
   problems: string[];
 }
 
-/** Metadata rules plus compose safety check of the (unrendered) template. */
-export function checkTemplate(meta: AppTemplateMeta, compose: string): TemplateCheck {
+/**
+ * Metadata rules plus compose safety check of the (unrendered) template.
+ * `source` decides whether the template's exceptions count (built-in only).
+ */
+export function checkTemplate(
+  meta: AppTemplateMeta,
+  compose: string,
+  source: AppTemplateSource,
+): TemplateCheck {
   const { keys, portKeys } = templateKeys(meta);
-  const a = analyzeCompose(compose, { keys, portKeys });
-  return { ...a, problems: [...metaProblems(meta), ...a.problems] };
+  const a = analyzeCompose(compose, {
+    keys,
+    portKeys,
+    exceptions: exceptionsOf({ source, meta }),
+  });
+  return { ...a, problems: [...metaProblems(meta, source), ...a.problems] };
 }
 
 export class AppTemplateError extends Error {
@@ -198,7 +259,7 @@ export function parseBuiltin(id: string, json: string, compose: string): AppTemp
     );
   }
   if (parsed.data.id !== id) throw new AppTemplateError('id does not match the folder name');
-  const check = checkTemplate(parsed.data, compose);
+  const check = checkTemplate(parsed.data, compose, 'builtin');
   if (check.problems.length > 0) {
     throw new AppTemplateError(
       `unsafe or invalid: ${check.problems.slice(0, 3).join('; ')}`.slice(0, 400),
@@ -244,4 +305,55 @@ export function loadBuiltinTemplates(dir: string, log: TemplateLog): Map<string,
   for (const l of loaded) out.set(l.meta.id, l);
   log.info({ count: out.size, templates: [...out.keys()] }, 'app templates loaded');
   return out;
+}
+
+export interface StoreInfo {
+  /** Template id -> position in the "beliebt" order. */
+  rank: ReadonlyMap<string, number>;
+  /** Bundles whose apps all exist and install with defaults. */
+  bundles: AppBundle[];
+}
+
+/** Every param has a default or a generated value: the app installs without input. */
+export function installsWithDefaults(meta: AppTemplateMeta): boolean {
+  return meta.params.every((p) => {
+    if (p.type === 'string') return !p.required || (p.default !== undefined && p.default !== '');
+    if (p.type === 'password') return (p.generate && p.multiline !== true) || p.optional === true;
+    return true;
+  });
+}
+
+/**
+ * templates/apps/store.json (M29). Missing or broken: no order, no bundles
+ * (logged). Bundles with unknown templates or templates that need input are
+ * skipped. Bundles with exceptions stay; installing them needs step-up.
+ */
+export function loadStoreInfo(
+  dir: string,
+  builtin: ReadonlyMap<string, AppTemplate>,
+  log: TemplateLog,
+): StoreInfo {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readSmall(join(dir, 'store.json'), MAX_JSON_BYTES));
+  } catch {
+    log.warn({ dir }, 'app store.json missing or unreadable');
+    return { rank: new Map(), bundles: [] };
+  }
+  const parsed = appStoreFileSchema.safeParse(raw);
+  if (!parsed.success) {
+    log.warn({ dir }, 'app store.json invalid');
+    return { rank: new Map(), bundles: [] };
+  }
+  const rank = new Map(parsed.data.order.map((id, i) => [id, i] as const));
+  const bundles: AppBundle[] = [];
+  for (const b of parsed.data.bundles) {
+    const ok = b.apps.every((id) => {
+      const t = builtin.get(id);
+      return t !== undefined && installsWithDefaults(t.meta);
+    });
+    if (ok) bundles.push(b);
+    else log.warn({ bundle: b.id }, 'app bundle skipped: unknown template or needs input');
+  }
+  return { rank, bundles };
 }

@@ -24,6 +24,18 @@ export interface ComposeCheckOptions {
   portKeys: ReadonlyMap<string, PortProto>;
   /** Rendered file: label `homelab.app` is allowed with exactly this value. */
   appId?: string;
+  /**
+   * M29 exceptions of a built-in template (never for custom or imported ones):
+   * these capabilities, devices (`/dev/x:/dev/x`) and the host network pass.
+   * privileged and the Docker socket never pass.
+   */
+  exceptions?: ComposeExceptions;
+}
+
+export interface ComposeExceptions {
+  caps: ReadonlySet<string>;
+  devices: ReadonlySet<string>;
+  networkHost: boolean;
 }
 
 export interface PublishedPort {
@@ -37,6 +49,8 @@ export interface ComposeAnalysis {
   published: PublishedPort[];
   /** Service names (in file order). */
   services: string[];
+  /** First folder below ./data of every bind mount (created by the agent before up). */
+  dataDirs: string[];
 }
 
 export const MAX_SERVICES = 10;
@@ -113,8 +127,6 @@ const PLAIN_SERVICE_KEYS = new Set([
 /** Keys with a fixed German problem (COMPOSE_FORBIDDEN and close relatives). */
 const FORBIDDEN_SERVICE_KEYS: Record<string, string> = {
   privileged: 'privileged ist nicht erlaubt',
-  cap_add: 'cap_add ist nicht erlaubt',
-  devices: 'devices ist nicht erlaubt',
   device_cgroup_rules: 'devices ist nicht erlaubt (device_cgroup_rules)',
   gpus: 'devices ist nicht erlaubt (gpus)',
   security_opt: 'security_opt ist nicht erlaubt',
@@ -585,6 +597,46 @@ function checkServiceNetworks(c: ServiceCtx, v: Json): void {
   }
 }
 
+/** cap_add: only capabilities a template exception names. */
+function checkCaps(c: ServiceCtx, v: Json): void {
+  const caps = c.opts.exceptions?.caps;
+  if (!caps || caps.size === 0) {
+    svc(c, 'cap_add ist nicht erlaubt');
+    return;
+  }
+  if (!Array.isArray(v)) {
+    svc(c, 'cap_add muss eine Liste sein');
+    return;
+  }
+  for (const cap of v) {
+    const name = typeof cap === 'string' ? cap.replace(/^CAP_/, '') : '';
+    if (!caps.has(name))
+      svc(c, `cap_add ${keyText(name)} ist nicht erlaubt (keine Ausnahme der Vorlage)`);
+  }
+}
+
+/** devices: only `/dev/x` or `/dev/x:/dev/x` of a template exception (no cgroup rules, no rename). */
+function checkDevices(c: ServiceCtx, v: Json): void {
+  const devices = c.opts.exceptions?.devices;
+  if (!devices || devices.size === 0) {
+    svc(c, 'devices ist nicht erlaubt');
+    return;
+  }
+  if (!Array.isArray(v)) {
+    svc(c, 'devices muss eine Liste sein');
+    return;
+  }
+  for (const d of v) {
+    const parts = typeof d === 'string' ? d.split(':') : [];
+    const host = parts[0] ?? '';
+    const ok =
+      devices.has(host) &&
+      (parts.length === 1 || (parts.length === 2 && parts[1] === host)) &&
+      !host.includes('..');
+    if (!ok) svc(c, 'devices nur mit einer Ausnahme der Vorlage (/dev/x:/dev/x)');
+  }
+}
+
 function checkService(c: ServiceCtx, s: Json): void {
   if (!isObj(s)) {
     svc(c, 'muss eine Zuordnung sein');
@@ -600,7 +652,14 @@ function checkService(c: ServiceCtx, s: Json): void {
     }
     if (PLAIN_SERVICE_KEYS.has(k)) continue;
     switch (k) {
+      case 'cap_add':
+        checkCaps(c, v);
+        break;
+      case 'devices':
+        checkDevices(c, v);
+        break;
       case 'network_mode':
+        if (v === 'host' && c.opts.exceptions?.networkHost === true) break;
         if (v !== 'bridge' && v !== 'none') {
           svc(c, 'network_mode ist nicht erlaubt (network_mode: host; nur bridge oder none)');
         }
@@ -753,7 +812,7 @@ export function analyzeCompose(text: string, opts: ComposeCheckOptions): Compose
   const problems = new Problems();
   const tree = parseStrict(text, problems);
   if (tree === undefined || !isObj(tree)) {
-    return { problems: problems.list(), published: [], services: [] };
+    return { problems: problems.list(), published: [], services: [], dataDirs: [] };
   }
   scanStrings(tree, opts.keys, problems);
   for (const k of Object.keys(tree)) {
@@ -771,6 +830,7 @@ export function analyzeCompose(text: string, opts: ComposeCheckOptions): Compose
   const services = tree.services;
   const names: string[] = [];
   const published: PublishedPort[] = [];
+  const dataDirs = new Set<string>();
   if (!isObj(services) || Object.keys(services).length === 0) {
     problems.add('services: fehlt oder ist leer');
   } else {
@@ -788,6 +848,10 @@ export function analyzeCompose(text: string, opts: ComposeCheckOptions): Compose
     // A container that may write ./data/a could plant a symlink at ./data/a/b, which
     // Docker would follow when it mounts ./data/a/b for another mount. No nesting.
     const unique = [...new Set(binds)];
+    for (const b of unique) {
+      const first = b.split('/')[2];
+      if (first !== undefined && first !== '') dataDirs.add(first);
+    }
     for (const a of unique) {
       for (const b of unique) {
         if (a !== b && b.startsWith(`${a}/`)) {
@@ -809,7 +873,7 @@ export function analyzeCompose(text: string, opts: ComposeCheckOptions): Compose
       seen.add(k);
     }
   }
-  return { problems: problems.list(), published, services: names };
+  return { problems: problems.list(), published, services: names, dataDirs: [...dataDirs] };
 }
 
 /** German problems of a compose file (empty = safe). */
