@@ -45,3 +45,4 @@ export * from './api/portforward.js';
 export * from './api/finance.js';
 export * from './agent-apps.js';
 export * from './api/apps-search.js';
+export * from './api/door.js';

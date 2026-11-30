@@ -38,6 +38,7 @@ export const ALL_MODULES_ON: Modules = {
   apps: true,
   cloud: false,
   finance: false,
+  door: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -61,6 +62,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   apps: 'App-Store',
   cloud: 'Cloud-Server',
   finance: 'Finanzen',
+  door: 'Tür und Gegensprechanlage',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -89,6 +91,7 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   cloud: 'Server bei Azure bestellen, die nur laufen, solange gespielt wird. Kostet Geld.',
   finance:
     'Einnahmen, Ausgaben und Sparziele aus Firefly III (Bankabgleich) und Ghostfolio (Depot). Nur lesend.',
+  door: 'Klingeln mit Bild aufs Handy und an die Wand, Öffnen mit Code. Braucht Home Assistant.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -113,6 +116,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   apps: 'Apps',
   cloud: 'Cloud',
   finance: 'Finanzen',
+  door: 'Tür',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -136,6 +140,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   apps: 'cloud',
   cloud: 'cloud',
   finance: 'lock',
+  door: 'door',
 };
 
 /**
@@ -155,6 +160,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  door: ['door'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -170,6 +176,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   automation: ['tasks', 'selfheal'],
   cloud: ['cloud'],
   finance: ['finance'],
+  door: ['door'],
 };
 
 /** First module of a nav item, if any. */

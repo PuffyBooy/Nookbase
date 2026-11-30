@@ -2,7 +2,10 @@ import { eq } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import { z } from 'zod';
 import {
+  HA_BUTTON_DOMAINS,
   HA_TOGGLE_DOMAINS,
+  detectGoalImageType,
+  type FINANCE_IMAGE_TYPES,
   haConfigNeedsStepUp,
   haConfigSchema,
   haDomain,
@@ -153,6 +156,8 @@ export interface HaServiceDeps {
   alerts: AlertService;
   log: FastifyBaseLogger;
   options?: HaClientOptions;
+  /** HTTP for the camera proxy (tests); default global fetch. */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -751,6 +756,23 @@ export class HaService {
   /** Checks and rate limit before the step-up-protected press goes to HA. */
   async press(entityId: string): Promise<{ item: HaItem; call: HaServiceCall }> {
     const e = this.configured(entityId, 'button');
+    const call = await this.pressUnchecked(entityId);
+    return { item: this.buildItem(e), call };
+  }
+
+  /**
+   * Door opener of the door module (M31): the entity the admin chose there (with
+   * step-up), not necessarily a tile of the HA page. Same fixed service map, the same
+   * lock rule and the same rate limit as `press`. Callers check step-up first.
+   */
+  async pressOpener(entityId: string): Promise<HaServiceCall> {
+    if (!(HA_BUTTON_DOMAINS as readonly string[]).includes(haDomain(entityId))) {
+      throw new HttpError(400, 'invalid_input', undefined, 'Kein Türöffner');
+    }
+    return this.pressUnchecked(entityId);
+  }
+
+  private async pressUnchecked(entityId: string): Promise<HaServiceCall> {
     const c = this.requireUsable(entityId);
     if (haDomain(entityId) === 'lock' && !lockCanOpen(c.supportedFeatures)) {
       throw new HttpError(409, 'conflict', undefined, 'Schloss kann nur auf-/zusperren');
@@ -760,6 +782,100 @@ export class HaService {
     const wait = this.pressLimiter.hit('press');
     if (wait !== null) throw new HttpError(429, 'rate_limited', wait);
     await this.run(entityId, call);
-    return { item: this.buildItem(e), call };
+    return call;
   }
+
+  /** friendly_name and availability of any entity HA reported (door module). */
+  entityInfo(entityId: string): { label: string; available: boolean } | null {
+    if (!this.ready) return null;
+    const c = this.cache.get(entityId);
+    if (!c) return null;
+    return {
+      label: c.friendlyName ?? entityId,
+      available: !isUnavailable(entityId, c.state),
+    };
+  }
+
+  /**
+   * One still image of a `camera.*` entity through HA's camera proxy
+   * (`GET <url>/api/camera_proxy/<entity>` with the token as bearer). No
+   * redirects, a size cap, a timeout, and the result must be a PNG, JPEG or WebP
+   * by its magic bytes. Throws HaCameraError; neither the token nor the URL ever
+   * goes into an error or the log.
+   */
+  async cameraImage(
+    entityId: string,
+    opts: { timeoutMs: number; maxBytes: number },
+  ): Promise<{ data: Buffer; type: (typeof FINANCE_IMAGE_TYPES)[number] }> {
+    if (!/^camera\.[a-z0-9_]{1,64}$/.test(entityId)) throw new HaCameraError('invalid');
+    const url = this.stored().url;
+    const token = this.token();
+    if (!this.ready || url === null || token === null) throw new HaCameraError('offline');
+    const base = new URL(url);
+    base.pathname = `${base.pathname.replace(/\/+$/, '')}/api/camera_proxy/${entityId}`;
+    base.search = '';
+    base.hash = '';
+    const fetchImpl = this.deps.fetch ?? fetch;
+    let res: Response;
+    try {
+      res = await fetchImpl(base.toString(), {
+        method: 'GET',
+        headers: { authorization: `Bearer ${token}`, accept: 'image/*' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(opts.timeoutMs),
+      });
+    } catch (err) {
+      const kind = err instanceof Error && err.name === 'TimeoutError' ? 'timeout' : 'unreachable';
+      this.deps.log.info({ kind }, 'home assistant camera fetch failed');
+      throw new HaCameraError(kind);
+    }
+    if (res.status !== 200) {
+      await res.body?.cancel().catch(() => undefined);
+      this.deps.log.info({ status: res.status }, 'home assistant camera refused');
+      throw new HaCameraError('refused');
+    }
+    const data = await readCapped(res, opts.maxBytes);
+    if (data === null) throw new HaCameraError('too_large');
+    const type = detectGoalImageType(data);
+    if (type === null) throw new HaCameraError('not_image');
+    return { data, type };
+  }
+}
+
+export class HaCameraError extends Error {
+  constructor(
+    readonly kind:
+      'invalid' | 'offline' | 'timeout' | 'unreachable' | 'refused' | 'too_large' | 'not_image',
+  ) {
+    super(`ha_camera_${kind}`);
+    this.name = 'HaCameraError';
+  }
+}
+
+/** Reads a response body up to `max` bytes; null if it is bigger. */
+async function readCapped(res: Response, max: number): Promise<Buffer | null> {
+  const declared = Number(res.headers.get('content-length') ?? '');
+  if (Number.isFinite(declared) && declared > max) {
+    await res.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    throw new HaCameraError('unreachable');
+  }
+  return Buffer.concat(chunks);
 }

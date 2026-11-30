@@ -117,6 +117,7 @@ import { setupOps, type OpsServices } from './ops/index.js';
 import { setupDiscordBot, type DiscordBotHandle } from './discord/index.js';
 import type { FetchLike as DiscordFetch } from './discord/rest.js';
 import { setupVoice, type VoiceHandle } from './voice/index.js';
+import { setupDoor, type DoorHandle } from './door/index.js';
 import { setupCloud } from './cloud/index.js';
 import type { AzureFetch } from './cloud/azure.js';
 import type { CloudService } from './cloud/service.js';
@@ -210,6 +211,8 @@ export interface CoreServices {
   discordBot: DiscordBotHandle;
   /** Echo Show / Alexa through Home Assistant helpers (voice/index.ts). */
   voice: VoiceHandle;
+  /** M31 Tür und Gegensprechanlage over Home Assistant (door/index.ts). */
+  door: DoorHandle;
   /** M22 cloud servers (cloud/index.ts). */
   cloud: CloudService;
   integrations: Integrations;
@@ -807,6 +810,22 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ha,
     games,
   });
+  // ---- M31: door and intercom (module door, over Home Assistant) ------------------
+  const door = await setupDoor(app, {
+    db: db.db,
+    now,
+    log: app.log.child({ mod: 'door' }),
+    dataDir: config.dataDir,
+    ha,
+    push,
+    channels: notify,
+    notifySettings: () => readNotifySettings(db.db),
+    wallDevice: (id) => wall.get(id),
+    consumeTotp: (code) => auth.consumeAdminTotp(code),
+    onWallRelink: (fn) => wall.onRelink(fn),
+    modules,
+    scheduler,
+  });
 
   // ---- M22: cloud servers (Azure) -------------------------------------------------
   const cloud = await setupCloud(app, {
@@ -913,6 +932,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ops,
     discordBot,
     voice,
+    door,
     cloud,
     integrations,
     notify,
@@ -964,8 +984,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       nas.setEnabled(on);
     } else if (m === 'discordbot') discordBot.setEnabled(on);
     else if (m === 'voice') voice.setEnabled(on);
-    // M14 integrations; M20/M21/M43 modules (features.ts) and cloud (cloud/index.ts) switch themselves.
-    else if (m !== 'cloud') integrations.setModule(m, on);
+    // M14 integrations; M20/M21/M43 modules (features.ts), cloud and door switch themselves.
+    else if (m !== 'cloud' && m !== 'door') integrations.setModule(m, on);
     app.log.info({ module: m, on }, 'module switched');
   });
   checks.start();
@@ -1031,6 +1051,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         relay.idle(),
         discordBot.idle(),
         voice.idle(),
+        door.idle(),
         integrations.idle(),
         notify.idle(),
         featuresIdle(features),
@@ -1040,6 +1061,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     ha.stop();
     discordBot.shutdown();
     voice.shutdown();
+    door.shutdown();
     stopFeatures(features);
     github.deployer.shutdown();
     consoles.closeAll();

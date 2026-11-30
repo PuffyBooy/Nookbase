@@ -43,6 +43,8 @@ const VERSION = '2026.11.2';
 export class FakeHa {
   readonly states = new Map<string, FakeHaState>();
   readonly calls: FakeHaCall[] = [];
+  /** Still images per camera entity (HTTP `/api/camera_proxy/<entity>`). */
+  readonly cameras = new Map<string, Buffer>();
   private readonly areas = new Map<string, string>([
     ['wohnzimmer', 'Wohnzimmer'],
     ['kueche', 'Küche'],
@@ -137,7 +139,14 @@ export class FakeHa {
   }
 
   async start(): Promise<void> {
-    this.http = createServer((_req, res) => {
+    this.http = createServer((req, res) => {
+      // M31: camera proxy with the bearer token, only for the cameras in `cameras`.
+      const m = /^\/api\/camera_proxy\/(camera\.[a-z0-9_]{1,64})$/.exec(req.url ?? '');
+      const img = m?.[1] ? this.cameras.get(m[1]) : undefined;
+      if (img && req.headers.authorization === `Bearer ${FAKE_HA_TOKEN}`) {
+        res.writeHead(200, { 'content-type': 'image/jpeg' }).end(img);
+        return;
+      }
       res.writeHead(404).end();
     });
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
