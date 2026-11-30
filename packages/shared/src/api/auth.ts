@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { appearanceResponseSchema, publicAppearanceSchema } from './appearance.js';
 import { modulesSchema } from './modules.js';
 import { insufficientRamDetailsSchema } from './throttle.js';
 
@@ -37,6 +38,10 @@ export const authStateSchema = z.strictObject({
   modules: modulesSchema.optional(),
   /** Only when authenticated: IANA zone of the core (HZ_TIMEZONE), e.g. "Europe/Vienna". */
   timeZone: z.string().max(64).optional(),
+  /** M42: language, accent and theme of the installation (public, also before login). */
+  ui: publicAppearanceSchema.optional(),
+  /** M42, only when authenticated: name, logo, start layout, wizard state. */
+  appearance: appearanceResponseSchema.optional(),
 });
 export type AuthState = z.infer<typeof authStateSchema>;
 
