@@ -39,5 +39,6 @@ export * from './api/apps.js';
 export * from './api/cloud.js';
 export * from './agent-docker.js';
 export * from './api/docker.js';
+export * from './api/map.js';
 export * from './api/portforward.js';
 export * from './api/finance.js';
