@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64" role="img" aria-labelledby="t">
+  <title id="t">Nookbase</title>
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="#13161b"/>
+  <rect x="14" y="14" width="36" height="36" rx="6" fill="none" stroke="#ebe6dc" stroke-width="5"/>
+  <rect x="32" y="32" width="12" height="12" rx="2" fill="#f5a524"/>
+  <text x="76" y="44" fill="#a3a9b2" font-family="'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="34" font-weight="600" letter-spacing="-0.5">Nookbase</text>
+</svg>
