@@ -146,6 +146,15 @@ const UpdateAssistantPage = page(
   () => import('../pages/comfort/UpdateAssistantPage.js'),
   (m) => m.UpdateAssistantPage,
 );
+const ProjectsPage = page(
+  () => import('../pages/projects/ProjectsPage.js'),
+  (m) => m.ProjectsPage,
+);
+
+const ProjectPage = page(
+  () => import('../pages/projects/ProjectPage.js'),
+  (m) => m.ProjectPage,
+);
 
 const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
@@ -214,6 +223,7 @@ const BUILT = new Set([
   '/suggestions',
   '/finance',
   '/door',
+  '/projects',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -306,6 +316,8 @@ export function AppRoutes(): ReactElement {
         <Route path="problems" element={<L c={ProblemsPage} />} />
         <Route path="cleanup" element={<L c={CleanupPage} />} />
         <Route path="update-assistant" element={<L c={UpdateAssistantPage} />} />
+        <Route path="projects" element={<G m="projects" c={ProjectsPage} />} />
+        <Route path="projects/:id" element={<G m="projects" c={ProjectPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

@@ -33,6 +33,7 @@ import { githubExtRoutes } from './github/ext-routes.js';
 import { GithubExt } from './github/ext.js';
 import { githubRoutes } from './github/routes.js';
 import { GithubService } from './github/service.js';
+import { githubFullName } from './projects/service.js';
 import type { FetchLike as GithubFetch } from './github/client.js';
 import { gameRoutes } from './games/routes.js';
 import { gameFeatureRoutes } from './games/feature-routes.js';
@@ -1001,6 +1002,14 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   // M15 relay DNS through the domains module: immediately when it is switched on
   // (its own listener in setupDomains ran first), else every minute (relay/service.ts).
   relay.setDns(relayDnsFrom(features.domains.service));
+  // M28: a project deploy waits for green CI while the GitHub module is on (M5 CI state).
+  if (!deps.features?.projects?.ci) {
+    features.projects.service.setCi(async (repoUrl, sha) => {
+      const fullName = githubFullName(repoUrl);
+      if (!fullName || !github.isEnabled() || !github.hasToken()) return null;
+      return github.client.ciForSha(fullName, sha);
+    });
+  }
   modules.onChange((id, on) => {
     if (id === 'domains' && on) relay.queueDns();
   });
