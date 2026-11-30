@@ -16,6 +16,7 @@ import { Dialog } from '../../components/Dialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { SelectField } from '../../components/SelectField.js';
+import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import {
   PROJECT_KIND_LABELS,
@@ -27,6 +28,8 @@ import {
 } from '../../lib/projects.js';
 
 const text = (err: unknown): string => projectErrorText(err, errorText);
+const detectText = (err: unknown): string =>
+  isApiError(err, 'busy') ? 'Auf diesem Server wird gerade schon ein Repo gelesen.' : text(err);
 
 interface Form {
   kind: ProjectKind;
@@ -262,8 +265,8 @@ export function AddProjectDialog({
           </>
         ) : null}
         {problem ? <FormError title={problem} /> : null}
-        {shownError(detect.error, text) ? (
-          <FormError title={shownError(detect.error, text) ?? ''} />
+        {shownError(detect.error, detectText) ? (
+          <FormError title={shownError(detect.error, detectText) ?? ''} />
         ) : null}
         {shownError(create.error, text) ? (
           <FormError title={shownError(create.error, text) ?? ''} />

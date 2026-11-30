@@ -509,7 +509,10 @@ function EnvTile({
                     size="sm"
                     variant="ghost"
                     disabled={save.isPending}
-                    onClick={() => submit({ [k]: null })}
+                    onClick={() =>
+                      // Only the secret: the saved variables, not unsaved edits in the box.
+                      save.mutate({ vars: p.vars, secrets: { [k]: null }, restart: false })
+                    }
                   >
                     Löschen
                   </Button>
@@ -527,7 +530,7 @@ function EnvTile({
         {problem ? <FormError title={problem} /> : null}
         {err ? <FormError title={err} /> : null}
         <div>
-          <Button type="submit" variant="primary" disabled={save.isPending}>
+          <Button type="submit" disabled={save.isPending}>
             {save.isPending ? 'Speichert …' : 'Speichern (Code nötig)'}
           </Button>
         </div>
