@@ -15,6 +15,7 @@ import {
 import { useLiveTopic } from '../../lib/live.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { useNow } from '../../lib/useNow.js';
+import { GithubNav } from './GithubNav.js';
 import { RepoListRow } from './RepoListRow.js';
 import { deployErrorText, useDeploy } from './useDeploy.js';
 import { GITHUB_SETTINGS_HREF } from '../../lib/github.js';
@@ -51,6 +52,7 @@ export function GithubPage(): ReactElement | null {
 
   return (
     <div className="hz-grid app-grid">
+      <GithubNav />
       <SettingsNote settings={settings.data} />
       <Tile
         title="Repos"
