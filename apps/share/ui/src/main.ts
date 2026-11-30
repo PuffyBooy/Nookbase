@@ -983,7 +983,8 @@ function friendScreen(o: FriendPortal): HTMLElement {
       o.quota ? h('p', { class: 'sh-quota' }, portalQuotaText(o.quota)) : null,
     ),
     ...games,
-    portalCreateSlot(),
+    // Only friends with a create quota ask for it (saves a call against the rate limit).
+    o.quota ? portalCreateSlot() : null,
     o.print ? portalPrintTile(o.print) : null,
     o.projects.length ? portalProjectsTile(o.projects) : null,
     portalInvitesTile(o),
