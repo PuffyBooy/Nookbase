@@ -5,6 +5,7 @@ import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
 import { stackRevisionRpcParams } from './agent-stack-revisions.js';
 import { automationRpcParams } from './agent-automation.js';
+import { projectRpcParams } from './agent-projects.js';
 import {
   configValueSchema,
   gameConfigFileSchema,
@@ -1278,6 +1279,8 @@ export const rpcParamsByAction = {
   'pty.close': z.strictObject({ streamId: streamIdSchema }),
   /** M20/M21: task.exec, speedtest.run/install/uninstall, cert.write, cert.remove, app.remove. */
   ...automationRpcParams,
+  /** M28: projects (build from a repo, revisions) and the Caddy proxy (agent-projects.ts). */
+  ...projectRpcParams,
 
   // M16 Server-Verwaltung ----------------------------------------------------
   /**
@@ -1338,6 +1341,7 @@ export const streamingActions: readonly RpcAction[] = [
   'game.import',
   'game.restore',
   'backup.target.store',
+  'project.build',
 ];
 /** Actions that need HZ_AGENT_ALLOW_TERMINAL=1 on the agent and step-up in the core. */
 export const terminalActions: readonly RpcAction[] = [

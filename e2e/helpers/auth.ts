@@ -181,7 +181,8 @@ export type ModuleSwitches = Partial<
     | 'selfheal'
     | 'speedtest'
     | 'domains'
-    | 'apps',
+    | 'apps'
+    | 'projects',
     boolean
   >
 >;

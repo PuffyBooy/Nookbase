@@ -166,6 +166,7 @@ async function main(): Promise<void> {
       trivyImage: config.trivyImage,
       ...(pty ? { pty } : {}),
       allowTasks: config.allowTasks,
+      allowPublicProxy: config.allowPublicProxy,
       ...(tasks ? { tasks } : {}),
       wake,
       services: config.services,
