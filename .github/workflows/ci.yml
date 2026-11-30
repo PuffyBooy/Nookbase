@@ -16,7 +16,8 @@ jobs:
   check:
     name: check + build + e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The e2e suite (one worker, one shared core) grows with every milestone; 168 specs need ~40 min.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
