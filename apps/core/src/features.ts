@@ -25,6 +25,7 @@ import { setupFinance, type FinanceDeps, type FinanceHandle } from './finance/in
 import { setupSelfheal, type SelfhealDeps, type SelfhealHandle } from './selfheal/index.js';
 import { setupSpeedtest, type SpeedtestDeps, type SpeedtestHandle } from './speedtest/index.js';
 import { setupTasks, type TasksDeps, type TasksHandle } from './tasks/index.js';
+import { setupProjects, type ProjectsFeatureDeps, type ProjectsHandle } from './projects/index.js';
 
 /**
  * M20/M21/M43 optional modules (tasks, selfheal, speedtest, domains, apps, finance). Each lives in
@@ -72,6 +73,7 @@ export interface FeatureDeps {
   apps?: AppsDeps;
   portforward?: PortForwardDeps;
   finance?: FinanceDeps;
+  projects?: ProjectsFeatureDeps;
 }
 
 export interface Features {
@@ -82,6 +84,7 @@ export interface Features {
   apps: AppsHandle;
   portforward: PortForwardHandle;
   finance: FinanceHandle;
+  projects: ProjectsHandle;
 }
 
 export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Features {
@@ -97,11 +100,22 @@ export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Feat
     apps,
     // M43: reads installed App-Store apps for the URL suggestions.
     finance: setupFinance(child('finance'), apps.service, deps.finance),
+    // M28: DNS records and certificates of project domains through the domains module.
+    projects: setupProjects(child('projects'), domains.service, deps.projects),
   };
 }
 
 function handles(f: Features): FeatureHandle[] {
-  return [f.tasks, f.selfheal, f.speedtest, f.domains, f.apps, f.portforward, f.finance];
+  return [
+    f.tasks,
+    f.selfheal,
+    f.speedtest,
+    f.domains,
+    f.apps,
+    f.portforward,
+    f.finance,
+    f.projects,
+  ];
 }
 
 export async function registerFeatureRoutes(app: FastifyInstance, f: Features): Promise<void> {

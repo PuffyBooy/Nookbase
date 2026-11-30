@@ -360,3 +360,11 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - 2026-11-30, M27: **Offen:** Welt aus Backup oder aus einem hochgeladenen ZIP anlegen. Die Archivprüfung ist da, dem Agent fehlt das Entpacken in `worlds/<name>`.
 - 2026-11-30, M27: **Annahme:** Freunde laden die aktive Welt weiter als `tar.zst` (wie M12), nicht als ZIP. Umstellen braucht eine Änderung am Agent-Export.
 - 2026-11-30, M27: **Offen:** Auto-Skalierung nutzt eine vorhandene Azure-Maschine (starten, umziehen, zurück). Eine Maschine selbst bestellen oder ihre Größe ändern (Resize) macht sie nicht; gewünscht?
+
+## M28: Projekte hosten
+- 2026-11-30, M28: **Offen (Admin):** Öffentliche Projekte laufen über einen eigenen Proxy (Caddy) auf dem Projekt-Server, nicht über den M15-Eingang oder Tailscale Funnel wie im Plan §9. Öffentlich nur mit Step-up in der Zentrale **und** `HZ_AGENT_ALLOW_PUBLIC_PROXY=1` auf dem Agent; Standard ist nur Tailnet. Soll das auf den Eingang/Funnel umgestellt werden?
+- 2026-11-30, M28: **Annahme:** Auf dem Server der Zentrale gibt es keine Projekt-Domain (der Proxy bräuchte Port 443, den `tailscale serve` belegt). Erkannt wird der Server am Container mit `hz.role=core` (wie M17). Zusätzlich lehnt der Agent `proxy.set` ab, wenn auf der Tailscale-IP oder einer Wildcard schon etwas anderes auf 443 lauscht. Projekte ohne Domain laufen dort normal.
+- 2026-11-30, M28: **Annahme:** Mit Modul GitHub (Token gesetzt) wartet ein Deploy auf grüne CI (Actions-Runs des Commits, wie M5): rot = kein Deploy, laufend = bis 30 Min warten, keine CI oder anderer Git-Server = wie bisher. Rollbacks warten nicht.
+- 2026-11-30, M28: **Annahme:** Builds laufen mit dem klassischen Builder (`DOCKER_BUILDKIT=0`), damit `--memory` greift. Dockerfiles, die nur mit BuildKit gehen (`RUN --mount`, `# syntax=`), schlagen fehl. Secrets brauchen mindestens 4 Zeichen und dürfen kein `$`, `'` oder `\` enthalten (.env-Zeile). `no-new-privileges` fehlt in der Slot-Compose-Datei, weil die M21-Prüfung `security_opt` grundsätzlich ablehnt; erzeugte Images laufen mit `cap_drop: [ALL]` und als Nicht-Root.
+- 2026-11-30, M28: **Nicht gebaut:** Preview/Prod-Umgebungen und „Warum?“ per KI (M24).
+

@@ -55,3 +55,5 @@ export * from './api/modpacks.js';
 export * from './api/recipes.js';
 export * from './api/door.js';
 export * from './api/gameserver-plus.js';
+export * from './agent-projects.js';
+export * from './api/projects.js';
