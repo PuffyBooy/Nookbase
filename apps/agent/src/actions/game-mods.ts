@@ -167,12 +167,29 @@ export function isCdnUrl(u: URL): boolean {
   );
 }
 
-/** Fetches the url, following at most 3 redirects and only on cdn.modrinth.com. */
-async function fetchCdn(fetchImpl: FetchLike, url: string, signal: AbortSignal): Promise<Response> {
+const CF_HOSTS = new Set(['edge.forgecdn.net', 'mediafilez.forgecdn.net']);
+
+/** M27: true for https URLs on the CurseForge CDN (default port, no credentials). */
+export function isCurseforgeCdnUrl(u: URL): boolean {
+  return (
+    u.protocol === 'https:' &&
+    CF_HOSTS.has(u.hostname) &&
+    u.port === '' &&
+    u.username === '' &&
+    u.password === ''
+  );
+}
+
+/** Fetches the url, following at most 3 redirects and only on allowed hosts (default Modrinth). */
+async function fetchCdn(
+  fetchImpl: FetchLike,
+  url: string,
+  signal: AbortSignal,
+  allowed: (u: URL) => boolean = isCdnUrl,
+): Promise<Response> {
   let current = new URL(url);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
-    if (!isCdnUrl(current))
-      throw new ActionError('not_allowed', 'download only from cdn.modrinth.com');
+    if (!allowed(current)) throw new ActionError('not_allowed', 'download host not allowed');
     const res = await fetchImpl(current.toString(), {
       redirect: 'manual',
       signal,
@@ -188,7 +205,7 @@ async function fetchCdn(fetchImpl: FetchLike, url: string, signal: AbortSignal):
       } catch {
         throw new ActionError('not_allowed', 'invalid redirect');
       }
-      if (!isCdnUrl(next)) throw new ActionError('not_allowed', 'redirect to another host refused');
+      if (!allowed(next)) throw new ActionError('not_allowed', 'redirect to another host refused');
       current = next;
       continue;
     }
@@ -218,6 +235,51 @@ export async function gameModsInstallWith(
   ctx: ActionContext,
   opts: ModsOptions = {},
 ): Promise<GameModFile> {
+  return installFile(
+    { ...params, hash: { algo: 'sha512', value: params.sha512 } },
+    ctx,
+    opts,
+    isCdnUrl,
+  );
+}
+
+/** M27: a CurseForge jar (edge/mediafilez.forgecdn.net, sha1). */
+export async function gameModsInstallCfWith(
+  params: RpcParams<'game.mods.install_cf'>,
+  ctx: ActionContext,
+  opts: ModsOptions = {},
+): Promise<GameModFile> {
+  if (!/^[0-9a-f]{40}$/.test(params.sha1)) throw new ActionError('invalid_params', 'invalid sha1');
+  return installFile(
+    { ...params, hash: { algo: 'sha1', value: params.sha1 } },
+    ctx,
+    opts,
+    isCurseforgeCdnUrl,
+  );
+}
+
+export function gameModsInstallCf(
+  params: RpcParams<'game.mods.install_cf'>,
+  ctx: ActionContext,
+): Promise<GameModFile> {
+  return gameModsInstallCfWith(params, ctx);
+}
+
+interface InstallParams {
+  gameId: string;
+  kind: ModKind;
+  url: string;
+  fileName: string;
+  sizeBytes: number;
+  hash: { algo: 'sha512' | 'sha1'; value: string };
+}
+
+async function installFile(
+  params: InstallParams,
+  ctx: ActionContext,
+  opts: ModsOptions,
+  allowed: (u: URL) => boolean,
+): Promise<GameModFile> {
   if (params.sizeBytes > MOD_MAX_BYTES) throw new ActionError('invalid_params', 'file too large');
   if (!modFileNameSchema.safeParse(params.fileName).success) {
     throw new ActionError('invalid_params', 'invalid file name');
@@ -242,7 +304,7 @@ export async function gameModsInstallWith(
     const signal = AbortSignal.timeout(opts.timeoutMs ?? MOD_DOWNLOAD_TIMEOUT_MS);
     let res: Response;
     try {
-      res = await fetchCdn(fetchImpl, params.url, signal);
+      res = await fetchCdn(fetchImpl, params.url, signal, allowed);
     } catch (err) {
       if (err instanceof ActionError) throw err;
       throw new ActionError('failed', 'download failed', false);
@@ -256,7 +318,8 @@ export async function gameModsInstallWith(
       await res.body.cancel().catch(() => undefined);
       throw new ActionError('failed', 'file is larger than announced', false);
     }
-    const hash = createHash('sha512');
+    const hash = createHash(params.hash.algo);
+    const sha = createHash('sha512');
     let received = 0;
     const reader = res.body.getReader();
     try {
@@ -268,6 +331,7 @@ export async function gameModsInstallWith(
           throw new ActionError('failed', 'file is larger than announced', false);
         }
         hash.update(value);
+        sha.update(value);
         await writeAll(fh, value);
       }
     } catch (err) {
@@ -276,8 +340,10 @@ export async function gameModsInstallWith(
       throw new ActionError('failed', 'download failed', false);
     }
     if (received !== params.sizeBytes) throw new ActionError('failed', 'size mismatch', false);
-    const sha512 = hash.digest('hex');
-    if (sha512 !== params.sha512) throw new ActionError('failed', 'sha512 mismatch', false);
+    if (hash.digest('hex') !== params.hash.value) {
+      throw new ActionError('failed', `${params.hash.algo} mismatch`, false);
+    }
+    const sha512 = sha.digest('hex');
     await fh.sync();
     await fh.chown(m.dataUid, m.dataGid).catch(() => undefined);
     await fh.close();

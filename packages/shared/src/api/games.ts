@@ -36,6 +36,8 @@ export const templateFieldSchema = z.discriminatedUnion('type', [
     /** Optional regex the value must match (anchored by the core). */
     pattern: z.string().max(200).optional(),
     secret: z.boolean().optional(),
+    /** M27: set by the Zentrale (e.g. the active world), not shown in the create form. */
+    hidden: z.boolean().optional(),
   }),
   z.strictObject({
     key: envKeySchema,
@@ -53,6 +55,8 @@ export const templateFieldSchema = z.discriminatedUnion('type', [
     options: z.array(z.string().max(60)).min(1).max(50),
     default: z.string().max(60),
     optional: z.boolean().optional(),
+    /** M27: set by the Zentrale (e.g. the world type), not shown in the create form. */
+    hidden: z.boolean().optional(),
   }),
   z.strictObject({
     key: envKeySchema,
@@ -65,6 +69,35 @@ export const templateFieldSchema = z.discriminatedUnion('type', [
 export type TemplateField = z.infer<typeof templateFieldSchema>;
 
 export const queryMethodSchema = z.enum(['minecraft', 'minecraft-bedrock', 'gamedig', 'none']);
+
+const presetValueSchema = z.union([z.string().max(200), z.number(), z.boolean()]);
+
+/**
+ * M27 profile of a template (catalog "Survival mit Freunden", "Kreativ" …). One
+ * click fills template fields (incl. RAM), M24 settings, sleep time and a backup
+ * plan. The core checks every value against the template when it loads.
+ */
+export const gamePresetSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,30}$/),
+  name: z.string().min(1).max(40),
+  description: z.string().max(200),
+  /** Template field values by key (MEMORY, TYPE, MAX_PLAYERS …). */
+  values: z.record(envKeySchema, presetValueSchema),
+  /** M24 settings by key (difficulty, pvp …), applied after the first start. */
+  settings: z
+    .record(z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/), presetValueSchema)
+    .optional(),
+  /** Sleep after N minutes without players (0 = never). */
+  autoStopMinutes: z.number().int().min(0).max(1440).optional(),
+  /** Backup plan: ISO weekdays and time (M12 schedule kind backup). */
+  backup: z
+    .strictObject({
+      days: z.array(z.number().int().min(1).max(7)).min(1).max(7),
+      time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+    })
+    .optional(),
+});
+export type GamePreset = z.infer<typeof gamePresetSchema>;
 
 /** template.json */
 export const gameTemplateSchema = z.strictObject({
@@ -157,6 +190,27 @@ export const gameTemplateSchema = z.strictObject({
    * whether it changes live over a fixed RCON command or after a restart.
    */
   settings: z.array(gameSettingSchema).max(60).optional(),
+  /** M27 catalog card: typical player count and one line of text. */
+  catalog: z
+    .strictObject({
+      players: z.number().int().min(1).max(200),
+      summary: z.string().max(160),
+    })
+    .optional(),
+  /** M27 profiles (see gamePresetSchema). */
+  presets: z.array(gamePresetSchema).max(8).optional(),
+  /**
+   * M27 world management: the field that names the active world folder below
+   * dataDir (`world` or `worlds/<name>`), and the fields for seed and world type
+   * of a new world.
+   */
+  worlds: z
+    .strictObject({
+      levelField: envKeySchema,
+      seedField: envKeySchema.optional(),
+      typeField: envKeySchema.optional(),
+    })
+    .optional(),
 });
 export type GameTemplate = z.infer<typeof gameTemplateSchema>;
 
@@ -184,6 +238,8 @@ export const gameTemplateListResponseSchema = z.strictObject({
       /** M12: Modrinth mods/plugins possible (Minecraft Java). */
       mods: z.boolean(),
       arch: z.array(z.enum(['amd64', 'arm64'])),
+      /** M27: several worlds per game (only set when true). */
+      worlds: z.boolean().optional(),
     }),
   ),
 });

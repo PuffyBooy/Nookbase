@@ -114,6 +114,7 @@ export const PERM_ORDER: readonly SharePerm[] = [
   'whitelist_request',
   'world_download',
   'wish',
+  'console',
 ];
 
 export const PERM_TEXT: Record<SharePerm, string> = {
@@ -125,9 +126,10 @@ export const PERM_TEXT: Record<SharePerm, string> = {
   whitelist_request: 'Whitelist-Anfrage',
   world_download: 'Welt herunterladen',
   wish: 'Wünsche äußern',
+  console: 'Befehle (Bausteine)',
 };
 
-const MINECRAFT_ONLY: readonly SharePerm[] = ['whitelist', 'whitelist_request'];
+const MINECRAFT_ONLY: readonly SharePerm[] = ['whitelist', 'whitelist_request', 'console'];
 
 /** Whitelist editing and whitelist requests only exist for Minecraft Java. */
 export function permsFor(templateId: string): SharePerm[] {
@@ -140,6 +142,7 @@ export const PERM_HINT: Partial<Record<SharePerm, string>> = {
   whitelist_request: 'Freund trägt seinen Namen ein, du bestätigst',
   world_download: 'tar.zst, höchstens 1× pro Stunde',
   wish: 'Mods, Einstellungen oder ein Spiel vorschlagen, du entscheidest',
+  console: 'nur erlaubte Befehle wie Zeit und Wetter, kein freier Text',
 };
 
 /** "Starten/Stoppen · Konsole lesen", in the fixed order. */
@@ -227,6 +230,7 @@ export const AUDIT_TEXT: Record<ShareAuditEntry['action'], string> = {
   world_download: 'hat die Welt heruntergeladen',
   wish: 'hat sich etwas gewünscht',
   wish_vote: 'hat für einen Wunsch gestimmt',
+  console_command: 'hat einen Baustein-Befehl gesendet',
   pin_failed: 'hat eine falsche PIN eingegeben',
   pin_locked: 'ist gesperrt (5 falsche PINs)',
   denied: 'wurde abgewiesen (kein Recht)',

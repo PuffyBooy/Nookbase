@@ -27,6 +27,8 @@ export interface MigrateRoutesOptions {
   log: FastifyBaseLogger;
   /** After a game moved to another server (throttle state of the old server is dropped). */
   onMoved?: (gameId: string) => void;
+  /** M27: hands out the service (auto scaling runs migrations). */
+  onService?: (s: MigrationService) => void;
 }
 
 /**
@@ -47,6 +49,7 @@ export const migrateRoutes: FastifyPluginAsync<MigrateRoutesOptions> = async (ap
     ...(o.onMoved ? { onMoved: o.onMoved } : {}),
   });
   service.start();
+  o.onService?.(service);
   // Before the hub and the database close: running migrations end as `failed` with
   // their rollback steps marked pending (agents are gone); the next start retries them.
   app.addHook('preClose', async () => {

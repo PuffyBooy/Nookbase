@@ -11,6 +11,7 @@
   "arch": ["amd64", "arm64"],
   "dataDir": "./data",
   "worldPaths": ["worlds"],
+  "catalog": { "players": 10, "summary": "Minecraft für Konsole, Handy und Windows." },
   "fields": [
     {
       "key": "VERSION",

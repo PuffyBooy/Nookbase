@@ -25,6 +25,7 @@ import {
   shareSub,
   sortShares,
 } from '../../lib/shares.js';
+import { ShareConsoleDialog } from './ShareConsoleDialog.js';
 import { ShareCreateDialog } from './ShareCreateDialog.js';
 
 const REFRESH_MS = 30_000;
@@ -48,6 +49,7 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
   });
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ShareLink | null>(null);
+  const [consoleOf, setConsoleOf] = useState<ShareLink | null>(null);
 
   const replace = (share: ShareLink): void => {
     qc.setQueryData<ShareLink[]>(sharesKey(game.id), (old) =>
@@ -130,6 +132,16 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
                 <StatusDot status={st.status} label={st.tag} />
               </div>
               <div className="hz-row-actions">
+                {s.state === 'active' && s.perms.includes('console') ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConsoleOf(s)}
+                    aria-label={`Konsolen-Befehle für ${s.person}`}
+                  >
+                    Befehle
+                  </Button>
+                ) : null}
                 {s.state === 'active' ? (
                   <Button size="sm" variant="danger" onClick={() => setRevoking(s)}>
                     Widerrufen
@@ -151,6 +163,9 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
         })}
       </Tile>
       {creating ? <ShareCreateDialog game={game} onClose={() => setCreating(false)} /> : null}
+      {consoleOf ? (
+        <ShareConsoleDialog share={consoleOf} onClose={() => setConsoleOf(null)} />
+      ) : null}
       {revoking ? (
         <Dialog
           open

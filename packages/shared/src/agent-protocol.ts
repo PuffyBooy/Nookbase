@@ -818,6 +818,53 @@ export const modrinthCdnUrlSchema = z
     /^https:\/\/cdn\.modrinth\.com\/data\/[A-Za-z0-9]{8}\/versions\/[A-Za-z0-9]{8}\/[A-Za-z0-9._+%-]{1,200}\.jar$/,
   )
   .refine((u) => !u.includes('..') && !/%2f|%5c|%00/i.test(u), { message: 'invalid url' });
+/** M27 pack overrides: config folders and text config types the agent may write. */
+export const PACK_CONFIG_ROOTS = ['config', 'defaultconfigs'] as const;
+export const PACK_CONFIG_EXTENSIONS = [
+  'toml',
+  'json',
+  'json5',
+  'cfg',
+  'properties',
+  'txt',
+  'snbt',
+  'yml',
+  'yaml',
+] as const;
+/** Largest single config file (bytes). */
+export const PACK_CONFIG_FILE_MAX = 256 * 1024;
+/** Per agent call (fits one websocket message as base64). */
+export const PACK_CONFIG_BATCH_BYTES = 512 * 1024;
+export const PACK_CONFIG_BATCH_FILES = 64;
+/** All config files of one pack. */
+export const PACK_CONFIG_TOTAL_MAX = 16 * 1024 * 1024;
+export const PACK_CONFIG_MAX_FILES = 2000;
+
+const CONFIG_EXT = new Set<string>(PACK_CONFIG_EXTENSIONS);
+/**
+ * "config/create-common.toml": a root of PACK_CONFIG_ROOTS, 1 to 8 parts that
+ * never start with a dot (so no "." or ".." and no hidden files), letters,
+ * digits and . _ - + ( ) only, and an allowed extension.
+ */
+export const packConfigPathSchema = z
+  .string()
+  .max(300)
+  .regex(/^(?:config|defaultconfigs)(?:\/[A-Za-z0-9_][A-Za-z0-9._+()-]{0,99}){1,8}$/)
+  .refine(
+    (p) => CONFIG_EXT.has(p.slice(p.lastIndexOf('.') + 1).toLowerCase()) && !p.endsWith('.'),
+    {
+      message: 'file type not allowed',
+    },
+  );
+
+/** M27: CurseForge CDN files: https://edge.forgecdn.net/files/<n>/<n>/<file>.jar (or mediafilez). */
+export const curseforgeCdnUrlSchema = z
+  .string()
+  .max(400)
+  .regex(
+    /^https:\/\/(?:edge|mediafilez)\.forgecdn\.net\/files\/\d{1,5}\/\d{1,5}\/[A-Za-z0-9._+%()[\] -]{1,200}\.jar$/,
+  )
+  .refine((u) => !u.includes('..') && !/%2f|%5c|%00/i.test(u), { message: 'invalid url' });
 /** Backup archive name as written by game.backup: <gameId>-YYYYMMDD-HHMMSS.tar.zst. */
 export const backupFileNameSchema = z
   .string()
@@ -1166,6 +1213,63 @@ export const rpcParamsByAction = {
     gameId: gameFolderNameSchema,
     kind: modKindSchema,
     fileName: modFileNameSchema,
+  }),
+  /**
+   * M27 CurseForge modpacks: like game.mods.install, but the url must be
+   * https on edge.forgecdn.net or mediafilez.forgecdn.net (redirects only
+   * between those two) and the file is checked with sha1 (what CurseForge
+   * publishes) and its exact size. Result: gameModFileSchema.
+   */
+  'game.mods.install_cf': z.strictObject({
+    gameId: gameFolderNameSchema,
+    kind: modKindSchema,
+    url: curseforgeCdnUrlSchema,
+    fileName: modFileNameSchema,
+    sha1: z.string().regex(/^[0-9a-f]{40}$/),
+    sizeBytes: z.number().int().min(1).max(MOD_MAX_BYTES),
+  }),
+  /**
+   * M27 worlds: deletes /opt/homelab/games/<gameId>/data/worlds/<world>
+   * recursively. The folder must be a real directory (no symlink); symlinks
+   * inside are removed, never followed. A missing folder is success.
+   * Result: { removed: boolean }.
+   */
+  'game.world.remove': z.strictObject({
+    gameId: gameFolderNameSchema,
+    world: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+  }),
+  /**
+   * M27 pack overrides: writes config files of a modpack below
+   * /opt/homelab/games/<gameId>/data/ (only config/ and defaultconfigs/, only
+   * text config types, see packConfigPathSchema). Every existing path part must
+   * be a real directory (no symlink), a missing one is created; an existing
+   * target must be a regular file and is replaced atomically (temp + rename).
+   * At most 64 files and 512 KiB per call. Result: { written: number }.
+   */
+  'game.files.write': z.strictObject({
+    gameId: gameFolderNameSchema,
+    files: z
+      .array(
+        z.strictObject({
+          path: packConfigPathSchema,
+          /** base64 of the file content. */
+          data: z
+            .string()
+            .max(Math.ceil(PACK_CONFIG_FILE_MAX / 3) * 4)
+            .regex(/^[A-Za-z0-9+/]*={0,2}$/),
+        }),
+      )
+      .min(1)
+      .max(PACK_CONFIG_BATCH_FILES)
+      .refine((fs) => new Set(fs.map((f) => f.path)).size === fs.length, {
+        message: 'duplicate path',
+      })
+      .refine(
+        (fs) =>
+          fs.reduce((n, f) => n + Math.floor((f.data.length * 3) / 4), 0) <=
+          PACK_CONFIG_BATCH_BYTES,
+        { message: 'batch too large' },
+      ),
   }),
   /**
    * M24 settings. Reads only the given keys of a config file below

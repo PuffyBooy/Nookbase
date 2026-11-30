@@ -152,16 +152,27 @@ export class GameNotifier {
     void p.finally(() => this.background.delete(p));
   }
 
+  /**
+   * M27 auto scaling: a fixed announcement of the core (never user text), sent
+   * when a webhook is set. Returns false without a webhook.
+   */
+  async announce(gameId: string, content: string): Promise<boolean> {
+    const r = this.row(gameId);
+    if (this.url(r) === null || !this.deps.games.summary(gameId)) return false;
+    return this.post(gameId, 'announce', content.slice(0, 1800));
+  }
+
   /** Sends one message. Returns whether Discord accepted it; errors are stored as text. */
   async send(gameId: string, event: GameNotifyEvent | 'test'): Promise<boolean> {
-    const r = this.row(gameId);
-    const url = this.url(r);
     const summary = this.deps.games.summary(gameId);
-    if (url === null || !summary) throw new HttpError(409, 'conflict');
-    const body = JSON.stringify({
-      content: discordMessage(summary, event),
-      allowed_mentions: { parse: [] },
-    });
+    if (this.url(this.row(gameId)) === null || !summary) throw new HttpError(409, 'conflict');
+    return this.post(gameId, event, discordMessage(summary, event));
+  }
+
+  private async post(gameId: string, event: string, content: string): Promise<boolean> {
+    const url = this.url(this.row(gameId));
+    if (url === null) throw new HttpError(409, 'conflict');
+    const body = JSON.stringify({ content, allowed_mentions: { parse: [] } });
     let error: string | null = null;
     try {
       const res = await (this.deps.fetch ?? fetch)(url, {

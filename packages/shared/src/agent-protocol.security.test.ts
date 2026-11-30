@@ -119,6 +119,10 @@ describe('agent protocol allowlist', () => {
         'app.backup',
         'app.backups',
         'app.remove',
+        // M27 (Gameserver Plus)
+        'game.mods.install_cf',
+        'game.world.remove',
+        'game.files.write',
         'app.restore',
       ].sort(),
     );
