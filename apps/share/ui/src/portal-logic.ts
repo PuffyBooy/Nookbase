@@ -1,4 +1,4 @@
-import type { FriendPortal, InviteInfo, SharePerm } from '@hz/shared';
+import type { FriendCreateInfo, FriendPortal, InviteInfo, SharePerm } from '@hz/shared';
 import {
   errorLine,
   formatWhen,
@@ -232,4 +232,115 @@ export function inviteFailure(f: Failure): InviteMessage {
     default:
       return { final: false, title: 'Das ging gerade nicht.', text: errorLine(f) };
   }
+}
+
+// ---- M26b: friends create own game servers --------------------------------------------
+
+export type { FriendCreateInfo };
+export type FriendCreateState = FriendCreateInfo['requests'][number]['state'];
+
+const CREATE_STATES = new Set(['pending', 'approved', 'rejected', 'failed']);
+const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
+
+/** Answer of GET/POST /s/api/friend/create. */
+export function isFriendCreateInfo(x: unknown): x is FriendCreateInfo {
+  if (!isObj(x) || !isObj(x.quota)) return false;
+  const q = x.quota;
+  if (![q.maxServers, q.maxRamGb, q.usedServers, q.usedRamGb].every(isInt)) return false;
+  if (q.approval !== 'confirm' && q.approval !== 'auto') return false;
+  if (!Array.isArray(x.templates) || !Array.isArray(x.requests)) return false;
+  const templatesOk = x.templates.every(
+    (t) => isObj(t) && isStr(t.id) && isStr(t.name) && isInt(t.ramGb),
+  );
+  const requestsOk = x.requests.every(
+    (r) =>
+      isObj(r) &&
+      isStr(r.id) &&
+      isStr(r.templateName) &&
+      isStr(r.name) &&
+      isInt(r.memoryGb) &&
+      isStr(r.state) &&
+      CREATE_STATES.has(r.state) &&
+      isIso(r.createdAt) &&
+      (r.reason === null || isStr(r.reason)),
+  );
+  return templatesOk && requestsOk;
+}
+
+/** "1 von 1 Server, 2 von 4 GB" */
+export function createQuotaText(q: FriendCreateInfo['quota']): string {
+  return `${q.usedServers} von ${q.maxServers} Server, ${q.usedRamGb} von ${q.maxRamGb} GB`;
+}
+
+/** GB still free for a new server (0 when no server slot is left). */
+export function freeRamGb(q: FriendCreateInfo['quota']): number {
+  if (q.usedServers >= q.maxServers) return 0;
+  return Math.max(0, q.maxRamGb - q.usedRamGb);
+}
+
+export const QUOTA_FULL = 'Kein Platz frei, frag den Admin.';
+
+/** What the friend can still pick; null when nothing is possible. */
+export function createBlocked(info: FriendCreateInfo): string | null {
+  if (info.templates.length === 0) return 'Noch kein Spiel freigegeben. Frag den Admin.';
+  return freeRamGb(info.quota) < 1 ? QUOTA_FULL : null;
+}
+
+/** Suggested RAM for a template: its recommendation, at most what is free, at least 1. */
+export function suggestRamGb(info: FriendCreateInfo, templateId: string): number {
+  const t = info.templates.find((x) => x.id === templateId);
+  return Math.max(1, Math.min(t?.ramGb ?? 1, freeRamGb(info.quota)));
+}
+
+export const CREATE_STATE_TEXT: Record<FriendCreateState, { status: GameStatus; text: string }> = {
+  pending: { status: 'warn', text: 'Wartet' },
+  approved: { status: 'ok', text: 'Angenommen' },
+  rejected: { status: 'off', text: 'Abgelehnt' },
+  failed: { status: 'crit', text: 'Fehlgeschlagen' },
+};
+
+/** Same rule as the core (gameNameSchema): a-z, 0-9 and -, 2 to 32, not starting or ending with -. */
+export function gameNameError(name: string): string | null {
+  if (!name) return 'Name eingeben.';
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)) {
+    return 'Nur a–z, 0–9 und -, 2 bis 32 Zeichen, nicht mit - am Anfang oder Ende.';
+  }
+  return null;
+}
+
+export interface CreateFormInput {
+  templateId: string;
+  name: string;
+  memoryGb: string;
+}
+
+export type CreateFormErrors = Partial<Record<'templateId' | 'name' | 'memoryGb', string>>;
+
+export function validateCreateForm(
+  info: FriendCreateInfo,
+  input: CreateFormInput,
+): {
+  errors: CreateFormErrors;
+  body: { templateId: string; name: string; memoryGb: number } | null;
+} {
+  const errors: CreateFormErrors = {};
+  if (!info.templates.some((t) => t.id === input.templateId)) errors.templateId = 'Spiel wählen.';
+  const name = input.name.trim().toLowerCase();
+  const nameErr = gameNameError(name);
+  if (nameErr) errors.name = nameErr;
+  const free = freeRamGb(info.quota);
+  const raw = input.memoryGb.trim();
+  const ram = Number(raw);
+  if (!/^\d+$/.test(raw) || ram < 1) errors.memoryGb = 'Ganze Zahl ab 1.';
+  else if (ram > free) errors.memoryGb = `Höchstens ${free} GB frei.`;
+  if (Object.keys(errors).length) return { errors, body: null };
+  return { errors, body: { templateId: input.templateId, name, memoryGb: ram } };
+}
+
+/** Errors of POST friend/create: the core says busy (no slot) or insufficient_ram (quota). */
+export function createErrorLine(f: Failure): string {
+  if (f.error === 'busy') return QUOTA_FULL;
+  if (f.error === 'insufficient_ram') return 'Nicht so viel RAM frei im Kontingent.';
+  if (f.error === 'invalid_input') return 'Eingabe ungültig. Spiel, Name und RAM prüfen.';
+  return errorLine(f);
 }

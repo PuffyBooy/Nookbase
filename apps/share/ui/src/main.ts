@@ -55,7 +55,16 @@ import {
 } from './logic.js';
 import {
   canStart,
+  createBlocked,
+  createErrorLine,
+  createQuotaText,
+  CREATE_STATE_TEXT,
+  freeRamGb,
   hasMore,
+  isFriendCreateInfo,
+  suggestRamGb,
+  validateCreateForm,
+  type FriendCreateInfo,
   INVITE_KIND_TEXT,
   inviteFailure,
   inviteTerms,
@@ -726,11 +735,169 @@ function portalInvitesTile(p: FriendPortal): HTMLElement | null {
   });
 }
 
+/** Only screen-changing failures (revoked, PIN, locked …) leave the portal. */
+function failHard(f: Failure): boolean {
+  return screenFor(f) ? fail(f) : false;
+}
+
+/**
+ * M26b: "Server erstellen". Loaded after the portal; stays empty when the friend has no
+ * quota (404). The friend never sees which server it lands on.
+ */
+function portalCreateSlot(): HTMLElement {
+  const slot = h('div', { class: 'sh-slot' });
+  const myGen = gen;
+  void call({ path: '/s/api/friend/create', guard: isFriendCreateInfo }).then((r) => {
+    if (myGen !== gen) return;
+    if (r.ok) slot.replaceChildren(createTile(r.data, slot));
+    else if (r.failure.error !== 'not_found' && !failHard(r.failure)) {
+      slot.replaceChildren(
+        tile({
+          title: 'Server erstellen',
+          icon: 'plus',
+          body: [alertBox('warn', errorLine(r.failure))],
+        }),
+      );
+    }
+  });
+  return slot;
+}
+
+function createRequestRows(requests: FriendCreateInfo['requests']): HTMLElement[] {
+  return requests.map((q) => {
+    const st = CREATE_STATE_TEXT[q.state];
+    return h(
+      'div',
+      { class: 'hz-row' },
+      statusDot(st.status, st.text),
+      h(
+        'div',
+        { class: 'hz-row-main' },
+        h('span', { class: 'hz-row-name' }, q.name),
+        h(
+          'span',
+          { class: 'hz-row-sub' },
+          `${st.text} · ${q.templateName} · ${q.memoryGb} GB · ${formatWhen(new Date(q.createdAt))}`,
+        ),
+        q.reason ? h('span', { class: 'hz-row-sub' }, q.reason) : null,
+      ),
+    );
+  });
+}
+
+function createTile(info: FriendCreateInfo, slot: HTMLElement): HTMLElement {
+  const blocked = createBlocked(info);
+  const body: HTMLElement[] = [h('p', { class: 'sh-text' }, createQuotaText(info.quota))];
+  if (blocked) {
+    body.push(alertBox('info', blocked));
+  } else {
+    body.push(createForm(info, slot));
+  }
+  body.push(
+    info.requests.length
+      ? h('div', { class: 'sh-requests' }, ...createRequestRows(info.requests))
+      : h('p', { class: 'sh-text' }, 'Noch keine eigenen Server.'),
+  );
+  return tile({ title: 'Server erstellen', icon: 'plus', body });
+}
+
+function createForm(info: FriendCreateInfo, slot: HTMLElement): HTMLFormElement {
+  const game = select(
+    'Spiel',
+    info.templates.map((t) => ({ value: t.id, label: t.name })),
+  );
+  const gameErr = h('span', { class: 'hz-field-error', hidden: true });
+  game.root.append(gameErr);
+  const name = field(
+    'Name',
+    {
+      autocomplete: 'off',
+      autocapitalize: 'none',
+      spellcheck: 'false',
+      maxlength: 32,
+    },
+    'So heißt dein Server, z. B. meine-welt.',
+  );
+  const free = freeRamGb(info.quota);
+  const ram = field(
+    'RAM in GB',
+    {
+      type: 'number',
+      inputmode: 'numeric',
+      min: 1,
+      max: free,
+      step: 1,
+      value: String(suggestRamGb(info, game.el.value)),
+    },
+    `Höchstens ${free} GB frei.`,
+  );
+  game.el.addEventListener('change', () => {
+    ram.input.value = String(suggestRamGb(info, game.el.value));
+  });
+  const submit = button({ label: 'Server erstellen', variant: 'primary', type: 'submit' });
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    game.root,
+    name.root,
+    ram.root,
+    h(
+      'p',
+      { class: 'sh-text' },
+      info.quota.approval === 'confirm'
+        ? 'Der Admin bestätigt jeden neuen Server. Du siehst hier, wann er fertig ist.'
+        : 'Der Server wird sofort erstellt.',
+    ),
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { errors, body } = validateCreateForm(info, {
+      templateId: game.el.value,
+      name: name.input.value,
+      memoryGb: ram.input.value,
+    });
+    gameErr.textContent = errors.templateId ?? '';
+    gameErr.hidden = !errors.templateId;
+    name.setError(errors.name ?? null);
+    ram.setError(errors.memoryGb ?? null);
+    if (!body) {
+      (errors.name ? name.input : ram.input).focus();
+      return;
+    }
+    submit.disabled = true;
+    out.replaceChildren();
+    const myGen = gen;
+    void call({
+      method: 'POST',
+      path: '/s/api/friend/create',
+      body,
+      guard: isFriendCreateInfo,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      submit.disabled = false;
+      if (r.ok) {
+        say(
+          info.quota.approval === 'confirm'
+            ? `${body.name} angefragt. Der Admin bestätigt.`
+            : `${body.name} wird erstellt.`,
+        );
+        slot.replaceChildren(createTile(r.data, slot));
+      } else if (!failHard(r.failure)) {
+        out.replaceChildren(alertBox('crit', createErrorLine(r.failure)));
+      }
+    });
+  });
+  return form;
+}
+
 function friendScreen(o: FriendPortal): HTMLElement {
   document.title = 'Dein Portal · Benutzerlink';
   const games = o.games.length
     ? o.games.map(friendGameTile)
-    : [alertBox('info', 'Noch kein Gameserver freigegeben.', 'Frag den Admin.')];
+    : [alertBox('info', 'Noch kein Gameserver.', 'Sobald du einen hast, steht er hier.')];
   return h(
     'main',
     { class: 'sh-page' },
@@ -741,6 +908,7 @@ function friendScreen(o: FriendPortal): HTMLElement {
       h('p', { class: 'sh-sub' }, 'Deine Gameserver, Druckaufträge und was mit dir geteilt ist'),
     ),
     ...games,
+    portalCreateSlot(),
     o.print ? portalPrintTile(o.print) : null,
     o.projects.length ? portalProjectsTile(o.projects) : null,
     portalInvitesTile(o),

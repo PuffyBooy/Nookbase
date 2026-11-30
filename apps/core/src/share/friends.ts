@@ -4,6 +4,7 @@ import {
   discordUserIdSchema,
   FRIEND_GRANTS_MAX,
   FRIENDS_MAX,
+  friendCreateQuotaSchema,
   friendGameKeySchema,
   friendOverviewResponseSchema,
   friendSchema,
@@ -12,6 +13,7 @@ import {
   sharePlayerNameSchema,
   shareTokenSchema,
   type Friend,
+  type FriendCreateQuota,
   type FriendOverview,
   type SharePerm,
 } from '@hz/shared';
@@ -74,12 +76,26 @@ const storedSchema = z.object({
   grants: z.array(z.string()),
   minecraftName: sharePlayerNameSchema.nullable().catch(null),
   autoWhitelist: z.boolean(),
+  /** M26b: quota for own game servers; missing in older rows (= none). */
+  create: friendCreateQuotaSchema.nullable().catch(null),
 });
 export type StoredFriend = z.infer<typeof storedSchema>;
 
 export interface GrantInput {
   gameId: string;
   perms: SharePerm[];
+}
+
+/** M26b hooks of the friend-create module (friend-create.ts), set after construction. */
+export interface FriendCreateHooks {
+  /** Throws 400 when the quota names unknown games or servers. */
+  checkQuota(q: FriendCreateQuota): void;
+  /** Grant of a server the friend created: kept as it is by update(). */
+  ownGrant(key: string): boolean;
+  /** The friend was revoked: stop the own servers (they then belong to the admin). */
+  revoked(friendId: string): void;
+  /** The create right was taken away: open requests are refused. */
+  cleared(friendId: string): void;
 }
 
 export interface FriendServiceDeps {
@@ -174,6 +190,7 @@ export class FriendService {
       autoWhitelist: f.autoWhitelist,
       minecraftName: f.minecraftName,
       grants,
+      create: f.create,
       expiresAt: iso(f.expiresAt),
       revokedAt: iso(f.revokedAt),
       lastUsedAt: iso(f.lastUsedAt),
@@ -218,6 +235,28 @@ export class FriendService {
     return created;
   }
 
+  private createHooks: FriendCreateHooks | null = null;
+
+  setCreateHooks(hooks: FriendCreateHooks): void {
+    this.createHooks = hooks;
+  }
+
+  /** M26b: a create quota needs a PIN and known games and servers (400 otherwise). */
+  private checkCreate(q: FriendCreateQuota, hasPin: boolean): FriendCreateQuota {
+    if (!hasPin) {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        undefined,
+        'Wer Server erstellen darf, braucht eine PIN',
+      );
+    }
+    const clean = friendCreateQuotaSchema.parse(q);
+    if (!this.createHooks) throw new HttpError(400, 'invalid_input');
+    this.createHooks.checkQuota(clean);
+    return clean;
+  }
+
   async create(req: {
     name: string;
     discordId?: string | undefined;
@@ -225,10 +264,13 @@ export class FriendService {
     pin?: string | undefined;
     autoWhitelist: boolean;
     grants: GrantInput[];
+    create?: FriendCreateQuota | undefined;
   }): Promise<{ friend: Friend; token: string }> {
     if (this.all().length >= FRIENDS_MAX) {
       throw new HttpError(409, 'conflict', undefined, 'Zu viele Freunde');
     }
+    const quota =
+      req.create === undefined ? null : this.checkCreate(req.create, req.pin !== undefined);
     const grants = await this.createGrants(req.name, req.grants);
     const now = this.deps.now();
     const token = randomToken(32);
@@ -248,6 +290,7 @@ export class FriendService {
       grants,
       minecraftName: null,
       autoWhitelist: req.autoWhitelist,
+      create: quota,
     };
     this.save([...this.all(), f]);
     this.audit('friend.created', f.id, {
@@ -256,6 +299,7 @@ export class FriendService {
       expires: req.expires,
       hasPin: f.pinHash !== null,
       autoWhitelist: f.autoWhitelist,
+      create: quota,
     });
     return { friend: this.view(f), token };
   }
@@ -263,11 +307,22 @@ export class FriendService {
   /** Replaces the grants: removed games are revoked at once, changed rights apply at once. */
   async update(
     id: string,
-    req: { autoWhitelist: boolean; grants: GrantInput[] },
+    req: {
+      autoWhitelist: boolean;
+      grants: GrantInput[];
+      /** M26b: null takes the right away, undefined keeps it. */
+      create?: FriendCreateQuota | null | undefined;
+    },
   ): Promise<Friend | null> {
     const f = this.stored(id);
     if (!f) return null;
     if (this.stateOf(f) !== 'active') throw new HttpError(409, 'conflict');
+    const quota =
+      req.create === undefined
+        ? f.create
+        : req.create === null
+          ? null
+          : this.checkCreate(req.create, f.pinHash !== null);
     const byGame = new Map(req.grants.map((g) => [g.gameId, g.perms]));
     const keep: string[] = [];
     const drop: string[] = [];
@@ -278,6 +333,12 @@ export class FriendService {
       if (!row) continue;
       if (this.inviteGrant(key)) {
         fromInvites.push(key);
+        continue;
+      }
+      // M26b: a server the friend created keeps its grant (and is not granted twice).
+      if (this.createHooks?.ownGrant(key) === true) {
+        fromInvites.push(key);
+        seen.add(row.gameId);
         continue;
       }
       const perms = byGame.get(row.gameId);
@@ -307,11 +368,14 @@ export class FriendService {
       ...cur,
       autoWhitelist: req.autoWhitelist,
       grants: [...keep, ...fromInvites, ...added],
+      create: quota,
     }));
     this.audit('friend.updated', id, {
       games: req.grants.map((g) => ({ gameId: g.gameId, perms: g.perms })),
       autoWhitelist: req.autoWhitelist,
+      ...(req.create === undefined ? {} : { create: quota }),
     });
+    if (f.create !== null && quota === null) this.createHooks?.cleared(id);
     return next ? this.view(next) : null;
   }
 
@@ -355,6 +419,31 @@ export class FriendService {
     return share.id;
   }
 
+  /**
+   * M26b: the grant of a server the friend created (exactly `perms`, never expires).
+   * Returns the grant key; 409 when the friend is not active or has FRIEND_GRANTS_MAX.
+   */
+  async addOwnGrant(id: string, gameId: string, perms: SharePerm[]): Promise<string> {
+    const f = this.stored(id);
+    if (!f || this.stateOf(f) !== 'active') throw new HttpError(409, 'conflict');
+    const clean = z.array(sharePermSchema).min(1).parse(perms);
+    if (f.grants.length >= FRIEND_GRANTS_MAX) throw new HttpError(409, 'conflict');
+    const { share } = await this.deps.shares.create(gameId, {
+      person: f.name,
+      perms: clean,
+      expires: 'never',
+    });
+    const next = this.change(id, (cur) =>
+      this.stateOf(cur) === 'active' ? { ...cur, grants: [...cur.grants, share.id] } : cur,
+    );
+    if (!next?.grants.includes(share.id)) {
+      this.deps.shares.revoke(share.id);
+      throw new HttpError(409, 'conflict');
+    }
+    this.audit('friend.updated', id, { games: [{ gameId, perms: clean }], via: 'create' });
+    return share.id;
+  }
+
   /** An existing share link becomes a grant (its own token keeps working). */
   adopt(id: string, shareId: string): Friend | null {
     const f = this.stored(id);
@@ -387,6 +476,8 @@ export class FriendService {
       revokedAt: cur.revokedAt ?? this.deps.now(),
     }));
     this.audit('friend.revoked', id, { name: f.name });
+    // M26b: own servers stop at once and belong to the admin from now on.
+    this.createHooks?.revoked(id);
     return next ? this.view(next) : null;
   }
 

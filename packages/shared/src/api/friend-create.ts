@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { gameNameSchema } from './games.js';
 import { serverIdSchema } from './servers.js';
-import { sharePermSchema } from './share.js';
+import type { sharePermSchema } from './share.js';
 
 /**
  * M26b "Freunde dürfen Server erstellen" (docs/M26-FREUNDE-ZUGANG-PLAN.md, section

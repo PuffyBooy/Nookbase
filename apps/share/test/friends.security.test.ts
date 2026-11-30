@@ -39,6 +39,9 @@ describe('friend routes on the gateway', () => {
       'GET friend/portal',
       // M39 Teil 2: redeem an invitation (invites.security.test.ts)
       'POST friend/invite',
+      // M26b: own game servers (friend-create.security.test.ts)
+      'GET friend/create',
+      'POST friend/create',
     ]);
   });
 

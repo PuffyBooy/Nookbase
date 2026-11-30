@@ -365,6 +365,8 @@ Wunsch des Admins, Plan in `docs/M26-FREUNDE-ZUGANG-PLAN.md`. Schemas: `packages
 
 **Abnahme:** Ein Freund mit zwei Spielen startet eines davon über seinen Link, ein drittes Spiel gibt 403, Widerruf gibt sofort 410. Die Einrichtung läuft gegen eine Tailscale- und Agent-Attrappe bis „aktiv“ durch; ohne ACL-Recht wartet sie auf den Admin. Sicherheitstests: Gateway nur `/s/*`, Gateway-Knoten erreicht keine Core-Route außer `/api/share-gateway/*`, Spiel-Schlüssel nur aus den eigenen Freigaben, Rate-Limits, Minecraft-Name nur `[A-Za-z0-9_]{3,16}`, Einrichtung nur mit Step-up, Funnel am Host bricht ab, Secrets nie gespeichert oder in Fehlern.
 
+**Abnahme M26b (Freunde dürfen Server erstellen):** Ein Freund mit Kontingent „1 Server, 4 GB, nur Minecraft, nur Heimserver“ fragt einen Paper-Server an, der Admin nimmt an (Step-up), der Server entsteht auf dem Heimserver mit Priorität „niedrig“ und der Freund bekommt genau die eigenen Rechte; ein zweiter Server und ein Valheim-Server werden abgelehnt; Widerruf stoppt den Server sofort. Sicherheitstests: Spiel außerhalb der Liste 400, RAM und Anzahl über dem Kontingent 409, `create` ohne PIN 400, unbekannter Server oder unbekanntes Spiel im Kontingent 400, kein Servername, keine Server-ID und keine Adresse in Antworten an den Freund, fremde Anfragen unsichtbar, Gateway-Schemas streng. Offen: CPU-Kerne, Laufzeit, Speicher, Azure-Budget, Freundes-Portbereich über das Relay (siehe Plan).
+
 ## M33: Cloud-Ausbau
 Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über alle Clouds, mehr Einstellungen und weitere Anbieter als Module neben Azure (M22). Keine Migration: alles in `settings`.
 

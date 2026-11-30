@@ -83,20 +83,21 @@ const uniqueGames = (grants: { gameId: string }[]): boolean =>
 export const friendListResponseSchema = z.strictObject({ friends: z.array(friendSchema) });
 
 // POST /api/friends (step-up) -> 201
-export const friendCreateRequestSchema = z.strictObject({
-  name: sharePersonSchema,
-  discordId: discordUserIdSchema.optional(),
-  expires: shareExpirySchema,
-  pin: sharePinSchema.optional(),
-  autoWhitelist: z.boolean().default(false),
-  /** Empty is fine when `create` is set (the friend makes own servers). */
-  grants: z
-    .array(friendGrantInputSchema)
-    .max(FRIEND_GRANTS_MAX)
-    .refine(uniqueGames, { message: 'Jeder Gameserver nur einmal' }),
-  /** M26b: right to create own game servers (needs a PIN). */
-  create: friendCreateQuotaSchema.optional(),
-})
+export const friendCreateRequestSchema = z
+  .strictObject({
+    name: sharePersonSchema,
+    discordId: discordUserIdSchema.optional(),
+    expires: shareExpirySchema,
+    pin: sharePinSchema.optional(),
+    autoWhitelist: z.boolean().default(false),
+    /** Empty is fine when `create` is set (the friend makes own servers). */
+    grants: z
+      .array(friendGrantInputSchema)
+      .max(FRIEND_GRANTS_MAX)
+      .refine(uniqueGames, { message: 'Jeder Gameserver nur einmal' }),
+    /** M26b: right to create own game servers (needs a PIN). */
+    create: friendCreateQuotaSchema.optional(),
+  })
   .refine((r) => r.grants.length > 0 || r.create !== undefined, {
     message: 'Mindestens einen Gameserver wählen oder „Darf Server erstellen“',
     path: ['grants'],

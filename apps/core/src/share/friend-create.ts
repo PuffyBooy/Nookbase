@@ -1,0 +1,603 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  adminFriendCreateRequestSchema,
+  FRIEND_CREATE_REQUESTS_MAX,
+  FRIEND_OWN_PERMS,
+  friendCreateInfoSchema,
+  friendCreateRequestIdSchema,
+  friendCreateStateSchema,
+  type AdminFriendCreateRequest,
+  type FriendCreateGameRequest,
+  type FriendCreateInfo,
+  type FriendCreateQuota,
+  type GameTemplate,
+  type SharePerm,
+} from '@hz/shared';
+import type { AlertService } from '../alerts/service.js';
+import type { Clock } from '../clock.js';
+import { randomToken } from '../crypto.js';
+import { writeAudit } from '../db/audit.js';
+import type { Db } from '../db/index.js';
+import { servers } from '../db/schema.js';
+import { readSetting, writeSetting } from '../db/settings.js';
+import { validateValues } from '../games/render.js';
+import type { GameService } from '../games/service.js';
+import { HttpError } from '../http/errors.js';
+import type { ThrottleService } from '../throttle/service.js';
+import type { FriendService, StoredFriend } from './friends.js';
+import { ShareError, strictOut, type ShareService, type ShareVia } from './service.js';
+
+/**
+ * M26b "Freunde dürfen Server erstellen" (packages/shared/src/api/friend-create.ts).
+ *
+ * Stored in the settings table (key `share.friendCreate`, no migration):
+ * - requests: the friends' requests (at most FRIEND_CREATE_REQUESTS_MAX per friend, the
+ *   oldest decided ones are dropped first),
+ * - owners: which game server a friend created (count and RAM of the quota). Revoking the
+ *   friend stops these servers and removes the entries (the servers then belong to the
+ *   admin).
+ *
+ * The quota (on the friend, friends.ts) is checked on the request and again on approval.
+ * The core picks the first allowed connected server where games.create succeeds; the
+ * friend never sees which one (no server name, id or address in anything the friend
+ * gets). All writes are synchronous read-modify-write steps (better-sqlite3), and the
+ * placement of an approval runs before its first await, so two approvals cannot both
+ * take the same request.
+ */
+
+const KEY = 'share.friendCreate';
+/** Open requests per friend. */
+export const FRIEND_CREATE_PENDING_MAX = 3;
+/** Admin list size (schema maximum). */
+const ADMIN_LIST_MAX = 200;
+
+export const NO_ROOM_REASON = 'Kein Platz frei, frag den Admin';
+const QUOTA_REASON = 'Kontingent voll, frag den Admin';
+const REVOKED_REASON = 'Zugang widerrufen';
+const CLEARED_REASON = 'Recht zum Erstellen entzogen';
+
+const storedRequestSchema = z.object({
+  id: z.string(),
+  friendId: z.string(),
+  templateId: z.string(),
+  name: z.string(),
+  memoryGb: z.number().int(),
+  state: friendCreateStateSchema,
+  createdAt: z.number(),
+  decidedAt: z.number().nullable(),
+  gameId: z.string().nullable(),
+  reason: z.string().max(120).nullable(),
+});
+type StoredRequest = z.infer<typeof storedRequestSchema>;
+
+const ownerSchema = z.object({
+  gameId: z.string(),
+  friendId: z.string(),
+  memoryGb: z.number().int(),
+  /** Grant key of the friend on this game (null until the grant exists). */
+  grantKey: z.string().nullable(),
+});
+type Owner = z.infer<typeof ownerSchema>;
+
+interface Store {
+  requests: StoredRequest[];
+  owners: Owner[];
+}
+
+export interface FriendCreateDeps {
+  db: Db;
+  now: Clock;
+  games: GameService;
+  friends: FriendService;
+  shares: ShareService;
+  throttle: ThrottleService;
+  alerts: AlertService;
+  log: { info(obj: object, msg: string): void; error(obj: object, msg: string): void };
+}
+
+const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+
+/** "6G" -> 6, "512M" -> 1 (whole GB, at least 1); null when unknown. */
+function gbOf(ram: string | undefined): number | null {
+  const m = ram === undefined ? null : /^(\d{1,4})([GM])$/.exec(ram);
+  if (!m) return null;
+  const gb = m[2] === 'G' ? Number(m[1]) : Number(m[1]) / 1024;
+  return Math.max(1, Math.ceil(gb));
+}
+
+/** The template's MEMORY field, if it has one. */
+function memoryField(t: GameTemplate): GameTemplate['fields'][number] | undefined {
+  return t.fields.find((f) => f.key === 'MEMORY');
+}
+
+export class FriendCreateService {
+  private readonly pending = new Set<Promise<unknown>>();
+
+  constructor(private readonly deps: FriendCreateDeps) {
+    deps.friends.setCreateHooks({
+      checkQuota: (q) => {
+        this.checkQuota(q);
+      },
+      ownGrant: (key) => this.load().owners.some((o) => o.grantKey === key),
+      revoked: (id) => {
+        this.onRevoked(id);
+      },
+      cleared: (id) => {
+        this.closePending(id, CLEARED_REASON);
+      },
+    });
+  }
+
+  // ---- storage -----------------------------------------------------------------------
+
+  private load(): Store {
+    const raw = readSetting(this.deps.db, KEY);
+    const obj = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const list = <T>(v: unknown, schema: z.ZodType<T>): T[] =>
+      Array.isArray(v)
+        ? v.flatMap((r) => {
+            const p = schema.safeParse(r);
+            return p.success ? [p.data] : [];
+          })
+        : [];
+    return {
+      requests: list(obj.requests, storedRequestSchema),
+      owners: list(obj.owners, ownerSchema),
+    };
+  }
+
+  private save(s: Store): void {
+    writeSetting(this.deps.db, KEY, s, this.deps.now());
+  }
+
+  private change(fn: (s: Store) => Store): Store {
+    const next = fn(this.load());
+    this.save(next);
+    return next;
+  }
+
+  private setRequest(id: string, patch: Partial<StoredRequest>): StoredRequest | null {
+    let out: StoredRequest | null = null;
+    this.change((s) => ({
+      ...s,
+      requests: s.requests.map((r) => {
+        if (r.id !== id) return r;
+        out = { ...r, ...patch };
+        return out;
+      }),
+    }));
+    return out;
+  }
+
+  /** Waits for background work (stops after a revoke). Tests and shutdown. */
+  async idle(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+
+  private track(p: Promise<unknown>): void {
+    const done = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.pending.add(done);
+    void done.finally(() => this.pending.delete(done));
+  }
+
+  private audit(actor: string, action: string, target: string, details: object): void {
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor,
+      action,
+      target,
+      details: details as Record<string, unknown>,
+    });
+  }
+
+  // ---- quota -------------------------------------------------------------------------
+
+  /** Admin side: every game and server of the quota must exist (400 otherwise). */
+  checkQuota(q: FriendCreateQuota): void {
+    for (const id of q.templateIds) {
+      if (!this.deps.games.templates.has(id)) {
+        throw new HttpError(400, 'invalid_input', undefined, 'Unbekanntes Spiel im Kontingent');
+      }
+    }
+    for (const id of q.serverIds) {
+      if (!this.serverName(id)) {
+        throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Server im Kontingent');
+      }
+    }
+  }
+
+  private serverName(id: string): string | null {
+    return (
+      this.deps.db.select({ name: servers.name }).from(servers).where(eq(servers.id, id)).get()
+        ?.name ?? null
+    );
+  }
+
+  /** Own servers that still exist plus open requests (optionally without one request). */
+  private usage(s: Store, friendId: string, without?: string): { servers: number; ramGb: number } {
+    const own = s.owners.filter(
+      (o) => o.friendId === friendId && this.deps.games.row(o.gameId) !== undefined,
+    );
+    const open = s.requests.filter(
+      (r) => r.friendId === friendId && r.state === 'pending' && r.id !== without,
+    );
+    return {
+      servers: own.length + open.length,
+      ramGb: [...own, ...open].reduce((sum, x) => sum + x.memoryGb, 0),
+    };
+  }
+
+  /** The template, when the quota allows it and it is loaded. */
+  private template(q: FriendCreateQuota, templateId: string): GameTemplate | null {
+    if (!q.templateIds.includes(templateId)) return null;
+    return this.deps.games.templates.get(templateId)?.template ?? null;
+  }
+
+  /** Suggested RAM: a MEMORY option within the quota, else the recommendation. */
+  private suggestedGb(t: GameTemplate, maxRamGb: number): number {
+    const rec = gbOf(t.ram.recommended) ?? 1;
+    const field = memoryField(t);
+    if (field?.type === 'select') {
+      const opts = field.options.flatMap((o) => gbOf(o) ?? []).sort((a, b) => a - b);
+      const fit = opts.filter((g) => g <= Math.min(rec, maxRamGb));
+      return fit.at(-1) ?? opts.filter((g) => g <= maxRamGb).at(-1) ?? opts[0] ?? rec;
+    }
+    return field ? Math.min(rec, maxRamGb) : rec;
+  }
+
+  /**
+   * Template values of a friend's server: the defaults, MEMORY set to `${memoryGb}G` when
+   * the template has that field. Throws ValueError-based 400 when they do not validate.
+   */
+  private values(t: GameTemplate, memoryGb: number): Record<string, string> {
+    const values: Record<string, string> = memoryField(t) ? { MEMORY: `${memoryGb}G` } : {};
+    try {
+      validateValues(t, values);
+    } catch {
+      throw new ShareError(400, 'invalid_input');
+    }
+    return values;
+  }
+
+  /** RAM the server gets: MEMORY when the template has it, else its recommendation. */
+  private effectiveGb(t: GameTemplate, memoryGb: number): number {
+    return memoryField(t) ? memoryGb : (gbOf(t.ram.recommended) ?? memoryGb);
+  }
+
+  // ---- friend side ---------------------------------------------------------------------
+
+  private quotaOf(f: StoredFriend): FriendCreateQuota {
+    if (f.create === null) throw new ShareError(404, 'not_found');
+    return f.create;
+  }
+
+  private templateName(templateId: string): string {
+    return (this.deps.games.templates.get(templateId)?.template.name ?? templateId).slice(0, 60);
+  }
+
+  /** GET friend/create (404 without quota). Only the friend's own requests. */
+  info(f: StoredFriend): FriendCreateInfo {
+    const q = this.quotaOf(f);
+    const s = this.load();
+    const used = this.usage(s, f.id);
+    const templates = q.templateIds.flatMap((id) => {
+      const t = this.template(q, id);
+      return t ? [{ id, name: t.name.slice(0, 60), ramGb: this.suggestedGb(t, q.maxRamGb) }] : [];
+    });
+    const requests = s.requests
+      .filter((r) => r.friendId === f.id)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, FRIEND_CREATE_REQUESTS_MAX)
+      .map((r) => ({
+        id: r.id,
+        templateName: this.templateName(r.templateId),
+        name: r.name,
+        memoryGb: r.memoryGb,
+        state: r.state,
+        createdAt: iso(r.createdAt),
+        reason: r.reason,
+      }));
+    return strictOut(friendCreateInfoSchema, {
+      quota: {
+        maxServers: q.maxServers,
+        maxRamGb: q.maxRamGb,
+        usedServers: used.servers,
+        usedRamGb: used.ramGb,
+        approval: q.approval,
+      },
+      templates,
+      requests,
+    });
+  }
+
+  /**
+   * POST friend/create: checks the quota (game in the list, RAM, count incl. open
+   * requests, at most 3 open), stores the request and either asks the admin (push) or,
+   * with approval "auto", places it at once.
+   */
+  async request(
+    f: StoredFriend,
+    req: FriendCreateGameRequest,
+    ip: string | null,
+    via: ShareVia,
+  ): Promise<FriendCreateInfo> {
+    const q = this.quotaOf(f);
+    const t = this.template(q, req.templateId);
+    if (!t || req.memoryGb > q.maxRamGb) throw new ShareError(400, 'invalid_input');
+    const memoryGb = this.effectiveGb(t, req.memoryGb);
+    this.values(t, memoryGb);
+    const s = this.load();
+    const used = this.usage(s, f.id);
+    const open = s.requests.filter((r) => r.friendId === f.id && r.state === 'pending').length;
+    if (used.servers + 1 > q.maxServers || open >= FRIEND_CREATE_PENDING_MAX) {
+      throw new ShareError(409, 'busy');
+    }
+    if (used.ramGb + memoryGb > q.maxRamGb) throw new ShareError(409, 'insufficient_ram');
+    const row: StoredRequest = {
+      id: randomToken(12),
+      friendId: f.id,
+      templateId: t.id,
+      name: req.name,
+      memoryGb,
+      state: 'pending',
+      createdAt: this.deps.now(),
+      decidedAt: null,
+      gameId: null,
+      reason: null,
+    };
+    this.change((cur) => ({ ...cur, requests: this.prune([...cur.requests, row], f.id) }));
+    this.audit(`friend:${f.id}`, 'friend.create_requested', f.id, {
+      name: f.name,
+      request: row.id,
+      templateId: t.id,
+      game: row.name,
+      memoryGb,
+      ip,
+      via,
+    });
+    if (q.approval === 'auto') {
+      await this.place(row.id, 'system');
+    } else {
+      this.deps.alerts.log(
+        `friend-create:${row.id}`,
+        'info',
+        `Freund ${f.name} möchte einen ${t.name}-Server`,
+        `„${row.name}“ mit ${String(memoryGb)} GB RAM. Unter Freunde annehmen oder ablehnen.`,
+        null,
+        'game',
+      );
+    }
+    const fresh = this.deps.friends.stored(f.id) ?? f;
+    return this.info(fresh);
+  }
+
+  /** At most FRIEND_CREATE_REQUESTS_MAX per friend: drop the oldest decided first. */
+  private prune(list: StoredRequest[], friendId: string): StoredRequest[] {
+    const mine = list.filter((r) => r.friendId === friendId);
+    const over = mine.length - FRIEND_CREATE_REQUESTS_MAX;
+    if (over <= 0) return list;
+    const drop = new Set(
+      mine
+        .filter((r) => r.state !== 'pending')
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .slice(0, over)
+        .map((r) => r.id),
+    );
+    return list.filter((r) => !drop.has(r.id));
+  }
+
+  // ---- admin side ----------------------------------------------------------------------
+
+  private adminView(r: StoredRequest): AdminFriendCreateRequest {
+    const game = r.gameId === null ? undefined : this.deps.games.row(r.gameId);
+    return adminFriendCreateRequestSchema.parse({
+      id: r.id,
+      friendId: r.friendId,
+      friendName: this.deps.friends.stored(r.friendId)?.name ?? 'gelöscht',
+      templateId: r.templateId,
+      templateName: this.templateName(r.templateId),
+      name: r.name,
+      memoryGb: r.memoryGb,
+      state: r.state,
+      createdAt: iso(r.createdAt),
+      decidedAt: iso(r.decidedAt),
+      gameId: r.gameId,
+      serverName: game ? this.serverName(game.serverId) : null,
+      reason: r.reason,
+    });
+  }
+
+  /** Open first, then newest first. */
+  list(): AdminFriendCreateRequest[] {
+    return this.load()
+      .requests.sort(
+        (a, b) =>
+          Number(b.state === 'pending') - Number(a.state === 'pending') ||
+          b.createdAt - a.createdAt,
+      )
+      .slice(0, ADMIN_LIST_MAX)
+      .map((r) => this.adminView(r));
+  }
+
+  private pendingRow(id: string): StoredRequest {
+    if (!friendCreateRequestIdSchema.safeParse(id).success) throw new HttpError(404, 'not_found');
+    const r = this.load().requests.find((x) => x.id === id);
+    if (!r) throw new HttpError(404, 'not_found');
+    if (r.state !== 'pending') throw new HttpError(409, 'conflict');
+    return r;
+  }
+
+  async approve(id: string): Promise<AdminFriendCreateRequest> {
+    this.pendingRow(id);
+    const r = await this.place(id, 'admin');
+    return this.adminView(r);
+  }
+
+  reject(id: string): AdminFriendCreateRequest {
+    this.pendingRow(id);
+    const r = this.setRequest(id, { state: 'rejected', decidedAt: this.deps.now() });
+    if (!r) throw new HttpError(404, 'not_found');
+    this.audit('admin', 'friend.create_rejected', r.friendId, { request: id, game: r.name });
+    return this.adminView(r);
+  }
+
+  /**
+   * Places a pending request: quota checked again, then the first allowed server where
+   * games.create succeeds (agent offline, RAM reserve, architecture, name taken: next
+   * one). Everything up to the recorded owner is synchronous.
+   */
+  private async place(id: string, actor: 'admin' | 'system'): Promise<StoredRequest> {
+    const r = this.pendingRow(id);
+    const now = this.deps.now();
+    const fail = (reason: string, details: object = {}): StoredRequest => {
+      const out = this.setRequest(id, { state: 'failed', decidedAt: now, reason }) ?? r;
+      this.audit(actor, 'friend.create_failed', r.friendId, {
+        request: id,
+        game: r.name,
+        reason,
+        ...details,
+      });
+      return out;
+    };
+    const f = this.deps.friends.stored(r.friendId);
+    if (!f || f.revokedAt !== null || (f.expiresAt !== null && f.expiresAt <= now)) {
+      return fail(REVOKED_REASON);
+    }
+    const q = f.create;
+    const t = q === null ? null : this.template(q, r.templateId);
+    if (q === null || t === null) return fail(CLEARED_REASON);
+    const used = this.usage(this.load(), f.id, id);
+    if (used.servers + 1 > q.maxServers || used.ramGb + r.memoryGb > q.maxRamGb) {
+      return fail(QUOTA_REASON);
+    }
+    let values: Record<string, string>;
+    try {
+      values = this.values(t, r.memoryGb);
+    } catch {
+      return fail(NO_ROOM_REASON, { why: 'values' });
+    }
+    const tried: { serverId: string; error: string }[] = [];
+    let gameId: string | null = null;
+    for (const serverId of q.serverIds) {
+      try {
+        const game = this.deps.games.create({
+          templateId: t.id,
+          serverId,
+          name: r.name,
+          values,
+          autoStopMinutes: 15,
+          wakeOnConnect: true,
+          externalAddress: '',
+        });
+        gameId = game.id;
+        break;
+      } catch (err) {
+        tried.push({ serverId, error: err instanceof HttpError ? err.code : 'error' });
+      }
+    }
+    if (gameId === null) return fail(NO_ROOM_REASON, { tried });
+    const placed =
+      this.setRequest(id, { state: 'approved', decidedAt: now, gameId, reason: null }) ?? r;
+    const owner: Owner = { gameId, friendId: f.id, memoryGb: r.memoryGb, grantKey: null };
+    this.change((s) => ({ ...s, owners: [...s.owners, owner] }));
+    this.audit(actor, 'friend.create_approved', f.id, {
+      request: id,
+      gameId,
+      game: r.name,
+      templateId: t.id,
+      memoryGb: r.memoryGb,
+      serverId: this.deps.games.row(gameId)?.serverId ?? null,
+      tried,
+    });
+    await this.finish(f.id, gameId);
+    return placed;
+  }
+
+  /** Grant with FRIEND_OWN_PERMS and M10 priority "niedrig" + "may be stopped". */
+  private async finish(friendId: string, gameId: string): Promise<void> {
+    try {
+      await this.deps.throttle.setGamePriority(gameId, {
+        priority: 'niedrig',
+        allowStop: true,
+        allowStopWithPlayers: false,
+      });
+    } catch (err) {
+      this.deps.log.error({ gameId, err: { name: (err as Error).name } }, 'friend game priority');
+    }
+    // Only rights the game can have (world download needs world paths in the template).
+    const perms: SharePerm[] = FRIEND_OWN_PERMS.filter((p) => {
+      try {
+        this.deps.shares.checkPerms(gameId, [p]);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    try {
+      const key = await this.deps.friends.addOwnGrant(friendId, gameId, perms);
+      this.change((s) => ({
+        ...s,
+        owners: s.owners.map((o) => (o.gameId === gameId ? { ...o, grantKey: key } : o)),
+      }));
+    } catch (err) {
+      this.deps.log.error({ gameId, err: { name: (err as Error).name } }, 'friend game grant');
+    }
+  }
+
+  // ---- revoke --------------------------------------------------------------------------
+
+  private closePending(friendId: string, reason: string): void {
+    const now = this.deps.now();
+    let closed = 0;
+    this.change((s) => ({
+      ...s,
+      requests: s.requests.map((r) => {
+        if (r.friendId !== friendId || r.state !== 'pending') return r;
+        closed += 1;
+        return { ...r, state: 'rejected' as const, decidedAt: now, reason };
+      }),
+    }));
+    if (closed > 0) {
+      this.audit('admin', 'friend.create_closed', friendId, { requests: closed, reason });
+    }
+  }
+
+  /** Revoked friend: open requests closed, own servers stopped, owned by the admin. */
+  private onRevoked(friendId: string): void {
+    this.closePending(friendId, REVOKED_REASON);
+    const own = this.load().owners.filter((o) => o.friendId === friendId);
+    if (own.length === 0) return;
+    this.change((s) => ({ ...s, owners: s.owners.filter((o) => o.friendId !== friendId) }));
+    for (const o of own) {
+      const row = this.deps.games.row(o.gameId);
+      if (!row) continue;
+      this.audit('admin', 'friend.create_owner_cleared', friendId, {
+        gameId: o.gameId,
+        game: row.name,
+      });
+      this.track(
+        this.deps.games.action(o.gameId, 'stop', 'system').catch((err: unknown) => {
+          this.deps.log.info(
+            { gameId: o.gameId, code: err instanceof HttpError ? err.code : 'error' },
+            'friend game stop after revoke failed',
+          );
+        }),
+      );
+    }
+  }
+
+  /** A deleted game no longer counts for anyone's quota. */
+  forgetGame(gameId: string): void {
+    const s = this.load();
+    if (!s.owners.some((o) => o.gameId === gameId)) return;
+    this.save({ ...s, owners: s.owners.filter((o) => o.gameId !== gameId) });
+  }
+
+  /** Friend whose server this is (admin view, tests). */
+  ownerOf(gameId: string): string | null {
+    return this.load().owners.find((o) => o.gameId === gameId)?.friendId ?? null;
+  }
+}
