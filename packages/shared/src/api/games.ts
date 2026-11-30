@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { gamedigTypeSchema, worldPathSchema } from '../agent-protocol.js';
+import { gameSettingSchema } from './game-settings.js';
 import { gameRelaySchema } from './relay.js';
 import { prioritySchema, throttledSchema } from './throttle.js';
 
@@ -150,6 +151,12 @@ export const gameTemplateSchema = z.strictObject({
   /** World data, relative to the game folder; backed up by game.backup. */
   dataDir: z.string().regex(/^\.\/[A-Za-z0-9._/-]+$/),
   fields: z.array(templateFieldSchema).max(30),
+  /**
+   * M24: settings shown as a form in the game detail (api/game-settings.ts). Each
+   * one names its target (config file key, template field or game rule) and
+   * whether it changes live over a fixed RCON command or after a restart.
+   */
+  settings: z.array(gameSettingSchema).max(60).optional(),
 });
 export type GameTemplate = z.infer<typeof gameTemplateSchema>;
 

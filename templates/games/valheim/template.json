@@ -42,5 +42,20 @@
       "options": ["3G", "4G", "6G", "8G"],
       "default": "4G"
     }
+  ],
+  "settings": [
+    {
+      "key": "server-public",
+      "label": "In der Serverliste zeigen",
+      "description": "Der Server erscheint in der öffentlichen Valheim-Serverliste. Beitreten geht weiter nur mit Passwort.",
+      "group": "Sichtbarkeit",
+      "type": "boolean",
+      "default": false,
+      "target": {
+        "kind": "field",
+        "field": "SERVER_PUBLIC"
+      },
+      "live": "restart"
+    }
   ]
 }

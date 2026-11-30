@@ -53,6 +53,7 @@ describe('Einstellungen → Anbindungen', () => {
         domains: false,
         apps: false,
         cloud: false,
+        ai: false,
         finance: false,
         door: false,
       }),

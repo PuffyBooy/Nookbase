@@ -57,6 +57,8 @@ export function errorText(err: unknown): string {
       return 'Cloud-Budget aufgebraucht. Nur mit ausdrücklicher Bestätigung.';
     case 'cloud_error':
       return 'Azure nicht erreichbar oder hat abgelehnt. Details auf der Seite Cloud.';
+    case 'ai_error':
+      return 'KI-Anbieter nicht erreichbar oder Antwort verworfen. Die Regel-Vorschläge laufen weiter.';
     case 'bad_response':
       return 'Antwort der Zentrale unerwartet. Versionen von Core und Web prüfen.';
     default:
