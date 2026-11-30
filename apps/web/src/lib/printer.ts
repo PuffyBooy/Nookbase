@@ -31,7 +31,12 @@ import {
 } from '@hz/shared';
 import type { Status } from '@hz/ui';
 import { api, ApiError } from './api.js';
-import { formatTime } from './format.js';
+import { formatNumber, formatTime } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { printerDict } from '../pages/printer/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
+
+const t = tr(printerDict);
 
 /** M30 3D-Drucker Bambu Lab (packages/shared/src/api/printer.ts). */
 
@@ -128,15 +133,15 @@ export function rejectPrintJob(id: string): Promise<PrintJobView> {
   });
 }
 
-export const JOB_STATE_TEXT: Record<PrintJobState, string> = {
-  pending: 'Wartet auf Freigabe',
-  sending: 'Wird gesendet',
-  printing: 'Druckt',
-  finished: 'Fertig',
-  failed: 'Fehlgeschlagen',
-  rejected: 'Abgelehnt',
-  withdrawn: 'Zurückgezogen',
-};
+export const JOB_STATE_TEXT: Record<PrintJobState, string> = lazyLabels(t, {
+  pending: 'jobPending',
+  sending: 'jobSending',
+  printing: 'jobPrinting',
+  finished: 'jobFinished',
+  failed: 'jobFailed',
+  rejected: 'jobRejected',
+  withdrawn: 'jobWithdrawn',
+});
 
 export function fetchPrinterWall(signal?: AbortSignal): Promise<PrinterWallResponse> {
   return api('/api/printer/wall', { schema: printerWallResponseSchema, signal, quiet401: true });
@@ -145,11 +150,11 @@ export function fetchPrinterWall(signal?: AbortSignal): Promise<PrinterWallRespo
 /** Same rule as the core (printerFileNameSchema): only .3mf/.gcode, no folders. */
 export function uploadNameError(file: { name: string; size: number }): string | null {
   if (!/^[A-Za-z0-9_()-][A-Za-z0-9 _.()-]*\.(?:3mf|gcode)$/i.test(file.name)) {
-    return 'Nur .3mf oder .gcode, Name nur mit Buchstaben, Ziffern, Leerzeichen und ._()-';
+    return t('uploadName');
   }
-  if (file.name.includes('..') || file.name.length > 120) return 'Dateiname ungültig.';
-  if (file.size < 1) return 'Datei ist leer.';
-  if (file.size > PRINTER_UPLOAD_MAX_BYTES) return 'Datei ist größer als 200 MB.';
+  if (file.name.includes('..') || file.name.length > 120) return t('uploadBadName');
+  if (file.size < 1) return t('uploadEmpty');
+  if (file.size > PRINTER_UPLOAD_MAX_BYTES) return t('uploadTooBig');
   return null;
 }
 
@@ -187,41 +192,41 @@ export async function uploadPrinterFile(id: string, file: File): Promise<Printer
   return parsed.data;
 }
 
-export const STATE_TEXT: Record<PrinterJobState, string> = {
-  idle: 'Bereit',
-  prepare: 'Bereitet vor',
-  printing: 'Druckt',
-  paused: 'Pausiert',
-  finished: 'Fertig',
-  failed: 'Fehler',
-  unknown: 'Unbekannt',
-};
+export const STATE_TEXT: Record<PrinterJobState, string> = lazyLabels(t, {
+  idle: 'stateIdle',
+  prepare: 'statePrepare',
+  printing: 'statePrinting',
+  paused: 'statePaused',
+  finished: 'stateFinished',
+  failed: 'stateFailed',
+  unknown: 'stateUnknown',
+});
 
-export const SPEED_TEXT: Record<PrinterSpeed, string> = {
-  silent: 'Leise',
-  standard: 'Standard',
-  sport: 'Sport',
-  ludicrous: 'Ludicrous',
-};
+export const SPEED_TEXT: Record<PrinterSpeed, string> = lazyLabels(t, {
+  silent: 'speedSilent',
+  standard: 'speedStandard',
+  sport: 'speedSport',
+  ludicrous: 'speedLudicrous',
+});
 
 export const MODEL_OPTIONS = (Object.keys(PRINTER_MODELS) as PrinterModel[]).map((m) => ({
   value: m,
   label: PRINTER_MODELS[m].label,
 }));
 
-const PROBLEM_TEXT: Record<NonNullable<PrinterView['problem']>, string> = {
-  agent_offline: 'Agent nicht verbunden',
-  agent_outdated: 'Agent zu alt, bitte aktualisieren',
-  not_trusted: 'Zertifikat noch nicht bestätigt',
-  no_code: 'Zugangscode fehlt',
-};
+const PROBLEM_TEXT: Record<NonNullable<PrinterView['problem']>, string> = lazyLabels(t, {
+  agent_offline: 'problemAgentOffline',
+  agent_outdated: 'problemAgentOutdated',
+  not_trusted: 'problemNotTrusted',
+  no_code: 'problemNoCode',
+});
 
-const CONNECTION_TEXT: Record<string, string> = {
-  connecting: 'Verbinde …',
-  offline: 'Drucker nicht erreichbar',
-  auth_failed: 'Zugangscode falsch',
-  pin_mismatch: 'Zertifikat hat sich geändert',
-};
+const CONNECTION_TEXT: Partial<Record<string, string>> = lazyLabels(t, {
+  connecting: 'connConnecting',
+  offline: 'connOffline',
+  auth_failed: 'connAuthFailed',
+  pin_mismatch: 'connPinMismatch',
+});
 
 /** Shape and text of the printer status (never color alone). */
 export function printerStatus(p: Pick<PrinterView, 'live' | 'problem'>): {
@@ -234,11 +239,11 @@ export function printerStatus(p: Pick<PrinterView, 'live' | 'problem'>): {
       label: PROBLEM_TEXT[p.problem],
     };
   const l = p.live;
-  if (!l) return { status: 'off', label: 'Keine Daten' };
+  if (!l) return { status: 'off', label: t('noData') };
   if (l.connection !== 'online') {
     return {
       status: l.connection === 'connecting' ? 'busy' : l.connection === 'offline' ? 'off' : 'crit',
-      label: CONNECTION_TEXT[l.connection] ?? 'Nicht verbunden',
+      label: CONNECTION_TEXT[l.connection] ?? t('notConnected'),
     };
   }
   switch (l.state) {
@@ -267,13 +272,13 @@ export function formatMinutes(min: number | null | undefined): string {
 
 /** "fertig um 23:04". */
 export function finishText(finishAt: string | null): string | null {
-  return finishAt ? `fertig um ${formatTime(new Date(finishAt))}` : null;
+  return finishAt ? t('finishAt', { time: formatTime(new Date(finishAt)) }) : null;
 }
 
 /** "219,5 / 220 °C". */
 export function tempPair(t: { current: number; target: number } | null): string {
   if (!t) return '–';
-  const f = (n: number) => n.toLocaleString('de-AT', { maximumFractionDigits: 1 });
+  const f = (n: number) => formatNumber(n, 1);
   return t.target > 0 ? `${f(t.current)} / ${f(t.target)} °C` : `${f(t.current)} °C`;
 }
 

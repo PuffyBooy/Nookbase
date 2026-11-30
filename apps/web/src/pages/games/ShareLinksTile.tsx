@@ -27,6 +27,8 @@ import {
 } from '../../lib/shares.js';
 import { ShareConsoleDialog } from './ShareConsoleDialog.js';
 import { ShareCreateDialog } from './ShareCreateDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { gameShareDict } from './i18n.js';
 
 const REFRESH_MS = 30_000;
 
@@ -37,6 +39,7 @@ export interface ShareTilesProps {
 
 /** "Benutzerlinks" on the game detail page (SPEC 6.4). */
 export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
+  const t = useT(gameShareDict);
   const qc = useQueryClient();
   const shares = useQuery({
     queryKey: sharesKey(game.id),
@@ -78,24 +81,23 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
   return (
     <>
       <Tile
-        title="Benutzerlinks"
+        title={t('userLinks')}
         icon="link"
         count={shares.data ? String(active) : undefined}
         span={2}
         flush
         actions={
           <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
-            Link erstellen
+            {t('createLink')}
           </Button>
         }
         footer={
           <span className="app-foot-text">
             {gw?.enabled ? (
-              <>Share-Gateway an · Links gehen auch von außen</>
+              t('gatewayOn')
             ) : (
               <>
-                Share-Gateway aus · Links gehen nur im Tailnet ·{' '}
-                <Link to="/settings#share-gateway">Einstellungen</Link>
+                {t('gatewayOff')} <Link to="/settings#share-gateway">{t('settings')}</Link>
               </>
             )}
           </span>
@@ -111,11 +113,9 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
             <FormError title={errorText(remove.error)} />
           </div>
         ) : null}
-        {shares.isPending ? <p className="app-empty app-pad">Lade Benutzerlinks …</p> : null}
+        {shares.isPending ? <p className="app-empty app-pad">{t('loadingLinks')}</p> : null}
         {shares.data && list.length === 0 ? (
-          <p className="app-empty app-pad">
-            Noch kein Link. Mit „Link erstellen“ bekommt ein Freund Zugriff nur auf {game.name}.
-          </p>
+          <p className="app-empty app-pad">{t('noLink', { name: game.name })}</p>
         ) : null}
         {list.map((s) => {
           const st = shareState(s, now);
@@ -137,14 +137,14 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
                     size="sm"
                     variant="ghost"
                     onClick={() => setConsoleOf(s)}
-                    aria-label={`Konsolen-Befehle für ${s.person}`}
+                    aria-label={t('commandsAria', { name: s.person })}
                   >
-                    Befehle
+                    {t('commands')}
                   </Button>
                 ) : null}
                 {s.state === 'active' ? (
                   <Button size="sm" variant="danger" onClick={() => setRevoking(s)}>
-                    Widerrufen
+                    {t('revoke')}
                   </Button>
                 ) : (
                   <Button
@@ -152,9 +152,9 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
                     variant="ghost"
                     disabled={remove.isPending && remove.variables === s.id}
                     onClick={() => remove.mutate(s.id)}
-                    aria-label={`Link von ${s.person} entfernen`}
+                    aria-label={t('removeAria', { name: s.person })}
                   >
-                    Entfernen
+                    {t('remove')}
                   </Button>
                 )}
               </div>
@@ -170,27 +170,24 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
         <Dialog
           open
           onClose={() => setRevoking(null)}
-          title={`Link von ${revoking.person} widerrufen`}
+          title={t('revokeTitle', { name: revoking.person })}
           dismissable={false}
         >
           <div className="hz-dialog-body">
-            <p className="hz-dialog-text">
-              Der Link hört sofort auf zu funktionieren. {revoking.person} sieht dann „Link
-              widerrufen“. Das Protokoll bleibt.
-            </p>
+            <p className="hz-dialog-text">{t('revokeText', { name: revoking.person })}</p>
             {revoke.error && !isApiError(revoke.error, 'step_up_required') ? (
               <FormError title={errorText(revoke.error)} />
             ) : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setRevoking(null)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button
                 variant="danger"
                 disabled={revoke.isPending}
                 onClick={() => revoke.mutate(revoking.id)}
               >
-                Widerrufen
+                {t('revoke')}
               </Button>
             </div>
           </div>
@@ -202,6 +199,7 @@ export function ShareLinksTile({ game, now }: ShareTilesProps): ReactElement {
 
 /** "Wer hat was gemacht": share_audit of this game, newest first. */
 export function ShareAuditTile({ game, now }: ShareTilesProps): ReactElement {
+  const t = useT(gameShareDict);
   const audit = useQuery({
     queryKey: shareAuditKey(game.id),
     queryFn: ({ signal }) => fetchShareAudit(game.id, signal),
@@ -210,9 +208,9 @@ export function ShareAuditTile({ game, now }: ShareTilesProps): ReactElement {
   const list = audit.data ?? [];
   return (
     <Tile
-      title="Wer hat was gemacht"
+      title={t('audit')}
       icon="users"
-      count={audit.data ? plural(list.length, 'Eintrag', 'Einträge') : undefined}
+      count={audit.data ? plural(list.length, t('entryOne'), t('entryMany')) : undefined}
       span={2}
       flush
     >
@@ -221,9 +219,7 @@ export function ShareAuditTile({ game, now }: ShareTilesProps): ReactElement {
           <FormError title={errorText(audit.error)} />
         </div>
       ) : null}
-      {audit.data && list.length === 0 ? (
-        <p className="app-empty app-pad">Noch nichts. Aktionen über Benutzerlinks stehen hier.</p>
-      ) : null}
+      {audit.data && list.length === 0 ? <p className="app-empty app-pad">{t('noAudit')}</p> : null}
       {list.map((e) => (
         <div key={e.id} className="hz-row" data-testid="share-audit-row">
           <div className="hz-row-main">
@@ -237,7 +233,7 @@ export function ShareAuditTile({ game, now }: ShareTilesProps): ReactElement {
             <div className="hz-row-meta">
               <StatusDot
                 status="warn"
-                label={e.action === 'pin_locked' ? 'GESPERRT' : 'ABGEWIESEN'}
+                label={e.action === 'pin_locked' ? t('locked') : t('refused')}
               />
             </div>
           ) : null}

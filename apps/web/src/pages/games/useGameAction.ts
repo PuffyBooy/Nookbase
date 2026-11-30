@@ -4,18 +4,22 @@ import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import { backupsKey, gameAction, gamesKey, type GameAction } from '../../lib/games.js';
 import { mergeById } from '../../lib/live.js';
+import { tr } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
+
+const t = tr(gameUiDict);
 
 /** Error texts for game routes; `busy` means setup, backup or restart is running. */
 export function gameErrorText(err: unknown): string {
   if (isApiError(err, 'insufficient_ram')) return errorText(err);
   if (isApiError(err) && err.hint) return err.hint;
   if (isApiError(err, 'busy')) {
-    return 'Auf dem Gameserver läuft gerade etwas (Setup, Backup oder Neustart). Kurz warten.';
+    return t('errBusy');
   }
   if (isApiError(err, 'conflict')) {
-    return 'Name oder Port ist auf diesem Server schon vergeben. Anderen wählen.';
+    return t('errConflict');
   }
-  if (isApiError(err, 'confirm_mismatch')) return 'Der Name stimmt nicht. Genau so eintippen.';
+  if (isApiError(err, 'confirm_mismatch')) return t('errConfirm');
   return errorText(err);
 }
 

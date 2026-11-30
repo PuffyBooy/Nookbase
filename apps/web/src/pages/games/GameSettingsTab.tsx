@@ -21,6 +21,10 @@ import {
 import type { TemplateInfo } from '../../lib/games.js';
 import { SettingsTile } from './SettingsTile.js';
 import { gameErrorText, useGameAction } from './useGameAction.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { gameConfigDict } from './i18n.js';
+
+const tx = tr(gameConfigDict);
 
 /**
  * M24 tab "Einstellungen": a form generated from template.json settings[]. Each
@@ -34,6 +38,7 @@ export function GameSettingsTab({
   game: GameSummary;
   tpl: TemplateInfo | undefined;
 }): ReactElement {
+  const t = useT(gameConfigDict);
   const q = useQuery({
     queryKey: gameSettingsKey(game.id),
     queryFn: ({ signal }) => fetchGameSettings(game.id, signal),
@@ -47,13 +52,11 @@ export function GameSettingsTab({
           v.setting.target.kind === 'field' ? [v.setting.target.field] : [],
         )}
       />
-      <Tile title="Spiel-Einstellungen" icon="cpu" span={2}>
+      <Tile title={t('gameSettings')} icon="cpu" span={2}>
         {q.isError && !q.data ? <FormError title={errorText(q.error)} /> : null}
         {q.data ? (
           q.data.settings.length === 0 ? (
-            <p className="app-empty">
-              Die Vorlage {game.templateId} hat noch keine Einstellungen zum Formular.
-            </p>
+            <p className="app-empty">{t('noSettings', { id: game.templateId })}</p>
           ) : (
             <SettingsForm key={game.id} game={game} data={q.data} />
           )
@@ -74,6 +77,7 @@ function SettingsForm({
   game: GameSummary;
   data: GameSettingsResponse;
 }): ReactElement {
+  const t = useT(gameConfigDict);
   const qc = useQueryClient();
   const [drafts, setDrafts] = useState<Record<string, SettingDraft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -120,14 +124,14 @@ function SettingsForm({
   return (
     <form className="hz-form" onSubmit={submit} noValidate>
       {!data.agentOnline ? (
-        <Alert tone="warn" title="Agent offline.">
-          Werte lassen sich erst ändern, wenn der Agent von {game.serverName} wieder verbunden ist.
+        <Alert tone="warn" title={t('agentOffline')}>
+          {t('agentOfflineText', { server: game.serverName })}
         </Alert>
       ) : null}
       {data.restartNeeded ? (
         <Alert
           tone="warn"
-          title="Neustart nötig."
+          title={t('restartNeeded')}
           action={
             <Button
               size="sm"
@@ -143,11 +147,11 @@ function SettingsForm({
                 )
               }
             >
-              {restart.isPending ? 'Startet neu …' : 'Jetzt neu starten'}
+              {restart.isPending ? t('restarting') : t('restartNow')}
             </Button>
           }
         >
-          Gespeicherte Werte wirken erst nach einem Neustart von {game.name}.
+          {t('restartNeededText', { name: game.name })}
         </Alert>
       ) : null}
       {restart.error ? <FormError title={gameErrorText(restart.error)} /> : null}
@@ -170,9 +174,9 @@ function SettingsForm({
       ))}
       {saveError ? <FormError title={saveError} /> : null}
       {save.isSuccess && results.length > 0 ? (
-        <Alert tone="ok" title="Gespeichert.">
-          {live > 0 ? `${live} sofort aktiv. ` : ''}
-          {later > 0 ? `${later} wirkt nach Neustart.` : ''}
+        <Alert tone="ok" title={t('saved')}>
+          {live > 0 ? t('liveCount', { n: live }) : ''}
+          {later > 0 ? t('laterCount', { n: later }) : ''}
         </Alert>
       ) : null}
       <div className="hz-form-actions">
@@ -181,7 +185,7 @@ function SettingsForm({
           variant="primary"
           disabled={!changed || save.isPending || game.status === 'busy'}
         >
-          {save.isPending ? 'Speichert …' : 'Speichern'}
+          {save.isPending ? t('saving') : t('save')}
         </Button>
       </div>
     </form>
@@ -190,22 +194,22 @@ function SettingsForm({
 
 /** Same meaning as LiveBadge, as text (the toggle hint is plain text). */
 export function liveText(view: GameSettingView): string {
-  if (view.pending) return 'Wartet auf Neustart';
-  if (view.setting.live !== 'restart')
-    return view.liveNow ? 'Sofort' : 'Sofort bei laufendem Server';
-  return 'Wirkt nach Neustart';
+  if (view.pending) return tx('waitsRestart');
+  if (view.setting.live !== 'restart') return view.liveNow ? tx('instant') : tx('instantRunning');
+  return tx('afterRestart');
 }
 
 function LiveBadge({ view }: { view: GameSettingView }): ReactElement {
-  if (view.pending) return <Badge tone="warn">wartet auf Neustart</Badge>;
+  const t = useT(gameConfigDict);
+  if (view.pending) return <Badge tone="warn">{t('badgeWaits')}</Badge>;
   if (view.setting.live !== 'restart') {
     return view.liveNow ? (
-      <Badge tone="ok">sofort</Badge>
+      <Badge tone="ok">{t('badgeInstant')}</Badge>
     ) : (
-      <Badge tone="info">sofort bei laufendem Server</Badge>
+      <Badge tone="info">{t('badgeInstantRunning')}</Badge>
     );
   }
-  return <Badge>wirkt nach Neustart</Badge>;
+  return <Badge>{t('badgeAfterRestart')}</Badge>;
 }
 
 function SettingInput({
@@ -221,10 +225,11 @@ function SettingInput({
   disabled: boolean;
   onChange: (d: SettingDraft) => void;
 }): ReactElement {
+  const t = useT(gameConfigDict);
   const s = view.setting;
   const hint = (
     <>
-      <LiveBadge view={view} /> {s.stepUp ? <Badge>mit TOTP</Badge> : null} {s.description}
+      <LiveBadge view={view} /> {s.stepUp ? <Badge>{t('withTotp')}</Badge> : null} {s.description}
       {view.unavailable ? ` ${view.unavailable}.` : ''}
     </>
   );
@@ -234,7 +239,7 @@ function SettingInput({
         <div className="app-fields-wide">
           <Toggle
             label={s.label}
-            hint={`${liveText(view)}${s.stepUp ? ' · mit TOTP' : ''} · ${s.description}${view.unavailable ? ` ${view.unavailable}.` : ''}`}
+            hint={`${liveText(view)}${s.stepUp ? t('withTotpSuffix') : ''} · ${s.description}${view.unavailable ? ` ${view.unavailable}.` : ''}`}
             checked={draft === true}
             disabled={disabled}
             onChange={(on) => onChange(on)}

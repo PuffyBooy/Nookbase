@@ -11,6 +11,11 @@ import {
 } from '@hz/shared';
 import { api } from './api.js';
 import { formatBytes, formatNumber } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { gameTabsDict } from '../pages/games/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
+
+const wt = tr(gameTabsDict);
 
 /** M24 extras on the game detail: friends' wishes (share right `wish`) and the modpack assistant. */
 
@@ -41,12 +46,12 @@ export function rejectWish(gameId: string, wishId: string, reply: string): Promi
   }).then((r) => r.wish);
 }
 
-export const WISH_STATE_TEXT: Record<Wish['state'], string> = {
-  open: 'offen',
-  accepted: 'angenommen',
-  rejected: 'abgelehnt',
-  done: 'erledigt',
-};
+export const WISH_STATE_TEXT: Record<Wish['state'], string> = lazyLabels(wt, {
+  open: 'wishOpen',
+  accepted: 'wishAccepted',
+  rejected: 'wishRejected',
+  done: 'wishDone',
+});
 
 /** Open first, then by votes, then newest. */
 export function sortWishes(list: readonly Wish[]): Wish[] {
@@ -57,7 +62,7 @@ export function sortWishes(list: readonly Wish[]): Wish[] {
 }
 
 export function votesText(n: number): string {
-  return `${formatNumber(n, 0)} ${n === 1 ? 'Stimme' : 'Stimmen'}`;
+  return wt(n === 1 ? 'voteOne' : 'voteMany', { n: formatNumber(n, 0) });
 }
 
 export function planModpack(
@@ -86,5 +91,8 @@ export function installModpack(
 /** "12 Mods · 4,2 MB". */
 export function planSummary(p: Pick<ModpackPlanResponse, 'mods' | 'totalBytes'>): string {
   const n = p.mods.length;
-  return `${formatNumber(n, 0)} ${n === 1 ? 'Mod' : 'Mods'} · ${formatBytes(p.totalBytes)}`;
+  return wt(n === 1 ? 'modOne' : 'modMany', {
+    n: formatNumber(n, 0),
+    size: formatBytes(p.totalBytes),
+  });
 }

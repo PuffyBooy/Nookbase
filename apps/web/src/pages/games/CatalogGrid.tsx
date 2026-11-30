@@ -1,6 +1,10 @@
 import type { CatalogEntry } from '@hz/shared';
 import type { ReactElement } from 'react';
 import { bestPlacement, catalogArt } from '../../lib/gamePlus.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
+
+const tx = tr(gameUiDict);
 
 /** Neutral generated tile per game (no publisher artwork): mirror pattern plus letters. */
 export function CatalogArt({ id, name }: { id: string; name: string }): ReactElement {
@@ -20,9 +24,9 @@ export function CatalogArt({ id, name }: { id: string; name: string }): ReactEle
 /** "läuft auf Heimserver, Azure" or why it fits nowhere. */
 export function runsOnText(e: CatalogEntry): { text: string; fits: boolean } {
   const best = bestPlacement(e);
-  if (best?.fits) return { text: `läuft auf ${e.runsOn.join(', ')}`, fits: true };
-  if (best) return { text: best.reason ?? 'passt gerade nirgends', fits: false };
-  return { text: 'kein passender Server', fits: false };
+  if (best?.fits) return { text: tx('runsOn', { list: e.runsOn.join(', ') }), fits: true };
+  if (best) return { text: best.reason ?? tx('fitsNowhere'), fits: false };
+  return { text: tx('noServer'), fits: false };
 }
 
 /** M27 catalog: a tile per game with image, players, RAM and where it runs. */
@@ -33,6 +37,7 @@ export function CatalogGrid({
   entries: readonly CatalogEntry[];
   onPick: (id: string) => void;
 }): ReactElement {
+  const t = useT(gameUiDict);
   return (
     <div className="hz-tpl-grid app-gcat" data-testid="catalog">
       {entries.map((e) => {
@@ -49,7 +54,7 @@ export function CatalogGrid({
             <span className="app-gcat-summary">{e.summary}</span>
             <span className="hz-tpl-req">
               <span>{`RAM ${e.ramRecommendedGb} GB`}</span>
-              <span>{`${e.players} Spieler`}</span>
+              <span>{t('players', { n: e.players })}</span>
             </span>
             <span className={runs.fits ? 'hz-tpl-meta' : 'hz-tpl-warn'}>{runs.text}</span>
           </button>

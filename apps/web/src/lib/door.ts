@@ -15,6 +15,8 @@ import {
   type WallDoorState,
 } from '@hz/shared';
 import { api } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { doorDict } from '../pages/door/i18n.js';
 
 /** M31 Tür und Gegensprechanlage (module door, api/door.ts). */
 
@@ -88,23 +90,39 @@ export function wallDoorImageUrl(at: string): string {
 
 // ---- texts and checks ------------------------------------------------------------------
 
+const t = tr(doorDict);
+
+/** Error texts are getters: they follow the current language. */
 export const DOOR_ENTITY_CHECKS = {
   ringEntity: {
     schema: doorRingEntitySchema,
-    error: 'Nur event.… oder binary_sensor.…, z. B. event.klingel.',
+    get error() {
+      return t('errRing');
+    },
   },
   openerEntity: {
     schema: doorOpenerEntitySchema,
-    error: 'Nur lock.…, button.…, switch.… oder script.…',
+    get error() {
+      return t('errOpener');
+    },
   },
-  cameraEntity: { schema: doorCameraEntitySchema, error: 'Nur camera.…' },
+  cameraEntity: {
+    schema: doorCameraEntitySchema,
+    get error() {
+      return t('errCamera');
+    },
+  },
   announceEntity: {
     schema: doorAnnounceEntitySchema,
-    error: 'Nur input_text.…, z. B. input_text.tuer_ansage.',
+    get error() {
+      return t('errAnnounce');
+    },
   },
   arrivalEntity: {
     schema: doorArrivalEntitySchema,
-    error: 'Nur person.… oder device_tracker.…',
+    get error() {
+      return t('errArrival');
+    },
   },
 } as const;
 
@@ -123,21 +141,23 @@ export function doorEntityError(field: DoorEntityField, value: string): string |
 export function doorEventTitle(e: DoorEvent): string {
   const where =
     e.source === 'wall'
-      ? `Wand${e.device ? `: ${e.device}` : ''}`
+      ? e.device
+        ? t('srcWallDevice', { device: e.device })
+        : t('srcWall')
       : e.source === 'phone'
-        ? 'Handy'
+        ? t('srcPhone')
         : e.source === 'guest'
-          ? 'Gast'
+          ? t('srcGuest')
           : null;
   switch (e.kind) {
     case 'ring':
-      return 'Geklingelt';
+      return t('evRing');
     case 'arrival':
-      return 'Angekommen, „Tür öffnen?“ gesendet';
+      return t('evArrival');
     case 'open':
-      return where ? `Geöffnet (${where})` : 'Geöffnet';
+      return where ? t('evOpenWhere', { where }) : t('evOpen');
     case 'open_failed':
-      return where ? `Öffnen abgelehnt (${where})` : 'Öffnen abgelehnt';
+      return where ? t('evOpenFailedWhere', { where }) : t('evOpenFailed');
   }
 }
 

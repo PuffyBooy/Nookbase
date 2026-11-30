@@ -24,6 +24,8 @@ import {
   showMigration,
   stepStates,
 } from '../../lib/migrate.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 /** Latest migration of the game, polled while it runs. */
 export function useMigration(gameId: string) {
@@ -51,6 +53,7 @@ export function MigrationTile({
   game: GameSummary;
   now: Date;
 }): ReactElement | null {
+  const t = useT(gameUiDict);
   const m = useMigration(game.id);
   const qc = useQueryClient();
   const cancel = useMutation({
@@ -67,7 +70,7 @@ export function MigrationTile({
       cancelError={
         cancel.error
           ? isApiError(cancel.error, 'conflict')
-            ? 'Am Ziel wird schon gestartet. Abbrechen geht jetzt nicht mehr.'
+            ? t('cancelTooLate')
             : errorText(cancel.error)
           : null
       }
@@ -94,11 +97,12 @@ export function MigrationView({
   cancelError,
   onCancel,
 }: MigrationViewProps): ReactElement {
+  const t = useT(gameUiDict);
   const status = migrationStatus(m);
   const showBytes = m.progress.bytesDone > 0 || m.progress.bytesTotal != null;
   return (
     <Tile
-      title={`Umzug nach ${m.targetServerName}`}
+      title={t('moveTo', { target: m.targetServerName })}
       icon="refresh"
       span={4}
       status={status}
@@ -106,15 +110,21 @@ export function MigrationView({
     >
       <div className="app-stack" data-testid="migration" data-phase={m.phase} aria-live="polite">
         <p className="app-text">{migrationSentence(m, gameName)}</p>
-        <ol className="app-migrate-steps" aria-label="Schritte">
+        <ol className="app-migrate-steps" aria-label={t('steps')}>
           {stepStates(m).map(({ step, state }) => (
             <li key={step} data-state={state}>
               {state === 'pending' ? (
-                <span className="app-migrate-pending">{PHASE_LABEL[step]} · offen</span>
+                <span className="app-migrate-pending">
+                  {t('stepOpen', { step: PHASE_LABEL[step] })}
+                </span>
               ) : (
                 <StatusDot
                   status={STEP_STATUS[state]}
-                  label={`${PHASE_LABEL[step]}${state === 'done' ? ' · fertig' : ''}`}
+                  label={
+                    state === 'done'
+                      ? t('stepDone', { step: PHASE_LABEL[step] })
+                      : PHASE_LABEL[step]
+                  }
                 />
               )}
             </li>
@@ -122,7 +132,7 @@ export function MigrationView({
         </ol>
         {showBytes ? (
           <UsageBar
-            label="Daten"
+            label={t('data')}
             value={m.progress.bytesTotal ? progressPercent(m.progress) : 0}
             detail={progressText(m.progress)}
             warnAt={101}
@@ -130,25 +140,25 @@ export function MigrationView({
           />
         ) : null}
         {m.phase === 'failed' ? (
-          <Alert tone="crit" title={m.errorText ?? 'Umzug fehlgeschlagen.'}>
-            {m.rollback ?? `${gameName} bleibt auf ${m.sourceServerName}.`}
+          <Alert tone="crit" title={m.errorText ?? t('moveFailed')}>
+            {m.rollback ?? t('staysOn', { game: gameName, source: m.sourceServerName })}
           </Alert>
         ) : null}
         {m.phase === 'done' ? (
           <dl className="app-kv">
-            <dt>Server</dt>
+            <dt>{t('server')}</dt>
             <dd>
               <Link to={`/servers/${encodeURIComponent(m.targetServerId)}`}>
                 {m.targetServerName}
               </Link>
             </dd>
-            <dt>Ports</dt>
+            <dt>{t('ports')}</dt>
             <dd>
               {m.ports
                 .map((p) => `${p.name} ${portLabel(p.port, p.protocol, p.count)}`)
                 .join(' · ') || '—'}
             </dd>
-            <dt>Fertig</dt>
+            <dt>{t('finished')}</dt>
             <dd>{m.finishedAt ? formatWhen(new Date(m.finishedAt), now) : '—'}</dd>
           </dl>
         ) : null}
@@ -159,7 +169,7 @@ export function MigrationView({
         {canCancelMigration(m) ? (
           <div className="hz-form-actions">
             <Button onClick={onCancel} disabled={cancelling}>
-              {cancelling ? 'Bricht ab …' : 'Abbrechen'}
+              {cancelling ? t('cancelling') : t('cancel')}
             </Button>
           </div>
         ) : null}

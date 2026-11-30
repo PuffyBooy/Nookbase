@@ -13,6 +13,12 @@ import {
   uploadTokenFromPath,
 } from './upload-logic.js';
 import type { FileRequestGuestInfo } from '@hz/shared';
+import { loadShareLang, tr } from './i18n.js';
+import { uploadDict } from './texts.js';
+
+const t = tr(uploadDict);
+await loadShareLang();
+document.title = t('sendFile');
 
 /**
  * M40 upload page (/s/u/<token>): one file field and "Hochladen". The guest sees the
@@ -41,18 +47,14 @@ function page(...children: (Node | null)[]): void {
 
 function finalScreen(text: string): void {
   page(
-    h(
-      'header',
-      { class: 'sh-head' },
-      h('h1', { class: 'hz-page-title sh-title' }, 'Datei schicken'),
-    ),
+    h('header', { class: 'sh-head' }, h('h1', { class: 'hz-page-title sh-title' }, t('sendFile'))),
     alertBox('warn', text),
   );
 }
 
 async function loadInfo(): Promise<void> {
   if (!token) return finalScreen(errorText('not_found'));
-  page(h('p', { class: 'sh-busy' }, 'Lade …'));
+  page(h('p', { class: 'sh-busy' }, t('loading')));
   let res: Response;
   try {
     res = await fetch(INFO, {
@@ -111,7 +113,7 @@ function render(info: FileRequestGuestInfo): void {
   const status = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
   const bar = progressBar();
   bar.root.hidden = true;
-  const send = button({ label: 'Hochladen', variant: 'primary', icon: 'plus', type: 'submit' });
+  const send = button({ label: t('upload'), variant: 'primary', icon: 'plus', type: 'submit' });
   const left = h('span', {}, remainingText(remaining));
   const form = h(
     'form',
@@ -119,12 +121,12 @@ function render(info: FileRequestGuestInfo): void {
     h(
       'div',
       { class: 'hz-field' },
-      h('label', { class: 'hz-field-label', for: 'sh-upload-file' }, 'Datei'),
+      h('label', { class: 'hz-field-label', for: 'sh-upload-file' }, t('file')),
       input,
       h(
         'span',
         { class: 'hz-field-hint', id: 'sh-upload-hint' },
-        `Erlaubt: ${info.exts.join(', ')} · höchstens ${formatBytes(info.maxBytes)}`,
+        t('allowed', { exts: info.exts.join(', '), size: formatBytes(info.maxBytes) }),
       ),
     ),
     bar.root,
@@ -141,7 +143,7 @@ function render(info: FileRequestGuestInfo): void {
     e.preventDefault();
     const file = input.files?.[0];
     if (!file) {
-      status.replaceChildren(alertBox('warn', 'Bitte zuerst eine Datei wählen.'));
+      status.replaceChildren(alertBox('warn', t('pickFirst')));
       return;
     }
     const problem = fileProblem(file, info);
@@ -172,11 +174,7 @@ function render(info: FileRequestGuestInfo): void {
         left.textContent = remainingText(remaining);
         form.reset();
         status.replaceChildren(
-          alertBox(
-            'ok',
-            'Danke, die Datei ist angekommen.',
-            `${file.name} · ${formatBytes(file.size)}`,
-          ),
+          alertBox('ok', t('thanks'), `${file.name} · ${formatBytes(file.size)}`),
         );
         if (remaining <= 0) return done();
         input.disabled = false;
@@ -212,7 +210,7 @@ function render(info: FileRequestGuestInfo): void {
         'p',
         { class: 'sh-sub' },
         left,
-        ` · Link gilt bis ${formatDateTime(new Date(info.expiresAt))}`,
+        t('validUntil', { when: formatDateTime(new Date(info.expiresAt)) }),
       ),
     ),
     h(
@@ -225,16 +223,12 @@ function render(info: FileRequestGuestInfo): void {
           'div',
           { class: 'hz-tile-title' },
           icon('plus', 12),
-          h('span', { id: 'sh-upload-title' }, 'Datei schicken'),
+          h('span', { id: 'sh-upload-title' }, t('sendFile')),
         ),
       ),
       h('div', { class: 'hz-tile-body' }, form, status),
     ),
-    h(
-      'p',
-      { class: 'sh-foot' },
-      'Du kannst hier nur hochladen. Die Datei wird geprüft, bevor sie verwendet wird.',
-    ),
+    h('p', { class: 'sh-foot' }, t('foot')),
   );
   if (remaining <= 0) done();
 }

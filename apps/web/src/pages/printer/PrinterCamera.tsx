@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { Button } from '@hz/ui';
+import { useT } from '../../i18n/dict.js';
+import { printerDict } from './i18n.js';
 
 /** Camera frame through the core (never directly from the printer), refreshed every `everyMs`. */
 export function PrinterCamera({
@@ -11,6 +13,7 @@ export function PrinterCamera({
   everyMs: number;
   label: string;
 }): ReactElement {
+  const tt = useT(printerDict);
   const [t, setT] = useState(() => Date.now());
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -20,9 +23,9 @@ export function PrinterCamera({
   if (failed) {
     return (
       <p className="app-text" role="status">
-        Kamerabild nicht verfügbar.{' '}
+        {tt('cameraUnavailable')}{' '}
         <Button size="sm" variant="ghost" onClick={() => setFailed(false)}>
-          Erneut laden
+          {tt('reload')}
         </Button>
       </p>
     );

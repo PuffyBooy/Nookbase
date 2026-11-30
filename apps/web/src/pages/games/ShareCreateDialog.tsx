@@ -26,6 +26,8 @@ import {
   type ShareDraftErrors,
   type ShareExpiry,
 } from '../../lib/shares.js';
+import { useT } from '../../i18n/dict.js';
+import { gameShareDict } from './i18n.js';
 
 export interface ShareCreateDialogProps {
   game: GameSummary;
@@ -37,12 +39,17 @@ export interface ShareCreateDialogProps {
  * link is shown exactly once (only its hash is stored), with copy buttons.
  */
 export function ShareCreateDialog({ game, onClose }: ShareCreateDialogProps): ReactElement {
+  const t = useT(gameShareDict);
   const [created, setCreated] = useState<ShareCreated | null>(null);
   return (
     <Dialog
       open
       onClose={onClose}
-      title={created ? `Link für ${created.share.person}` : `${game.name} teilen`}
+      title={
+        created
+          ? t('linkFor', { name: created.share.person })
+          : t('shareTitle', { name: game.name })
+      }
       className="app-dialog-wide"
       dismissable={false}
     >
@@ -64,6 +71,7 @@ function CreateForm({
   onClose: () => void;
   onCreated: (c: ShareCreated) => void;
 }): ReactElement {
+  const t = useT(gameShareDict);
   const qc = useQueryClient();
   // Whitelist requests are approved over RCON: only offered when the game has it.
   const allowed = permsFor(game.templateId).filter((p) => p !== 'whitelist_request' || game.rcon);
@@ -94,16 +102,12 @@ function CreateForm({
 
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
-      <p className="hz-dialog-text">
-        Der Link zeigt nur {game.name} und nur die Knöpfe, die du hier einschaltest. Jede Aktion
-        wird mit dem Namen protokolliert. Erstellen und Widerrufen brauchen einen frischen Code aus
-        der App.
-      </p>
+      <p className="hz-dialog-text">{t('createIntro', { name: game.name })}</p>
       <Field
-        label="Person"
+        label={t('person')}
         value={draft.person}
         onChange={(e) => set('person', e.target.value)}
-        placeholder="z. B. Lena"
+        placeholder={t('personPlaceholder')}
         maxLength={40}
         autoComplete="off"
         error={errors.person}
@@ -113,7 +117,7 @@ function CreateForm({
         className="app-fieldset"
         aria-describedby={errors.perms ? 'share-perms-err' : undefined}
       >
-        <legend className="hz-label">Rechte</legend>
+        <legend className="hz-label">{t('rights')}</legend>
         {allowed.map((p) => (
           <Toggle
             key={p}
@@ -130,25 +134,25 @@ function CreateForm({
         ) : null}
       </fieldset>
       {draft.perms.includes('console_write') ? (
-        <Alert tone="warn" title="Konsole schreiben erlaubt jeden RCON-Befehl, auch stop und op." />
+        <Alert tone="warn" title={t('consoleWriteWarn')} />
       ) : null}
       <div className="app-form-row">
         <SelectField
-          label="Läuft ab nach"
+          label={t('expiresAfter')}
           value={draft.expires}
           onChange={(e) => set('expires', e.target.value as ShareExpiry)}
           options={EXPIRY_OPTIONS}
         />
         <Field
-          label="PIN (optional)"
+          label={t('pin')}
           mono
           inputMode="numeric"
           autoComplete="off"
           maxLength={4}
           value={draft.pin}
           onChange={(e) => set('pin', e.target.value.replace(/\s/g, ''))}
-          placeholder="4 Ziffern"
-          hint="Nach 5 falschen Versuchen 15 Min gesperrt."
+          placeholder={t('pinPlaceholder')}
+          hint={t('pinHint')}
           error={errors.pin}
         />
       </div>
@@ -157,9 +161,9 @@ function CreateForm({
         <FormError title={errorText(create.error)} />
       ) : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" icon="link" disabled={create.isPending}>
-          {create.isPending ? 'Erstellt …' : 'Link erstellen'}
+          {create.isPending ? t('creating') : t('createLink')}
         </Button>
       </div>
     </form>
@@ -173,37 +177,31 @@ function CreatedLink({
   created: ShareCreated;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(gameShareDict);
   const { share, urls } = created;
   return (
     <div className="hz-dialog-body">
-      <Alert tone="warn" title="Der Link wird nur jetzt angezeigt.">
-        Gespeichert ist nur ein Hash. Kopier ihn jetzt und schick ihn {share.person}. Verloren? Dann
-        widerrufen und neu erstellen.
+      <Alert tone="warn" title={t('shownOnce')}>
+        {t('shownOnceText', { name: share.person })}
       </Alert>
-      {urls.public ? (
-        <CopyBlock label="Link (öffentlich, über das Gateway)" text={urls.public} inline />
-      ) : null}
+      {urls.public ? <CopyBlock label={t('linkPublic')} text={urls.public} inline /> : null}
       <CopyBlock
-        label={urls.public ? 'Link im Tailnet' : 'Link (nur im Tailnet)'}
+        label={urls.public ? t('linkTailnet') : t('linkTailnetOnly')}
         text={urls.tailnet}
         inline
       />
       <dl className="app-kv">
-        <dt>Rechte</dt>
+        <dt>{t('rights')}</dt>
         <dd>{permsText(share.perms)}</dd>
-        <dt>Ablauf</dt>
+        <dt>{t('expiry')}</dt>
         <dd>{shareState(share).when}</dd>
-        <dt>PIN</dt>
-        <dd>{share.hasPin ? 'ja, separat mitteilen' : 'nein'}</dd>
+        <dt>{t('pinShort')}</dt>
+        <dd>{share.hasPin ? t('pinYes') : t('no')}</dd>
       </dl>
-      {urls.public ? null : (
-        <p className="hz-dialog-text">
-          Das Share-Gateway ist aus. Der Link funktioniert nur für Geräte im Tailnet.
-        </p>
-      )}
+      {urls.public ? null : <p className="hz-dialog-text">{t('gatewayOffText')}</p>}
       <div className="hz-dialog-foot">
         <Button variant="primary" onClick={onClose} data-autofocus="">
-          Fertig
+          {t('done')}
         </Button>
       </div>
     </div>

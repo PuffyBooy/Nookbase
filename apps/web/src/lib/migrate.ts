@@ -17,6 +17,11 @@ import { api, isApiError } from './api.js';
 import { errorText } from './errors.js';
 import { formatBytes, formatNumber } from './format.js';
 import { portLabel, portRange } from './games.js';
+import { tr } from '../i18n/dict.js';
+import { gameExtrasDict } from '../pages/games/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
+
+const gx = tr(gameExtrasDict);
 
 export { MIGRATION_POLL_MS };
 
@@ -97,15 +102,15 @@ export function canCancelMigration(m: Pick<Migration, 'phase'> | null | undefine
 export const MIGRATION_STEPS = ['backup', 'transfer', 'restore', 'start', 'stop_old'] as const;
 export type MigrationStep = (typeof MIGRATION_STEPS)[number];
 
-export const PHASE_LABEL: Record<MigrationPhase, string> = {
-  backup: 'Sichern',
-  transfer: 'Übertragen',
-  restore: 'Entpacken am Ziel',
-  start: 'Starten am Ziel',
-  stop_old: 'Alten stoppen',
-  done: 'Fertig',
-  failed: 'Fehlgeschlagen',
-};
+export const PHASE_LABEL: Record<MigrationPhase, string> = lazyLabels(gx, {
+  backup: 'phaseBackup',
+  transfer: 'phaseTransfer',
+  restore: 'phaseRestore',
+  start: 'phaseStart',
+  stop_old: 'phaseStopOld',
+  done: 'phaseDone',
+  failed: 'phaseFailed',
+});
 
 export type StepState = 'done' | 'active' | 'failed' | 'pending';
 
@@ -143,10 +148,11 @@ export function migrationStatus(m: Pick<Migration, 'phase'>): Status {
 /** "1,2 GB von 3,4 GB · 35 %", "1,2 GB" while the total is unknown. */
 export function progressText(p: Migration['progress']): string {
   if (p.bytesTotal == null || p.bytesTotal === 0) return formatBytes(p.bytesDone);
-  return `${formatBytes(p.bytesDone)} von ${formatBytes(p.bytesTotal)} · ${formatNumber(
-    progressPercent(p),
-    0,
-  )} %`;
+  return gx('progressOf', {
+    done: formatBytes(p.bytesDone),
+    total: formatBytes(p.bytesTotal),
+    pct: formatNumber(progressPercent(p), 0),
+  });
 }
 
 export function progressPercent(p: Migration['progress']): number {
@@ -156,13 +162,19 @@ export function progressPercent(p: Migration['progress']): number {
 
 /** Statussatz of the progress tile. */
 export function migrationSentence(m: Migration, gameName: string): string {
-  if (m.phase === 'done') return `${gameName} läuft jetzt auf ${m.targetServerName}.`;
+  if (m.phase === 'done') return gx('migDone', { game: gameName, target: m.targetServerName });
   if (m.phase === 'failed') {
-    return `Umzug nach ${m.targetServerName} fehlgeschlagen${
-      m.failedPhase ? ` beim Schritt „${PHASE_LABEL[m.failedPhase]}“` : ''
-    }.`;
+    return gx('migFailed', {
+      target: m.targetServerName,
+      step: m.failedPhase ? gx('migFailedStep', { phase: PHASE_LABEL[m.failedPhase] }) : '',
+    });
   }
-  return `${gameName} zieht von ${m.sourceServerName} nach ${m.targetServerName} um: ${PHASE_LABEL[m.phase]} …`;
+  return gx('migRunning', {
+    game: gameName,
+    source: m.sourceServerName,
+    target: m.targetServerName,
+    phase: PHASE_LABEL[m.phase],
+  });
 }
 
 /** "game 25565 → 25570/TCP" per changed port. */
@@ -170,7 +182,7 @@ export function changedPortLines(changed: MigrationSuggestResponse['changed']): 
   return changed.map(
     (c) =>
       `${c.name} ${portRange(c.from, c.count)} → ${portLabel(c.to, c.protocol, c.count)}${
-        c.local ? ' · nur lokal' : ''
+        c.local ? gx('localOnly') : ''
       }`,
   );
 }
@@ -181,15 +193,15 @@ export function migrateErrorText(err: unknown): string | null {
   if (isApiError(err, 'insufficient_ram')) return errorText(err);
   if (isApiError(err) && err.hint) return err.hint;
   if (isApiError(err, 'agent_offline')) {
-    return 'Quell- oder Zielserver ist offline. Der Umzug geht, sobald beide verbunden sind.';
+    return gx('errOffline');
   }
   if (isApiError(err, 'busy')) {
-    return 'Auf dem Gameserver läuft gerade etwas (Umzug, Setup oder Backup). Kurz warten.';
+    return gx('errBusy');
   }
   if (isApiError(err, 'conflict')) {
-    return 'Am Ziel ist ein Port belegt oder der Spielordner gibt es dort schon.';
+    return gx('errConflict');
   }
-  if (isApiError(err, 'invalid_input')) return 'Ziel ungültig. Einen anderen Server wählen.';
+  if (isApiError(err, 'invalid_input')) return gx('errInvalid');
   return errorText(err);
 }
 

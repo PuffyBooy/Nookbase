@@ -1,5 +1,6 @@
 import { tr } from '../i18n/dict.js';
-import { gamesDict } from '../pages/games/i18n.js';
+import { gameFeaturesDict, gamesDict } from '../pages/games/i18n.js';
+import { lazyLabels, lazyList } from './lazyLabels.js';
 import {
   gameModSearchResponseSchema,
   gameModsResponseSchema,
@@ -21,6 +22,8 @@ import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatNumber, formatTime, formatWhen } from './format.js';
 import type { GameEvent, TemplateInfo } from './games.js';
+
+const ft = tr(gameFeaturesDict);
 
 /**
  * M12 "Gameserver komplett" (SPEC 6.5): REST calls for schedules, Discord, statistics,
@@ -189,7 +192,7 @@ export function restoreProgress(
 
 /** Status tag of a game: "Schläft" instead of OFF while asleep. */
 export function gameStatusLabel(g: Pick<GameSummary, 'status' | 'sleeping'>): string | undefined {
-  return g.status === 'off' && g.sleeping ? 'Schläft' : undefined;
+  return g.status === 'off' && g.sleeping ? ft('asleep') : undefined;
 }
 
 /** Long text for the detail page ("Schläft · weckt beim Verbinden"). */
@@ -197,7 +200,7 @@ export function sleepText(
   g: Pick<GameSummary, 'status' | 'sleeping' | 'wakeOnConnect' | 'statusText'>,
 ): string {
   if (g.status !== 'off' || !g.sleeping) return g.statusText;
-  return g.wakeOnConnect ? 'Schläft · weckt beim Verbinden' : 'Schläft · Starten weckt ihn';
+  return g.wakeOnConnect ? ft('asleepWakeConnect') : ft('asleepWakeStart');
 }
 
 /** "Alle 3 Gameserver sind gestoppt." or with sleep mode "… · 2 schlafen". */
@@ -218,34 +221,35 @@ export function sleepModeText(
   g: Pick<GameSummary, 'autoStopMinutes' | 'wakeOnConnect'>,
   wake: boolean,
 ): string {
-  if (g.autoStopMinutes <= 0) return 'aus';
-  const base = `nach ${g.autoStopMinutes} Min ohne Spieler`;
-  return wake && g.wakeOnConnect ? `${base}, weckt beim Verbinden` : base;
+  if (g.autoStopMinutes <= 0) return ft('off');
+  const base = ft('sleepAfter', { n: g.autoStopMinutes });
+  return wake && g.wakeOnConnect ? ft('sleepWake', { base }) : base;
 }
 
 // ---- schedules -----------------------------------------------------------------------
 
 export const MAX_SCHEDULES = 10;
-export const DAY_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as const;
-export const DAY_LONG = [
-  'Montag',
-  'Dienstag',
-  'Mittwoch',
-  'Donnerstag',
-  'Freitag',
-  'Samstag',
-  'Sonntag',
-] as const;
-export const SCHEDULE_KIND_TEXT: Record<GameSchedule['kind'], string> = {
-  restart: 'Neustart',
-  backup: 'Backup',
-};
+/** Weekday names, Monday first; they follow the current language. */
+export const DAY_SHORT = lazyList(ft, ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su']);
+export const DAY_LONG = lazyList(ft, [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+]);
+export const SCHEDULE_KIND_TEXT: Record<GameSchedule['kind'], string> = lazyLabels(ft, {
+  restart: 'kindRestart',
+  backup: 'kindBackup',
+});
 
 /** "täglich", "Mo–Fr", "Sa, So", "Mo, Mi, Fr". */
 export function daysText(days: readonly number[]): string {
   const d = [...new Set(days)].filter((x) => x >= 1 && x <= 7).sort((a, b) => a - b);
-  if (d.length === 7) return 'täglich';
-  if (d.length === 0) return 'nie';
+  if (d.length === 7) return ft('daily');
+  if (d.length === 0) return ft('never');
   const isRun = d.length >= 3 && d.every((x, i) => i === 0 || x === (d[i - 1] ?? 0) + 1);
   if (isRun) return `${DAY_SHORT[(d[0] ?? 1) - 1]}–${DAY_SHORT[(d[d.length - 1] ?? 1) - 1]}`;
   return d.map((x) => DAY_SHORT[x - 1]).join(', ');
@@ -294,11 +298,11 @@ export function validateSchedules(
 ): { ok: true; schedules: GameSchedule[] } | { ok: false; errors: ScheduleErrors } {
   const errors: ScheduleErrors = {};
   const out: GameSchedule[] = [];
-  if (drafts.length > MAX_SCHEDULES) errors[MAX_SCHEDULES] = `Höchstens ${MAX_SCHEDULES} Einträge.`;
+  if (drafts.length > MAX_SCHEDULES) errors[MAX_SCHEDULES] = ft('maxEntries', { n: MAX_SCHEDULES });
   drafts.forEach((d, i) => {
     const time = normalizeTime(d.time);
-    if (!time) errors[i] = 'Uhrzeit als HH:MM, z. B. 04:00.';
-    else if (d.days.length === 0) errors[i] = 'Mindestens einen Wochentag wählen.';
+    if (!time) errors[i] = ft('timeFormat');
+    else if (d.days.length === 0) errors[i] = ft('oneDay');
     else
       out.push({ kind: d.kind, days: [...d.days].sort((a, b) => a - b), time, enabled: d.enabled });
   });
@@ -307,8 +311,8 @@ export function validateSchedules(
 
 /** "nächster Lauf 23:04" / "nächster Lauf 28.11. 04:00" / "aus". */
 export function nextRunText(next: string | null | undefined, now: Date): string {
-  if (!next) return 'aus';
-  return `nächster Lauf ${formatWhen(new Date(next), now)}`;
+  if (!next) return ft('off');
+  return ft('nextRun', { when: formatWhen(new Date(next), now) });
 }
 
 // ---- Discord ----------------------------------------------------------------------------
@@ -320,22 +324,22 @@ export const NOTIFY_EVENTS: readonly GameNotifyEvent[] = [
   'wake',
   'wish',
 ];
-export const NOTIFY_EVENT_TEXT: Record<GameNotifyEvent, string> = {
-  online: 'Server ist online',
-  offline: 'Server ist offline',
-  sleep: 'Server schläft',
-  wake: 'Server wurde aufgeweckt',
-  wish: 'Neuer Wunsch von Freunden',
-};
+export const NOTIFY_EVENT_TEXT: Record<GameNotifyEvent, string> = lazyLabels(ft, {
+  online: 'evOnline',
+  offline: 'evOffline',
+  sleep: 'evSleep',
+  wake: 'evWake',
+  wish: 'evWish',
+});
 
 const DISCORD_RE =
   /^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{1,20}\/[A-Za-z0-9_-]{1,100}$/;
 
 export function discordUrlError(raw: string): string | null {
   const v = raw.trim();
-  if (!v) return 'Webhook-URL eingeben.';
+  if (!v) return ft('webhookEnter');
   if (v.length > 300 || !DISCORD_RE.test(v)) {
-    return 'Nur Discord-Webhooks: https://discord.com/api/webhooks/…';
+    return ft('webhookOnly');
   }
   return null;
 }
@@ -364,7 +368,7 @@ export function playtimeText(seconds: number): string {
 
 /** Players by play time, longest first; ties by name. */
 export function sortPlayers<T extends { name: string; seconds: number }>(list: readonly T[]): T[] {
-  return [...list].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name, 'de'));
+  return [...list].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
 }
 
 /** Busiest hour of day: "20–21 Uhr · Ø 3,2 Spieler"; null when nobody played. */
@@ -378,13 +382,17 @@ export function peakHourText(hours: readonly number[]): string | null {
     }
   });
   if (best < 0) return null;
-  return `${String(best).padStart(2, '0')}–${String((best + 1) % 24).padStart(2, '0')} Uhr · Ø ${formatNumber(max, 1)} Spieler`;
+  return ft('peakHour', {
+    from: String(best).padStart(2, '0'),
+    to: String((best + 1) % 24).padStart(2, '0'),
+    n: formatNumber(max, 1),
+  });
 }
 
 /** Peak of the range: "7 Spieler · 23.11. 21:14". */
 export function peakText(peak: GameStats['peak'], now: Date): string {
-  if (!peak) return 'noch keiner';
-  return `${peak.online} Spieler · ${formatWhen(new Date(peak.at), now)}`;
+  if (!peak) return ft('peakNone');
+  return ft('peak', { n: peak.online, when: formatWhen(new Date(peak.at), now) });
 }
 
 /**
@@ -410,9 +418,11 @@ export function displayHour(now: Date): number {
 /** Screen-reader text of the 24-hour bars: only the hours with players. */
 export function hoursSummary(hours: readonly number[]): string {
   const parts = hours
-    .map((v, i) => (v > 0 ? `${String(i).padStart(2, '0')} Uhr ${formatNumber(v, 1)}` : null))
+    .map((v, i) =>
+      v > 0 ? ft('hourItem', { h: String(i).padStart(2, '0'), n: formatNumber(v, 1) }) : null,
+    )
     .filter((x): x is string => x !== null);
-  return parts.length ? `Ø Spieler pro Stunde: ${parts.join(', ')}` : 'Noch keine Spieler.';
+  return parts.length ? ft('hoursSummary', { list: parts.join(', ') }) : ft('noPlayers');
 }
 
 // ---- whitelist requests ---------------------------------------------------------------------
@@ -432,10 +442,31 @@ export function sortRequests<T extends Pick<WhitelistRequest, 'state' | 'created
   );
 }
 
+const REQUEST_TEXT = lazyLabels(ft, {
+  pending: 'reqPending',
+  approved: 'reqApproved',
+  rejected: 'reqRejected',
+});
+
 export const REQUEST_STATE: Record<WhitelistRequest['state'], { status: Status; text: string }> = {
-  pending: { status: 'warn', text: 'offen' },
-  approved: { status: 'ok', text: 'bestätigt' },
-  rejected: { status: 'off', text: 'abgelehnt' },
+  pending: {
+    status: 'warn',
+    get text() {
+      return REQUEST_TEXT.pending;
+    },
+  },
+  approved: {
+    status: 'ok',
+    get text() {
+      return REQUEST_TEXT.approved;
+    },
+  },
+  rejected: {
+    status: 'off',
+    get text() {
+      return REQUEST_TEXT.rejected;
+    },
+  },
 };
 
 export function pendingCount(list: readonly Pick<WhitelistRequest, 'state'>[]): number {
@@ -445,14 +476,16 @@ export function pendingCount(list: readonly Pick<WhitelistRequest, 'state'>[]): 
 // ---- mods ---------------------------------------------------------------------------------
 
 export function modsWord(kind: 'plugins' | 'mods'): { title: string; one: string } {
-  return kind === 'plugins' ? { title: 'Plugins', one: 'Plugin' } : { title: 'Mods', one: 'Mod' };
+  return kind === 'plugins'
+    ? { title: ft('plugins'), one: ft('plugin') }
+    : { title: ft('mods'), one: ft('mod') };
 }
 
 /** "1,2 Mio. Downloads", "48.000 Downloads" (rounded), "312 Downloads". */
 export function downloadsText(n: number): string {
-  if (n >= 1_000_000) return `${formatNumber(n / 1_000_000, 1)} Mio. Downloads`;
-  if (n >= 10_000) return `${Math.min(Math.round(n / 1000), 999)}.000 Downloads`;
-  return `${formatNumber(n, 0)} Downloads`;
+  if (n >= 1_000_000) return ft('downloadsMio', { n: formatNumber(n / 1_000_000, 1) });
+  if (n >= 10_000) return ft('downloadsK', { n: Math.min(Math.round(n / 1000), 999) });
+  return ft('downloads', { n: formatNumber(n, 0) });
 }
 
 // ---- architecture ---------------------------------------------------------------------------
@@ -477,29 +510,39 @@ export function archMismatch(
 ): string | null {
   const a = dockerArch(server?.arch);
   if (!a || tpl.arch.includes(a)) return null;
-  return `Läuft nicht auf ${a}`;
+  return ft('archMismatch', { arch: a });
 }
 
 // ---- network of a server ----------------------------------------------------------------------
 
-export const NETWORK_OPTIONS: readonly { value: ServerNetwork; label: string }[] = [
-  { value: 'home', label: 'Zuhause (hinter dem Router)' },
-  { value: 'cloud', label: 'Cloud-VM (Firewall des Anbieters)' },
-  { value: 'vps', label: 'VPS (Firewall des Anbieters)' },
-  { value: 'other', label: 'Anderes' },
-];
+const NETWORK_LABEL = lazyLabels(ft, {
+  home: 'netHome',
+  cloud: 'netCloud',
+  vps: 'netVps',
+  other: 'netOther',
+});
+
+/** Labels are getters: they follow the current language. */
+export const NETWORK_OPTIONS: readonly { value: ServerNetwork; label: string }[] = (
+  ['home', 'cloud', 'vps', 'other'] as const
+).map((value) => ({
+  value,
+  get label() {
+    return NETWORK_LABEL[value];
+  },
+}));
 
 /** Select value -> network; '' and unknown values clear it (null). */
 export function parseNetwork(raw: string): ServerNetwork | null {
   return NETWORK_OPTIONS.find((o) => o.value === raw)?.value ?? null;
 }
 
-export const NETWORK_SHORT: Record<ServerNetwork, string> = {
-  home: 'zuhause',
-  cloud: 'Cloud',
-  vps: 'VPS',
-  other: 'anderes',
-};
+export const NETWORK_SHORT: Record<ServerNetwork, string> = lazyLabels(ft, {
+  home: 'netShortHome',
+  cloud: 'netShortCloud',
+  vps: 'netShortVps',
+  other: 'netShortOther',
+});
 
 /** "23:04" of a datetime, used in short lists. */
 export function timeOf(iso: string): string {
