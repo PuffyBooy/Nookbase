@@ -6,6 +6,7 @@ import {
   type GameSummary,
   type HaState,
   type ServerSummary,
+  type WallBriefing,
   type WallState,
 } from '@hz/shared';
 import type { z } from 'zod';
@@ -61,6 +62,8 @@ interface Sources {
   servers: () => ServerSummary[];
   games: () => GameSummary[];
   ha: () => HaState;
+  /** M35 compact briefing (since 22:00, counts only). */
+  briefing?: () => WallBriefing;
 }
 
 /**
@@ -103,8 +106,20 @@ export class WallService {
       db: Db;
       now: Clock;
       sources: Sources;
+      /** Called when an optional source fails (logged without details). */
+      onError?: (err: unknown) => void;
     },
   ) {}
+
+  /** M35 line; an error there must never break the wall. */
+  private briefing(): WallBriefing | null {
+    try {
+      return this.deps.sources.briefing?.() ?? null;
+    } catch (err) {
+      this.deps.onError?.(err);
+      return null;
+    }
+  }
 
   private toDevice(r: WallDeviceRow): WallDevice {
     return {
@@ -283,6 +298,7 @@ export class WallService {
       sentence: wallSentence(servers, open),
       night: isNight(now),
       updatedAt: new Date(now).toISOString(),
+      briefing: this.briefing(),
       door: mods.door === true,
     });
   }

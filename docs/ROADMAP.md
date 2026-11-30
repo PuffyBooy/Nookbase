@@ -346,3 +346,10 @@ Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.
 - Keine `any`, keine auskommentierten Blöcke, keine TODOs ohne Issue
 - UI nur aus `packages/ui` plus Tokens; neue Komponenten zuerst als Vorschlag in `docs/QUESTIONS.md`
 - Sicherheitsregeln aus `SECURITY.md` eingehalten
+
+---
+
+## M35: Briefing auf der Startseite
+Wunsch des Admins vom 27.11.2026. Ganz oben in der Übersicht steht, was seit dem letzten Besuch passiert ist (Meldungen, Neustarts, Selbstheilung, Updates, Backups, Aufgaben, Deploys, Spieler, Websites, Speedtest-Ausreißer), wie es jetzt steht und was offen ist. Kein Push, Text aus Regeln ohne KI. Details: `docs/M35-BRIEFING-PLAN.md`.
+
+**Abnahme:** Der letzte Besuch wird pro Admin im Core gemerkt; „Gelesen“ klappt das Briefing ein, bis etwas Neues passiert; der Wandmodus zeigt eine kompakte Zeile; ausgeschaltete Module fehlen. Status immer mit Form und Text. Sicherheitstests: ohne Session 401, Wand-Cookie bekommt kein `/api/briefing`, fremde Felder im Body 400, `at` in der Zukunft wird gekappt, keine Werte aus `audit_log.details_json` in Antwort oder Wandzustand.
