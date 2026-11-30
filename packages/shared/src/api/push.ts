@@ -64,5 +64,13 @@ export const pushPayloadSchema = z.strictObject({
   /** Path inside the app, e.g. /alerts. */
   url: z.string().startsWith('/').max(200),
   tag: z.string().max(200),
+  /**
+   * M31: snapshot of a door ring, a path inside the app. The service worker fetches
+   * it with the session cookie (same origin) and shows it in the notification.
+   */
+  image: z
+    .string()
+    .regex(/^\/api\/door\/images\/\d{13}-[A-Za-z0-9_-]{16}$/)
+    .optional(),
 });
 export type PushPayload = z.infer<typeof pushPayloadSchema>;
