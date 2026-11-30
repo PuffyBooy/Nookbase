@@ -8,6 +8,7 @@ export {
   hasStepUp,
   requireStepUp,
   DEVICE_API_ROUTES,
+  DEVICE_POST_ROUTES,
   PUBLIC_API_PREFIXES,
   PUBLIC_API_ROUTES,
 } from './guard.js';

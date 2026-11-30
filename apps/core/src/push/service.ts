@@ -143,12 +143,27 @@ export class PushService {
     return p;
   }
 
+  /**
+   * Sends to every device with urgency `high` (M31 door ring: the phone should wake
+   * up at once, like for crit). Never throws.
+   */
+  sendUrgent(payload: PushPayload): Promise<number> {
+    const p = this.deliverAll(payload, undefined, 'high');
+    this.pending.add(p);
+    void p.finally(() => this.pending.delete(p));
+    return p;
+  }
+
   /** Waits for deliveries in flight (tests). */
   async idle(): Promise<void> {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
   }
 
-  private async deliverAll(payload: PushPayload, only?: readonly string[]): Promise<number> {
+  private async deliverAll(
+    payload: PushPayload,
+    only?: readonly string[],
+    urgency?: 'high',
+  ): Promise<number> {
     const rows =
       only === undefined
         ? this.deps.db.select().from(pushSubscriptions).all()
@@ -159,11 +174,15 @@ export class PushService {
               .from(pushSubscriptions)
               .where(inArray(pushSubscriptions.id, [...only]))
               .all();
-    const results = await Promise.all(rows.map((r) => this.deliver(r, payload)));
+    const results = await Promise.all(rows.map((r) => this.deliver(r, payload, urgency)));
     return results.filter(Boolean).length;
   }
 
-  private async deliver(row: PushSubscriptionRow, payload: PushPayload): Promise<boolean> {
+  private async deliver(
+    row: PushSubscriptionRow,
+    payload: PushPayload,
+    urgency?: 'high',
+  ): Promise<boolean> {
     const log = this.deps.log;
     const meta = { deviceId: row.id, host: row.endpointHost };
     let endpoint: string;
@@ -185,7 +204,7 @@ export class PushService {
         },
         TTL: TTL_S,
         contentEncoding: 'aes128gcm',
-        urgency: payload.level === 'crit' ? 'high' : 'normal',
+        urgency: urgency ?? (payload.level === 'crit' ? 'high' : 'normal'),
       });
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(details.headers)) headers[k] = String(v);
