@@ -65,11 +65,11 @@ function parseJsonObject(text: string | undefined): Record<string, unknown> | nu
 
 function stringMap(v: unknown): Record<string, string> {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return {};
-  const out: Record<string, string> = {};
-  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-    if (typeof x === 'string') out[k] = x;
-  }
-  return out;
+  return Object.fromEntries(
+    Object.entries(v as Record<string, unknown>).filter(
+      (e): e is [string, string] => typeof e[1] === 'string',
+    ),
+  );
 }
 
 /** Splits a command into tokens; null if any token is not SAFE_TOKEN (quotes, $, ;, |, …). */

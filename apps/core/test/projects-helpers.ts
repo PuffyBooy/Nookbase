@@ -9,6 +9,7 @@ import {
   type WsClient,
 } from './agent-helpers.js';
 import { authHeaders, completeSetup, makeApp, type TestApp } from './helpers.js';
+import type { CiLookup } from '../src/projects/service.js';
 
 export const TS_IP = '100.64.0.5';
 
@@ -25,6 +26,8 @@ export interface ProjectAgent {
   buildCode: number;
   /** Text the fake build prints (e.g. a secret to check redaction). */
   buildOutput: string;
+  /** Several output chunks instead of buildOutput (secrets split over chunks). */
+  buildChunks?: string[];
   /** Compose service -> running. */
   running: Map<string, { startedAt: string; restartCount: number }>;
   images: Set<string>;
@@ -75,12 +78,17 @@ export function inspectData(commitSha: string, files: FakeCommit): ProjectInspec
 /** Core with module `projects` on, an admin and a fake agent that behaves like project.ts. */
 export async function withProjects(
   clients: WsClient[],
-  opts: { modules?: Partial<Modules> } = {},
+  opts: { modules?: Partial<Modules>; stubDomains?: boolean; ci?: CiLookup } = {},
 ): Promise<ProjectsSetup> {
   const t = await makeApp({
     modules: { projects: true, ...opts.modules },
     features: {
-      projects: { gateTickMs: 20_000, workerGateMs: 30_000, sleep: async () => undefined },
+      projects: {
+        gateTickMs: 20_000,
+        workerGateMs: 30_000,
+        sleep: async () => undefined,
+        ...(opts.ci ? { ci: opts.ci } : {}),
+      },
     },
   });
   const admin = await completeSetup(t);
@@ -120,12 +128,8 @@ export async function withProjects(
       }
       case 'project.build': {
         ok({ streamId: id });
-        e.agent.send({
-          type: 'stream.data',
-          streamId: id,
-          channel: 'stdout',
-          chunk: fake.buildOutput,
-        });
+        for (const chunk of fake.buildChunks ?? [fake.buildOutput])
+          e.agent.send({ type: 'stream.data', streamId: id, channel: 'stdout', chunk });
         if (fake.buildCode === 0)
           fake.images.add(`hz-project-${String(params.name)}:${String(params.sha).slice(0, 12)}`);
         e.agent.send({ type: 'stream.end', streamId: id, code: fake.buildCode });
@@ -209,6 +213,7 @@ export async function withProjects(
   e.agent.send(inventoryMsg());
   await sync();
   const svc = t.app.hzCore.features.projects.service;
+  if (opts.stubDomains !== false) stubDomains(t);
   return {
     t,
     ...admin,
@@ -258,3 +263,41 @@ export const STATIC_SITE: FakeCommit = {
   'index.html': '<!doctype html><title>x</title>',
   'style.css': 'body{}',
 };
+
+/** Records created by the stubbed domains module (ownerRef -> name). */
+export interface DomainStub {
+  records: Map<string, string>;
+  certs: Set<string>;
+}
+
+/**
+ * The M20 domains module with a provider for every name: records and certificates are
+ * only remembered (the real provider/ACME flow has its own tests in domains.test.ts).
+ */
+export function stubDomains(t: TestApp): DomainStub {
+  const d = t.app.hzCore.features.domains.service;
+  const stub: DomainStub = { records: new Map(), certs: new Set() };
+  let n = 0;
+  Object.assign(d, {
+    isEnabled: () => true,
+    providerForName: () => 'prov1',
+    ensureRecord: async (r: { ownerRef: string; name: string }) => {
+      stub.records.set(r.ownerRef, r.name);
+    },
+    removeRecord: async (ownerRef: string) => {
+      stub.records.delete(ownerRef);
+    },
+    relayRecord: (ownerRef: string) =>
+      stub.records.has(ownerRef) ? { status: 'ok', lastError: null } : undefined,
+    createCertificate: () => {
+      n += 1;
+      stub.certs.add(`cert${n}`);
+      return { id: `cert${n}` };
+    },
+    deleteCertificate: async (id: string) => {
+      stub.certs.delete(id);
+    },
+    certificate: () => ({ status: 'valid', lastError: null }),
+  });
+  return stub;
+}

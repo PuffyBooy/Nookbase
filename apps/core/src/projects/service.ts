@@ -1,5 +1,5 @@
 import { isIPv4 } from 'node:net';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   PROJECT_PORT_MAX,
@@ -36,10 +36,11 @@ import { containers, servers, type ServerRow } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
 import type { DomainService } from '../domains/service.js';
 import type { FeatureContext } from '../features.js';
-import { rpcReason, scrub } from '../games/service.js';
+import { rpcReason } from '../games/service.js';
 import { HttpError } from '../http/errors.js';
 import { timeZone } from '../timezone.js';
 import { recipeForKind, detectProject, type Recipe } from './detect.js';
+import { redact, StreamRedactor } from './redact.js';
 import {
   checkRepoCompose,
   checkSlotCompose,
@@ -78,6 +79,10 @@ export const OWNER_PREFIX = 'project:';
 export const POLL_MS = 5 * 60_000;
 export const PROXY_TICK_MS = 60_000;
 export const WORKER_GATE_MS = 60_000;
+/** Shorter secrets would turn every match in the log into ***. */
+export const SECRET_MIN = 4;
+export const CORE_HOST_DOMAIN =
+  'Auf dem Server der Zentrale gibt es keine Projekt-Domain: der Projekt-Proxy bräuchte Port 443, den tailscale serve für die Zentrale belegt. Anderen Server wählen oder ohne Domain im Tailnet betreiben.';
 const GATE_TICK_MS = 3_000;
 const LOG_MAX_BYTES = 256 * 1024;
 const LOG_KEEP_BYTES = 64 * 1024;
@@ -142,6 +147,7 @@ interface RunLog {
   bytes: number;
   running: boolean;
   secrets: string[];
+  redactor: StreamRedactor;
 }
 
 export interface CreateInput {
@@ -166,6 +172,26 @@ export interface ProjectsDeps {
   gateTickMs?: number;
   workerGateMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** CI of a commit (GitHub module, app.ts setCi); null = no CI known. */
+  ci?: CiLookup;
+}
+
+/** 'ok' | 'crit' | 'busy' | 'off' like the M5 CI state; null: unknown, deploy as without CI. */
+export type CiLookup = (
+  repoUrl: string,
+  sha: string,
+) => Promise<'ok' | 'crit' | 'busy' | 'off' | null>;
+
+export const CI_TICK_MS = 30_000;
+export const CI_WAIT_MS = 30 * 60_000;
+
+/** owner/repo of a GitHub link (https or git@), else null. */
+export function githubFullName(url: string): string | null {
+  const m =
+    /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(
+      url,
+    );
+  return m ? `${m[1]}/${m[2]}` : null;
 }
 
 class DeployFailed extends Error {
@@ -249,6 +275,34 @@ export class ProjectService {
 
   private server(id: string): ServerRow | undefined {
     return this.ctx.db.select().from(servers).where(eq(servers.id, id)).get();
+  }
+
+  /** Server with the core container (hz.role=core in its inventory), like M17 updates. */
+  hostsCore(serverId: string): boolean {
+    return this.ctx.db
+      .select({ info: containers.infoJson })
+      .from(containers)
+      .where(and(eq(containers.serverId, serverId), like(containers.infoJson, '%"role":"core"%')))
+      .all()
+      .some((r) => {
+        try {
+          return (JSON.parse(r.info) as { role?: unknown }).role === 'core';
+        } catch {
+          return false;
+        }
+      });
+  }
+
+  /** A domain on the core's server or one another project already uses is refused. */
+  private checkDomain(serverId: string, domain: ProjectConfig['domain'], selfId: string | null) {
+    if (!domain) return;
+    if (this.hostsCore(serverId))
+      throw new HttpError(400, 'invalid_input', undefined, CORE_HOST_DOMAIN);
+    const dup = [...this.projects.values()].some(
+      (o) => o.id !== selfId && o.config.domain?.name === domain.name,
+    );
+    if (dup)
+      throw new HttpError(409, 'exists', undefined, 'Diese Domain nutzt schon ein anderes Projekt');
   }
 
   private tsIp(server: ServerRow | undefined): string | null {
@@ -459,6 +513,24 @@ export class ProjectService {
     const taken = this.nameTaken(input.name, input.serverId);
     if (taken) throw new HttpError(409, 'exists', undefined, taken);
     if (!this.ctx.hub.isConnected(input.serverId)) throw new HttpError(409, 'agent_offline');
+    // One "Erkennen" per server at a time (each one fetches a repo there).
+    if (this.detecting.has(input.serverId)) throw new HttpError(409, 'busy');
+    this.detecting.add(input.serverId);
+    try {
+      return await this.detectOn(input);
+    } finally {
+      this.detecting.delete(input.serverId);
+    }
+  }
+
+  private readonly detecting = new Set<string>();
+
+  private async detectOn(input: {
+    name: string;
+    serverId: string;
+    repoUrl: string;
+    branch: string;
+  }): Promise<ProjectDetectResponse> {
     const ssh = input.repoUrl.startsWith('git@');
     const deployKey = ssh ? await this.ensureKey(input.serverId, input.name) : null;
     let data: ProjectInspectData;
@@ -514,6 +586,7 @@ export class ProjectService {
     if (taken) throw new HttpError(409, 'exists', undefined, taken);
     if (this.tsIp(server) === null)
       throw new HttpError(400, 'invalid_input', undefined, 'Tailscale-IP des Servers unbekannt');
+    this.checkDomain(input.serverId, input.config.domain, null);
     const now = this.ctx.now();
     const p: StoredProject = {
       id: randomToken(12),
@@ -556,12 +629,15 @@ export class ProjectService {
   /** Whether `next` makes the domain public (step-up in the route). */
   needsStepUp(id: string, next: ProjectConfig): boolean {
     const p = this.requireRow(id);
-    return next.domain?.public === true && p.config.domain?.public !== true;
+    if (next.domain?.public !== true) return false;
+    // Turning public on, or pointing an already public project at another name.
+    return p.config.domain?.public !== true || p.config.domain.name !== next.domain.name;
   }
 
   updateConfig(id: string, config: ProjectConfig): Project {
     const p = this.requireRow(id);
     if (this.busy.has(p.id)) throw new HttpError(409, 'busy');
+    this.checkDomain(p.serverId, config.domain, p.id);
     const prevDomain = p.config.domain;
     this.update(p, { config });
     this.audit('project.config_updated', p.id, {
@@ -590,7 +666,8 @@ export class ProjectService {
         kept.delete(k);
         continue;
       }
-      const prob = valueProblem(v, 4096);
+      const prob =
+        v.length < SECRET_MIN ? `braucht mindestens ${SECRET_MIN} Zeichen` : valueProblem(v, 4096);
       if (prob) throw new HttpError(400, 'invalid_input', undefined, `Secret ${k} ${prob}`);
       kept.set(k, v);
     }
@@ -643,13 +720,32 @@ export class ProjectService {
   }
 
   private logStart(p: StoredProject): RunLog {
-    const run: RunLog = { chunks: [], bytes: 0, running: true, secrets: this.secretValues(p) };
+    const secrets = this.secretValues(p);
+    const run: RunLog = {
+      chunks: [],
+      bytes: 0,
+      running: true,
+      secrets,
+      redactor: new StreamRedactor(secrets),
+    };
     this.logs.set(p.id, run);
     return run;
   }
 
   private push(run: RunLog, channel: RunLog['chunks'][number]['channel'], text: string): void {
-    const clean = scrub(text, run.secrets);
+    // Agent output may split a secret over two chunks: the redactor holds back a tail.
+    const clean =
+      channel === 'progress' ? redact(text, run.secrets) : run.redactor.push(channel, text);
+    this.append(run, channel, clean);
+  }
+
+  private flushOutput(run: RunLog): void {
+    for (const ch of run.redactor.channels()) {
+      if (ch === 'stdout' || ch === 'stderr') this.append(run, ch, run.redactor.flush(ch));
+    }
+  }
+
+  private append(run: RunLog, channel: RunLog['chunks'][number]['channel'], clean: string): void {
     if (clean === '') return;
     run.chunks.push({ channel, text: clean });
     run.bytes += Buffer.byteLength(clean, 'utf8');
@@ -664,6 +760,7 @@ export class ProjectService {
   }
 
   private logEnd(p: StoredProject, run: RunLog): void {
+    this.flushOutput(run);
     run.running = false;
     const keep: RunLog['chunks'] = [];
     let bytes = 0;
@@ -798,6 +895,7 @@ export class ProjectService {
     stream.on('data', (c: StreamChunk) => this.push(run, c.channel, c.chunk));
     const end = await stream.done;
     stream.removeAllListeners('data');
+    this.flushOutput(run);
     if (end.code !== 0) {
       const reason =
         end.code === 124
@@ -871,6 +969,34 @@ export class ProjectService {
     return `Health-Check ${p.config.healthPath} nicht erfolgreich (${last})`;
   }
 
+  /** Repo with CI (GitHub module on): red never deploys, running CI is waited for. */
+  private async waitForCi(run: RunLog, repoUrl: string, sha: string): Promise<void> {
+    const ci = this.ciLookup ?? this.deps.ci;
+    if (!ci) return;
+    const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    for (let tries = 0; ; tries++) {
+      let st: Awaited<ReturnType<CiLookup>>;
+      try {
+        st = await ci(repoUrl, sha);
+      } catch {
+        st = null;
+      }
+      if (st === 'crit') throw new DeployFailed('CI ist rot (GitHub Actions), nicht deployt');
+      if (st !== 'busy') return;
+      if (tries === 0) this.progress(run, 'Warte auf grüne CI (GitHub Actions)');
+      if (this.stopped || tries >= CI_WAIT_MS / CI_TICK_MS)
+        throw new DeployFailed('CI nach 30 Min nicht fertig');
+      await sleep(CI_TICK_MS);
+    }
+  }
+
+  private ciLookup: CiLookup | undefined;
+
+  /** app.ts: CI through the GitHub module (only while it is on and has a token). */
+  setCi(fn: CiLookup | undefined): void {
+    this.ciLookup = fn;
+  }
+
   private async runDeploy(
     p: StoredProject,
     wanted: string | undefined,
@@ -888,6 +1014,7 @@ export class ProjectService {
       const data = await this.inspect(p, wanted);
       sha = data.sha;
       this.setRevision(p, sha, 'building', null, trigger);
+      if (trigger !== 'rollback') await this.waitForCi(run, p.repoUrl, sha);
       const recipe = recipeForKind(p.config.kind, data);
       if (p.detection === null) this.update(p, { detection: detectProject(data).detection });
       if (recipe.problems.length > 0)
@@ -954,7 +1081,7 @@ export class ProjectService {
       await this.syncProxies();
     } catch (err) {
       const summary = clip(
-        scrub(
+        redact(
           err instanceof DeployFailed
             ? err.summary
             : err instanceof RecipeError
@@ -1026,7 +1153,7 @@ export class ProjectService {
     } catch (err) {
       this.progress(
         run,
-        `Zurückschalten fehlgeschlagen: ${scrub(rpcReason(err, 'Compose'), run.secrets)}`,
+        `Zurückschalten fehlgeschlagen: ${redact(rpcReason(err, 'Compose'), run.secrets)}`,
       );
     }
   }
@@ -1081,7 +1208,7 @@ export class ProjectService {
         } catch (err) {
           this.update(p, {
             lastError: clip(
-              scrub(
+              redact(
                 rpcReason(err, action === 'stop' ? 'Stoppen' : 'Starten'),
                 this.secretValues(p),
               ),
@@ -1122,7 +1249,7 @@ export class ProjectService {
     });
     await stream.done;
     stream.removeAllListeners('data');
-    return scrub(text, this.secretValues(p));
+    return redact(text, this.secretValues(p));
   }
 
   // ---- remove ----------------------------------------------------------------------------
@@ -1231,7 +1358,15 @@ export class ProjectService {
       this.update(p, { domainError: 'Kein DNS-Anbieter mit dieser Zone (Internet → Domains)' });
       return;
     }
+    if (this.hostsCore(p.serverId)) {
+      this.update(p, { domainError: CORE_HOST_DOMAIN });
+      return;
+    }
     const ip = this.tsIp(this.server(p.serverId));
+    if (!d.public && ip === null) {
+      this.update(p, { domainError: 'Tailscale-IP des Servers unbekannt' });
+      return;
+    }
     try {
       await domains.ensureRecord({
         ownerRef: `${OWNER_PREFIX}${p.id}`,
@@ -1240,7 +1375,7 @@ export class ProjectService {
         type: 'A',
         target: d.public
           ? { kind: 'server', serverId: p.serverId }
-          : { kind: 'static', value: ip ?? '0.0.0.0' },
+          : { kind: 'static', value: ip ?? '' },
       });
       if (!p.certId) {
         const cert = domains.createCertificate({
@@ -1271,6 +1406,12 @@ export class ProjectService {
       const d = p.config.domain;
       if (!d || p.config.worker || !p.live || p.status === 'stopped' || p.status === 'removing')
         continue;
+      // Not set up (no DNS, no provider, core's server, port 443 taken): no route.
+      if (this.hostsCore(p.serverId)) {
+        if (p.domainError !== CORE_HOST_DOMAIN) this.update(p, { domainError: CORE_HOST_DOMAIN });
+        continue;
+      }
+      if (p.domainError !== null) continue;
       const ip = this.tsIp(this.server(p.serverId));
       if (ip === null) continue;
       const port = p.config.kind === 'compose' ? p.ports.a : p.ports[p.live];
@@ -1310,8 +1451,15 @@ export class ProjectService {
         }
         if (routes.length === 0) this.proxySent.delete(serverId);
         this.save();
-      } catch {
-        for (const o of owners) o.proxyStatus = 'pending';
+      } catch (err) {
+        // Port 443 held by another program (agent `busy`): shown on the project, retried
+        // by the minute tick (syncDomain clears domainError, then the route is sent again).
+        const taken = err instanceof RpcError && err.code === 'busy' && err.detail.includes('443');
+        for (const o of owners) {
+          o.proxyStatus = 'pending';
+          if (taken) o.domainError = clip(sanitizeReason(err.detail), 300);
+        }
+        if (taken) this.save();
       }
     }
   }

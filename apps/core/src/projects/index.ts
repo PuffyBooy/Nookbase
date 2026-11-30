@@ -33,6 +33,7 @@ export function setupProjects(
     ...(deps.gateTickMs !== undefined ? { gateTickMs: deps.gateTickMs } : {}),
     ...(deps.workerGateMs !== undefined ? { workerGateMs: deps.workerGateMs } : {}),
     ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
+    ...(deps.ci !== undefined ? { ci: deps.ci } : {}),
   });
   let unjobs: (() => void)[] = [];
   const startJobs = (): void => {
