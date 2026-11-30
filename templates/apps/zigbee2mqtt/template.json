@@ -1,0 +1,46 @@
+{
+  "id": "zigbee2mqtt",
+  "name": "Zigbee2MQTT",
+  "description": "Bindet Zigbee-Geräte vieler Hersteller ohne deren Bridge an, über MQTT an Home Assistant.",
+  "category": "smarthome",
+  "version": "2.14.3",
+  "website": "https://www.zigbee2mqtt.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8099,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "USB-Geräte werden nicht durchgereicht. Einen Netzwerk-Koordinator (zum Beispiel SLZB-06) im Einrichtungsassistent per tcp://<IP>:6638 eintragen.",
+    "Beim ersten Start führt die Web-Oberfläche durch die Einrichtung."
+  ],
+  "keywords": [
+    "zigbee",
+    "mqtt",
+    "smarthome",
+    "sensoren",
+    "licht",
+    "hue",
+    "ikea"
+  ],
+  "steps": [
+    "Koordinator und MQTT-Server im Assistenten eintragen",
+    "Erstes Gerät anlernen"
+  ],
+  "related": [
+    "mosquitto",
+    "home-assistant"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

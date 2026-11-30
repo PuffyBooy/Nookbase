@@ -1,0 +1,35 @@
+# Wiki.js (templates/apps/README.md).
+services:
+  wiki:
+    image: ghcr.io/requarks/wiki:2.5.317
+    restart: unless-stopped
+    environment:
+      DB_TYPE: 'postgres'
+      DB_HOST: 'db'
+      DB_PORT: '5432'
+      DB_USER: 'wikijs'
+      DB_PASS: ${DB_PASSWORD}
+      DB_NAME: 'wiki'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: 'wiki'
+      POSTGRES_USER: 'wikijs'
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TZ}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - 'CMD-SHELL'
+        - 'pg_isready -U wikijs -d wiki'
+      interval: 10s
+      timeout: 5s
+      retries: 10

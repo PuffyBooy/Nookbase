@@ -1,0 +1,17 @@
+# 2FAuth (templates/apps/README.md).
+services:
+  2fauth:
+    image: 2fauth/2fauth:9.1.0
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      APP_NAME: '2FAuth'
+      APP_URL: ${APP_URL}
+      APP_KEY: ${APP_KEY}
+      IS_DEMO_APP: 'false'
+      LOG_CHANNEL: 'daily'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8000'
+    volumes:
+      - ./data/2fauth:/2fauth

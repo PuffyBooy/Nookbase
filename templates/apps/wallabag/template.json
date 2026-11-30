@@ -1,0 +1,51 @@
+{
+  "id": "wallabag",
+  "name": "wallabag",
+  "description": "Artikel aus dem Netz speichern und später in Ruhe lesen, auch offline in den Apps.",
+  "category": "wissen",
+  "version": "2.6.19",
+  "website": "https://wallabag.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8084,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "DOMAIN",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    }
+  ],
+  "hints": [
+    "Erste Anmeldung: wallabag mit dem Passwort wallabag. Sofort ändern."
+  ],
+  "keywords": [
+    "spaeter lesen",
+    "read later",
+    "artikel",
+    "pocket",
+    "lesezeichen",
+    "offline"
+  ],
+  "steps": [
+    "Mit wallabag anmelden und Passwort ändern",
+    "Browser-Erweiterung verbinden"
+  ],
+  "related": [
+    "miniflux",
+    "linkding"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

@@ -300,6 +300,12 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
 
+## M29 App-Store 2.0
+- Umbrel-Apps (`getumbrel/umbrel-apps`) hat keine LICENSE-Datei. Annahme: ohne Lizenz nicht einlesen; der Katalog ist eingebaut, lässt sich aber nicht einschalten (`licenseOk: false`). Freigeben, sobald eine Lizenz vorliegt oder der Admin das ausdrücklich will.
+- Importierte Images werden nicht auf Digests gepinnt (das bräuchte Registry-Abfragen beim Import). Annahme: ein fester Tag mit Ziffer reicht, `latest`, `stable` und Co. sperren die App.
+- Gemeinsame Medienordner zwischen Apps (z. B. Jellyfin und Sonarr auf denselben Filmen) gibt es nicht: jede App sieht nur ihr eigenes `./data/`. Offen, ob ein freigegebener Ordner pro Server kommen soll.
+- App-Backups liegen auf dem Server unter `/opt/homelab/app-backups/<app>/`; ein Abgleich auf das NAS (wie bei Gameservern) fehlt noch. Wiederherstellen kennt nur Ordner und Dateien, Symlinks im Archiv werden abgelehnt.
+- Apps, die vor M29 installiert wurden, haben keine gespeicherte Vorversion; die erste Aktualisierung legt den Verlauf an.
 ## M24 (Vorschläge und KI, Grundlage)
 - 2026-11-29, M24: **Annahmen des Plans übernommen.** Anbieter Anthropic, Monatsbudget 5 €, Pseudonymisieren an, tägliche Auto-Analyse aus (03:30, wenn eingeschaltet). Modul `ai` Standard aus, Einschalten mit Step-up. Stufe 1 (`/api/suggestions`) ist kein Modul und immer an.
 - 2026-11-29, M24: **Standardmodelle und Preise** (`packages/shared/src/api/ai-prices.ts`, EUR pro Million Tokens, Eingabe/Ausgabe): Anthropic `claude-sonnet-5-5` (1,90/9,50), OpenAI `gpt-4.1-mini` (0,38/1,52), Ollama `llama3.1:8b` (kostet nichts). Unbekannte Modelle rechnen vorsichtig mit 15/75. Bitte prüfen, die Preise ändern sich; der Admin kann sie unter `prices` überschreiben (noch kein Formular dafür).

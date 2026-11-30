@@ -114,6 +114,7 @@ function resolveOne(
   input: ParamValue | undefined,
   prev: ParamValue | undefined,
   generate: (length?: number) => string,
+  lowPorts: ReadonlySet<number>,
 ): { value?: ParamValue; problem?: string } {
   const label = `„${p.label}“`;
   switch (p.type) {
@@ -156,7 +157,13 @@ function resolveOne(
     }
     case 'port': {
       const v = has ? input : (prev ?? p.default);
-      if (typeof v !== 'number' || !Number.isInteger(v) || v < 1024 || v > 65535) {
+      // Below 1024 only the ports of a low_port exception (built-in templates, M29).
+      if (
+        typeof v !== 'number' ||
+        !Number.isInteger(v) ||
+        v > 65535 ||
+        (v < 1024 && !lowPorts.has(v))
+      ) {
         return { problem: `${label}: Port von 1024 bis 65535` };
       }
       return { value: v };
@@ -195,6 +202,7 @@ export function resolveValues(
     secrets: {},
   },
   generate: (length?: number) => string = generatePassword,
+  lowPorts: ReadonlySet<number> = new Set(),
 ): ResolveResult {
   const problems: string[] = [];
   const known = new Set(meta.params.map((p) => p.key));
@@ -208,7 +216,7 @@ export function resolveValues(
   for (const p of meta.params) {
     const has = Object.hasOwn(input, p.key);
     const prev = p.type === 'password' ? previous.secrets[p.key] : previous.values[p.key];
-    const r = resolveOne(p, has, has ? input[p.key] : undefined, prev, generate);
+    const r = resolveOne(p, has, has ? input[p.key] : undefined, prev, generate, lowPorts);
     if (r.problem !== undefined) {
       problems.push(r.problem);
       continue;

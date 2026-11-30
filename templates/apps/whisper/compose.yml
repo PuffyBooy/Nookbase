@@ -1,0 +1,14 @@
+# Whisper ASR (templates/apps/README.md).
+services:
+  whisper:
+    image: onerahmet/openai-whisper-asr-webservice:v2.0.1
+    restart: unless-stopped
+    environment:
+      ASR_ENGINE: 'faster_whisper'
+      ASR_MODEL: ${ASR_MODEL}
+      ASR_DEVICE: 'cpu'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:9000'
+    volumes:
+      - ./data/cache:/root/.cache

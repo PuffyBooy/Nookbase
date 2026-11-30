@@ -50,6 +50,8 @@ export * from './api/briefing.js';
 export * from './api/map.js';
 export * from './api/portforward.js';
 export * from './api/finance.js';
+export * from './agent-apps.js';
+export * from './api/apps-search.js';
 export * from './agent-share.js';
 export * from './api/friends.js';
 export * from './api/share-setup.js';

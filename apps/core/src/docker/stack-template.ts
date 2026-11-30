@@ -236,6 +236,6 @@ export function stackTemplateDraft(input: DraftInput): StackTemplateDraftRespons
     ? parsed.data
     : appTemplateMetaSchema.parse({ ...metaInput, params: [] });
   if (!parsed.success) problems.push('Parameter ließen sich nicht übernehmen');
-  if (compose !== '') problems.push(...checkTemplate(meta, compose).problems);
+  if (compose !== '') problems.push(...checkTemplate(meta, compose, 'custom').problems);
   return { meta, compose, problems: problems.slice(0, 60) };
 }

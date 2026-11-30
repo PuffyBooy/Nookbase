@@ -294,6 +294,15 @@ Wunsch des Admins vom 27.11.2026. Repo-Link einfügen → die Zentrale erkennt C
 ## M29: App-Store 2.0 mit Suche
 Wunsch des Admins vom 27.11.2026. Rund 80 eingebaute Apps in Kategorien, Suche (deutsch/englisch, tippfehlertolerant) und Filter (Architektur, RAM, installiert), Bundles, optionale Ausnahmen pro Vorlage mit Step-up (nie Docker-Socket oder privileged), optionaler Import von CasaOS-/Umbrel-Katalogen durch dieselbe Prüfung, Backup und Rollback pro App. Details: `docs/M29-APPSTORE-PLAN.md`.
 
+**Abnahme:**
+- Mindestens 75 eingebaute Vorlagen mit gepinnten, existierenden Images, ohne Docker-Socket und ohne `privileged` (Agent-Test über alle Vorlagen).
+- „passwort“ findet Vaultwarden, „fotos“ findet Immich und PhotoPrism, „jellyfn“ findet Jellyfin; Filter Architektur (auch „meine Server“), RAM, installiert, ohne Ausnahmen; Sortierung beliebt, neu, Name, RAM.
+- Pakete aus `store.json` installieren alle Apps mit Standardwerten auf einem Server; ist eine App nicht möglich, wird keine installiert.
+- Ausnahmen gibt es nur in eingebauten Vorlagen und nur aus der festen Liste; Installieren und Aktualisieren brauchen Step-up und die ausdrückliche Bestätigung. Socket, `privileged` und Host-Netz ohne Ausnahme werden abgelehnt (Sicherheitstests), Pfade außerhalb `./data/` ebenso.
+- Fremde Kataloge sind aus; CasaOS lässt sich mit Step-up einschalten, Umbrel nicht (keine Lizenz). Download nur von der festen URL, ohne Weiterleitung, mit Größenlimits; importierte Apps laufen durch dieselbe Prüfung, bekommen nie Ausnahmen, gesperrte Apps zeigen den Grund.
+- Pro App: frühere Versionen mit Zurücksetzen (Step-up, Name), Backups von `data/` sofort oder täglich, Wiederherstellen (Step-up, Name), alte Daten bleiben einmal liegen.
+- Kein neuer Menüpunkt; keine Migration (Zustand in `settings`). `pnpm check` grün.
+
 ---
 
 ## M30: 3D-Drucker Bambu Lab

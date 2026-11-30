@@ -1,0 +1,50 @@
+{
+  "id": "gotify",
+  "name": "Gotify",
+  "description": "Einfacher Server für Push-Nachrichten mit Web-Oberfläche, Android-App und REST-Schnittstelle.",
+  "category": "kommunikation",
+  "version": "3.1.1",
+  "website": "https://gotify.net",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8094,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "ADMIN_PASSWORD",
+      "label": "Passwort des Benutzers admin",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "Das Admin-Passwort gilt nur beim allerersten Start."
+  ],
+  "keywords": [
+    "push",
+    "benachrichtigung",
+    "notification",
+    "notifications",
+    "android",
+    "nachrichten"
+  ],
+  "steps": [
+    "Mit admin anmelden",
+    "Anwendung anlegen und Token kopieren"
+  ],
+  "related": [
+    "ntfy"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

@@ -1,0 +1,44 @@
+{
+  "id": "sabnzbd",
+  "name": "SABnzbd",
+  "description": "Usenet-Downloader mit Web-Oberfläche, der NZB-Dateien selbstständig lädt, prüft und entpackt.",
+  "category": "automatik",
+  "version": "5.1.3",
+  "website": "https://sabnzbd.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8085,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "SABnzbd lässt nur bekannte Hostnamen zu: beim ersten Aufruf über die IP-Adresse den Tailnet-Namen unter host_whitelist eintragen.",
+    "Ein Usenet-Zugang (Provider) ist nötig."
+  ],
+  "keywords": [
+    "usenet",
+    "nzb",
+    "download",
+    "downloader",
+    "herunterladen"
+  ],
+  "steps": [
+    "Assistent durchlaufen und Usenet-Server eintragen",
+    "Benutzername und Passwort setzen"
+  ],
+  "related": [
+    "sonarr",
+    "radarr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

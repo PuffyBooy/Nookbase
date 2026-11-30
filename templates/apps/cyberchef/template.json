@@ -1,0 +1,44 @@
+{
+  "id": "cyberchef",
+  "name": "CyberChef",
+  "description": "Werkzeugkasten für Daten im Browser: kodieren, dekodieren, umwandeln, Hashes, Zeitstempel und vieles mehr.",
+  "category": "werkzeuge",
+  "version": "11.6.0",
+  "website": "https://gchq.github.io/CyberChef/",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8187,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Alle Berechnungen laufen im Browser; der Server liefert nur die Seite aus."
+  ],
+  "keywords": [
+    "base64",
+    "hash",
+    "kodieren",
+    "decode",
+    "werkzeug",
+    "tools",
+    "json",
+    "entwickler"
+  ],
+  "steps": [
+    "Web-Oberfläche öffnen"
+  ],
+  "related": [
+    "stirling-pdf"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

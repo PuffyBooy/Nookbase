@@ -1,0 +1,44 @@
+{
+  "id": "memos",
+  "name": "Memos",
+  "description": "Schnelle Notizen im Stil eines privaten Kurznachrichten-Feeds, mit Markdown und Schlagwörtern.",
+  "category": "produktivitaet",
+  "version": "26.11.3",
+  "website": "https://usememos.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 5230,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Das erste Konto wird Admin. Danach die Registrierung in den Einstellungen abschalten."
+  ],
+  "keywords": [
+    "notizen",
+    "notes",
+    "memo",
+    "journal",
+    "tagebuch",
+    "markdown"
+  ],
+  "steps": [
+    "Erstes Konto anlegen",
+    "Registrierung abschalten"
+  ],
+  "related": [
+    "joplin-server",
+    "linkding"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

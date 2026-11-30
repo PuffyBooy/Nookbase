@@ -1,0 +1,43 @@
+{
+  "id": "heimdall",
+  "name": "Heimdall",
+  "description": "Startseite mit Kacheln für alle eigenen Dienste, auf Wunsch mit Live-Werten aus den Apps.",
+  "category": "werkzeuge",
+  "version": "2.8.4",
+  "website": "https://heimdall.site",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8186,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Unter Benutzer ein Passwort setzen, sonst kann jeder im Tailnet die Startseite ändern."
+  ],
+  "keywords": [
+    "startseite",
+    "dashboard",
+    "links",
+    "homepage",
+    "kacheln",
+    "portal"
+  ],
+  "steps": [
+    "Passwort setzen",
+    "Erste Apps als Kachel anlegen"
+  ],
+  "related": [
+    "uptime-kuma"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

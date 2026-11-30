@@ -1,0 +1,46 @@
+{
+  "id": "wallos",
+  "name": "Wallos",
+  "description": "Abos und wiederkehrende Ausgaben im Blick: Kosten pro Monat, Erinnerungen vor der Verlängerung.",
+  "category": "finanzen",
+  "version": "5.13.0",
+  "website": "https://wallosapp.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 64,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8282,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf das Konto anlegen."
+  ],
+  "keywords": [
+    "abos",
+    "abonnements",
+    "subscriptions",
+    "kosten",
+    "finanzen",
+    "geld",
+    "vertraege"
+  ],
+  "steps": [
+    "Konto anlegen",
+    "Erste Abos eintragen",
+    "Erinnerung einrichten"
+  ],
+  "related": [
+    "actual",
+    "firefly-iii"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

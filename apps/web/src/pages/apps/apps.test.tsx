@@ -1,10 +1,12 @@
-import type { AppTemplateDetail, InstalledApp } from '@hz/shared';
+import type { AppTemplateDetail, AppTemplateSummary, InstalledApp } from '@hz/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { emptyTemplateDraft } from '../../lib/apps.js';
+import { appBackupsKey, appVersionsKey } from '../../lib/appstore.js';
+import { AppCareBody } from './AppCareDialog.js';
 import { server } from '../../test-fixtures.js';
 import { CatalogTile } from './CatalogTile.js';
 import { InstallForm } from './InstallDialog.js';
@@ -46,6 +48,19 @@ function app(over: Partial<InstalledApp> = {}): InstalledApp {
   };
 }
 
+const STORE: Pick<
+  AppTemplateSummary,
+  'keywords' | 'related' | 'exceptions' | 'added' | 'rank' | 'catalog' | 'blocked'
+> = {
+  keywords: [],
+  related: [],
+  exceptions: [],
+  added: null,
+  rank: 0,
+  catalog: null,
+  blocked: null,
+};
+
 const tpl: AppTemplateDetail = {
   source: 'builtin',
   compose: 'services: {}',
@@ -58,6 +73,10 @@ const tpl: AppTemplateDetail = {
     arch: ['amd64'],
     minRamMb: 64,
     hints: ['Braucht HTTPS: hinter einem Reverse Proxy oder über tailscale serve.'],
+    keywords: [],
+    steps: [],
+    related: [],
+    exceptions: [],
     params: [
       {
         type: 'port',
@@ -88,6 +107,7 @@ describe('catalog', () => {
             arch: ['amd64', 'arm64'],
             minRamMb: 512,
             installed: 1,
+            ...STORE,
           },
           {
             id: 'mein-tool',
@@ -99,6 +119,7 @@ describe('catalog', () => {
             arch: ['amd64'],
             minRamMb: 64,
             installed: 0,
+            ...STORE,
           },
         ]}
         onPick={noop}
@@ -276,5 +297,134 @@ describe('change values of an installed app', () => {
     expect(out).toContain('optional · kann später eingetragen werden');
     expect(out).toMatch(/<input type="password"[^>]*maxLength="32"/);
     expect(out).toContain('Genau 32 Zeichen.');
+  });
+});
+
+describe('M29 store', () => {
+  it('install dialog: exceptions need an explicit accept, the install button waits for it', () => {
+    const wg: AppTemplateDetail = {
+      ...tpl,
+      meta: {
+        ...tpl.meta,
+        id: 'wg-easy',
+        name: 'WireGuard Easy',
+        steps: ['Erstes Gerät anlegen'],
+        related: ['nginx-proxy-manager'],
+        exceptions: [{ kind: 'cap_add', value: 'NET_ADMIN', reason: 'WireGuard braucht das.' }],
+      },
+    };
+    const out = html(
+      <InstallForm templateId="wg-easy" tpl={wg} servers={[server({})]} apps={[]} onClose={noop} />,
+    );
+    expect(out).toContain('Diese Vorlage braucht Ausnahmen');
+    expect(out).toContain('Zusatzrecht NET_ADMIN: WireGuard braucht das.');
+    expect(out).toContain('Ausnahmen gelesen und erlaubt');
+    expect(out).toContain('Passt gut zu: nginx-proxy-manager');
+    expect(out.match(/<button[^>]*type="submit"[^>]*>/)?.[0]).toContain('disabled=""');
+  });
+
+  it('install dialog: a blocked import cannot be installed', () => {
+    const out = html(
+      <InstallForm
+        templateId="casaos-evil"
+        tpl={{
+          ...tpl,
+          source: 'catalog',
+          problems: ['Braucht den Docker-Socket'],
+          origin: {
+            catalog: 'casaos',
+            name: 'CasaOS-AppStore',
+            license: 'Apache-2.0',
+            commit: 'a'.repeat(40),
+            path: 'Apps/Evil',
+          },
+        }}
+        servers={[server({})]}
+        apps={[]}
+        onClose={noop}
+      />,
+    );
+    expect(out).toContain('Importiert aus CasaOS-AppStore (Apache-2.0)');
+    expect(out).toContain('Braucht den Docker-Socket');
+    expect(out.match(/<button[^>]*type="submit"[^>]*>/)?.[0]).toContain('disabled=""');
+  });
+
+  it('catalog cards show logo, Ausnahme, importiert and gesperrt', () => {
+    const base = {
+      ...STORE,
+      description: 'd',
+      category: 'netzwerk' as const,
+      version: '1.0',
+      arch: ['amd64' as const],
+      minRamMb: 64,
+      installed: 0,
+    };
+    const out = html(
+      <CatalogTile
+        templates={[
+          {
+            ...base,
+            id: 'wg-easy',
+            source: 'builtin',
+            name: 'WireGuard Easy',
+            exceptions: [{ kind: 'cap_add', value: 'NET_ADMIN', reason: 'r' }],
+          },
+          { ...base, id: 'casaos-evil', source: 'catalog', name: 'Evil', blocked: 'Docker-Socket' },
+        ]}
+        onPick={noop}
+      />,
+    );
+    expect(out).toContain('>WE</span>');
+    expect(out).toContain('Ausnahme');
+    expect(out).toContain('importiert');
+    expect(out).toContain('gesperrt');
+    expect(out).toContain('Ohne Ausnahmen');
+  });
+
+  it('values of an app with exceptions: save waits for the accept', () => {
+    const out = html(
+      <ParamsForm
+        app={app({ appId: 'vpn', name: 'VPN', templateId: 'wg-easy' })}
+        params={[{ type: 'bool', key: 'INSECURE', label: 'Ohne HTTPS', default: true }]}
+        exceptions={[{ kind: 'cap_add', value: 'NET_ADMIN', reason: 'WireGuard braucht das.' }]}
+        onClose={noop}
+      />,
+    );
+    expect(out).toContain('Diese Vorlage braucht Ausnahmen');
+    expect(out).toContain('Zum Speichern fragt die Zentrale nach deinem Code.');
+    expect(out).toContain('Ausnahmen gelesen und erlaubt');
+    expect(out.match(/<button[^>]*type="submit"[^>]*>/)?.[0]).toContain('disabled=""');
+  });
+
+  it('versions and backups: rollback warns about exceptions, links are not restorable', () => {
+    const qc = new QueryClient();
+    const a = app({ appId: 'vpn', name: 'VPN', templateId: 'wg-easy' });
+    const nm = { kind: 'cap_add' as const, value: 'NET_ADMIN', reason: 'WireGuard braucht das.' };
+    qc.setQueryData(appVersionsKey(a.id), {
+      current: '15.1',
+      available: '15.1',
+      history: [{ index: 0, version: '15.0', replacedAt: 1, exceptions: [nm] }],
+      exceptions: [nm],
+    });
+    qc.setQueryData(appBackupsKey(a.id), {
+      backups: [
+        { fileName: 'vpn-20261130-030000.tar.zst', sizeBytes: 10, createdAt: 2, restorable: false },
+        { fileName: 'vpn-20261129-030000.tar.zst', sizeBytes: 10, createdAt: 1, restorable: true },
+      ],
+      schedule: { enabled: false, hour: 3, keep: 7 },
+      running: false,
+      lastBackupAt: 2,
+      lastError: null,
+    });
+    const out = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <AppCareBody app={a} onClose={noop} />
+      </QueryClientProvider>,
+    ).replace(/<!-- -->/g, '');
+    expect(out).toContain('Zusatzrecht NET_ADMIN: WireGuard braucht das.');
+    expect(out).toContain('Zum Zurücksetzen fragt die Zentrale nach deinem Code.');
+    expect(out).toContain('nicht wiederherstellbar');
+    expect(out).not.toContain('vpn-20261130-030000.tar.zst wiederherstellen');
+    expect(out).toContain('vpn-20261129-030000.tar.zst wiederherstellen');
   });
 });

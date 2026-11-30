@@ -1,0 +1,11 @@
+# Ollama (templates/apps/README.md).
+services:
+  ollama:
+    image: ollama/ollama:0.40.19
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:11434'
+    volumes:
+      - ./data/ollama:/root/.ollama

@@ -1,0 +1,70 @@
+{
+  "id": "bookstack",
+  "name": "BookStack",
+  "description": "Wiki in Regalen, Büchern, Kapiteln und Seiten: einfach für Anleitungen und Haushalts-Doku.",
+  "category": "produktivitaet",
+  "version": "26.09.3",
+  "website": "https://www.bookstackapp.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 512,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 6875,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "APP_URL",
+      "label": "Adresse mit http(s):// (so wie im Browser)",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "password",
+      "key": "APP_KEY",
+      "label": "App-Schlüssel",
+      "generate": true,
+      "minLength": 32,
+      "length": 32
+    },
+    {
+      "type": "password",
+      "key": "DB_PASSWORD",
+      "label": "Datenbank-Passwort",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "Erste Anmeldung: admin@admin.com mit dem Passwort password. Sofort ändern.",
+    "APP_URL muss genau die Adresse im Browser sein, sonst fehlen Bilder und Stile."
+  ],
+  "keywords": [
+    "wiki",
+    "doku",
+    "dokumentation",
+    "knowledge",
+    "wissen",
+    "anleitungen",
+    "notizen"
+  ],
+  "steps": [
+    "Mit admin@admin.com anmelden",
+    "Passwort und E-Mail ändern",
+    "Erstes Regal anlegen"
+  ],
+  "related": [
+    "wikijs",
+    "trilium"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

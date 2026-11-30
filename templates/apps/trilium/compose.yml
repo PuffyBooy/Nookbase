@@ -1,0 +1,13 @@
+# Trilium Notes (templates/apps/README.md).
+services:
+  trilium:
+    image: triliumnext/trilium:v0.108.0
+    restart: unless-stopped
+    environment:
+      USER_UID: ${PUID}
+      USER_GID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/data:/home/node/trilium-data

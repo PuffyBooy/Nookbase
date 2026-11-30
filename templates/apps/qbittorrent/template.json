@@ -1,0 +1,62 @@
+{
+  "id": "qbittorrent",
+  "name": "qBittorrent",
+  "description": "Torrent-Programm mit Web-Oberfläche, Kategorien, RSS-Regeln und Geschwindigkeitsplänen.",
+  "category": "automatik",
+  "version": "5.3.1",
+  "website": "https://www.qbittorrent.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8090,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "TORRENT_PORT",
+      "label": "Torrent-Verbindungen TCP (Port)",
+      "default": 6881,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "port",
+      "key": "TORRENT_UDP_PORT",
+      "label": "Torrent-Verbindungen UDP (Port)",
+      "default": 6881,
+      "protocol": "udp",
+      "web": false
+    }
+  ],
+  "hints": [
+    "Das erste Passwort für den Benutzer admin steht im Log des Containers; sofort ändern.",
+    "Mit der Bind-Adresse Tailnet erreichen andere Peers den Torrent-Port nicht; Downloads gehen trotzdem, nur langsamer."
+  ],
+  "keywords": [
+    "torrent",
+    "bittorrent",
+    "download",
+    "downloader",
+    "herunterladen"
+  ],
+  "steps": [
+    "Mit admin und dem Passwort aus dem Log anmelden",
+    "Passwort ändern",
+    "Kategorien für Sonarr und Radarr anlegen"
+  ],
+  "related": [
+    "sonarr",
+    "radarr",
+    "prowlarr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

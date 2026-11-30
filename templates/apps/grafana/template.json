@@ -1,0 +1,53 @@
+{
+  "id": "grafana",
+  "name": "Grafana",
+  "description": "Dashboards und Alarme für Messwerte und Logs, zum Beispiel aus Prometheus und Loki.",
+  "category": "ueberwachung",
+  "version": "13.3.2",
+  "website": "https://grafana.com/oss/grafana/",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 3010,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "ADMIN_PASSWORD",
+      "label": "Passwort des Benutzers admin",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "Prometheus und Loki als Datenquelle mit der Tailnet-Adresse und ihrem Port eintragen."
+  ],
+  "keywords": [
+    "dashboard",
+    "monitoring",
+    "ueberwachung",
+    "metriken",
+    "grafiken",
+    "alarme",
+    "charts"
+  ],
+  "steps": [
+    "Mit admin anmelden",
+    "Datenquelle Prometheus anlegen",
+    "Dashboard importieren"
+  ],
+  "related": [
+    "prometheus",
+    "loki"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

@@ -1,0 +1,39 @@
+# Mattermost (templates/apps/README.md).
+services:
+  mattermost:
+    image: mattermost/mattermost-team-edition:12.1.0
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      MM_SQLSETTINGS_DRIVERNAME: 'postgres'
+      MM_SQLSETTINGS_DATASOURCE: 'postgres://mattermost:${DB_PASSWORD}@db:5432/mattermost?sslmode=disable&connect_timeout=10'
+      MM_SERVICESETTINGS_SITEURL: ${SITE_URL}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8065'
+    volumes:
+      - ./data/config:/mattermost/config
+      - ./data/data:/mattermost/data
+      - ./data/logs:/mattermost/logs
+      - ./data/plugins:/mattermost/plugins
+      - ./data/client-plugins:/mattermost/client/plugins
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: 'mattermost'
+      POSTGRES_USER: 'mattermost'
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: ${TZ}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - 'CMD-SHELL'
+        - 'pg_isready -U mattermost -d mattermost'
+      interval: 10s
+      timeout: 5s
+      retries: 10
