@@ -103,6 +103,9 @@ import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { mapRoutes } from './map/routes.js';
+import { NasService } from './storage/nas.js';
+import { nasRoutes } from './storage/nas-routes.js';
+import { createSshClient, type SshClient } from './storage/nas-ssh.js';
 import { seedDemoRelay } from './demo/relay.js';
 import { relayRoutes } from './relay/routes.js';
 import { relayDnsFrom } from './relay/domains-dns.js';
@@ -164,6 +167,8 @@ export interface AppDeps {
   cloudFetch?: AzureFetch;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
+  /** M41: SSH to the NAS (tests: a fake). */
+  nasSsh?: SshClient;
 }
 
 /** Core services, decorated on the app as `hzCore` (routes, tests). */
@@ -211,6 +216,8 @@ export interface CoreServices {
   features: Features;
   /** M13b NAS als Backup-Ziel. */
   backupTarget: BackupTargetService;
+  /** M41 NAS-Integration. */
+  nas: NasService;
   db: DbHandle;
 }
 
@@ -727,6 +734,18 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'backup-target' }),
   });
   backupTarget.setEnabled(modules.enabled('storage'));
+  // ---- M41: NAS-Integration (module storage) -----------------------------------
+  const nas = new NasService({
+    db: db.db,
+    hub,
+    alerts,
+    box,
+    now,
+    ssh: deps.nasSsh ?? createSshClient(),
+    log: app.log.child({ mod: 'nas' }),
+  });
+  nas.setEnabled(modules.enabled('storage'));
+  backupTarget.setNasLookup((name) => nas.serverOf(name));
   servers.onInventoryStored((id, inv) => {
     try {
       storage.onInventory(id, inv.storage);
@@ -842,6 +861,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
 
   app.decorate('hzCore', {
     backupTarget,
+    nas,
     scheduler,
     tokens,
     hub,
@@ -886,6 +906,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   scheduler.every('console.limits', 5_000, () => consoles.check());
   scheduler.every('agents.heartbeat', 30_000, () => hub.heartbeat());
   scheduler.every('backupTarget.tick', 60_000, () => backupTarget.tick());
+  scheduler.every('nas.tick', 60_000, () => nas.tick());
   scheduler.every('metrics.rollup5m', 5 * 60_000, () => void metrics.rollup5m(), { align: true });
   scheduler.every('metrics.rollup1h', HOUR, () => void metrics.rollup1h(), { align: true });
   scheduler.every('metrics.prune', HOUR, () => void metrics.prune());
@@ -920,6 +941,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     else if (m === 'storage') {
       storage.setEnabled(on);
       backupTarget.setEnabled(on);
+      nas.setEnabled(on);
     } else if (m === 'discordbot') discordBot.setEnabled(on);
     else if (m === 'voice') voice.setEnabled(on);
     // M14 integrations; M20/M21/M43 modules (features.ts) and cloud (cloud/index.ts) switch themselves.
@@ -1058,6 +1080,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(storageRoutes, { prefix: '/api', storage });
   await registerFeatureRoutes(app, features);
   await app.register(backupTargetRoutes, { prefix: '/api', backupTarget, now });
+  await app.register(nasRoutes, { prefix: '/api', nas, now });
   await app.register(alertRoutes, { prefix: '/api', db: db.db, now, alerts });
   await app.register(containerRoutes, {
     prefix: '/api',
