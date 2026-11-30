@@ -16,6 +16,11 @@ import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatAgo, formatWhen } from './format.js';
 import { PERM_ORDER, type ShareExpiry } from './shares.js';
+import { tr } from '../i18n/dict.js';
+import { shareLibDict } from '../pages/games/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
+
+const st = tr(shareLibDict);
 
 /** M26 Freunde (packages/shared/src/api/friends.ts) and the share gateway assistant. */
 
@@ -86,36 +91,42 @@ export function friendState(f: Friend, now: Date = new Date()): FriendStateView 
   if (f.state === 'revoked') {
     return {
       status: 'off',
-      tag: 'WIDERRUFEN',
-      when: f.revokedAt ? `widerrufen ${formatWhen(new Date(f.revokedAt), now)}` : 'widerrufen',
+      tag: st('tagRevoked'),
+      when: f.revokedAt
+        ? st('revokedAt', { when: formatWhen(new Date(f.revokedAt), now) })
+        : st('revoked'),
     };
   }
   if (f.state === 'expired') {
     return {
       status: 'off',
-      tag: 'ABGELAUFEN',
-      when: f.expiresAt ? `abgelaufen ${formatWhen(new Date(f.expiresAt), now)}` : 'abgelaufen',
+      tag: st('tagExpired'),
+      when: f.expiresAt
+        ? st('expiredAt', { when: formatWhen(new Date(f.expiresAt), now) })
+        : st('expired'),
     };
   }
-  const when = f.expiresAt ? `läuft ab ${formatWhen(new Date(f.expiresAt), now)}` : 'läuft nie ab';
+  const when = f.expiresAt
+    ? st('expiresAt', { when: formatWhen(new Date(f.expiresAt), now) })
+    : st('neverExpires');
   if (f.lockedUntil && new Date(f.lockedUntil).getTime() > now.getTime()) {
     return {
       status: 'warn',
-      tag: 'GESPERRT',
-      when: `${when} · PIN gesperrt bis ${formatWhen(new Date(f.lockedUntil), now)}`,
+      tag: st('tagLocked'),
+      when: st('pinLocked', { when, until: formatWhen(new Date(f.lockedUntil), now) }),
     };
   }
-  return { status: 'ok', tag: 'AKTIV', when };
+  return { status: 'ok', tag: st('tagActive'), when };
 }
 
 /** "mit PIN · Minecraft: Max_123 · zuletzt aktiv vor 4 Min" */
 export function friendSub(f: Friend, now: Date = new Date()): string {
   const used = f.lastUsedAt
-    ? `zuletzt aktiv ${formatAgo(new Date(f.lastUsedAt), now)}`
-    : 'noch nie geöffnet';
+    ? st('lastActive', { ago: formatAgo(new Date(f.lastUsedAt), now) })
+    : st('neverOpened');
   return [
-    f.hasPin ? 'mit PIN' : 'ohne PIN',
-    f.minecraftName ? `Minecraft: ${f.minecraftName}` : null,
+    f.hasPin ? st('withPin') : st('withoutPin'),
+    f.minecraftName ? st('minecraft', { name: f.minecraftName }) : null,
     used,
   ]
     .filter(Boolean)
@@ -129,7 +140,7 @@ export function inviteUrl(c: FriendCreated): string {
 
 /** Text for the phone's share menu (Web Share API). */
 export function inviteText(name: string): string {
-  return `Hallo ${name}, hier ist dein Link zu unseren Gameservern. Speicher ihn dir am besten am Startbildschirm.`;
+  return st('inviteText', { name });
 }
 
 // ---- create form -----------------------------------------------------------------------
@@ -162,23 +173,21 @@ export function validateFriend(d: FriendDraft): {
   const errors: FriendDraftErrors = {};
   const name = sharePersonSchema.safeParse(d.name);
   if (!name.success) {
-    errors.name = d.name.trim()
-      ? "Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ ' -"
-      : 'Name eingeben.';
+    errors.name = d.name.trim() ? st('nameRule') : st('nameEnter');
   }
   const discord = d.discordId.trim();
   if (discord && !discordUserIdSchema.safeParse(discord).success) {
-    errors.discordId = 'Discord-ID: 17 bis 20 Ziffern oder leer.';
+    errors.discordId = st('discordRule');
   }
   const pin = d.pin.trim();
-  if (pin && !sharePinSchema.safeParse(pin).success) errors.pin = 'Genau 4 Ziffern oder leer.';
+  if (pin && !sharePinSchema.safeParse(pin).success) errors.pin = st('pinRule');
   const grants = Object.entries(d.grants)
     .map(([gameId, perms]) => ({
       gameId,
       perms: PERM_ORDER.filter((p) => perms.includes(p)),
     }))
     .filter((g) => g.perms.length > 0);
-  if (grants.length === 0) errors.grants = 'Mindestens einen Gameserver mit einem Recht wählen.';
+  if (grants.length === 0) errors.grants = st('pickGrant');
   if (Object.keys(errors).length || !name.success) return { errors, body: null };
   return {
     errors,
@@ -232,24 +241,44 @@ export function removeShareSetup(): Promise<ShareSetupView> {
   });
 }
 
-export const SETUP_STEP_TEXT: Record<ShareSetupView['steps'][number]['id'], string> = {
-  oauth: 'Tailscale-Anbindung',
-  acl: 'ACL: Funnel nur für das Gateway, Gateway nur zur Zentrale',
-  key: 'Einmal-Schlüssel für den Gateway-Knoten',
-  install: 'Gateway-Container starten',
-  verify: 'Prüfen: Knoten online, Funnel an, Gateway antwortet',
-  activate: 'Freunde-Zugang einschalten',
-};
+export const SETUP_STEP_TEXT: Record<ShareSetupView['steps'][number]['id'], string> = lazyLabels(
+  st,
+  {
+    oauth: 'stepOauth',
+    acl: 'stepAcl',
+    key: 'stepKey',
+    install: 'stepInstall',
+    verify: 'stepVerify',
+    activate: 'stepActivate',
+  },
+);
+
+const SETUP_TAG = lazyLabels(st, {
+  todo: 'tagTodo',
+  running: 'tagRunning',
+  done: 'tagDone',
+  waiting: 'tagWaiting',
+  failed: 'tagFailed',
+});
+const setupStep = (
+  status: Status,
+  key: keyof typeof SETUP_TAG,
+): { status: Status; tag: string } => ({
+  status,
+  get tag() {
+    return SETUP_TAG[key];
+  },
+});
 
 export const SETUP_STEP_STATUS: Record<
   ShareSetupView['steps'][number]['status'],
   { status: Status; tag: string }
 > = {
-  todo: { status: 'off', tag: 'OFFEN' },
-  running: { status: 'busy', tag: 'LÄUFT' },
-  done: { status: 'ok', tag: 'FERTIG' },
-  waiting: { status: 'warn', tag: 'WARTET' },
-  failed: { status: 'crit', tag: 'FEHLER' },
+  todo: setupStep('off', 'todo'),
+  running: setupStep('busy', 'running'),
+  done: setupStep('ok', 'done'),
+  waiting: setupStep('warn', 'waiting'),
+  failed: setupStep('crit', 'failed'),
 };
 
 export function setupBusy(v: ShareSetupView | undefined): boolean {

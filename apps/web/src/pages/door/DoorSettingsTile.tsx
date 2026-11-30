@@ -15,38 +15,27 @@ import {
 } from '../../lib/door.js';
 import { errorText } from '../../lib/errors.js';
 import { fetchWallDevices, wallDevicesKey, type WallDevice } from '../../lib/wall.js';
+import { useT } from '../../i18n/dict.js';
+import { doorDict } from './i18n.js';
 
-const FIELDS: { field: DoorEntityField; label: string; placeholder: string; hint: string }[] = [
-  {
-    field: 'ringEntity',
-    label: 'Klingel',
-    placeholder: 'event.klingel',
-    hint: 'BTicino Intercom: das Ereignis der Klingel. Shelly: der Eingang (binary_sensor).',
-  },
-  {
-    field: 'openerEntity',
-    label: 'Türöffner',
-    placeholder: 'lock.haustuer',
-    hint: 'Schloss mit „Öffnen“, Taster, Shelly-Schalter mit Auto-Aus oder Skript. Ändern braucht einen Code.',
-  },
+type DoorKey = keyof typeof doorDict.en;
+
+const FIELDS: { field: DoorEntityField; label: DoorKey; placeholder: string; hint: DoorKey }[] = [
+  { field: 'ringEntity', label: 'fRing', placeholder: 'event.klingel', hint: 'fRingHint' },
+  { field: 'openerEntity', label: 'fOpener', placeholder: 'lock.haustuer', hint: 'fOpenerHint' },
   {
     field: 'cameraEntity',
-    label: 'Kamera (optional)',
+    label: 'fCamera',
     placeholder: 'camera.gegensprechanlage',
-    hint: 'Für das Bild beim Klingeln. Bilder bleiben nur in der Zentrale. Ändern braucht einen Code.',
+    hint: 'fCameraHint',
   },
   {
     field: 'announceEntity',
-    label: 'Ansage auf Echo (optional)',
+    label: 'fAnnounce',
     placeholder: 'input_text.tuer_ansage',
-    hint: 'Die Zentrale schreibt „Es klingelt an der Haustür“ hinein, eine HA-Automation sagt es an.',
+    hint: 'fAnnounceHint',
   },
-  {
-    field: 'arrivalEntity',
-    label: 'Ankunft (optional)',
-    placeholder: 'person.ich',
-    hint: 'Standort der HA-Companion-App. Bei „zu Hause“ kommt eine Push „Tür öffnen?“, geöffnet wird nie automatisch.',
-  },
+  { field: 'arrivalEntity', label: 'fArrival', placeholder: 'person.ich', hint: 'fArrivalHint' },
 ];
 
 /**
@@ -55,6 +44,7 @@ const FIELDS: { field: DoorEntityField; label: string; placeholder: string; hint
  * asks for the code and retries.
  */
 export function DoorSettingsTile(): ReactElement {
+  const t = useT(doorDict);
   const settings = useQuery({
     queryKey: doorSettingsKey,
     queryFn: ({ signal }) => fetchDoorSettings(signal),
@@ -64,7 +54,7 @@ export function DoorSettingsTile(): ReactElement {
     queryFn: ({ signal }) => fetchWallDevices(signal),
   });
   return (
-    <Tile span={4} title="Einstellungen" icon="door">
+    <Tile span={4} title={t('settings')} icon="door">
       {settings.data ? (
         <DoorSettingsForm
           // Keyed by the stored values, so a save resets the draft.
@@ -75,7 +65,7 @@ export function DoorSettingsTile(): ReactElement {
       ) : settings.isError ? (
         <FormError title={errorText(settings.error)} />
       ) : (
-        <p className="app-empty">Lade Einstellungen …</p>
+        <p className="app-empty">{t('loadingSettings')}</p>
       )}
     </Tile>
   );
@@ -88,6 +78,7 @@ function DoorSettingsForm({
   saved: DoorSettings;
   devices: WallDevice[];
 }): ReactElement {
+  const t = useT(doorDict);
   const qc = useQueryClient();
   const [draft, setDraft] = useState<DoorSettings>(saved);
   const [entities, setEntities] = useState<Record<DoorEntityField, string>>({
@@ -115,7 +106,7 @@ function DoorSettingsForm({
       if (err) next[f.field] = err;
     }
     const n = Number(days);
-    if (!Number.isInteger(n) || n < 1 || n > 30) next.days = '1 bis 30 Tage.';
+    if (!Number.isInteger(n) || n < 1 || n > 30) next.days = t('daysRange');
     setErrors(next);
     if (Object.keys(next).length) return;
     const v = (f: DoorEntityField): string | null => entities[f].trim() || null;
@@ -145,18 +136,14 @@ function DoorSettingsForm({
   return (
     <form className="app-stack" onSubmit={submit} noValidate data-testid="door-settings">
       <ol className="app-howto">
-        <li>
-          In Home Assistant die Integration „BTicino Intercom“ (HACS) für die Classe 100X
-          einrichten. Ohne sie: ein Shelly am Türöffner-Kontakt, eingebaut von einer
-          Elektrofachkraft.
-        </li>
-        <li>Die Entitäten unten eintragen. Die Zentrale spricht nur mit Home Assistant.</li>
+        <li>{t('howto1')}</li>
+        <li>{t('howto2')}</li>
       </ol>
       <div className="app-fields">
         {FIELDS.map((f) => (
           <Field
             key={f.field}
-            label={f.label}
+            label={t(f.label)}
             mono
             autoComplete="off"
             spellCheck={false}
@@ -164,39 +151,35 @@ function DoorSettingsForm({
             placeholder={f.placeholder}
             value={entities[f.field]}
             onChange={(e) => setEntities((x) => ({ ...x, [f.field]: e.target.value }))}
-            hint={f.hint}
+            hint={t(f.hint)}
             error={errors[f.field]}
           />
         ))}
         <Field
-          label="Bilder aufheben (Tage)"
+          label={t('keepDays')}
           inputMode="numeric"
           value={days}
           onChange={(e) => setDays(e.target.value)}
-          hint="Danach werden die Bilder gelöscht. Der Eintrag im Verlauf bleibt."
+          hint={t('keepDaysHint')}
           error={errors.days}
         />
       </div>
       <Toggle
-        label="Klingeln auch in der Ruhezeit"
-        hint={
-          draft.ringIgnoresQuietHours
-            ? 'an · Push und Ansage auch nachts'
-            : 'aus · nachts nur Verlauf und Wandkachel'
-        }
+        label={t('quietRing')}
+        hint={draft.ringIgnoresQuietHours ? t('quietOn') : t('quietOff')}
         checked={draft.ringIgnoresQuietHours}
         onChange={(on) => setDraft((d) => ({ ...d, ringIgnoresQuietHours: on }))}
       />
       <Toggle
-        label="Auch an Discord"
-        hint={draft.discord ? 'an · nur „Es klingelt“, nie das Bild' : 'aus'}
+        label={t('discord')}
+        hint={draft.discord ? t('discordOn') : t('discordOff')}
         checked={draft.discord}
         onChange={(on) => setDraft((d) => ({ ...d, discord: on }))}
       />
       <div className="app-stack">
-        <h3 className="hz-label">Wandgeräte dürfen öffnen</h3>
+        <h3 className="hz-label">{t('wallMayOpen')}</h3>
         {devices.length === 0 ? (
-          <p className="app-text">Kein Wandgerät eingerichtet (Einstellungen → Wandmodus).</p>
+          <p className="app-text">{t('noWall')}</p>
         ) : (
           devices.map((d) => {
             const on = draft.wallOpenDevices.includes(d.id);
@@ -204,11 +187,7 @@ function DoorSettingsForm({
               <Toggle
                 key={d.id}
                 label={d.name}
-                hint={
-                  on
-                    ? 'an · bis 60 s nach dem Klingeln, mit Code auf dem Tablet'
-                    : 'aus · zeigt nur die Klingel-Kachel'
-                }
+                hint={on ? t('wallOn') : t('wallOff')}
                 checked={on}
                 onChange={(next) => allow(d.id, next)}
               />
@@ -219,7 +198,7 @@ function DoorSettingsForm({
       {err ? <FormError title={err} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" size="sm" disabled={save.isPending}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>

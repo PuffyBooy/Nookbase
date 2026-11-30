@@ -15,7 +15,7 @@ import {
   DOOR_HOUR_OPTIONS,
   emptyInviteDraft,
   fetchInvites,
-  DOOR_HINT,
+  doorHint,
   inviteActive,
   invitesKey,
   inviteShareText,
@@ -270,7 +270,7 @@ function CreateDialog({
         {draft.kind === 'door' ? (
           <>
             <Alert tone="warn" title="Ausnahme: Dieser Link öffnet die Haustür.">
-              {DOOR_HINT}
+              {doorHint()}
             </Alert>
             <SelectField
               label="Gilt für"

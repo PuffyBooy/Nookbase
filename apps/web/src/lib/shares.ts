@@ -14,6 +14,11 @@ import {
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatAgo, formatWhen } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { shareLibDict } from '../pages/games/i18n.js';
+import { lazyLabels, lazyOptions } from './lazyLabels.js';
+
+const st = tr(shareLibDict);
 
 /** Inferred from the shared schemas, so web needs no direct zod import. */
 export type ShareAuditEntry = ReturnType<typeof shareAuditResponseSchema.parse>['entries'][number];
@@ -118,18 +123,18 @@ export const PERM_ORDER: readonly SharePerm[] = [
   'console',
 ];
 
-export const PERM_TEXT: Record<SharePerm, string> = {
-  power: 'Starten/Stoppen',
-  restart: 'Neustart',
-  console_read: 'Konsole lesen',
-  console_write: 'Konsole schreiben',
-  whitelist: 'Whitelist bearbeiten',
-  whitelist_request: 'Whitelist-Anfrage',
-  world_download: 'Welt herunterladen',
-  print: '3D-Druck anfragen',
-  wish: 'Wünsche äußern',
-  console: 'Befehle (Bausteine)',
-};
+export const PERM_TEXT: Record<SharePerm, string> = lazyLabels(st, {
+  power: 'permPower',
+  restart: 'permRestart',
+  console_read: 'permConsoleRead',
+  console_write: 'permConsoleWrite',
+  whitelist: 'permWhitelist',
+  whitelist_request: 'permWhitelistRequest',
+  world_download: 'permWorldDownload',
+  print: 'permPrint',
+  wish: 'permWish',
+  console: 'permConsole',
+});
 
 const MINECRAFT_ONLY: readonly SharePerm[] = ['whitelist', 'whitelist_request', 'console'];
 
@@ -139,28 +144,28 @@ export function permsFor(templateId: string): SharePerm[] {
 }
 
 /** Hint under a right in "Link erstellen". */
-export const PERM_HINT: Partial<Record<SharePerm, string>> = {
-  console_write: 'schließt Konsole lesen ein',
-  whitelist_request: 'Freund trägt seinen Namen ein, du bestätigst',
-  world_download: 'tar.zst, höchstens 1× pro Stunde',
-  print: 'Datei an den 3D-Drucker schicken, du gibst jeden Druck frei',
-  wish: 'Mods, Einstellungen oder ein Spiel vorschlagen, du entscheidest',
-  console: 'nur erlaubte Befehle wie Zeit und Wetter, kein freier Text',
-};
+export const PERM_HINT: Partial<Record<SharePerm, string>> = lazyLabels(st, {
+  console_write: 'hintConsoleWrite',
+  whitelist_request: 'hintWhitelistRequest',
+  world_download: 'hintWorldDownload',
+  print: 'hintPrint',
+  wish: 'hintWish',
+  console: 'hintConsole',
+});
 
 /** "Starten/Stoppen · Konsole lesen", in the fixed order. */
 export function permsText(perms: readonly SharePerm[]): string {
   const list = PERM_ORDER.filter((p) => perms.includes(p));
-  return list.length ? list.map((p) => PERM_TEXT[p]).join(' · ') : 'keine Rechte';
+  return list.length ? list.map((p) => PERM_TEXT[p]).join(' · ') : st('noRights');
 }
 
-export const EXPIRY_OPTIONS: readonly { value: ShareExpiry; label: string }[] = [
-  { value: '1d', label: '1 Tag' },
-  { value: '7d', label: '7 Tage' },
-  { value: '14d', label: '14 Tage' },
-  { value: '30d', label: '30 Tage' },
-  { value: 'never', label: 'nie' },
-];
+export const EXPIRY_OPTIONS: readonly { value: ShareExpiry; label: string }[] = lazyOptions(st, [
+  ['1d', 'day1'],
+  ['7d', 'days7'],
+  ['14d', 'days14'],
+  ['30d', 'days30'],
+  ['never', 'never'],
+]);
 
 export interface ShareStateView {
   status: Status;
@@ -179,37 +184,43 @@ export function shareState(s: ShareLink, now: Date = new Date()): ShareStateView
   if (s.state === 'revoked') {
     return {
       status: 'off',
-      tag: 'WIDERRUFEN',
-      when: s.revokedAt ? `widerrufen ${formatWhen(new Date(s.revokedAt), now)}` : 'widerrufen',
+      tag: st('tagRevoked'),
+      when: s.revokedAt
+        ? st('revokedAt', { when: formatWhen(new Date(s.revokedAt), now) })
+        : st('revoked'),
       locked: false,
     };
   }
   if (s.state === 'expired') {
     return {
       status: 'off',
-      tag: 'ABGELAUFEN',
-      when: s.expiresAt ? `abgelaufen ${formatWhen(new Date(s.expiresAt), now)}` : 'abgelaufen',
+      tag: st('tagExpired'),
+      when: s.expiresAt
+        ? st('expiredAt', { when: formatWhen(new Date(s.expiresAt), now) })
+        : st('expired'),
       locked: false,
     };
   }
-  const when = s.expiresAt ? `läuft ab ${formatWhen(new Date(s.expiresAt), now)}` : 'läuft nie ab';
+  const when = s.expiresAt
+    ? st('expiresAt', { when: formatWhen(new Date(s.expiresAt), now) })
+    : st('neverExpires');
   if (lockedNow(s, now) && s.lockedUntil) {
     return {
       status: 'warn',
-      tag: 'GESPERRT',
-      when: `${when} · PIN gesperrt bis ${formatWhen(new Date(s.lockedUntil), now)}`,
+      tag: st('tagLocked'),
+      when: st('pinLocked', { when, until: formatWhen(new Date(s.lockedUntil), now) }),
       locked: true,
     };
   }
-  return { status: 'ok', tag: 'AKTIV', when, locked: false };
+  return { status: 'ok', tag: st('tagActive'), when, locked: false };
 }
 
 /** "mit PIN · zuletzt vor 4 Min" */
 export function shareSub(s: ShareLink, now: Date = new Date()): string {
   const used = s.lastUsedAt
-    ? `zuletzt benutzt ${formatAgo(new Date(s.lastUsedAt), now)}`
-    : 'noch nie benutzt';
-  return `${s.hasPin ? 'mit PIN' : 'ohne PIN'} · ${used}`;
+    ? st('lastUsed', { ago: formatAgo(new Date(s.lastUsedAt), now) })
+    : st('neverUsed');
+  return `${s.hasPin ? st('withPin') : st('withoutPin')} · ${used}`;
 }
 
 /** Active links first (newest first), then expired and revoked. */
@@ -220,26 +231,26 @@ export function sortShares(list: readonly ShareLink[]): ShareLink[] {
   );
 }
 
-export const AUDIT_TEXT: Record<ShareAuditEntry['action'], string> = {
-  view: 'hat die Seite geöffnet',
-  start: 'hat gestartet',
-  stop: 'hat gestoppt',
-  restart: 'hat neu gestartet',
-  console_read: 'hat die Konsole gelesen',
-  console_write: 'hat einen Befehl gesendet',
-  whitelist_add: 'hat zur Whitelist hinzugefügt',
-  whitelist_remove: 'hat von der Whitelist entfernt',
-  whitelist_request: 'hat eine Whitelist-Anfrage gestellt',
-  world_download: 'hat die Welt heruntergeladen',
-  print_request: 'hat einen Druckauftrag geschickt',
-  print_withdraw: 'hat einen Druckauftrag zurückgezogen',
-  wish: 'hat sich etwas gewünscht',
-  wish_vote: 'hat für einen Wunsch gestimmt',
-  console_command: 'hat einen Baustein-Befehl gesendet',
-  pin_failed: 'hat eine falsche PIN eingegeben',
-  pin_locked: 'ist gesperrt (5 falsche PINs)',
-  denied: 'wurde abgewiesen (kein Recht)',
-};
+export const AUDIT_TEXT: Record<ShareAuditEntry['action'], string> = lazyLabels(st, {
+  view: 'auView',
+  start: 'auStart',
+  stop: 'auStop',
+  restart: 'auRestart',
+  console_read: 'auConsoleRead',
+  console_write: 'auConsoleWrite',
+  whitelist_add: 'auWhitelistAdd',
+  whitelist_remove: 'auWhitelistRemove',
+  whitelist_request: 'auWhitelistRequest',
+  world_download: 'auWorldDownload',
+  print_request: 'auPrintRequest',
+  print_withdraw: 'auPrintWithdraw',
+  wish: 'auWish',
+  wish_vote: 'auWishVote',
+  console_command: 'auConsoleCommand',
+  pin_failed: 'auPinFailed',
+  pin_locked: 'auPinLocked',
+  denied: 'auDenied',
+});
 
 /** Failed or refused attempts get the warn shape in the audit list. */
 export function auditIsWarning(action: ShareAuditEntry['action']): boolean {
@@ -248,7 +259,7 @@ export function auditIsWarning(action: ShareAuditEntry['action']): boolean {
 
 /** "23:04 · über Gateway · 203.0.113.7" */
 export function auditSub(e: ShareAuditEntry, now: Date = new Date()): string {
-  const via = e.via === 'gateway' ? 'über Gateway' : 'im Tailnet';
+  const via = e.via === 'gateway' ? st('viaGateway') : st('inTailnet');
   return [formatWhen(new Date(e.ts), now), via, e.ip].filter(Boolean).join(' · ');
 }
 
@@ -294,14 +305,12 @@ export function validateDraft(
   const errors: ShareDraftErrors = {};
   const person = sharePersonSchema.safeParse(d.person);
   if (!person.success) {
-    errors.person = d.person.trim()
-      ? "Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ ' -"
-      : 'Name der Person eingeben.';
+    errors.person = d.person.trim() ? st('nameRule') : st('personEnter');
   }
   const perms = d.perms.filter((p) => allowed.includes(p));
-  if (perms.length === 0) errors.perms = 'Mindestens ein Recht wählen.';
+  if (perms.length === 0) errors.perms = st('pickPerm');
   const pin = d.pin.trim();
-  if (pin && !sharePinSchema.safeParse(pin).success) errors.pin = 'Genau 4 Ziffern oder leer.';
+  if (pin && !sharePinSchema.safeParse(pin).success) errors.pin = st('pinRule');
   if (Object.keys(errors).length || !person.success) return { errors, body: null };
   return {
     errors,
@@ -315,18 +324,18 @@ export function validateDraft(
 /** Public URL of the gateway: https only, no path, query or credentials; needed when on. */
 export function publicUrlError(value: string, enabled: boolean): string | null {
   const v = value.trim();
-  if (!v) return enabled ? 'Zum Einschalten die öffentliche Adresse eintragen.' : null;
-  if (v.length > 200) return 'Höchstens 200 Zeichen.';
+  if (!v) return enabled ? st('urlNeeded') : null;
+  if (v.length > 200) return st('max200');
   let u: URL;
   try {
     u = new URL(v);
   } catch {
-    return 'Ganze Adresse mit https:// eintragen.';
+    return st('urlFull');
   }
-  if (u.protocol !== 'https:') return 'Nur https-Adressen.';
-  if (u.username || u.password) return 'Ohne Benutzer und Passwort.';
+  if (u.protocol !== 'https:') return st('httpsOnly');
+  if (u.username || u.password) return st('noCredentials');
   if ((u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) {
-    return 'Nur die Adresse, ohne Pfad (z. B. https://spiel.example.duckdns.org).';
+    return st('noPath');
   }
   return null;
 }

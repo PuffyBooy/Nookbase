@@ -19,6 +19,8 @@ import {
   type PrinterView,
   type PrintJobView,
 } from '../../lib/printer.js';
+import { useT } from '../../i18n/dict.js';
+import { printerDict } from './i18n.js';
 
 const STATE_SHAPE: Record<PrintJobView['state'], Status> = {
   pending: 'warn',
@@ -35,6 +37,7 @@ const STATE_SHAPE: Record<PrintJobView['state'], Status> = {
  * admin approves: "Drucken" asks for the plate and a code (step-up), then sends the file.
  */
 export function PrinterJobsTile({ p }: { p: PrinterView }): ReactElement | null {
+  const t = useT(printerDict);
   const qc = useQueryClient();
   const jobs = useQuery({
     queryKey: printJobsKey,
@@ -62,7 +65,7 @@ export function PrinterJobsTile({ p }: { p: PrinterView }): ReactElement | null 
     reject.error && !isApiError(reject.error, 'step_up_required') ? errorText(reject.error) : null;
 
   return (
-    <Tile title="Druckaufträge von Freunden" icon="users" span={2}>
+    <Tile title={t('jobs')} icon="users" span={2}>
       <div className="app-rows" data-testid="printer-jobs">
         {mine.slice(0, 20).map((j) => (
           <ServiceRow
@@ -81,7 +84,7 @@ export function PrinterJobsTile({ p }: { p: PrinterView }): ReactElement | null 
                     disabled={!free}
                     onClick={() => setConfirm(j)}
                   >
-                    Drucken
+                    {t('print')}
                   </Button>
                   <Button
                     size="sm"
@@ -89,30 +92,27 @@ export function PrinterJobsTile({ p }: { p: PrinterView }): ReactElement | null 
                     disabled={reject.isPending}
                     onClick={() => reject.mutate(j.id)}
                   >
-                    Ablehnen
+                    {t('reject')}
                   </Button>
                 </div>
               ) : undefined
             }
           />
         ))}
-        {mine.length === 0 ? <p className="app-text">Keine Aufträge.</p> : null}
+        {mine.length === 0 ? <p className="app-text">{t('noJobs')}</p> : null}
       </div>
-      {free ? null : (
-        <p className="app-text">Drucken geht, wenn der Drucker frei ist und Steuern erlaubt ist.</p>
-      )}
+      {free ? null : <p className="app-text">{t('freeOnly')}</p>}
       {err ? <FormError title={err} /> : null}
       {confirm ? (
         <ConfirmDialog
-          title={`${confirm.fileName} von ${confirm.person} drucken?`}
-          action="Drucken"
+          title={t('jobQ', { file: confirm.fileName, person: confirm.person })}
+          action={t('print')}
           busy={approve.isPending}
           error={approve.error}
           onConfirm={() => approve.mutate(confirm.id)}
           onClose={() => setConfirm(null)}
         >
-          Ist die Platte leer und das richtige Filament eingelegt? Die Datei geht jetzt an den
-          Drucker und startet sofort.
+          {t('jobText')}
         </ConfirmDialog>
       ) : null}
     </Tile>

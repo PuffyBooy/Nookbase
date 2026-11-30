@@ -4,12 +4,15 @@ import { useNavigate } from 'react-router';
 import { Alert, Button } from '@hz/ui';
 import { doorKey, fetchDoor } from '../../lib/door.js';
 import { formatTime } from '../../lib/format.js';
+import { useT } from '../../i18n/dict.js';
+import { doorDict } from './i18n.js';
 
 /**
  * M31 ring on the overview (module door): while the ring window is open, a warn line on
  * top with the time and "Ansehen" (the door page has the image and "Tür öffnen").
  */
 export function DoorRingAlert(): ReactElement | null {
+  const t = useT(doorDict);
   const navigate = useNavigate();
   const door = useQuery({
     queryKey: doorKey,
@@ -22,14 +25,14 @@ export function DoorRingAlert(): ReactElement | null {
     <Alert
       tone="warn"
       time={formatTime(new Date(ring.at))}
-      title="Es klingelt an der Haustür"
+      title={t('ringingFront')}
       action={
         <Button size="sm" icon="door" onClick={() => void navigate('/door')}>
-          Ansehen
+          {t('view')}
         </Button>
       }
     >
-      {ring.imageId ? 'Mit Bild der Kamera.' : 'Ohne Bild.'}
+      {ring.imageId ? t('withImage') : t('withoutImage')}
     </Alert>
   );
 }
