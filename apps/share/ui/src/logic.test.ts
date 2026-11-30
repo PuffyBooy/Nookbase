@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   controlsFor,
+  isBlocksResponse,
+  isModpackResponse,
+  packText,
+  safePackLink,
   downloadErrorLine,
   downloadName,
   errorLine,
@@ -69,6 +73,7 @@ describe('rights -> controls', () => {
       disabled: false,
       console: false,
       command: false,
+      blocks: false,
       whitelist: false,
       whitelistRequest: false,
       worldDownload: false,
@@ -94,6 +99,46 @@ describe('rights -> controls', () => {
     expect(controlsFor(status({ perms: ['whitelist'] }, { whitelist: false })).whitelist).toBe(
       false,
     );
+  });
+
+  it('M27: the right `console` reads chat and sends only fixed blocks', () => {
+    expect(controlsFor(status({ perms: ['console'] }))).toMatchObject({
+      console: true,
+      command: false,
+      blocks: true,
+    });
+    expect(controlsFor(status({ perms: ['console', 'console_write'] }))).toMatchObject({
+      command: true,
+      blocks: false,
+    });
+  });
+
+  it('M27: block and modpack guards; only Modrinth pack pages become links', () => {
+    expect(
+      isBlocksResponse({
+        blocks: [{ id: 'time', label: 'Zeit', description: 'Tag', usage: 'time set day' }],
+      }),
+    ).toBe(true);
+    expect(isBlocksResponse({ blocks: [{ id: 'time' }] })).toBe(false);
+    expect(isModpackResponse({ pack: null })).toBe(true);
+    const pack = {
+      name: 'Create',
+      version: '1.0',
+      gameVersion: '1.21.1',
+      loader: 'neoforge',
+      link: 'https://modrinth.com/modpack/create-plus',
+    };
+    expect(isModpackResponse({ pack })).toBe(true);
+    expect(packText(pack)).toBe('Create 1.0 · NeoForge · Minecraft 1.21.1');
+    expect(safePackLink(pack.link)).toBe(pack.link);
+    for (const bad of [
+      'javascript:alert(1)',
+      'https://modrinth.com.evil/modpack/x',
+      'http://modrinth.com/modpack/x',
+      'https://modrinth.com/modpack/x/../../y',
+    ]) {
+      expect(safePackLink(bad), bad).toBeNull();
+    }
   });
 
   it('blocks buttons while the server is busy', () => {
