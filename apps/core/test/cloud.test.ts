@@ -298,15 +298,25 @@ describe('cloud servers (M22)', { timeout: 60_000 }, () => {
       orderBody({ name: 'hz-two', game: undefined }),
     );
     expect(o.json()).toMatchObject({ error: 'over_budget' });
-    const ok = await req(c, 'POST', `/api/cloud/machines/${machine.id}/start`, {
+    // M33: the override needs step-up.
+    const noStepUp = await req(c, 'POST', `/api/cloud/machines/${machine.id}/start`, {
       overBudget: true,
     });
+    expect(noStepUp.statusCode).toBe(403);
+    const ok = await withStepUp(c.t, () =>
+      req(c, 'POST', `/api/cloud/machines/${machine.id}/start`, { overBudget: true }),
+    );
     expect(ok.statusCode).toBe(202);
+    expect(machineOf(c, machine.id).budgetExempt).toBe(true);
     expect(machineOf(c, machine.id).state).toBe('starting');
     // While starting, a game start waits for it (no budget check for a VM that runs anyway).
     expect((await req(c, 'POST', `/api/games/${gameId}/start`)).statusCode).toBe(202);
     // Budget raised: the alert resolves.
-    await req(c, 'PUT', '/api/cloud/azure', { budgetEurPerMonth: 100 });
+    // M33: raising a reached limit is an override too.
+    expect((await req(c, 'PUT', '/api/cloud/azure', { budgetEurPerMonth: 100 })).statusCode).toBe(
+      403,
+    );
+    await withStepUp(c.t, () => req(c, 'PUT', '/api/cloud/azure', { budgetEurPerMonth: 100 }));
     await cloudTick(c);
     expect(c.t.app.hzCore.alerts.active('cloud:budget')).toBeNull();
   });

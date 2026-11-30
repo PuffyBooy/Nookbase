@@ -353,6 +353,10 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Wandansicht: `/map?wand=1` mit Admin-Sitzung. Wandgeräte (Gerätecookie) sehen die Karte nicht, weil `/api/map` nur die Admin-Sitzung annimmt.
 - Navigation „Karte“ nutzt das Icon `link` (Verbindungen); das Icon-Set in `design/assets/Icons` hat kein Karten-Icon. Bitte bei Bedarf ein eigenes ergänzen.
 
+## M33: Cloud-Ausbau
+- 2026-11-30, M33: **Prüfen auf einer echten OCI-VM:** cloud-init sperrt `169.254.169.254` für Container (DOCKER-USER), lässt aber UDP/TCP 53 dorthin durch, weil Oracle dort den VCN-Resolver betreibt. Ob DNS in Containern damit wirklich geht (und der Metadaten-Dienst auf Port 80 zu ist), ist nur gegen die Attrappe getestet.
+- 2026-11-30, M33: **Annahme:** Container mit `network_mode: host` gehen nicht durch DOCKER-USER und sehen den Metadaten-Dienst. Das ist nur der Agent selbst; Gameserver laufen im Bridge-Netz, die App-Store-Prüfung (M21) verbietet Host-Netz.
+- 2026-11-30, M33: **Annahme:** SSH-Schlüssel (DigitalOcean, Vultr) und Vultr-Firewall-Gruppen haben keine Tags; sie heißen nach dem Maschinen-Tag (`hz-m-<id>-0`) und werden nur unter genau diesem Namen gefunden.
 ## M28: Projekte hosten
 - 2026-11-30, M28: **Offen (Admin):** Öffentliche Projekte laufen über einen eigenen Proxy (Caddy) auf dem Projekt-Server, nicht über den M15-Eingang oder Tailscale Funnel wie im Plan §9. Öffentlich nur mit Step-up in der Zentrale **und** `HZ_AGENT_ALLOW_PUBLIC_PROXY=1` auf dem Agent; Standard ist nur Tailnet. Soll das auf den Eingang/Funnel umgestellt werden?
 - 2026-11-30, M28: **Annahme:** Auf dem Server der Zentrale gibt es keine Projekt-Domain (der Proxy bräuchte Port 443, den `tailscale serve` belegt). Erkannt wird der Server am Container mit `hz.role=core` (wie M17). Zusätzlich lehnt der Agent `proxy.set` ab, wenn auf der Tailscale-IP oder einer Wildcard schon etwas anderes auf 443 lauscht. Projekte ohne Domain laufen dort normal.

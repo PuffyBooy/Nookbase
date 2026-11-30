@@ -352,6 +352,15 @@ Wunsch des Admins, Plan in `docs/M26-FREUNDE-ZUGANG-PLAN.md`. Schemas: `packages
 
 **Abnahme:** Ein Freund mit zwei Spielen startet eines davon über seinen Link, ein drittes Spiel gibt 403, Widerruf gibt sofort 410. Die Einrichtung läuft gegen eine Tailscale- und Agent-Attrappe bis „aktiv“ durch; ohne ACL-Recht wartet sie auf den Admin. Sicherheitstests: Gateway nur `/s/*`, Gateway-Knoten erreicht keine Core-Route außer `/api/share-gateway/*`, Spiel-Schlüssel nur aus den eigenen Freigaben, Rate-Limits, Minecraft-Name nur `[A-Za-z0-9_]{3,16}`, Einrichtung nur mit Step-up, Funnel am Host bricht ab, Secrets nie gespeichert oder in Fehlern.
 
+## M33: Cloud-Ausbau
+Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über alle Clouds, mehr Einstellungen und weitere Anbieter als Module neben Azure (M22). Keine Migration: alles in `settings`.
+
+- **WP Schema** (`packages/shared`): Anbieter, Regionen, Größen, Zugangsdaten, Preise, Budget mit harter Grenze, Ausschaltzeit, Löschschutz; Module `cloudhetzner`, `clouddigitalocean`, `cloudvultr`, `cloudoracle`.
+- **WP Core ∥** (`apps/core/src/cloud`): Treiber-Schnittstelle, Azure ohne Verhaltensänderung, Treiber für Hetzner, DigitalOcean, Vultr und Oracle (HTTP-Signatur), Budget-Durchsetzung und Ausschaltzeit im Takt.
+- **WP Web ∥** (`apps/web`): Cloud-Seite mit Budget-Kachel (Prognose, harte Grenze, pro Anbieter), Zugang pro Anbieter, Bestellung bei anderen Anbietern, Löschschutz und Ausschaltzeit pro Server. Kein neuer Menüpunkt.
+
+**Abnahme:** Gegen Attrappen aller Anbieter (kein Netz) läuft pro Anbieter Bestellen mit Minecraft, Agent über Tailscale, Firewall nur mit dem Spielport, Schlafen, Wecken und Löschen ohne Reste; bei 100 % werden laufende Server schlafen gelegt und Bestellungen abgelehnt, Überschreiben geht nur mit Step-up; die Prognose rechnet die Nutzung bis Monatsende hoch; ein geschützter Server lässt sich nicht löschen; die Ausschaltzeit legt den Server schlafen; die M22-Tests bleiben grün. Sicherheitstests: Modul aus = 404, nur Hosts aus der Liste, keine Weiterleitungen, Zugangsdaten nie in Antwort, Audit, Log oder Klartext in der DB, Step-up für Zugang, Budget-Ausnahme und Löschschutz, Port 22 nie offen, Metadaten-Dienst für Container zu, OCI-Signatur und Schlüssel geprüft. AWS und GCP sind offen (siehe Plan).
+
 ---
 
 ## Definition of Done (für jeden PR)

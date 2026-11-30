@@ -1,7 +1,7 @@
-import type { CloudMachine, GameSummary } from '@hz/shared';
+import type { CloudMachine, CloudMachineUpdateRequest, GameSummary } from '@hz/shared';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Link } from 'react-router';
-import { Alert, Button, ServiceRow, Tile } from '@hz/ui';
+import { Alert, Button, ServiceRow, Tile, Toggle } from '@hz/ui';
 import {
   formatEur,
   formatEurHour,
@@ -10,12 +10,15 @@ import {
   isTransitional,
   machineStateText,
   machineStatus,
+  providerLabel,
   regionLabel,
   shortSize,
   sizeSpec,
 } from '../../lib/cloud.js';
 import { formatNumber, plural } from '../../lib/format.js';
 import { parseNumber } from '../../lib/games.js';
+import { autoOffText, BILLED_WHILE_OFF_TEXT, offAtError } from '../../lib/cloud-providers.js';
+import { AutoOffFields } from './AutoOffFields.js';
 
 export type MachineAction = 'start' | 'stop' | 'delete';
 
@@ -29,6 +32,8 @@ export interface MachinesTileProps {
   rowError?: { id: string; text: string } | null | undefined;
   onAction: (m: CloudMachine, action: MachineAction) => void;
   onIdle: (m: CloudMachine, minutes: number) => void;
+  /** M33: auto-off and deletion protection (switching it off asks for a code). */
+  onUpdate?: ((m: CloudMachine, body: CloudMachineUpdateRequest) => void) | undefined;
 }
 
 /** "Läuft", "Wird eingerichtet" … with shape and short tag (ServiceRow), costs and games. */
@@ -40,6 +45,7 @@ export function MachinesTile({
   rowError,
   onAction,
   onIdle,
+  onUpdate,
 }: MachinesTileProps): ReactElement {
   const running = machines.filter((m) => m.state === 'running').length;
   return (
@@ -72,6 +78,7 @@ export function MachinesTile({
             error={rowError?.id === m.id ? rowError.text : null}
             onAction={(a) => onAction(m, a)}
             onIdle={(n) => onIdle(m, n)}
+            {...(onUpdate ? { onUpdate: (b: CloudMachineUpdateRequest) => onUpdate(m, b) } : {})}
           />
         ))
       )}
@@ -88,6 +95,7 @@ export interface MachineRowProps {
   error?: string | null;
   onAction: (action: MachineAction) => void;
   onIdle: (minutes: number) => void;
+  onUpdate?: ((body: CloudMachineUpdateRequest) => void) | undefined;
 }
 
 export function MachineRow({
@@ -99,6 +107,7 @@ export function MachineRow({
   error,
   onAction,
   onIdle,
+  onUpdate,
 }: MachineRowProps): ReactElement {
   const busy = isTransitional(m.state);
   const off = disabled || pending || busy;
@@ -117,7 +126,12 @@ export function MachineRow({
     >
       <ServiceRow
         name={m.name}
-        host={`${shortSize(m.size)} · ${sizeSpec(m)} · ${regionLabel(m.region)}`}
+        host={[
+          ...(m.provider === 'azure' ? [] : [providerLabel(m.provider)]),
+          shortSize(m.size),
+          sizeSpec(m),
+          regionLabel(m.region),
+        ].join(' · ')}
         status={machineStatus(m.state)}
         meta={<span className="app-machine-state">{machineStateText(m)}</span>}
         actions={
@@ -140,8 +154,14 @@ export function MachineRow({
             <Button
               size="sm"
               variant="ghost"
-              disabled={off || hasGames || m.state === 'deleting'}
-              title={hasGames ? 'Erst die Gameserver darauf löschen' : 'Löschen'}
+              disabled={off || hasGames || m.protected || m.state === 'deleting'}
+              title={
+                m.protected
+                  ? 'Löschschutz ist an'
+                  : hasGames
+                    ? 'Erst die Gameserver darauf löschen'
+                    : 'Löschen'
+              }
               onClick={() => onAction('delete')}
             >
               Löschen
@@ -162,6 +182,10 @@ export function MachineRow({
           <dd>
             {formatNumber(m.monthHours)} h · {formatEur(m.monthEur)}
           </dd>
+          <dt>Ausschalten</dt>
+          <dd>{autoOffText(m.autoOff)}</dd>
+          <dt>Löschschutz</dt>
+          <dd>{m.protected ? 'an' : 'aus'}</dd>
           <dt>Gameserver</dt>
           <dd>
             {linked.length
@@ -176,7 +200,32 @@ export function MachineRow({
                 : 'keine'}
           </dd>
         </dl>
+        {m.billedWhileOff ? <p className="app-foot-text">{BILLED_WHILE_OFF_TEXT}</p> : null}
+        {m.budgetExempt ? (
+          <p className="app-foot-text">
+            Über dem Budget mit Code gestartet: die harte Grenze lässt ihn diesen Monat laufen.
+          </p>
+        ) : null}
         <IdleForm machine={m} disabled={off} onSave={onIdle} />
+        {onUpdate ? (
+          <>
+            <Toggle
+              label="Löschschutz"
+              hint={
+                m.protected
+                  ? 'Ausschalten braucht einen Code.'
+                  : 'An: der Server lässt sich nicht löschen.'
+              }
+              checked={m.protected}
+              disabled={disabled || pending || m.state === 'deleting'}
+              onChange={(v) => onUpdate({ protected: v })}
+            />
+            <AutoOffForm machine={m} disabled={off} onSave={onUpdate} />
+          </>
+        ) : null}
+        {m.protected && m.state !== 'deleting' ? (
+          <p className="app-foot-text">Löschen geht erst ohne Löschschutz.</p>
+        ) : null}
         {hasGames && m.state !== 'deleting' ? (
           <p className="app-foot-text">
             Löschen geht erst ohne Gameserver (
@@ -188,7 +237,7 @@ export function MachineRow({
         <div className="app-ctr-error">
           <Alert tone="crit" title={`${m.name}: ${m.error}`}>
             {m.state === 'failed'
-              ? 'Details im Log des Core. Löschen räumt alles bei Azure weg.'
+              ? `Details im Log des Core. Löschen räumt alles bei ${providerLabel(m.provider)} weg.`
               : undefined}
           </Alert>
         </div>
@@ -244,6 +293,51 @@ function IdleForm({
         Speichern
       </Button>
       {err ? <span className="hz-field-error">{err}</span> : null}
+    </form>
+  );
+}
+
+function AutoOffForm({
+  machine: m,
+  disabled,
+  onSave,
+}: {
+  machine: CloudMachine;
+  disabled: boolean;
+  onSave: (body: CloudMachineUpdateRequest) => void;
+}): ReactElement {
+  const [offAt, setOffAt] = useState(m.autoOff.offAt ?? '');
+  const [offDays, setOffDays] = useState<number[]>([...m.autoOff.offDays]);
+  const [err, setErr] = useState<string | null>(null);
+  const dirty =
+    offAt.trim() !== (m.autoOff.offAt ?? '') || offDays.join(',') !== m.autoOff.offDays.join(',');
+
+  function submit(e: FormEvent): void {
+    e.preventDefault();
+    const e1 = offAtError(offAt);
+    setErr(e1);
+    if (e1 || !dirty) return;
+    onSave({ offAt: offAt.trim() || null, offDays });
+  }
+
+  return (
+    <form className="app-stack" onSubmit={submit} noValidate data-testid="cloud-auto-off">
+      <AutoOffFields
+        offAt={offAt}
+        offDays={offDays}
+        error={err}
+        disabled={disabled}
+        onChange={(v) => {
+          if (v.offAt !== undefined) setOffAt(v.offAt);
+          if (v.offDays !== undefined) setOffDays(v.offDays);
+          setErr(null);
+        }}
+      />
+      <div className="hz-form-actions">
+        <Button size="sm" type="submit" disabled={disabled || !dirty}>
+          Ausschalten speichern
+        </Button>
+      </div>
     </form>
   );
 }
