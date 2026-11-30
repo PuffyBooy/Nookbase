@@ -8,6 +8,8 @@ import { errorText } from '../../lib/errors.js';
 import { ramAdvice } from '../../lib/gamePlus.js';
 import { parseNumber, type TemplateInfo } from '../../lib/games.js';
 import { CatalogArt, runsOnText } from './CatalogGrid.js';
+import { useT } from '../../i18n/dict.js';
+import { gameTabsDict } from './i18n.js';
 
 type Preset = CatalogEntry['presets'][number];
 
@@ -47,6 +49,7 @@ export function QuickOrderTile({
   onRam: (value: string) => void;
   onOrder: () => void;
 }): ReactElement {
+  const t = useT(gameTabsDict);
   const [players, setPlayers] = useState(String(entry.players));
   const [mods, setMods] = useState('0');
   const options = ramOptions(tpl);
@@ -73,20 +76,20 @@ export function QuickOrderTile({
   const suggested = rule && options.includes(`${rule.ramGb}G`) ? `${rule.ramGb}G` : null;
 
   return (
-    <Tile title={entry.name} icon="gamepad" span={4} count={`${entry.players} Spieler`}>
+    <Tile title={entry.name} icon="gamepad" span={4} count={t('players', { n: entry.players })}>
       <div className="app-order" data-testid="quick-order">
         <div className="app-order-head">
           <CatalogArt id={entry.id} name={entry.name} />
           <div className="app-stack">
             <p className="app-text">{entry.summary}</p>
             <p className={runs.fits ? 'app-text' : 'app-order-warn'}>
-              {`Empfohlen ${entry.ramRecommendedGb} GB RAM · ${runs.text}`}
+              {t('recommended', { n: entry.ramRecommendedGb, runs: runs.text })}
             </p>
           </div>
         </div>
 
         {entry.presets.length ? (
-          <div className="app-profiles" role="radiogroup" aria-label="Profil">
+          <div className="app-profiles" role="radiogroup" aria-label={t('profile')}>
             {entry.presets.map((x) => (
               <button
                 key={x.id}
@@ -99,7 +102,9 @@ export function QuickOrderTile({
                 <span className="app-profile-name">{x.name}</span>
                 <span className="app-profile-text">{x.description}</span>
                 <span className="app-profile-meta">
-                  {[x.ramGb ? `${x.ramGb} GB RAM` : null, x.backupText].filter(Boolean).join(' · ')}
+                  {[x.ramGb ? t('ramGb', { n: x.ramGb }) : null, x.backupText]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </button>
             ))}
@@ -108,10 +113,10 @@ export function QuickOrderTile({
 
         {options.length ? (
           <fieldset className="app-fieldset">
-            <legend className="hz-label">Arbeitsspeicher</legend>
+            <legend className="hz-label">{t('memory')}</legend>
             <div className="app-form-row">
               <Field
-                label="Spieler gleichzeitig"
+                label={t('playersAtOnce')}
                 mono
                 inputMode="numeric"
                 value={players}
@@ -119,18 +124,18 @@ export function QuickOrderTile({
                 autoComplete="off"
               />
               <Field
-                label="Anzahl Mods"
+                label={t('modCount')}
                 mono
                 inputMode="numeric"
                 value={mods}
                 onChange={(e) => setMods(e.target.value)}
-                hint="0 für ein Spiel ohne Mods"
+                hint={t('modHint')}
                 autoComplete="off"
               />
             </div>
             <p className="app-text" data-testid="ram-advice">
-              {rule ? rule.text : 'Spieler 1–200 und Mods ab 0 eingeben.'}
-              {ram ? ` Gewählt: ${ram.slice(0, -1)} GB.` : ''}
+              {rule ? rule.text : t('enterPlayers')}
+              {ram ? t('chosen', { n: ram.slice(0, -1) }) : ''}
             </p>
             {ai.data ? (
               <p className="app-text" data-testid="ram-ai">
@@ -144,7 +149,7 @@ export function QuickOrderTile({
                 disabled={!suggested || suggested === ram}
                 onClick={() => suggested && onRam(suggested)}
               >
-                Vorschlag übernehmen
+                {t('takeSuggestion')}
               </Button>
               {aiOn ? (
                 <Button
@@ -153,7 +158,7 @@ export function QuickOrderTile({
                   disabled={!inputsOk || ai.isPending}
                   onClick={() => ai.mutate()}
                 >
-                  {ai.isPending ? 'KI rechnet …' : 'KI fragen (optional)'}
+                  {ai.isPending ? t('aiThinking') : t('askAi')}
                 </Button>
               ) : null}
             </div>
@@ -161,13 +166,9 @@ export function QuickOrderTile({
         ) : null}
 
         <div className="hz-form-actions">
-          <span className="app-foot-text">
-            {blocked
-              ? 'Neuer Azure-Server: unten Größe und Kosten bestätigen, dann bestellen.'
-              : 'Alle Werte stehen unten und lassen sich vor dem Bestellen ändern.'}
-          </span>
+          <span className="app-foot-text">{blocked ? t('azureBlocked') : t('allBelow')}</span>
           <Button variant="primary" icon="play" disabled={pending || blocked} onClick={onOrder}>
-            {pending ? 'Wird bestellt …' : 'Bestellen'}
+            {pending ? t('ordering') : t('order')}
           </Button>
         </div>
       </div>

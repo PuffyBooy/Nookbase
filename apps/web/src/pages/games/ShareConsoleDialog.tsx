@@ -7,6 +7,8 @@ import { FormError } from '../../components/FormError.js';
 import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import { fetchShareConsole, saveShareConsole, shareConsoleKey } from '../../lib/gamePlus.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 /**
  * M27: which console building blocks a friend with the right `console` may use.
@@ -19,6 +21,7 @@ export function ShareConsoleDialog({
   share: ShareLink;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(gameUiDict);
   const qc = useQueryClient();
   const cfg = useQuery({
     queryKey: shareConsoleKey(share.id),
@@ -37,15 +40,12 @@ export function ShareConsoleDialog({
     setPicked(on ? [...blocks, id] : blocks.filter((b) => b !== id));
 
   return (
-    <Dialog open onClose={onClose} title={`Konsole für ${share.person}`}>
+    <Dialog open onClose={onClose} title={t('consoleFor', { name: share.person })}>
       <div className="hz-dialog-body app-stack">
-        <p className="hz-dialog-text">
-          {share.person} kann nur diese festen Befehle schicken, höchstens 6 pro Minute. Jeder
-          Befehl landet im Protokoll.
-        </p>
+        <p className="hz-dialog-text">{t('consoleText', { name: share.person })}</p>
         {cfg.error && !cfg.data ? <FormError title={errorText(cfg.error)} /> : null}
         {cfg.data ? (
-          <div className="app-stack" role="group" aria-label="Befehle">
+          <div className="app-stack" role="group" aria-label={t('commands')}>
             {cfg.data.available.map((b) => (
               <label key={b.id} className="app-check app-check-line">
                 <input
@@ -65,14 +65,14 @@ export function ShareConsoleDialog({
         ) : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button
             variant="primary"
             disabled={!cfg.data || save.isPending}
             onClick={() => save.mutate()}
           >
-            Speichern
+            {t('save')}
           </Button>
         </div>
       </div>

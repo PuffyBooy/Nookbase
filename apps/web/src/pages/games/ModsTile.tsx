@@ -19,6 +19,8 @@ import {
   type GameMods,
 } from '../../lib/gameFeatures.js';
 import { gameErrorText, useGameAction } from './useGameAction.js';
+import { useT } from '../../i18n/dict.js';
+import { gameTabsDict } from './i18n.js';
 
 /**
  * Mods/Plugins (M12, SPEC 6.5): Paper plugins or Fabric mods from Modrinth. Files come
@@ -32,6 +34,7 @@ export function ModsTile({
   game: GameSummary;
   kind: 'plugins' | 'mods';
 }): ReactElement {
+  const t = useT(gameTabsDict);
   const qc = useQueryClient();
   const word = modsWord(kind);
   const mods = useQuery({
@@ -77,8 +80,8 @@ export function ModsTile({
           Modrinth
           {mods.data
             ? ` · ${mods.data.loader}${mods.data.gameVersion ? ` ${mods.data.gameVersion}` : ''}`
-            : ''}{' '}
-          · nur cdn.modrinth.com, sha512 geprüft
+            : ''}
+          {t('modsFoot')}
         </span>
       }
     >
@@ -91,7 +94,7 @@ export function ModsTile({
         <div className="app-pad">
           <Alert
             tone="warn"
-            title="Neustart nötig."
+            title={t('restartNeeded')}
             action={
               <Button
                 size="sm"
@@ -99,11 +102,11 @@ export function ModsTile({
                 disabled={busy}
                 onClick={() => restart.mutate({ id: game.id, action: 'restart' })}
               >
-                {restart.isPending ? 'Startet neu …' : 'Neu starten'}
+                {restart.isPending ? t('restarting') : t('restartBtn')}
               </Button>
             }
           >
-            {word.title} sind geändert. Sie wirken erst nach dem Neustart von {game.name}.
+            {t('changedText', { what: word.title, name: game.name })}
           </Alert>
         </div>
       ) : null}
@@ -113,7 +116,7 @@ export function ModsTile({
         </div>
       ) : null}
       {mods.data && files.length === 0 ? (
-        <p className="app-empty app-pad">Noch keine {word.title}.</p>
+        <p className="app-empty app-pad">{t('noneYet', { what: word.title })}</p>
       ) : null}
       {files.map((f) => (
         <div key={f.fileName} className="hz-row" data-testid="mod-file">
@@ -128,27 +131,27 @@ export function ModsTile({
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`${f.title ?? f.fileName} entfernen`}
+              aria-label={t('removeAria', { name: f.title ?? f.fileName })}
               onClick={() => setRemoving(f.fileName)}
             >
-              Entfernen
+              {t('remove')}
             </Button>
           </div>
         </div>
       ))}
       <form className="app-pad hz-form" onSubmit={search} noValidate role="search">
         <Field
-          label={`${word.title} suchen`}
+          label={t('searchLabel', { what: word.title })}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          placeholder={kind === 'plugins' ? 'z. B. EssentialsX' : 'z. B. Lithium'}
+          placeholder={kind === 'plugins' ? t('examplePlugins') : t('exampleMods')}
           maxLength={80}
           autoComplete="off"
           spellCheck={false}
         />
         <div className="hz-form-actions">
           <Button type="submit" disabled={hits.isFetching}>
-            {hits.isFetching ? 'Sucht …' : 'Suchen'}
+            {hits.isFetching ? t('searching') : t('search')}
           </Button>
         </div>
         {hits.error ? <FormError title={errorText(hits.error)} /> : null}
@@ -156,7 +159,7 @@ export function ModsTile({
       </form>
       {query !== null && hits.data && hits.data.length === 0 ? (
         <p className="app-empty app-pad">
-          Nichts gefunden, das zu {mods.data?.loader ?? 'diesem Server'} passt.
+          {t('nothingFound', { loader: mods.data?.loader ?? t('thisServer') })}
         </p>
       ) : null}
       {hits.data?.map((h) => (
@@ -169,17 +172,17 @@ export function ModsTile({
           </div>
           <div className="hz-row-actions">
             {h.installed ? (
-              <Badge tone="ok">installiert</Badge>
+              <Badge tone="ok">{t('installed')}</Badge>
             ) : (
               <Button
                 size="sm"
                 disabled={install.isPending}
-                aria-label={`${h.title} installieren`}
+                aria-label={t('installAria', { name: h.title })}
                 onClick={() => install.mutate(h.projectId)}
               >
                 {install.isPending && install.variables === h.projectId
-                  ? 'Installiert …'
-                  : 'Installieren'}
+                  ? t('installing')
+                  : t('install')}
               </Button>
             )}
           </div>
@@ -211,6 +214,7 @@ function RemoveModDialog({
   onDone: (next: GameMods) => void;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(gameTabsDict);
   const del = useMutation({
     mutationFn: () => removeMod(game.id, fileName),
     onSuccess: (next) => {
@@ -219,18 +223,16 @@ function RemoveModDialog({
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`${title ?? fileName} entfernen`}>
+    <Dialog open onClose={onClose} title={t('removeTitle', { name: title ?? fileName })}>
       <div className="hz-dialog-body">
-        <p className="hz-dialog-text">
-          Löscht {fileName} aus dem Ordner von {game.name}. Wirkt nach dem nächsten Neustart.
-        </p>
+        <p className="hz-dialog-text">{t('removeText', { file: fileName, game: game.name })}</p>
         {del.error ? <FormError title={gameErrorText(del.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={del.isPending} onClick={() => del.mutate()}>
-            {del.isPending ? 'Entfernt …' : 'Entfernen'}
+            {del.isPending ? t('removing') : t('remove')}
           </Button>
         </div>
       </div>
