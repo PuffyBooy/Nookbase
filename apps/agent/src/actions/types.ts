@@ -59,6 +59,8 @@ export interface ActionContext {
   updates?: UpdateService;
   /** Game relay routes (relay.set); only set when HZ_AGENT_ALLOW_RELAY=1. */
   relay?: RelayManager;
+  /** M28 HZ_AGENT_ALLOW_PUBLIC_PROXY=1: proxy.set may serve public routes. Missing = off. */
+  allowPublicProxy?: boolean;
 }
 
 export type ActionHandler<A extends RpcAction> = (
