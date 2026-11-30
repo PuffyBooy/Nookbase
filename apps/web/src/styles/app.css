@@ -2467,6 +2467,38 @@ a.hz-btn {
   gap: var(--space-1);
 }
 
+/* ---------- M35: briefing (overview top, wall line) ---------- */
+.app-briefing {
+  display: grid;
+  gap: var(--space-3);
+}
+.app-briefing-summary {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 20px;
+  max-width: 90ch;
+}
+.app-briefing-head {
+  margin: 0 0 var(--space-1);
+}
+.app-briefing .hz-row-name {
+  white-space: normal;
+}
+.app-wall-briefing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  /* wall-label size (design/tokens.css) */
+  font-size: 20px;
+  line-height: 28px;
+  color: var(--ink-muted);
+}
+.app-wall-briefing-label {
+  font-family: var(--font-mono);
+  color: var(--ink-faint);
+}
 /* ---------- M37 Live-Karte (proposed component, docs/QUESTIONS.md) ---------- */
 .app-map {
   display: grid;

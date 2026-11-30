@@ -25,6 +25,8 @@ const OVERVIEW = [
   '/api/github/settings',
   '/api/ha/state',
   '/api/wall/state',
+  // M35
+  '/api/briefing',
 ];
 
 const BIG_TABLES = [
@@ -37,6 +39,8 @@ const BIG_TABLES = [
   'deploys',
   'share_audit',
   'console_sessions',
+  'task_runs',
+  'game_player_sessions',
 ];
 
 const HOUR = 3_600_000;
@@ -76,6 +80,28 @@ function seed(t: TestApp, now: number): void {
       );
     }
     for (let i = 0; i < 50_000; i++) insAudit.run(now - i * 1000);
+    // M35: a game and a task, so the briefing queries on their history tables run.
+    db.prepare(
+      `INSERT INTO game_servers (id, server_id, template_id, name, phase, created_at, updated_at)
+       VALUES ('game-perf-0001', ?, 'minecraft-java', 'welt', 'ready', ?, ?)`,
+    ).run(servers[0], now, now);
+    db.prepare(
+      `INSERT INTO scheduled_tasks (id, server_id, name, kind, action_json, schedule_json, created_at, updated_at)
+       VALUES ('task-perf-0001', ?, 'nacht', 'command', '{}', '{}', ?, ?)`,
+    ).run(servers[0], now, now);
+    const insSession = db.prepare(
+      `INSERT INTO game_player_sessions (game_id, player, started_at, last_seen, ended_at)
+       VALUES ('game-perf-0001', ?, ?, ?, ?)`,
+    );
+    const insRun = db.prepare(
+      `INSERT INTO task_runs (id, task_id, trigger, state, started_at, finished_at)
+       VALUES (?, 'task-perf-0001', 'schedule', 'ok', ?, ?)`,
+    );
+    for (let i = 0; i < 2_000; i++) {
+      const ts = now - i * 10 * 60_000;
+      insSession.run(`p${i % 20}`, ts, ts + 60_000, ts + 60_000);
+      insRun.run(`run${i}`, ts, ts + 1000);
+    }
   })();
 }
 
@@ -107,7 +133,8 @@ function fullScans(t: TestApp, sql: string): string[] {
 
 describe('overview performance', () => {
   it('no full scans of big tables, every endpoint well under the budget', async () => {
-    const app = await makeApp();
+    // M35: the briefing reads the tasks, selfheal and speedtest tables only when on.
+    const app = await makeApp({ modules: { tasks: true, selfheal: true, speedtest: true } });
     t = app;
     const { cookie } = await completeSetup(app);
     seed(t, t.clock.t);
