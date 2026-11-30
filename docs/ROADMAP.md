@@ -284,6 +284,8 @@ Wunsch des Admins vom 27.11.2026. Assistent „Freunde-Zugang einrichten“ rich
 ## M27: Gameserver Plus
 Wunsch des Admins vom 27.11.2026. Forge/NeoForge und Ein-Klick-Profile pro Spiel, Modpacks aus Modrinth (`.mrpack`) und CurseForge (eigener API-Key), mehrere Welten pro Server mit Wechsel und ZIP für Freunde, Live-Konsole für Freunde nur mit Befehls-Allowlist, Auto-Skalierung auf eine größere Azure-VM ohne Spieler online und mit gleicher Relay-Adresse. Details: `docs/M27-M28-PLAN.md`.
 
+**Abnahme:** Der Katalog unter „Neuer Gameserver“ zeigt jedes Spiel als neutrale, generierte Kachel (keine Verlagsbilder) mit Spielerzahl, RAM und „läuft auf“; das Profil „Modded (NeoForge)“ füllt das Formular, „Bestellen“ legt einen startenden Server mit Backup-Plan an. RAM schlagen feste Regeln vor, die KI nur auf Knopfdruck. Ein `.mrpack` oder CurseForge-ZIP wird geprüft (Zip-Slip, Größen, Dateitypen, keine ausführbaren Dateien), Mods kommen nur von `cdn.modrinth.com` und `edge|mediafilez.forgecdn.net` mit Prüfsumme, ein fehlgeschlagener Start rollt das Backup zurück. Welten: anlegen, wechseln (Stopp, Backup, Wechsel, Start), Freunde laden die aktive Welt. Ein Freund mit dem Recht `console` darf `time set day`, `op` wird abgelehnt, 6 Befehle pro Minute, alles im Protokoll. Auto-Skalierung zieht in der Simulation mit 6 Spielern nach leerem Server auf die größere Azure-Maschine und nach 30 Minuten zurück, Relay-Adresse gleich, nie über Budget oder ohne bestätigte Preise. Sicherheitstests: Archivprüfung, Host-Allowlist, Befehls-Allowlist, Step-up, Modul aus = 404. Keine Migration (Einstellungen als JSON in `settings`).
+
 ---
 
 ## M28: Projekte hosten
