@@ -9,6 +9,8 @@ export interface FrSetup {
   cookie: string;
   secret: string;
   root: string;
+  /** Quarantine below HZ_DATA_DIR (not inside the target root). */
+  quarantine: string;
   req(
     method: 'GET' | 'PUT' | 'POST' | 'DELETE',
     url: string,
@@ -35,7 +37,8 @@ export async function withFileRequests(
       headers: authHeaders(cookie),
       ...(payload !== undefined ? { payload: payload as Record<string, unknown> } : {}),
     });
-  return { t, cookie, secret, root, req };
+  const quarantine = t.app.hzCore.fileRequests.store.quarantineRoot;
+  return { t, cookie, secret, root, quarantine, req };
 }
 
 export const BASE_LINK: FileRequestCreate = {

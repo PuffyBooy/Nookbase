@@ -233,7 +233,7 @@ function render(info: FileRequestGuestInfo): void {
     h(
       'p',
       { class: 'sh-foot' },
-      'Du kannst hier nur hochladen. Die Datei wird vor der Ablage auf Viren geprüft.',
+      'Du kannst hier nur hochladen. Die Datei wird geprüft, bevor sie verwendet wird.',
     ),
   );
   if (remaining <= 0) done();

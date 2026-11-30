@@ -218,7 +218,7 @@ describe('M40 file requests: guest', () => {
       size: STL.length,
     });
     expect(files(join(s.root, 'Drucker'))).toEqual([]);
-    const q = join(s.root, '.quarantine', u.linkId, u.id);
+    const q = join(s.quarantine, u.linkId, u.id);
     expect(readFileSync(q).equals(STL)).toBe(true);
     expect(statSync(q).mode & 0o777).toBe(0o600);
 
@@ -264,8 +264,10 @@ describe('M40 file requests: guest', () => {
     }
     const names = (await list(s)).uploads.map((u) => u.name).reverse();
     expect(names).toEqual(cases.map(([, want]) => want));
-    // Nothing was written outside the quarantine of this link.
-    expect(files(s.root).every((f) => f.startsWith('.quarantine/'))).toBe(true);
+    // Nothing was written outside the quarantine (which is not below the target root).
+    expect(files(s.root)).toEqual([]);
+    expect(files(s.quarantine)).toHaveLength(cases.length);
+    expect(s.quarantine.startsWith(s.root)).toBe(false);
   });
 
   it('checks the extension and the content (magic bytes); nothing stays behind', async () => {
@@ -286,7 +288,7 @@ describe('M40 file requests: guest', () => {
     expect(binInStl.statusCode).toBe(415);
     expect((await upload(s, { token, name: 'teil.3mf', body: THREE_MF })).statusCode).toBe(201);
     expect((await upload(s, { token, name: 'bin.stl', body: binaryStl() })).statusCode).toBe(201);
-    const left = files(s.root);
+    const left = files(s.quarantine);
     expect(left).toHaveLength(2);
     expect(left.some((f) => f.endsWith('.part'))).toBe(false);
   });
@@ -312,6 +314,7 @@ describe('M40 file requests: guest', () => {
     const mismatch = await upload(s, { token, extra: { 'content-length': '3' } });
     expect(mismatch.statusCode).toBeGreaterThanOrEqual(400);
     expect(files(s.root)).toEqual([]);
+    expect(files(s.quarantine)).toEqual([]);
     expect((await list(s)).links[0]?.uploads).toBe(0);
   });
 
@@ -373,8 +376,8 @@ describe('M40 file requests: guest', () => {
     const outside = emptyDir();
     const { token, created } = await createLink(s);
     // The link's quarantine is a symlink to somewhere else: the upload fails.
-    mkdirSync(join(s.root, '.quarantine'), { recursive: true });
-    symlinkSync(outside, join(s.root, '.quarantine', created.link.id));
+    mkdirSync(s.quarantine, { recursive: true });
+    symlinkSync(outside, join(s.quarantine, created.link.id));
     const res = await upload(s, { token });
     expect(res.statusCode).toBe(503);
     expect(readdirSync(outside)).toEqual([]);
@@ -388,7 +391,7 @@ describe('M40 file requests: guest', () => {
     const rel = await s.req('POST', `/api/file-requests/uploads/${u.id}/release`);
     expect(rel.statusCode).toBe(500);
     expect(readdirSync(outside)).toEqual([]);
-    expect(lstatSync(join(s.root, '.quarantine', u.linkId, u.id)).isFile()).toBe(true);
+    expect(lstatSync(join(s.quarantine, u.linkId, u.id)).isFile()).toBe(true);
   });
 
   it('records every upload in the audit log and pushes the admin', async () => {
@@ -450,7 +453,7 @@ describe('M40 file requests: virus scan', () => {
     expect(alerts.some((a) => a.level === 'warn' && a.title.includes('boese.stl'))).toBe(true);
     const del = await s.req('DELETE', `/api/file-requests/uploads/${u.id}`);
     expect(del.statusCode).toBe(200);
-    expect(existsSync(join(s.root, '.quarantine', u.linkId, u.id))).toBe(false);
+    expect(existsSync(join(s.quarantine, u.linkId, u.id))).toBe(false);
   });
 
   it('a scanner error keeps the file in quarantine (fail closed)', async () => {

@@ -104,6 +104,8 @@ export function FileRequestsPage(): ReactElement | null {
                 ? 'ClamAV: saubere Dateien werden automatisch abgelegt.'
                 : 'keiner (HZ_CLAMAV_ADDR fehlt): jede Datei bleibt in Quarantäne, bis du sie freigibst.'}
             </dd>
+            <dt>Quarantäne</dt>
+            <dd>höchstens 14 Tage, danach wird eine nicht freigegebene Datei gelöscht</dd>
             <dt>Ablage</dt>
             <dd className="hz-mono">{d.root}</dd>
             <dt>Druck-Warteschlange</dt>
@@ -173,6 +175,7 @@ function UploadsTile({
     onSuccess: () => void qc.invalidateQueries({ queryKey: fileRequestsKey }),
   });
   const busy = (u: FileUpload): boolean => act.isPending && act.variables?.id === u.id;
+  const [deleting, setDeleting] = useState<FileUpload | null>(null);
   return (
     <Tile
       title="Eingegangene Dateien"
@@ -236,7 +239,7 @@ function UploadsTile({
                   size="sm"
                   variant="danger"
                   disabled={busy(u)}
-                  onClick={() => act.mutate({ id: u.id, action: 'delete' })}
+                  onClick={() => setDeleting(u)}
                   aria-label={`${u.name} löschen`}
                 >
                   Löschen
@@ -246,7 +249,43 @@ function UploadsTile({
           </div>
         );
       })}
+      {deleting ? <DeleteDialog upload={deleting} onClose={() => setDeleting(null)} /> : null}
     </Tile>
+  );
+}
+
+function DeleteDialog({
+  upload,
+  onClose,
+}: {
+  upload: FileUpload;
+  onClose: () => void;
+}): ReactElement {
+  const qc = useQueryClient();
+  const del = useMutation({
+    mutationFn: () => uploadAction(upload.id, 'delete'),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: fileRequestsKey });
+      onClose();
+    },
+  });
+  return (
+    <Dialog open onClose={onClose} title={`„${upload.name}“ löschen`} dismissable={false}>
+      <div className="hz-dialog-body">
+        <p className="hz-dialog-text">
+          Die Datei wird aus der Quarantäne gelöscht und kann nicht wiederhergestellt werden.
+        </p>
+        {del.error ? <FormError title={errorText(del.error)} /> : null}
+        <div className="hz-dialog-foot">
+          <Button onClick={onClose} data-autofocus="">
+            Abbrechen
+          </Button>
+          <Button variant="danger" onClick={() => del.mutate()} disabled={del.isPending}>
+            Löschen
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

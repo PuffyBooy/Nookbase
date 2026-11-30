@@ -139,13 +139,21 @@ export function uploadState(u: FileUpload): { status: Status; tag: string; text:
         text: 'Quarantäne · nicht geprüft (kein Scanner)',
       };
     case 'clean':
-      return { status: 'busy', tag: 'PRÜFT', text: 'Quarantäne · sauber, wird abgelegt' };
+      // Normally released at once; still here means no room on the target yet.
+      return {
+        status: 'warn',
+        tag: 'SAUBER',
+        text: 'Quarantäne · sauber, wartet auf Platz am Ziel',
+      };
   }
 }
 
-/** Manual release: only without a scan result that says "clean" or "virus". */
+/** Manual release: never with a finding or while the scan runs. */
 export function canRelease(u: FileUpload): boolean {
-  return u.state === 'quarantine' && (u.scan === 'unscanned' || u.scan === 'failed');
+  return (
+    u.state === 'quarantine' &&
+    (u.scan === 'unscanned' || u.scan === 'failed' || u.scan === 'clean')
+  );
 }
 
 export function canRescan(u: FileUpload, scanner: 'clamav' | 'none'): boolean {

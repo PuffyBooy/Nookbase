@@ -22,6 +22,25 @@ export const FILE_REQUEST_UPLOADS_PER_LINK_HOUR = 30;
 /** Uploads at the same time over all links, and per link. */
 export const FILE_REQUEST_PARALLEL = 4;
 export const FILE_REQUEST_PARALLEL_PER_LINK = 2;
+/** Uploads at the same time from one IP (IPv6 per /64), at the gateway and in the core. */
+export const FILE_REQUEST_PARALLEL_PER_IP = 2;
+/** Slowest accepted upload (1 Mbit/s): the total time of an upload depends on its size. */
+export const FILE_REQUEST_MIN_BYTES_PER_SEC = 128 * 1024;
+/** Fixed allowance on top of the size-based time (connection set-up, the core's answer). */
+export const FILE_REQUEST_BASE_UPLOAD_MS = 2 * 60_000;
+
+/** Longest an upload of `size` bytes may take in total (at least 1 Mbit/s). */
+export function fileRequestUploadDeadlineMs(size: number): number {
+  return FILE_REQUEST_BASE_UPLOAD_MS + Math.ceil((size / FILE_REQUEST_MIN_BYTES_PER_SEC) * 1000);
+}
+
+/** Quarantine bounds over all links: bytes, files, and days before an unreleased file goes. */
+export const FILE_REQUEST_QUARANTINE_MAX_BYTES = 10 * 1024 * 1024 * 1024;
+export const FILE_REQUEST_QUARANTINE_MAX_FILES = 200;
+export const FILE_REQUEST_QUARANTINE_DAYS = 14;
+/** Free space kept on the target and on HZ_DATA_DIR: at least this share and this much. */
+export const FILE_REQUEST_MIN_FREE_RATIO = 0.05;
+export const FILE_REQUEST_MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024;
 
 /** Headers of an upload: file name (encodeURIComponent of the name) and size in bytes. */
 export const FILE_REQUEST_NAME_HEADER = 'x-upload-name';
@@ -94,6 +113,13 @@ const INVISIBLE =
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 export const FILE_NAME_STEM_MAX = 80;
 
+/** Drops trailing whitespace and dots (a loop: no backtracking regex on guest input). */
+function trimEnd(s: string): string {
+  let end = s.length;
+  while (end > 0 && /[\s.]/.test(s.charAt(end - 1))) end -= 1;
+  return s.slice(0, end);
+}
+
 /**
  * Safe file name from what the client sent: never a path (only the last part), NFC,
  * no control/bidi characters, only letters, digits, space and `._()+-`, no leading
@@ -109,16 +135,13 @@ export function sanitizeUploadName(raw: string): string | null {
     .replace(/\s+/g, ' ')
     .replace(/_{2,}/g, '_')
     .replace(/\.{2,}/g, '.');
-  s = s.replace(/^[\s.]+/, '').replace(/[\s.]+$/, '');
+  s = trimEnd(s.replace(/^[\s.]+/, ''));
   const dot = s.lastIndexOf('.');
   if (dot < 0) return null;
   const ext = s.slice(dot + 1).toLowerCase();
   if (!/^[a-z0-9]{1,8}$/.test(ext)) return null;
-  let stem = s.slice(0, dot).replace(/[\s.]+$/, '');
-  stem = Array.from(stem)
-    .slice(0, FILE_NAME_STEM_MAX)
-    .join('')
-    .replace(/[\s.]+$/, '');
+  let stem = trimEnd(s.slice(0, dot));
+  stem = trimEnd(Array.from(stem).slice(0, FILE_NAME_STEM_MAX).join(''));
   if (stem === '' || /^[_\s.-]+$/.test(stem)) stem = 'datei';
   if (RESERVED.test(stem)) stem = `_${stem}`;
   return `${stem}.${ext}`;

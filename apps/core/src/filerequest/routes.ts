@@ -10,13 +10,13 @@ import {
 import { requireStepUp } from '../auth/index.js';
 import type { Clock } from '../clock.js';
 import { HttpError } from '../http/errors.js';
-import type { ShareService } from '../share/service.js';
 import type { FileRequestService } from './service.js';
 
 export interface FileRequestRoutesOptions {
   now: Clock;
   files: FileRequestService;
-  shares: ShareService;
+  /** Public base of the share gateway, or null when there is no usable public way. */
+  publicBase: () => string | null;
   baseUrl: string | undefined;
 }
 
@@ -45,7 +45,7 @@ export const fileRequestRoutes: FastifyPluginAsync<FileRequestRoutesOptions> = a
       uploads,
       scanner: f.scannerKind,
       root: f.root,
-      gateway: o.shares.publicBase() !== null,
+      gateway: o.publicBase() !== null,
       printQueue: f.hasPrintHook(),
     });
   });
@@ -53,7 +53,7 @@ export const fileRequestRoutes: FastifyPluginAsync<FileRequestRoutesOptions> = a
   app.post('/file-requests', { preHandler: stepUp }, async (request, reply) => {
     const body = fileRequestCreateSchema.parse(request.body);
     const { link, token } = f.create(body);
-    const publicBase = o.shares.publicBase();
+    const publicBase = o.publicBase();
     return reply.code(201).send(
       fileRequestCreateResponseSchema.parse({
         link,

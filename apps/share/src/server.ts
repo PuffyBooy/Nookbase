@@ -24,7 +24,7 @@ export const MAX_BODY = 4 * 1024;
  * Hard cap per request (M40 uploads take long). Every other request must be received
  * within REQUEST_BODY_MS (the former server-wide requestTimeout), see `bodyDeadline`.
  */
-export const REQUEST_TIMEOUT_MS = 2 * 60 * 60_000;
+export const REQUEST_TIMEOUT_MS = 3 * 60 * 60_000;
 export const REQUEST_BODY_MS = 15_000;
 const MAX_CORE_BODY = 4 * 1024 * 1024;
 const CORE_TIMEOUT_MS = 10_000;

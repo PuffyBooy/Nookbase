@@ -1,7 +1,11 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FILE_REQUEST_MAX_BYTES } from '@hz/shared';
 import { freshIp, GATEWAY_TOKEN, raw, startHarness, UPLOAD_HTML, type Harness } from './helpers.js';
+import { loadUi } from '../src/static.js';
 import { UPLOAD_LIMITS } from '../src/upload.js';
 
 const TOKEN = 'Up_-' + 'u'.repeat(39);
@@ -84,6 +88,18 @@ describe('M40 gateway: upload page', () => {
       expect((await raw(h.url, p)).status, p).toBe(404);
     }
     expect(h.coreRequests).toHaveLength(0);
+  });
+});
+
+describe('M40 gateway: UI files', () => {
+  it('a symlinked upload.html is not loaded (O_NOFOLLOW, fstat on the handle)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hz-ui-'));
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html>');
+    fs.writeFileSync(path.join(dir, 'secret.txt'), 'nope');
+    fs.symlinkSync(path.join(dir, 'secret.txt'), path.join(dir, 'upload.html'));
+    const ui = loadUi(dir);
+    expect(ui.index?.toString()).toBe('<!doctype html>');
+    expect(ui.upload).toBeNull();
   });
 });
 
@@ -233,6 +249,45 @@ describe('M40 gateway: upload', () => {
     }
     const linkLimited = await post(STL, { authorization: `Upload ${other}` });
     expect(linkLimited.status).toBe(429);
+  });
+
+  it('at most two uploads at a time from one IP', async () => {
+    const ip = freshIp();
+    const u = new URL(h.url);
+    // Two uploads that send their headers and then hold the body back.
+    const held = [0, 1].map((i) => {
+      const req = http.request({
+        host: u.hostname,
+        port: u.port,
+        path: '/s/api/file-request/upload',
+        method: 'POST',
+        headers: {
+          'x-forwarded-for': ip,
+          authorization: `Upload ${'Pa_-' + String(i).repeat(39)}`,
+          'content-type': 'application/octet-stream',
+          'content-length': String(STL.length),
+          'x-upload-size': String(STL.length),
+          'x-upload-name': 'teil.stl',
+        },
+      });
+      const done = new Promise<number>((resolve, reject) => {
+        req.on('response', (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        });
+        req.on('error', reject);
+      });
+      req.flushHeaders();
+      req.write(STL.subarray(0, 4));
+      return { req, done };
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const third = await post(STL, { 'x-forwarded-for': ip });
+    expect(third.status).toBe(503);
+    expect(JSON.parse(third.body)).toMatchObject({ ok: false, error: 'busy' });
+    expect((await post(STL, { 'x-forwarded-for': freshIp() })).status).toBe(201);
+    for (const { req } of held) req.end(STL.subarray(4));
+    for (const { done } of held) expect(await done).toBe(201);
   });
 
   it('never logs the token', async () => {

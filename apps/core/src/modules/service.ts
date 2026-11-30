@@ -130,6 +130,15 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   filerequest: ['/api/file-requests', '/s/u', '/s/api/file-request'],
 };
 
+/**
+ * Paths that belong to one module only, although they sit below another module's prefix
+ * (M40: the tailnet upload page and API below `/s` work without `games`).
+ */
+const EXCLUSIVE_PREFIXES: readonly (readonly [ModuleId, string])[] = [
+  ['filerequest', '/s/u'],
+  ['filerequest', '/s/api/file-request'],
+];
+
 /** Module routes below another prefix (decoded path or route pattern). */
 const MODULE_PATTERNS: Partial<Record<ModuleId, readonly RegExp[]>> = {
   // M15: PUT /api/servers/:id/ingress
@@ -147,6 +156,8 @@ export function moduleOfPath(path: string): ModuleId | null {
 
 /** Every module a path belongs to (M33: /api/cloud/hetzner is `cloud` and `cloudhetzner`). */
 export function modulesOfPath(path: string): ModuleId[] {
+  const own = EXCLUSIVE_PREFIXES.find(([, p]) => under(path, p));
+  if (own) return [own[0]];
   return MODULES.filter(
     (m) =>
       MODULE_PREFIXES[m].some((p) => under(path, p)) ||

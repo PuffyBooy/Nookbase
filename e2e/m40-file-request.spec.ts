@@ -103,6 +103,34 @@ test('the guest sees only the upload form; a wrong type is refused, an STL arriv
   await guest.getByRole('button', { name: 'Hochladen' }).click();
   await expect(guest.getByText('Erlaubt sind nur .3mf, .stl.')).toBeVisible();
 
+  // The server refuses it too, without the page's own check.
+  const exeStatus = await guest.evaluate(async (t) => {
+    const r = await fetch('/s/api/file-request/upload', {
+      method: 'POST',
+      headers: {
+        authorization: `Upload ${t}`,
+        'content-type': 'application/octet-stream',
+        'x-upload-name': 'tool.exe',
+        'x-upload-size': '2',
+      },
+      body: 'MZ',
+    });
+    return r.status;
+  }, token);
+  expect(exeStatus).toBe(415);
+
+  // Right extension, wrong content: refused by the magic-byte check on the server.
+  await file.setInputFiles({
+    name: 'getarnt.stl',
+    mimeType: 'model/stl',
+    buffer: Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]),
+  });
+  await guest.getByRole('button', { name: 'Hochladen' }).click();
+  await expect(
+    guest.getByText('Dieser Dateityp ist nicht erlaubt, oder der Inhalt passt nicht zur Endung.'),
+  ).toBeVisible();
+  await expect(guest.getByText('noch 3 Dateien')).toBeVisible();
+
   await file.setInputFiles({ name: 'teil.stl', mimeType: 'model/stl', buffer: STL });
   await guest.getByRole('button', { name: 'Hochladen' }).click();
   await expect(guest.getByText('Danke, die Datei ist angekommen.')).toBeVisible();

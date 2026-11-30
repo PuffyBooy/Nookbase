@@ -10,13 +10,18 @@ import {
   FILE_REQUEST_MAX_LINKS,
   FILE_REQUEST_MAX_RECORDS,
   FILE_REQUEST_PARALLEL,
+  FILE_REQUEST_PARALLEL_PER_IP,
   FILE_REQUEST_PARALLEL_PER_LINK,
+  FILE_REQUEST_QUARANTINE_DAYS,
+  FILE_REQUEST_QUARANTINE_MAX_BYTES,
+  FILE_REQUEST_QUARANTINE_MAX_FILES,
   FILE_REQUEST_UPLOADS_PER_IP_HOUR,
   FILE_REQUEST_UPLOADS_PER_LINK_HOUR,
   fileRequestFolderSchema,
   fileRequestNameHeaderSchema,
   fileRequestSizeHeaderSchema,
   fileRequestTokenSchema,
+  fileRequestUploadDeadlineMs,
   fileScanSchema,
   fileTypeIdSchema,
   fileTypeOfExt,
@@ -54,8 +59,12 @@ const EXPIRY_MS: Record<FileRequestExpiry, number> = {
   '7d': 7 * DAY,
   '30d': 30 * DAY,
 };
-/** No byte from the guest for this long: the upload is aborted. */
+/** No byte from the guest for this long (while we are ready to read): aborted. */
 export const UPLOAD_IDLE_MS = 60_000;
+/** Free space is checked again after every this many bytes of an upload. */
+export const SPACE_CHECK_BYTES = 64 * MIB;
+/** How often unreleased files past their quarantine time are removed. */
+const SWEEP_MS = HOUR;
 /** Unknown tokens per IP and hour before 429 (guessing is slowed down further). */
 export const BAD_TOKEN_PER_IP_HOUR = 30;
 
@@ -170,6 +179,7 @@ export function sizeText(bytes: number): string {
 
 class TooLarge extends Error {}
 class Idle extends Error {}
+class NoSpace extends Error {}
 
 /**
  * Datei-Sammel-Links (M40): admin side (create, list, revoke, release, delete) and the
@@ -178,6 +188,12 @@ class Idle extends Error {}
  */
 export class FileRequestService {
   private readonly perLink = new Map<string, number>();
+  private readonly perIp = new Map<string, number>();
+  /** Announced bytes of uploads in progress (count against the quarantine cap). */
+  private reserved = 0;
+  /** Uploads a release, delete or expiry is working on (one at a time per file). */
+  private readonly busy = new Set<string>();
+  private sweepTimer: NodeJS.Timeout | null = null;
   private running = 0;
   private readonly queue: string[] = [];
   private pumping: Promise<void> | null = null;
@@ -196,6 +212,11 @@ export class FileRequestService {
 
   get root(): string {
     return this.deps.files.root;
+  }
+
+  /** The file store (tests replace its disk probe). */
+  get store(): FileStore {
+    return this.deps.files;
   }
 
   get scannerKind(): 'clamav' | 'none' {
@@ -386,31 +407,86 @@ export class FileRequestService {
     return this.linkView(l);
   }
 
-  /** Manual release (step-up in the route): only unscanned or failed scans. */
-  async release(id: string): Promise<FileUpload | null> {
-    const u = this.records().find((x) => x.id === id);
-    if (!u) return null;
-    if (u.state !== 'quarantine')
-      throw new HttpError(409, 'conflict', undefined, 'Nicht mehr in Quarantäne');
-    if (u.scan === 'infected') {
-      throw new HttpError(409, 'conflict', undefined, 'Virenfund: Freigabe gesperrt');
+  /** Runs `fn` for one upload at a time; a second caller gets 409. */
+  private async exclusive<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    if (this.busy.has(id))
+      throw new HttpError(409, 'conflict', undefined, 'Wird gerade bearbeitet');
+    this.busy.add(id);
+    try {
+      return await fn();
+    } finally {
+      this.busy.delete(id);
     }
-    if (u.scan === 'pending')
-      throw new HttpError(409, 'conflict', undefined, 'Virenscan läuft noch');
-    const done = await this.moveOut(u, 'admin');
-    return this.uploadView(done);
+  }
+
+  /**
+   * Manual release (step-up in the route): unscanned or failed scans, and clean files
+   * that could not be placed yet (no space on the target).
+   */
+  async release(id: string): Promise<FileUpload | null> {
+    if (!this.records().some((x) => x.id === id)) return null;
+    return this.exclusive(id, async () => {
+      // Read again inside the lock: the state may have changed meanwhile.
+      const u = this.records().find((x) => x.id === id);
+      if (!u) throw new HttpError(404, 'not_found');
+      if (u.state !== 'quarantine')
+        throw new HttpError(409, 'conflict', undefined, 'Nicht mehr in Quarantäne');
+      if (u.scan === 'infected') {
+        throw new HttpError(409, 'conflict', undefined, 'Virenfund: Freigabe gesperrt');
+      }
+      if (u.scan === 'pending')
+        throw new HttpError(409, 'conflict', undefined, 'Virenscan läuft noch');
+      if (!(await this.deps.files.hasSpace(u.size, 'target'))) {
+        throw new HttpError(409, 'conflict', undefined, 'Zu wenig Speicherplatz am Ziel');
+      }
+      return this.uploadView(await this.moveOut(u, 'admin'));
+    });
   }
 
   /** Deletes a file in quarantine (released files are managed on the target). */
   async remove(id: string): Promise<FileUpload | null> {
-    const u = this.records().find((x) => x.id === id);
-    if (!u) return null;
-    if (u.state !== 'quarantine')
-      throw new HttpError(409, 'conflict', undefined, 'Nicht in Quarantäne');
-    await this.deps.files.removeQuarantined(u.linkId, u.id);
-    const next = this.updateRecord(u.id, { state: 'deleted' }) ?? u;
-    this.audit('admin', 'file_request.file_deleted', u.id, { name: u.name, linkId: u.linkId });
-    return this.uploadView(next);
+    if (!this.records().some((x) => x.id === id)) return null;
+    return this.exclusive(id, async () => {
+      const u = this.records().find((x) => x.id === id);
+      if (!u) throw new HttpError(404, 'not_found');
+      if (u.state !== 'quarantine')
+        throw new HttpError(409, 'conflict', undefined, 'Nicht in Quarantäne');
+      await this.deps.files.removeQuarantined(u.linkId, u.id);
+      const next = this.updateRecord(u.id, { state: 'deleted' }) ?? u;
+      this.audit('admin', 'file_request.file_deleted', u.id, { name: u.name, linkId: u.linkId });
+      return this.uploadView(next);
+    });
+  }
+
+  /**
+   * Removes unreleased files older than the quarantine time (14 days), with an audit
+   * entry each. Returns the count.
+   */
+  async sweep(): Promise<number> {
+    const cutoff = this.deps.now() - FILE_REQUEST_QUARANTINE_DAYS * DAY;
+    const old = this.records().filter((r) => r.state === 'quarantine' && r.uploadedAt <= cutoff);
+    let n = 0;
+    for (const r of old) {
+      if (this.busy.has(r.id) || r.scan === 'pending') continue;
+      this.busy.add(r.id);
+      try {
+        const u = this.records().find((x) => x.id === r.id);
+        if (u?.state !== 'quarantine') continue;
+        await this.deps.files.removeQuarantined(u.linkId, u.id);
+        this.updateRecord(u.id, { state: 'deleted' });
+        this.audit('system', 'file_request.quarantine_expired', u.id, {
+          name: u.name,
+          linkId: u.linkId,
+          days: FILE_REQUEST_QUARANTINE_DAYS,
+        });
+        n += 1;
+      } catch (err) {
+        this.deps.log.warn({ err: { name: (err as Error).name } }, 'quarantine sweep failed');
+      } finally {
+        this.busy.delete(r.id);
+      }
+    }
+    return n;
   }
 
   /** Scans again (after a failed scan, or once a scanner is configured). */
@@ -421,7 +497,7 @@ export class FileRequestService {
       throw new HttpError(409, 'conflict', undefined, 'Nicht in Quarantäne');
     if (!this.deps.scanner)
       throw new HttpError(409, 'conflict', undefined, 'Kein Virenscanner eingerichtet');
-    if (u.scan === 'pending' || u.scan === 'infected') {
+    if (u.scan === 'pending' || u.scan === 'infected' || this.busy.has(u.id)) {
       throw new HttpError(409, 'conflict', undefined, 'Nicht möglich');
     }
     const next = this.updateRecord(u.id, { scan: 'pending', scanDetail: null }) ?? u;
@@ -506,21 +582,48 @@ export class FileRequestService {
 
     const linkWait = this.limits.uploadLink.hit(link.id);
     if (linkWait !== null) throw new FileRequestError(429, 'rate_limited', linkWait);
+    const ip = ipKey(input.ip);
     const inLink = this.perLink.get(link.id) ?? 0;
-    if (this.running >= FILE_REQUEST_PARALLEL || inLink >= FILE_REQUEST_PARALLEL_PER_LINK) {
+    const inIp = this.perIp.get(ip) ?? 0;
+    if (
+      this.running >= FILE_REQUEST_PARALLEL ||
+      inLink >= FILE_REQUEST_PARALLEL_PER_LINK ||
+      inIp >= FILE_REQUEST_PARALLEL_PER_IP
+    ) {
       throw new FileRequestError(503, 'busy', 30);
     }
     if (this.remaining(link) <= 0) throw new FileRequestError(410, 'full');
+    // Quarantine bounds over all links (files waiting plus uploads in progress).
+    const waiting = this.records().filter((r) => r.state === 'quarantine');
+    const waitingBytes = waiting.reduce((sum, r) => sum + r.size, 0);
+    if (
+      waiting.length + this.running >= FILE_REQUEST_QUARANTINE_MAX_FILES ||
+      waitingBytes + this.reserved + size.data > FILE_REQUEST_QUARANTINE_MAX_BYTES
+    ) {
+      this.audit(actor, 'file_request.rejected', link.id, { reason: 'quarantine_full' });
+      throw new FileRequestError(503, 'unavailable', 3600);
+    }
 
+    // Reserve synchronously (before the first await), then check the disks.
     this.running += 1;
+    this.reserved += size.data;
     this.perLink.set(link.id, inLink + 1);
+    this.perIp.set(ip, inIp + 1);
     try {
+      if (!(await this.deps.files.hasSpace(size.data, 'both'))) {
+        this.audit(actor, 'file_request.rejected', link.id, { reason: 'disk_space' });
+        throw new FileRequestError(503, 'unavailable', 3600);
+      }
       return await this.receive(link, input, name, fileType, size.data);
     } finally {
       this.running -= 1;
+      this.reserved -= size.data;
       const left = (this.perLink.get(link.id) ?? 1) - 1;
       if (left <= 0) this.perLink.delete(link.id);
       else this.perLink.set(link.id, left);
+      const ipLeft = (this.perIp.get(ip) ?? 1) - 1;
+      if (ipLeft <= 0) this.perIp.delete(ip);
+      else this.perIp.set(ip, ipLeft);
     }
   }
 
@@ -538,7 +641,8 @@ export class FileRequestService {
     const head: Buffer[] = [];
     let headLen = 0;
     let seen = 0;
-    let idle: NodeJS.Timeout | undefined;
+    let nextSpaceCheck = SPACE_CHECK_BYTES;
+    const files = this.deps.files;
     const guard = new Transform({
       transform(chunk: Buffer, _enc, cb) {
         seen += chunk.length;
@@ -552,24 +656,51 @@ export class FileRequestService {
           head.push(Buffer.from(part));
           headLen += part.length;
         }
-        clearTimeout(idle);
-        idle = setTimeout(() => guard.destroy(new Idle()), UPLOAD_IDLE_MS);
-        cb(null, chunk);
+        if (seen < nextSpaceCheck) {
+          cb(null, chunk);
+          return;
+        }
+        // The disk may fill up from elsewhere while a large file comes in.
+        nextSpaceCheck = seen + SPACE_CHECK_BYTES;
+        files.hasSpace(size - seen, 'quarantine').then(
+          (room) => (room ? cb(null, chunk) : cb(new NoSpace())),
+          () => cb(new NoSpace()),
+        );
       },
     });
-    idle = setTimeout(() => guard.destroy(new Idle()), UPLOAD_IDLE_MS);
+    // Idle counts only the guest: while we are not reading (backpressure from the disk)
+    // the clock is re-armed. The whole upload has a size-based deadline (>= 1 Mbit/s).
+    const body = input.body;
+    let idle: NodeJS.Timeout | undefined;
+    const armIdle = (): void => {
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        if (body.isPaused()) armIdle();
+        else guard.destroy(new Idle());
+      }, UPLOAD_IDLE_MS);
+    };
+    const deadline = setTimeout(() => guard.destroy(new Idle()), fileRequestUploadDeadlineMs(size));
     let ok = false;
     try {
-      await pipeline(input.body, guard, fh.createWriteStream());
+      const done = pipeline(body, guard, fh.createWriteStream());
+      body.on('data', armIdle);
+      armIdle();
+      await done;
       ok = seen === size;
     } catch (err) {
       if (err instanceof TooLarge) {
         this.audit(actor, 'file_request.rejected', link.id, { reason: 'size', ip: input.ip });
         throw new FileRequestError(413, 'too_large');
       }
+      if (err instanceof NoSpace) {
+        this.audit(actor, 'file_request.rejected', link.id, { reason: 'disk_space' });
+        throw new FileRequestError(503, 'unavailable', 3600);
+      }
       ok = false;
     } finally {
       clearTimeout(idle);
+      clearTimeout(deadline);
+      body.off('data', armIdle);
       await fh.close().catch(() => undefined);
       if (!ok) await this.deps.files.discard(path);
     }
@@ -581,17 +712,22 @@ export class FileRequestService {
       throw new FileRequestError(415, 'type_not_allowed');
     }
 
-    // The link may have been revoked (or filled) while the bytes came in.
+    try {
+      await this.deps.files.finishPart(link.id, uploadId);
+    } catch {
+      await this.deps.files.discard(path);
+      throw new FileRequestError(503, 'unavailable');
+    }
+    // From here on no await until both lists are written: the link is read fresh (it may
+    // have been revoked, expired or filled while the bytes came in) and written at once,
+    // so a revoke in between is never overwritten.
     const links = this.links();
     const current = links.find((x) => x.id === link.id);
-    if (!current || this.stateOf(current) !== 'active') {
-      await this.deps.files.discard(path);
-      throw new FileRequestError(
-        410,
-        current ? (this.stateOf(current) as FileRequestGuestErrorCode) : 'revoked',
-      );
+    const state = current ? this.stateOf(current) : 'revoked';
+    if (!current || state !== 'active') {
+      void this.deps.files.removeQuarantined(link.id, uploadId).catch(() => undefined);
+      throw new FileRequestError(410, state as FileRequestGuestErrorCode);
     }
-    await this.deps.files.finishPart(link.id, uploadId);
     const now = this.deps.now();
     current.uploads += 1;
     current.lastUploadAt = now;
@@ -672,11 +808,31 @@ export class FileRequestService {
     } catch {
       r = { kind: 'failed' };
     }
+    // Deleted or expired while the scanner ran: nothing to record.
+    const fresh = this.records().find((x) => x.id === id);
+    if (fresh?.state !== 'quarantine' || fresh.scan !== 'pending') return;
     const actor = `filerequest:${u.linkId}`;
     if (r.kind === 'clean') {
       const next = this.updateRecord(u.id, { scan: 'clean', scanDetail: null }) ?? u;
       this.audit(actor, 'file_request.scanned', u.id, { result: 'clean' });
-      await this.moveOut(next, 'system');
+      if (this.busy.has(u.id)) return;
+      this.busy.add(u.id);
+      try {
+        if (await this.deps.files.hasSpace(u.size, 'target')) {
+          await this.moveOut(next, 'system');
+        } else {
+          this.deps.alerts.log(
+            `filerequest:${u.id}:no_space`,
+            'info',
+            `Kein Platz am Ziel: ${u.name}`,
+            'Die Datei ist sauber und bleibt in Quarantäne, bis Platz frei ist und du sie freigibst.',
+            null,
+            'system',
+          );
+        }
+      } finally {
+        this.busy.delete(u.id);
+      }
       return;
     }
     if (r.kind === 'infected') {
@@ -729,14 +885,26 @@ export class FileRequestService {
     return next;
   }
 
-  /** Start-up: remove crash leftovers, scan what still waits. */
+  /** Start-up: remove crash leftovers and expired files, scan what still waits. */
   async start(): Promise<void> {
     await this.deps.files.init();
     const removed = await this.deps.files.cleanupParts();
     if (removed > 0) this.deps.log.info({ removed }, 'file request part files removed');
+    await this.sweep();
+    if (this.sweepTimer === null) {
+      this.sweepTimer = setInterval(() => {
+        void this.sweep();
+      }, SWEEP_MS);
+      this.sweepTimer.unref();
+    }
     if (!this.deps.scanner) return;
     for (const u of this.records()) {
       if (u.state === 'quarantine' && u.scan === 'pending') this.enqueue(u.id);
     }
+  }
+
+  stop(): void {
+    if (this.sweepTimer !== null) clearInterval(this.sweepTimer);
+    this.sweepTimer = null;
   }
 }

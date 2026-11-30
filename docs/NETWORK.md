@@ -63,7 +63,7 @@ Statt Caddy und DDNS kann die Zentrale das Gateway selbst einrichten (Einstellun
 ### Datei-Sammel-Link (M40)
 
 - Das Gateway nimmt zusätzlich `/s/u/<token>` (Seite), `GET /s/api/file-request` und `POST /s/api/file-request/upload` an und leitet nur an `/api/share-gateway/file-request[/upload]` weiter; das Token geht im Header `X-Upload-Token`, nie in der URL zum Core.
-- Uploads nur als `application/octet-stream` mit `Content-Length` gleich `X-Upload-Size`, ohne `Transfer-Encoding`, gestreamt ohne Puffern. Limits: 30 Info-Abrufe pro Minute und IP, 20 Uploads pro Stunde und IP (der Core zählt IPv6 pro /64), 30 pro Stunde und Link, höchstens 4 gleichzeitig (2 pro Link).
+- Uploads nur als `application/octet-stream` mit `Content-Length` gleich `X-Upload-Size`, ohne `Transfer-Encoding`, gestreamt ohne Puffern. Limits: 30 Info-Abrufe pro Minute und IP, 20 Uploads pro Stunde und IP (der Core zählt IPv6 pro /64), 30 pro Stunde und Link, höchstens 4 gleichzeitig (2 pro Link, 2 pro IP), Gesamtzeit nach Größe (mindestens 1 Mbit/s).
 - Weg B (Caddy): `request_body` bis 1 GB nur für den Upload-Pfad, sonst 8 KB.
 - ClamAV läuft nur lokal (`127.0.0.1:3310`) oder im Tailnet; der Core akzeptiert für `HZ_CLAMAV_ADDR` nur Loopback, private Adressen oder `*.ts.net`.
 

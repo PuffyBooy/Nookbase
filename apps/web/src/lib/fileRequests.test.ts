@@ -63,6 +63,11 @@ describe('M40 file requests (web)', () => {
     const infected = { ...UPLOAD, scan: 'infected' as const, scanDetail: 'Eicar' };
     expect(uploadState(infected)).toMatchObject({ status: 'crit', tag: 'VIRUS' });
     expect(canRelease(infected)).toBe(false);
+    expect(canRelease({ ...UPLOAD, scan: 'pending' })).toBe(false);
+    // Clean but not placed (no room on the target): the admin may release it later.
+    const waiting = { ...UPLOAD, scan: 'clean' as const };
+    expect(canRelease(waiting)).toBe(true);
+    expect(uploadState(waiting)).toMatchObject({ status: 'warn', tag: 'SAUBER' });
     const released = { ...UPLOAD, state: 'released' as const, path: 'Druck/teil.stl' };
     expect(uploadState(released).text).toBe('abgelegt in Druck/teil.stl');
     expect(canRelease(released)).toBe(false);

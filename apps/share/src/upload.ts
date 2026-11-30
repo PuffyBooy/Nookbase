@@ -6,12 +6,14 @@ import {
   FILE_REQUEST_ERROR_STATUS,
   FILE_REQUEST_INFO_PER_IP_MIN,
   FILE_REQUEST_PARALLEL,
+  FILE_REQUEST_PARALLEL_PER_IP,
   FILE_REQUEST_UPLOADS_PER_IP_HOUR,
   FILE_REQUEST_UPLOADS_PER_LINK_HOUR,
   fileRequestGuestErrorSchema,
   fileRequestGuestInfoSchema,
   fileRequestNameHeaderSchema,
   fileRequestSizeHeaderSchema,
+  fileRequestUploadDeadlineMs,
   fileRequestUploadResponseSchema,
   type FileRequestGuestError,
 } from '@hz/shared';
@@ -30,8 +32,10 @@ import { RateLimiter } from './rate-limit.js';
 export const UPLOAD_PAGE_PATH = /^\/s\/u\/[A-Za-z0-9_-]{43}$/;
 export const UPLOAD_INFO_PATH = '/s/api/file-request';
 export const UPLOAD_PATH = '/s/api/file-request/upload';
-/** No byte from the guest for this long: abort. */
+/** No byte from the guest for this long (while we are ready to read): abort. */
 export const UPLOAD_IDLE_MS = 60_000;
+/** Links tracked by the per-link limiter (oldest dropped beyond that). */
+const MAX_LINK_KEYS = 2_000;
 /** The core's answer after the last byte (it only renames and records). */
 const CORE_ANSWER_MS = 60_000;
 const INFO_TIMEOUT_MS = 10_000;
@@ -42,6 +46,7 @@ export const UPLOAD_LIMITS = {
   uploadIp: FILE_REQUEST_UPLOADS_PER_IP_HOUR,
   uploadLink: FILE_REQUEST_UPLOADS_PER_LINK_HOUR,
   parallel: FILE_REQUEST_PARALLEL,
+  parallelPerIp: FILE_REQUEST_PARALLEL_PER_IP,
 } as const;
 
 export function isUploadRoute(pathname: string): boolean {
@@ -113,9 +118,11 @@ export function createUploadProxy(deps: UploadDeps) {
   const limiters = {
     info: new RateLimiter(UPLOAD_LIMITS.info, 60_000),
     uploadIp: new RateLimiter(UPLOAD_LIMITS.uploadIp, 60 * 60_000),
-    uploadLink: new RateLimiter(UPLOAD_LIMITS.uploadLink, 60 * 60_000),
+    // Only well-formed tokens get here (checked in handle()), and the map is bounded.
+    uploadLink: new RateLimiter(UPLOAD_LIMITS.uploadLink, 60 * 60_000, MAX_LINK_KEYS),
   };
   let running = 0;
+  const perIp = new Map<string, number>();
 
   const sendJson = (
     res: http.ServerResponse,
@@ -203,7 +210,8 @@ export function createUploadProxy(deps: UploadDeps) {
     ctx: Ctx,
   ): Promise<void> {
     const t = now();
-    const ipWait = limiters.uploadIp.hit(rateLimitKey(ctx.ip), t);
+    const ipKey = rateLimitKey(ctx.ip);
+    const ipWait = limiters.uploadIp.hit(ipKey, t);
     if (!ipWait.ok) {
       return fail(
         res,
@@ -247,20 +255,19 @@ export function createUploadProxy(deps: UploadDeps) {
     }
     const name = fileRequestNameHeaderSchema.safeParse(headerValue(req.headers['x-upload-name']));
     if (!name.success) return fail(res, 400, { ok: false, error: 'invalid_input' }, true);
-    if (running >= UPLOAD_LIMITS.parallel) {
+    const inIp = perIp.get(ipKey) ?? 0;
+    if (running >= UPLOAD_LIMITS.parallel || inIp >= UPLOAD_LIMITS.parallelPerIp) {
       return fail(res, 503, { ok: false, error: 'busy', retryAfter: 30 }, true);
     }
 
     running += 1;
+    perIp.set(ipKey, inIp + 1);
     const ctrl = new AbortController();
     let seen = 0;
     let reason: 'size' | 'idle' | 'gone' | null = null;
-    let idle: NodeJS.Timeout | undefined;
     const guard: Transform = new Transform({
       transform(chunk: Buffer, _enc, cb) {
         seen += chunk.length;
-        clearTimeout(idle);
-        idle = setTimeout(() => guard.destroy(new Idle()), UPLOAD_IDLE_MS);
         if (seen > size.data) {
           cb(new TooLarge());
           return;
@@ -268,7 +275,20 @@ export function createUploadProxy(deps: UploadDeps) {
         cb(null, chunk);
       },
     });
-    idle = setTimeout(() => guard.destroy(new Idle()), UPLOAD_IDLE_MS);
+    // Idle counts only the guest: while the core is not reading (backpressure) the clock
+    // is re-armed. The whole upload has a size-based deadline (at least 1 Mbit/s).
+    let idle: NodeJS.Timeout | undefined;
+    const armIdle = (): void => {
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        if (req.isPaused()) armIdle();
+        else guard.destroy(new Idle());
+      }, UPLOAD_IDLE_MS);
+    };
+    const deadline = setTimeout(
+      () => guard.destroy(new Idle()),
+      fileRequestUploadDeadlineMs(size.data),
+    );
     guard.on('error', (err) => {
       reason ??= err instanceof TooLarge ? 'size' : err instanceof Idle ? 'idle' : 'gone';
       ctrl.abort();
@@ -276,9 +296,12 @@ export function createUploadProxy(deps: UploadDeps) {
     req.on('error', () => guard.destroy(new Error('gone')));
     req.on('aborted', () => guard.destroy(new Error('gone')));
     req.pipe(guard);
+    req.on('data', armIdle);
+    armIdle();
     let answerTimer: NodeJS.Timeout | undefined;
     guard.on('end', () => {
       clearTimeout(idle);
+      req.off('data', armIdle);
       answerTimer = setTimeout(() => ctrl.abort(), CORE_ANSWER_MS);
     });
     try {
@@ -309,8 +332,13 @@ export function createUploadProxy(deps: UploadDeps) {
       return await answer(res, 'upload', coreRes, ctx, !req.complete);
     } finally {
       clearTimeout(idle);
+      clearTimeout(deadline);
       clearTimeout(answerTimer);
+      req.off('data', armIdle);
       running -= 1;
+      const left = (perIp.get(ipKey) ?? 1) - 1;
+      if (left <= 0) perIp.delete(ipKey);
+      else perIp.set(ipKey, left);
       if (!req.complete) {
         req.unpipe(guard);
         guard.destroy();

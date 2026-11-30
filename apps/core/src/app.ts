@@ -727,7 +727,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   const fileRequests = new FileRequestService({
     db: db.db,
     now,
-    files: new FileStore(config.fileRequestDir ?? join(config.dataDir, 'file-requests')),
+    // Quarantine below HZ_DATA_DIR, never inside the (shared) target tree.
+    files: new FileStore(
+      config.fileRequestDir ?? join(config.dataDir, 'file-requests'),
+      join(config.dataDir, 'file-request-quarantine'),
+    ),
     scanner: config.clamav ? new ClamdScanner(config.clamav) : null,
     alerts,
     log: app.log.child({ mod: 'filerequest' }),
@@ -1245,6 +1249,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       new Promise((r) => setTimeout(r, 3_000).unref()),
     ]);
     ha.stop();
+    fileRequests.stop();
     discordBot.shutdown();
     voice.shutdown();
     door.shutdown();
@@ -1481,7 +1486,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     prefix: '/api',
     now,
     files: fileRequests,
-    shares,
+    // The public way exists only with the gateway (module games) set up.
+    publicBase: () => (modules.enabled('games') ? shares.publicBase() : null),
     baseUrl: config.baseUrl,
   });
   await app.register(fileRequestGatewayRoutes, {
