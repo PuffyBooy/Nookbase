@@ -68,7 +68,20 @@ function imageLabel(i: DockerImage): string {
 }
 
 export class TidyService {
+  /** Servers with a preview or a run in progress (one at a time per server: 409 busy). */
+  private readonly busy = new Set<string>();
+
   constructor(private readonly d: TidyDeps) {}
+
+  private async locked<T>(serverId: string, fn: () => Promise<T>): Promise<T> {
+    if (this.busy.has(serverId)) throw new HttpError(409, 'busy');
+    this.busy.add(serverId);
+    try {
+      return await fn();
+    } finally {
+      this.busy.delete(serverId);
+    }
+  }
 
   private connected(serverId: string): { id: string; name: string } {
     const row = this.d.servers.row(serverId);
@@ -131,6 +144,10 @@ export class TidyService {
 
   async preview(serverId: string): Promise<TidyPreviewResponse> {
     const server = this.connected(serverId);
+    return this.locked(server.id, () => this.previewOf(server));
+  }
+
+  private async previewOf(server: { id: string; name: string }): Promise<TidyPreviewResponse> {
     const [images, volumes, system] = await Promise.all([
       this.images(server.id),
       this.volumes(server.id),
@@ -164,15 +181,11 @@ export class TidyService {
         sizeBytes: v.sizeBytes,
         composeProject: v.composeProject,
       })),
-      containers: stopped.map((r) => {
-        const s = this.d.containers.list(server.id).find((c) => c.id === r.id);
-        return {
-          id: r.id,
-          name: r.name,
-          image: r.image.slice(0, 300),
-          statusText: (s?.statusText ?? r.state).slice(0, 200),
-        };
-      }),
+      containers: stopped.map((r) => ({
+        id: r.id,
+        name: r.name,
+        image: r.image.slice(0, 300),
+      })),
       system: sys,
       totalBytes,
       automatic: [...TIDY_AUTOMATIC],
@@ -205,6 +218,13 @@ export class TidyService {
 
   async run(serverId: string, req: TidyRunRequest): Promise<TidyRunResponse> {
     const server = this.connected(serverId);
+    return this.locked(server.id, () => this.runOn(server, req));
+  }
+
+  private async runOn(
+    server: { id: string; name: string },
+    req: TidyRunRequest,
+  ): Promise<TidyRunResponse> {
     this.audit('tidy.run', server.id, {
       name: server.name,
       images: req.images.length,
@@ -214,6 +234,32 @@ export class TidyService {
     });
     const results: TidyRunResponse['results'] = [];
     let freed = 0;
+
+    // Containers first: an image or volume they used is free afterwards, and the lists
+    // below are read fresh after these removals.
+    const eligible = new Set(this.stopped(server.id).map((r) => r.id));
+    for (const id of req.containers) {
+      const row = this.d.containers.row(id);
+      let outcome: TidyOutcome;
+      if (!row || row.serverId !== server.id) outcome = 'gone';
+      else if (untouchable(this.d, row)) outcome = 'protected';
+      else if (RUNNING_STATES.has(row.state)) outcome = 'running';
+      // Same rule as the preview: only containers stopped cleanly (status off).
+      else if (!eligible.has(row.id)) outcome = 'not_offered';
+      else {
+        outcome = await this.remove('tidy.container.remove', row.id, { name: row.name }, () =>
+          this.d.hub.call(
+            server.id,
+            'container.remove',
+            // Never the anonymous volumes: only what was selected goes.
+            { id: row.dockerId, removeVolumes: false },
+            { timeoutMs: REMOVE_TIMEOUT_MS },
+          ),
+        );
+        if (outcome === 'done') this.d.containers.forget(row.id);
+      }
+      results.push({ kind: 'container', ref: id, outcome });
+    }
 
     if (req.images.length > 0) {
       // Fresh list right before removing: what is used by now stays.
@@ -254,27 +300,6 @@ export class TidyService {
         }
         results.push({ kind: 'volume', ref: name, outcome });
       }
-    }
-
-    for (const id of req.containers) {
-      const row = this.d.containers.row(id);
-      let outcome: TidyOutcome;
-      if (!row || row.serverId !== server.id) outcome = 'gone';
-      else if (untouchable(this.d, row)) outcome = 'protected';
-      else if (RUNNING_STATES.has(row.state)) outcome = 'running';
-      else {
-        outcome = await this.remove('tidy.container.remove', row.id, { name: row.name }, () =>
-          this.d.hub.call(
-            server.id,
-            'container.remove',
-            // Never the anonymous volumes: only what was selected goes.
-            { id: row.dockerId, removeVolumes: false },
-            { timeoutMs: REMOVE_TIMEOUT_MS },
-          ),
-        );
-        if (outcome === 'done') this.d.containers.forget(row.id);
-      }
-      results.push({ kind: 'container', ref: id, outcome });
     }
 
     if (req.system.length > 0) {

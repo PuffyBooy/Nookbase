@@ -149,7 +149,7 @@ describe('Aufräumen', () => {
       },
     ],
     volumes: [{ name: 'old_data', sizeBytes: null, composeProject: null }],
-    containers: [{ id: 'ctr-aaaaaaaa', name: 'old', image: 'old:1', statusText: 'Exited (0)' }],
+    containers: [{ id: 'ctr-aaaaaaaa', name: 'old', image: 'old:1' }],
     system: [{ kind: 'journal', label: 'Alte Logs (Journal)', bytes: 50_000_000 }],
     totalBytes: 200_000_000,
     automatic: ['Gameserver-Backups: automatisch die letzten 7.'],

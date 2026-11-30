@@ -1,9 +1,11 @@
 import {
+  MODULES,
   PROBLEM_KIND_RANK,
   PROBLEMS_MAX,
   type Alert,
   type CheckSummary,
   type ContainerSummary,
+  type ModuleId,
   type Problem,
   type ProblemsResponse,
   type ServerSummary,
@@ -34,7 +36,37 @@ export interface ProblemsInput {
   /** Game backups that failed and did not succeed since (empty while module games is off). */
   backupFailures: BackupFailure[];
   ai: boolean;
+  /** Module switch: alerts of switched-off modules are left out. */
+  moduleOn: (id: ModuleId) => boolean;
   serverId?: string | undefined;
+}
+
+/** Alert sources and key prefixes that belong to an optional module. */
+const SOURCE_MODULE: Partial<Record<Alert['source'], ModuleId>> = {
+  github: 'github',
+  ha: 'homeassistant',
+  game: 'games',
+};
+const PREFIX_MODULE: Record<string, ModuleId> = {
+  deploy: 'github',
+  github: 'github',
+  repository: 'github',
+  ha: 'homeassistant',
+  game: 'games',
+  door: 'door',
+  task: 'tasks',
+};
+const MODULE_IDS = new Set<string>(MODULES);
+
+/** The optional module an alert belongs to (by source, then key prefix), else null. */
+export function moduleOfAlert(a: Pick<Alert, 'source' | 'key'>): ModuleId | null {
+  const bySource = SOURCE_MODULE[a.source];
+  if (bySource) return bySource;
+  const [prefix, second] = a.key.split(':');
+  if (!prefix) return null;
+  if (prefix === 'integration' && second && MODULE_IDS.has(second)) return second as ModuleId;
+  if (PREFIX_MODULE[prefix]) return PREFIX_MODULE[prefix];
+  return MODULE_IDS.has(prefix) ? (prefix as ModuleId) : null;
 }
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -168,7 +200,8 @@ function checkProblems(c: CheckSummary, now: number): Draft[] {
     href: `/websites/${c.id}`,
     hrefLabel: 'Website ansehen',
   };
-  if (c.status === 'crit') {
+  // Down only after 2 failures in a row: a crit status alone can be a certificate (< 3 days).
+  if (c.consecutiveFailures >= 2) {
     out.push({
       ...base,
       id: `check:${c.id}:down`,
@@ -274,6 +307,8 @@ export function buildProblems(input: ProblemsInput): ProblemsResponse {
   for (const a of input.alerts) {
     if (a.level !== 'warn' && a.level !== 'crit') continue;
     if (a.state === 'resolved') continue;
+    const mod = moduleOfAlert(a);
+    if (mod && !input.moduleOn(mod)) continue;
     const seen = byId.get(a.key);
     if (seen) {
       seen.alertId = a.id;

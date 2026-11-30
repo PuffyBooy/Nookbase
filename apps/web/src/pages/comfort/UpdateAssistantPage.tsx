@@ -102,6 +102,18 @@ export const RELEASE_STEPS: readonly StepDef[] = [
 
 type Track = 'stack' | 'system' | 'release';
 
+/** Deploy states in German, with shape and text. */
+export const DEPLOY_STATUS: Record<
+  Deploy['status'],
+  { status: 'ok' | 'crit' | 'off' | 'busy'; label: string }
+> = {
+  queued: { status: 'busy', label: 'wartet' },
+  running: { status: 'busy', label: 'läuft' },
+  ok: { status: 'ok', label: 'ausgerollt' },
+  failed: { status: 'crit', label: 'fehlgeschlagen, vorheriger Stand läuft' },
+  cancelled: { status: 'off', label: 'abgebrochen' },
+};
+
 export function UpdateAssistantPage(): ReactElement {
   const modules = useModules();
   const [params] = useSearchParams();
@@ -452,7 +464,7 @@ function JobLine({ job }: { job: StackJob }): ReactElement {
   const s = jobStatus(job);
   return (
     <div className="hz-row" data-testid="wizard-result">
-      <StatusDot status={s.status} />
+      <StatusDot status={s.status} label={s.label} />
       <span className="hz-row-name">{s.label}</span>
     </div>
   );
@@ -505,7 +517,10 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
             label="Server"
             value={chosen}
             options={list.map((s) => ({ value: s.id, label: s.name }))}
-            onChange={(e) => setId(e.target.value)}
+            onChange={(e) => {
+              setId(e.target.value);
+              check.reset();
+            }}
           />
           <SelectField
             label="Was"
@@ -514,7 +529,10 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
               { value: 'agent', label: 'Agent' },
               { value: 'os', label: 'OS-Pakete' },
             ]}
-            onChange={(e) => setTarget(e.target.value === 'os' ? 'os' : 'agent')}
+            onChange={(e) => {
+              setTarget(e.target.value === 'os' ? 'os' : 'agent');
+              check.reset();
+            }}
           />
           <Nav next={() => setStep(1)} disabled={!chosen} />
         </>
@@ -559,7 +577,7 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
       {step === 3 ? (
         r ? (
           <div className="hz-row" data-testid="wizard-result">
-            <StatusDot status={RUN_STATUS[r.status].status} />
+            <StatusDot status={RUN_STATUS[r.status].status} label={RUN_STATUS[r.status].label} />
             <span className="hz-row-name">
               {RUN_STATUS[r.status].label}
               {r.from || r.to ? ` (${r.from ?? '—'} → ${r.to ?? '—'})` : ''}
@@ -700,17 +718,10 @@ function ReleaseTrack(): ReactElement {
         <>
           <div className="hz-row" data-testid="wizard-result">
             <StatusDot
-              status={
-                d.status === 'ok'
-                  ? 'ok'
-                  : d.status === 'failed'
-                    ? 'crit'
-                    : d.status === 'cancelled'
-                      ? 'off'
-                      : 'busy'
-              }
+              status={DEPLOY_STATUS[d.status].status}
+              label={DEPLOY_STATUS[d.status].label}
             />
-            <span className="hz-row-name">{d.summary ?? d.status}</span>
+            <span className="hz-row-name">{d.summary ?? DEPLOY_STATUS[d.status].label}</span>
           </div>
           {chosen ? (
             <Link className="app-more" to={`/github/${chosen.repoId}`}>

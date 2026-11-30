@@ -11,6 +11,7 @@ import {
   runTidy,
   selectionBytes,
   selectionCount,
+  selectionEntries,
   selectionRequest,
   TIDY_OUTCOME,
   toggleIn,
@@ -118,6 +119,13 @@ function CleanupBody({ serverId }: { serverId: string }): ReactElement {
               Entfernte Images werden beim nächsten Start neu geladen; Volumes und ihre Daten sind
               danach weg.
             </p>
+            <ul className="app-stack" aria-label="Wird entfernt" data-testid="tidy-confirm-list">
+              {selectionEntries(data, sel).map((line) => (
+                <li key={line} className="app-text">
+                  {line}
+                </li>
+              ))}
+            </ul>
             {run.error ? <FormError title={errorText(run.error)} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setConfirming(false)} data-autofocus="">
@@ -251,7 +259,10 @@ function TidyResult({ r }: { r: TidyRunResponse }): ReactElement {
         <ul className="app-stack" aria-label="Nicht entfernt">
           {kept.map((x) => (
             <li key={`${x.kind}:${x.ref}`} className="hz-row">
-              <StatusDot status={TIDY_OUTCOME[x.outcome].status} />
+              <StatusDot
+                status={TIDY_OUTCOME[x.outcome].status}
+                label={TIDY_OUTCOME[x.outcome].label}
+              />
               <span className="hz-row-name">
                 {x.kind === 'image' ? x.ref.slice(7, 19) : x.ref}: {TIDY_OUTCOME[x.outcome].label}
               </span>

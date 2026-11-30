@@ -9,8 +9,14 @@ import {
   type FritzDevice,
   type ServerSummary,
 } from '@hz/shared';
-import { DEVICES_SETTING, NewDeviceService, deviceId } from '../src/comfort/devices.js';
-import { buildProblems } from '../src/comfort/problems.js';
+import {
+  DEVICES_SETTING,
+  NewDeviceService,
+  deviceId,
+  fritzDevicesOf,
+  haEntitiesOf,
+} from '../src/comfort/devices.js';
+import { buildProblems, moduleOfAlert } from '../src/comfort/problems.js';
 import { openDatabase } from '../src/db/index.js';
 import { readSetting } from '../src/db/settings.js';
 import { HttpError } from '../src/http/errors.js';
@@ -84,6 +90,7 @@ const base = {
   alerts: [],
   backupFailures: [],
   ai: false,
+  moduleOn: () => true,
 };
 
 describe('buildProblems ("Was ist kaputt?")', () => {
@@ -163,6 +170,41 @@ describe('buildProblems ("Was ist kaputt?")', () => {
     expect(r.problems.map((p) => p.id)).toEqual(['server:srv-bbbbbbbb:ram']);
   });
 
+  it('a site with SSL in 2 days is a certificate problem, not down', () => {
+    const r = buildProblems({
+      ...base,
+      checks: [
+        check({
+          status: 'crit',
+          consecutiveFailures: 0,
+          sslExpiresAt: new Date(T0 + 2 * DAY).toISOString(),
+        }),
+      ],
+    });
+    expect(r.problems.map((p) => [p.kind, p.level])).toEqual([['cert', 'crit']]);
+    const down = buildProblems({
+      ...base,
+      checks: [check({ status: 'crit', consecutiveFailures: 2, reason: 'HTTP 503' })],
+    });
+    expect(down.problems.map((p) => p.kind)).toEqual(['check_down']);
+  });
+
+  it('leaves out alerts of switched-off modules (github, homeassistant, games, integrations)', () => {
+    const alerts = [
+      alert({ id: 'alert-gh000001', key: 'deploy:t1:failed', source: 'github' }),
+      alert({ id: 'alert-ha000001', key: 'ha:unreachable', source: 'ha' }),
+      alert({ id: 'alert-fb000001', key: 'integration:fritzbox:internet', source: 'system' }),
+      alert({ id: 'alert-gm000001', key: 'game:mc:setup', source: 'game' }),
+      alert({ id: 'alert-sv000001', key: 'server:s1:cpu', source: 'server' }),
+    ];
+    const off = new Set(['github', 'homeassistant', 'fritzbox', 'games']);
+    const r = buildProblems({ ...base, alerts, moduleOn: (id) => !off.has(id) });
+    expect(r.problems.map((p) => p.alertId)).toEqual(['alert-sv000001']);
+    expect(buildProblems({ ...base, alerts }).problems).toHaveLength(5);
+    expect(moduleOfAlert({ source: 'system', key: 'task:abc' })).toBe('tasks');
+    expect(moduleOfAlert({ source: 'server', key: 'server:x:disk' })).toBeNull();
+  });
+
   it('a failed backup links to the game', () => {
     const r = buildProblems({
       ...base,
@@ -171,6 +213,8 @@ describe('buildProblems ("Was ist kaputt?")', () => {
     expect(r.problems[0]).toMatchObject({ kind: 'backup_failed', href: '/games/mc-aaaaaaaa' });
   });
 });
+
+const KEY = Buffer.alloc(32, 7);
 
 describe('NewDeviceService', () => {
   const dev = (name: string, mac: string | null): FritzDevice => ({
@@ -189,10 +233,16 @@ describe('NewDeviceService', () => {
       dev('heimserver', 'AA:BB:CC:DD:EE:02'),
     ];
     let haOn = false;
+    let hold: Promise<void> | null = null;
     const svc = new NewDeviceService({
       db: db.db,
       now: () => now,
-      fritz: () => Promise.resolve([...box]),
+      idKey: KEY,
+      fritz: async () => {
+        const list = [...box];
+        if (hold) await hold;
+        return list;
+      },
       ha: () =>
         haOn
           ? [
@@ -215,8 +265,10 @@ describe('NewDeviceService', () => {
       box,
       tick: () => (now += 60_000),
       ha: (on: boolean) => (haOn = on),
+      hold: (p: Promise<void> | null) => (hold = p),
     };
   }
+  const id = (mac: string) => deviceId(KEY, 'fritzbox', mac);
 
   it('takes a baseline first, then reports only new devices; servers do not count', async () => {
     const s = setup();
@@ -229,8 +281,13 @@ describe('NewDeviceService', () => {
     const next = await s.svc.list();
     expect(next.devices.map((d) => d.name)).toEqual(['drucker']);
     expect(next.devices[0]).toMatchObject({ source: 'fritzbox', enrollable: true, detail: 'WLAN' });
-    // The settings hold ids, never a MAC.
-    expect(JSON.stringify(readSetting(s.db.db, DEVICES_SETTING))).not.toMatch(/AA:BB/i);
+    // The settings hold keyed ids, never a MAC nor its plain hash.
+    const stored = JSON.stringify(readSetting(s.db.db, DEVICES_SETTING));
+    expect(stored).not.toMatch(/AA:BB/i);
+    expect(stored).toContain(id('AA:BB:CC:DD:EE:03'));
+    expect(id('AA:BB:CC:DD:EE:03')).not.toBe(
+      deviceId(Buffer.alloc(32, 8), 'fritzbox', 'AA:BB:CC:DD:EE:03'),
+    );
   });
 
   it('"Ignorieren" hides a device for good; unknown ids are 404', async () => {
@@ -238,15 +295,57 @@ describe('NewDeviceService', () => {
     await s.svc.list();
     s.tick();
     s.box.push(dev('drucker', 'AA:BB:CC:DD:EE:03'));
-    const id = deviceId('fritzbox', 'AA:BB:CC:DD:EE:03');
-    expect((await s.svc.list()).devices.map((d) => d.id)).toEqual([id]);
-    expect((await s.svc.dismiss(id)).devices).toEqual([]);
+    expect((await s.svc.list()).devices.map((d) => d.id)).toEqual([id('AA:BB:CC:DD:EE:03')]);
+    expect((await s.svc.dismiss(id('AA:BB:CC:DD:EE:03'))).devices).toEqual([]);
     expect((await s.svc.list()).devices).toEqual([]);
     // Baseline devices and unknown ids cannot be dismissed (nothing to hide).
-    await expect(s.svc.dismiss(deviceId('fritzbox', 'AA:BB:CC:DD:EE:01'))).rejects.toBeInstanceOf(
-      HttpError,
-    );
+    await expect(s.svc.dismiss(id('AA:BB:CC:DD:EE:01'))).rejects.toBeInstanceOf(HttpError);
     await expect(s.svc.dismiss('0'.repeat(16))).rejects.toBeInstanceOf(HttpError);
+  });
+
+  it('a dismiss during a slow read is not lost', async () => {
+    const s = setup();
+    await s.svc.list();
+    s.tick();
+    s.box.push(dev('drucker', 'AA:BB:CC:DD:EE:03'));
+    await s.svc.list();
+    let release: () => void = () => undefined;
+    s.hold(new Promise<void>((r) => (release = r)));
+    const slow = s.svc.list();
+    s.hold(null);
+    await s.svc.dismiss(id('AA:BB:CC:DD:EE:03'));
+    release();
+    expect((await slow).devices).toEqual([]);
+    expect((await s.svc.list()).devices).toEqual([]);
+  });
+
+  it('many new devices never push out the baseline or the dismissed ones', async () => {
+    const s = setup();
+    await s.svc.list();
+    s.tick();
+    s.box.push(dev('drucker', 'AA:BB:CC:DD:EE:03'));
+    await s.svc.list();
+    await s.svc.dismiss(id('AA:BB:CC:DD:EE:03'));
+    // More new devices than DEVICES_FRESH_MAX (1000).
+    for (let i = 0; i < 1100; i++) {
+      s.box.push(
+        dev(
+          `gast-${i}`,
+          `02:00:00:00:${String(Math.floor(i / 100)).padStart(2, '0')}:${String(i % 100).padStart(2, '0')}`,
+        ),
+      );
+    }
+    s.tick();
+    await s.svc.list();
+    s.tick();
+    const names = (await s.svc.list()).devices.map((d) => d.name);
+    expect(names).not.toContain('handy');
+    expect(names).not.toContain('drucker');
+    const stored = readSetting(s.db.db, DEVICES_SETTING) as { fresh: unknown[]; quiet: string[] };
+    expect(stored.fresh.length).toBeLessThanOrEqual(1000);
+    expect(stored.quiet).toEqual(
+      expect.arrayContaining([id('AA:BB:CC:DD:EE:01'), id('AA:BB:CC:DD:EE:03')]),
+    );
   });
 
   it('Home Assistant devices start their own baseline and are not enrollable', async () => {
@@ -255,6 +354,28 @@ describe('NewDeviceService', () => {
     s.ha(true);
     expect((await s.svc.list()).devices).toEqual([]);
     expect((await s.svc.list()).sources).toEqual(['fritzbox', 'homeassistant']);
+  });
+
+  it('an unavailable source takes no baseline (never fetched, failing, HA empty)', async () => {
+    const devices = [dev('handy', 'AA:BB:CC:DD:EE:01')];
+    expect(fritzDevicesOf({ fetchedAt: null, error: null, devices: [] })).toBeNull();
+    expect(fritzDevicesOf({ fetchedAt: 'x', error: 'Zeitüberschreitung', devices })).toBeNull();
+    expect(fritzDevicesOf({ fetchedAt: 'x', error: null, devices })).toEqual(devices);
+    expect(haEntitiesOf([])).toBeNull();
+    // With the source unavailable first, the later first answer is still the baseline.
+    const db = openDatabase(':memory:');
+    let ready = false;
+    const svc = new NewDeviceService({
+      db: db.db,
+      now: () => T0,
+      idKey: KEY,
+      fritz: () => Promise.resolve(ready ? devices : null),
+      ha: () => null,
+      serverNames: () => [],
+    });
+    expect((await svc.list()).sources).toEqual([]);
+    ready = true;
+    expect((await svc.list()).devices).toEqual([]);
   });
 });
 
@@ -324,12 +445,16 @@ describe('Aufräumen (tidy)', () => {
         x.action as string,
       ),
     );
+    // Containers first, then the fresh image and volume lists.
     expect(changes.map((x) => [x.action, x.params])).toEqual([
+      ['container.remove', { id: old?.dockerId, removeVolumes: false }],
       ['image.remove', { id: IMG_FREE }],
       ['volume.remove', { name: 'old_data' }],
-      ['container.remove', { id: old?.dockerId, removeVolumes: false }],
       ['system.cleanup', { items: ['apt-cache'] }],
     ]);
+    const order = s.rpcs.map((x) => x.action);
+    expect(order.indexOf('container.remove')).toBeLessThan(order.lastIndexOf('docker.images'));
+    expect(order.indexOf('container.remove')).toBeLessThan(order.lastIndexOf('docker.volumes'));
     await until(() => containerByName(s.t, 'old') === undefined);
   });
 });

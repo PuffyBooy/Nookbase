@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { problemsResponseSchema, tidyRunResponseSchema } from '@hz/shared';
 import { PUBLIC_API_ROUTES } from '../src/auth/guard.js';
 import { writeAudit } from '../src/db/audit.js';
-import { withStepUp, type WsClient } from './agent-helpers.js';
+import { until, withStepUp, type WsClient } from './agent-helpers.js';
 import { fakeModel, req, withAi } from './ai-helpers.js';
-import { IMG_FREE, IMG_USED, TIDY_CONTAINERS, tidyReplies } from './comfort-helpers.js';
+import { AGENT_TEXT, IMG_FREE, IMG_USED, TIDY_CONTAINERS, tidyReplies } from './comfort-helpers.js';
 import { containerByName, info, withAgent, type AgentSetup } from './container-helpers.js';
 import { authHeaders, completeSetup, makeApp, SAME_ORIGIN, type TestApp } from './helpers.js';
 
@@ -231,5 +231,110 @@ describe('M39 "Was ist kaputt?": no AI, module gates, strict answer', () => {
       headers: authHeaders(cookie),
     });
     expect(bad.statusCode).toBe(400);
+  });
+});
+
+describe('M39 "Was ist kaputt?": alerts of switched-off modules', () => {
+  it('github and Home Assistant alerts disappear while their module is off', async () => {
+    t = await makeApp({ modules: { github: false, homeassistant: false } });
+    const { cookie } = await completeSetup(t);
+    const a = t.app.hzCore.alerts;
+    a.raise('deploy:t1:failed', 'crit', 'Deploy fehlgeschlagen', 'x', null, 'github');
+    a.raise('ha:unreachable', 'warn', 'Home Assistant nicht erreichbar', 'x', null, 'ha');
+    a.raise('backup:nas', 'warn', 'Backup-Ziel nicht erreichbar', 'x', null, 'system');
+    const res = await t.app.inject({
+      method: 'GET',
+      url: '/api/problems',
+      headers: authHeaders(cookie),
+    });
+    expect(problemsResponseSchema.parse(res.json()).problems.map((p) => p.id)).toEqual([
+      'backup:nas',
+    ]);
+  });
+});
+
+describe('M39: no tokens, URLs or agent texts in the answers', () => {
+  it('problems, new devices and the tidy preview carry none', async () => {
+    const s = await withAgent(clients, {
+      containers: [
+        ...TIDY_CONTAINERS,
+        info('sick', { health: 'unhealthy', statusText: AGENT_TEXT }),
+      ],
+      reply: tidyReplies(),
+    });
+    t = s.t;
+    s.t.app.hzCore.checks.create({
+      kind: 'http',
+      name: 'blog',
+      url: 'http://127.0.0.1:1/geheim-pfad',
+      runFrom: 'core',
+      intervalS: 60,
+      enabled: true,
+      expectStatusMin: 200,
+      expectStatusMax: 399,
+      certCheck: false,
+      serverId: null,
+    });
+    const get = (method: 'GET' | 'POST', url: string) =>
+      s.t.app.inject({
+        method,
+        url,
+        headers: authHeaders(s.cookie),
+        ...(method === 'POST' ? { payload: {} } : {}),
+      });
+    const bodies = [
+      (await get('GET', '/api/problems')).body,
+      (await get('GET', '/api/devices/new')).body,
+      (await get('POST', `/api/tidy/${s.serverId}/preview`)).body,
+    ];
+    expect(bodies[0]).toContain('sick ungesund');
+    expect(bodies[2]).toContain('"old"');
+    for (const body of bodies) {
+      for (const needle of [
+        AGENT_TEXT,
+        'http:',
+        'https:',
+        'geheim-pfad',
+        'tskey',
+        'token',
+        s.secret,
+      ]) {
+        expect(body, needle).not.toContain(needle);
+      }
+      expect(body).not.toMatch(/"(statusText|detail|url|secret|password)"/);
+    }
+  });
+});
+
+describe('M39 Aufräumen: same rule as the preview, one at a time', () => {
+  it('a crashed container (exit 1) is not removed: not offered by the preview', async () => {
+    const s = await agentSetup();
+    const crashed = containerByName(s.t, 'crashed');
+    const res = await withStepUp(s.t, () => run(s, { containers: [crashed?.id] }));
+    expect(tidyRunResponseSchema.parse(res.json()).results).toEqual([
+      { kind: 'container', ref: crashed?.id, outcome: 'not_offered' },
+    ]);
+    expect(changes(s)).toEqual([]);
+  });
+
+  it('409 busy while a preview of the same server runs', async () => {
+    const s = await agentSetup({ silentImages: () => true });
+    const url = `/api/tidy/${s.serverId}/preview`;
+    const first = s.t.app
+      .inject({ method: 'POST', url, headers: authHeaders(s.cookie), payload: {} })
+      .catch(() => null);
+    await until(() => s.rpcs.some((r) => r.action === 'docker.images'));
+    const second = await s.t.app.inject({
+      method: 'POST',
+      url,
+      headers: authHeaders(s.cookie),
+      payload: {},
+    });
+    expect(second.statusCode).toBe(409);
+    const busyRun = await withStepUp(s.t, () => run(s, { system: ['apt-cache'] }));
+    expect(busyRun.statusCode).toBe(409);
+    expect(changes(s)).toEqual([]);
+    s.agent.ws.terminate();
+    await first;
   });
 });

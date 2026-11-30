@@ -125,6 +125,19 @@ export function selectionRequest(p: TidyPreviewResponse, sel: TidySelection): Ti
   };
 }
 
+/** Lines of the confirm dialog: exactly what will be removed. */
+export function selectionEntries(p: TidyPreviewResponse, sel: TidySelection): string[] {
+  const r = selectionRequest(p, sel);
+  return [
+    ...p.containers.filter((c) => r.containers.includes(c.id)).map((c) => `Container ${c.name}`),
+    ...p.images.filter((i) => r.images.includes(i.id)).map((i) => `Image ${i.label}`),
+    ...p.volumes
+      .filter((v) => r.volumes.includes(v.name))
+      .map((v) => `Volume ${v.name} (mit Daten)`),
+    ...p.system.filter((s) => r.system.includes(s.kind)).map((s) => s.label),
+  ];
+}
+
 export const TIDY_OUTCOME: Record<
   TidyOutcome,
   { status: 'ok' | 'warn' | 'crit' | 'off'; label: string }
@@ -133,6 +146,7 @@ export const TIDY_OUTCOME: Record<
   in_use: { status: 'warn', label: 'inzwischen benutzt, bleibt' },
   protected: { status: 'off', label: 'geschützt, bleibt' },
   running: { status: 'warn', label: 'läuft, bleibt' },
+  not_offered: { status: 'off', label: 'nicht zum Aufräumen vorgesehen, bleibt' },
   gone: { status: 'off', label: 'schon weg' },
   failed: { status: 'crit', label: 'fehlgeschlagen' },
 };

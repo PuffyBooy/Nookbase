@@ -100,9 +100,10 @@ export const newDeviceIdSchema = z.string().regex(/^[a-f0-9]{16}$/);
 export const newDeviceParamsSchema = z.strictObject({ id: newDeviceIdSchema });
 
 export const NEW_DEVICES_MAX = 20;
-/** Remembered ids per list (oldest dropped). */
-export const DEVICES_KNOWN_MAX = 3000;
-export const DEVICES_DISMISSED_MAX = 1000;
+/** Devices seen after the baseline (oldest dropped first). */
+export const DEVICES_FRESH_MAX = 1000;
+/** Baseline and dismissed ids: kept generously, only beyond this the oldest go. */
+export const DEVICES_QUIET_MAX = 20_000;
 
 export const newDeviceSchema = z.strictObject({
   id: newDeviceIdSchema,
@@ -167,7 +168,6 @@ export const tidyContainerSchema = z.strictObject({
   id: containerIdSchema,
   name: z.string().max(256),
   image: z.string().max(300),
-  statusText: z.string().max(200),
 });
 export const tidySystemSchema = z.strictObject({
   kind: tidySystemKindSchema,
@@ -205,13 +205,15 @@ export type TidyRunRequest = z.infer<typeof tidyRunRequestSchema>;
 
 /**
  * Per item: done, in_use (used meanwhile, not touched), protected (hz.role or game),
- * running, gone (no longer there), failed (agent refused or error).
+ * running, not_offered (not stopped cleanly), gone (no longer there), failed (agent refused or error).
  */
 export const tidyOutcomeSchema = z.enum([
   'done',
   'in_use',
   'protected',
   'running',
+  /** Not offered by the preview rule (e.g. crashed with an exit code): kept. */
+  'not_offered',
   'gone',
   'failed',
 ]);

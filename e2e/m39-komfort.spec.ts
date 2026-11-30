@@ -4,10 +4,12 @@ import {
   answerStepUpIfAsked,
   enrollServer,
   ORIGIN,
+  pageFetch,
   signIn,
   withStepUpSession,
   type Totp,
 } from './helpers/auth.js';
+import { FAKE_FRITZ_PASSWORD, FAKE_FRITZ_USER, FakeFritz } from './helpers/fake-integrations.js';
 import { hexId, SimAgent, type SimContainer } from './helpers/sim-agent.js';
 
 /**
@@ -16,6 +18,8 @@ import { hexId, SimAgent, type SimContainer } from './helpers/sim-agent.js';
  *   explanation, next step and a link to its logs.
  * - Aufräumen shows the stopped container, nothing is preselected; removing it asks
  *   once more (what happens) and for the step-up, then only container.remove is sent.
+ * - A server whose agent went away is listed before the unhealthy container (fixed order).
+ * - A new FRITZ!Box device shows on the overview; "Ignorieren" hides it for good.
  * - The update assistant shows "Was passiert" for the current step.
  * - axe without serious findings on the three pages.
  */
@@ -26,6 +30,8 @@ const NAME = `heim-m39-${SUFFIX}`;
 const TAG = SUFFIX.slice(-4);
 const SICK = `m39-sick-${TAG}`;
 const OLD = `m39-old-${TAG}`;
+const GONE = `weg-m39-${SUFFIX}`;
+const DEVICE = `m39-tv-${TAG}`;
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -34,6 +40,8 @@ let page: Page;
 let totp: Totp;
 let agent: SimAgent;
 let serverId = '';
+let gone: SimAgent | undefined;
+const fritz = new FakeFritz();
 const findings: string[] = [];
 
 function ctr(name: string, over: Partial<SimContainer> = {}): SimContainer {
@@ -64,10 +72,23 @@ test.beforeAll(async ({ browser }) => {
   // signIn and the step-up session may each wait for a fresh TOTP window.
   test.setTimeout(180_000);
   // Enroll in a second session, so this page has no step-up yet (removing must ask).
-  const token = await withStepUpSession(browser, async (p, t) => {
+  await fritz.start();
+  const [token, goneToken] = await withStepUpSession(browser, async (p, t) => {
     const res = await enrollServer(p, t, NAME, 'Zuhause');
     expect(res.status).toBe(200);
-    return res.data.token;
+    const res2 = await enrollServer(p, t, GONE, 'Keller');
+    expect(res2.status).toBe(200);
+    // FRITZ!Box on the fake box; the first read of the devices takes the baseline.
+    const mods = await pageFetch(p, 'PUT', '/api/settings/modules', { fritzbox: true });
+    expect(mods.status).toBe(200);
+    const put = await pageFetch<{ status: string }>(p, 'PUT', '/api/fritzbox/settings', {
+      url: fritz.url,
+      username: FAKE_FRITZ_USER,
+      secret: FAKE_FRITZ_PASSWORD,
+    });
+    expect(put.status).toBe(200);
+    expect((await pageFetch(p, 'GET', '/api/devices/new')).status).toBe(200);
+    return [res.data.token, res2.data.token] as const;
   });
   context = await browser.newContext({
     baseURL: ORIGIN,
@@ -90,10 +111,16 @@ test.beforeAll(async ({ browser }) => {
   await agent.connect();
   serverId = agent.serverId ?? '';
   expect(serverId).not.toBe('');
+  // A second server that reports once and goes away (offline after the 30 s grace).
+  gone = new SimAgent({ url: AGENT_URL, name: GONE, token: goneToken, containers: [] });
+  await gone.connect();
+  gone.disconnect();
 });
 
 test.afterAll(async () => {
   agent?.disconnect();
+  gone?.disconnect();
+  await fritz.stop();
   await context?.close();
 });
 
@@ -117,6 +144,47 @@ test('"Was ist kaputt?" lists the unhealthy container with explanation and next 
   await expect(page.getByTestId('problems-button')).toBeVisible({ timeout: 15_000 });
 });
 
+test('the offline server comes first, before the unhealthy container', async () => {
+  test.setTimeout(120_000);
+  await expect
+    .poll(
+      async () => {
+        await page.goto('/problems');
+        const rows = page.getByTestId('problem');
+        await expect(rows.first()).toBeVisible({ timeout: 15_000 });
+        const titles = await rows.locator('.hz-row-name').allTextContents();
+        const off = titles.indexOf(`${GONE} offline`);
+        const sick = titles.indexOf(`${SICK} ungesund`);
+        return off >= 0 && sick >= 0 && off < sick;
+      },
+      { timeout: 90_000, intervals: [5_000] },
+    )
+    .toBe(true);
+  const row = page.getByTestId('problem').filter({ hasText: `${GONE} offline` });
+  await expect(row).toContainText('Tailscale');
+  await expect(row.getByRole('link', { name: 'Server ansehen' })).toBeVisible();
+});
+
+test('a new device on the FRITZ!Box shows up; "Ignorieren" hides it for good', async () => {
+  fritz.extraHosts.push({
+    ip: '192.168.178.77',
+    mac: `AA:BB:CC:39:${hexId().slice(0, 2)}:${hexId().slice(0, 2)}`.toUpperCase(),
+    name: DEVICE,
+  });
+  expect((await pageFetch(page, 'POST', '/api/fritzbox/test', {})).status).toBe(200);
+  await page.goto('/');
+  const row = page.getByTestId('new-device').filter({ hasText: DEVICE });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(row.getByRole('button', { name: `${DEVICE} anbinden` })).toBeVisible();
+  await row.getByRole('button', { name: `${DEVICE} ignorieren` }).click();
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('problems-button')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('new-device').filter({ hasText: DEVICE })).toHaveCount(0);
+  const api = await pageFetch<{ devices: { name: string }[] }>(page, 'GET', '/api/devices/new');
+  expect(api.data.devices.map((d) => d.name)).not.toContain(DEVICE);
+});
+
 test('Aufräumen removes only the selection after the confirmation and step-up', async () => {
   await page.goto(`/cleanup?server=${serverId}`);
   const preview = page.getByTestId('tidy-preview');
@@ -129,6 +197,7 @@ test('Aufräumen removes only the selection after the confirmation and step-up',
   await remove.click();
   const dialog = page.getByTestId('tidy-confirm');
   await expect(dialog).toContainText('Was passiert:');
+  await expect(page.getByTestId('tidy-confirm-list')).toHaveText(`Container ${OLD}`);
   const before = agent.rpcs.length;
   await dialog.getByRole('button', { name: 'Entfernen' }).click();
   await answerStepUpIfAsked(page, totp, 10_000);
