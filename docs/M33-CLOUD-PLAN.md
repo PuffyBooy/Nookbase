@@ -18,6 +18,8 @@ Die Cloud-Seite aus M22 (Azure) wird zur Cloud-Seite für mehrere Anbieter: ein 
 - Ein Limit in € pro Monat (`PUT /api/cloud/budget`, früher `budgetEurPerMonth` bei Azure; der alte Wert wird übernommen).
 - Warnung (Meldung mit Push) ab 80 %, bei 100 % die **harte Grenze** (Standard an): keine neuen Bestellungen, laufende Server werden schlafen gelegt (deallocate/stop, nie gelöscht), klare Meldung.
 - Überschreiben nur mit Bestätigung **und** Step-up: Bestellen oder Starten mit `overBudget` gilt als Ausnahme für diesen Server im laufenden Monat. Das Limit anheben oder die harte Grenze ausschalten, während das Budget aufgebraucht ist, braucht ebenfalls Step-up.
+- Ein gelöschter Server zählt mit seinen Kosten bis zum Monatsende weiter (`cloud.spent`), Löschen senkt das Budget nicht.
+- Server, die gerade angelegt oder eingerichtet werden, legt die harte Grenze erst schlafen, wenn sie laufen. Ein Server mit Ausnahme in diesem Monat startet auch über einen Gameserver-Start (Link, Discord, Sprache).
 - Prognose: Monat bisher plus die Laufzeit-Quote jedes Servers bis Monatsende (`forecastEur`), dazu die Hochrechnung „alles bleibt wie jetzt“ (`projectedEur`) und die Kosten pro Anbieter.
 - Hetzner, DigitalOcean und Vultr verrechnen einen gestoppten Server voll weiter (`CLOUD_BILLED_WHILE_OFF`). Das steht bei Bestellung, Server und Anbieter; die Prognose rechnet damit.
 
@@ -40,7 +42,9 @@ Die Cloud-Seite aus M22 (Azure) wird zur Cloud-Seite für mehrere Anbieter: ein 
 | Vultr | API-Key (mit IP-Freigabe beim Anbieter empfohlen) | Firewall-Gruppe | `halt` |
 | Oracle | Tenancy, Benutzer, Compartment, RSA-Schlüssel (HTTP-Signatur) | eigenes VCN, Default-Security-List geleert, NSG | `SOFTSTOP` (ACPI, Oracle wartet selbst) |
 
-Oracle bekommt pro Server ein eigenes VCN mit Internet-Gateway, Routing, Subnetz und NSG; beim Löschen wird alles in umgekehrter Reihenfolge entfernt. Den SSH-Schlüssel erzeugt die Zentrale pro Server und vergisst den privaten Teil sofort (Pflichtfeld bei manchen Anbietern, nie benutzt, Port 22 nie offen).
+Jede Ressource beim Anbieter trägt bei der Anlage das Tag der Maschine (`hz-machine` = `hz-m-<id>-0`: Hetzner-Label, DigitalOcean-/Vultr-Tag, Oracle-Freeform-Tag; SSH-Schlüssel und Vultr-Firewall-Gruppen ohne Tags heißen danach). Übernommen oder gelöscht wird nur, was dieses Tag trägt, nie etwas nur nach Namen. Hat die Zentrale beim Löschen IDs verloren, sucht Oracle die Reste einmal über das Tag; antwortet Oracle 40-mal hintereinander mit 409, wird der Server „Fehler: Löschen beim Anbieter hängt fest“ (crit-Meldung) und lässt sich nach einer Prüfung in der Konsole erneut löschen.
+
+Oracle bekommt pro Server ein eigenes VCN mit Internet-Gateway, Routing, Subnetz und NSG; beim Löschen wird alles in umgekehrter Reihenfolge entfernt. Oracle vergibt die öffentliche IP immer (`assignPublicIp: true`), damit die VM ohne NAT-Gateway nach außen kommt; ohne „öffentliche IP“ bleibt die NSG zu und die IP wird nicht angezeigt. Den SSH-Schlüssel erzeugt die Zentrale pro Server und vergisst den privaten Teil sofort (Pflichtfeld bei manchen Anbietern, nie benutzt, Port 22 nie offen).
 
 ## Arbeitspakete
 - **WP Schema** (`packages/shared/src/api/cloud-providers.ts`, `cloud-base.ts`, `cloud.ts`): Anbieter, Regionen, Größen, Token-Formen, Einstellungen, Preise, Budget, Ausschaltzeit, Bestellung als `discriminatedUnion`.

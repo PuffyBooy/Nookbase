@@ -315,3 +315,9 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Ein getrennter Agent macht nur die Verbindung „getrennt“; der Server-Status selbst folgt den bestehenden Offline-Regeln (wie auf der Server-Seite).
 - Wandansicht: `/map?wand=1` mit Admin-Sitzung. Wandgeräte (Gerätecookie) sehen die Karte nicht, weil `/api/map` nur die Admin-Sitzung annimmt.
 - Navigation „Karte“ nutzt das Icon `link` (Verbindungen); das Icon-Set in `design/assets/Icons` hat kein Karten-Icon. Bitte bei Bedarf ein eigenes ergänzen.
+
+## M33: Cloud-Ausbau
+- 2026-11-30, M33: **Prüfen auf einer echten OCI-VM:** cloud-init sperrt `169.254.169.254` für Container (DOCKER-USER), lässt aber UDP/TCP 53 dorthin durch, weil Oracle dort den VCN-Resolver betreibt. Ob DNS in Containern damit wirklich geht (und der Metadaten-Dienst auf Port 80 zu ist), ist nur gegen die Attrappe getestet.
+- 2026-11-30, M33: **Annahme:** Container mit `network_mode: host` gehen nicht durch DOCKER-USER und sehen den Metadaten-Dienst. Das ist nur der Agent selbst; Gameserver laufen im Bridge-Netz, die App-Store-Prüfung (M21) verbietet Host-Netz.
+- 2026-11-30, M33: **Annahme:** SSH-Schlüssel (DigitalOcean, Vultr) und Vultr-Firewall-Gruppen haben keine Tags; sie heißen nach dem Maschinen-Tag (`hz-m-<id>-0`) und werden nur unter genau diesem Namen gefunden.
+
