@@ -164,6 +164,8 @@ export interface Controls {
   whitelistRequest: boolean;
   /** M12: download the world as tar.zst. */
   worldDownload: boolean;
+  /** M24: the wish list (suggest a mod, a setting or a new game, +1). */
+  wish: boolean;
 }
 
 export function controlsFor(s: Pick<ShareStatus, 'perms' | 'game'>): Controls {
@@ -177,6 +179,7 @@ export function controlsFor(s: Pick<ShareStatus, 'perms' | 'game'>): Controls {
     whitelist: p.has('whitelist') && s.game.whitelist,
     whitelistRequest: p.has('whitelist_request') && !p.has('whitelist') && s.game.whitelist,
     worldDownload: p.has('world_download'),
+    wish: p.has('wish'),
   };
 }
 
@@ -334,6 +337,7 @@ const PERMS = new Set<string>([
   'whitelist',
   'whitelist_request',
   'world_download',
+  'wish',
 ]);
 const REQUEST_STATES = new Set<string>(['pending', 'approved', 'rejected']);
 
@@ -423,4 +427,160 @@ export function failureOf(status: number, body: unknown, retryAfterHeader: strin
   // 410 without a known body: gone either way; "widerrufen" is the safer word.
   if (status === 410) return { status, error: 'revoked' };
   return { status, error: fallbackCode(status), retryAfter: headerRetry };
+}
+
+// ---- M24: wish list ------------------------------------------------------------------
+
+export type WishTarget =
+  | { kind: 'mod'; projectId: string; title: string }
+  | { kind: 'setting'; key: string; value: string | number | boolean }
+  | { kind: 'game'; templateId: string };
+
+export interface ShareWish {
+  id: string;
+  target: WishTarget;
+  label: string;
+  note: string;
+  votes: number;
+  own: boolean;
+  voted: boolean;
+  state: 'open' | 'accepted' | 'rejected' | 'done';
+  reply: string | null;
+  createdAt: string;
+}
+
+export interface WishSettingOption {
+  key: string;
+  label: string;
+  type: 'select' | 'boolean' | 'number' | 'text';
+  options: { value: string; label: string }[];
+  min: number | null;
+  max: number | null;
+}
+
+export interface ShareWishes {
+  wishes: ShareWish[];
+  options: {
+    settings: WishSettingOption[];
+    templates: { id: string; name: string }[];
+    mods: boolean;
+  };
+  openMax: number;
+}
+
+export interface ModHit {
+  projectId: string;
+  title: string;
+  description: string;
+}
+
+/** Same limit as the core (packages/shared WISH_NOTE_MAX). */
+export const WISH_NOTE_MAX = 280;
+
+const WISH_STATES = new Set<string>(['open', 'accepted', 'rejected', 'done']);
+
+function isWishTarget(x: unknown): x is WishTarget {
+  if (!isObj(x)) return false;
+  if (x.kind === 'mod') return isStr(x.projectId) && isStr(x.title);
+  if (x.kind === 'setting') {
+    const v = x.value;
+    return isStr(x.key) && (isStr(v) || typeof v === 'number' || typeof v === 'boolean');
+  }
+  return x.kind === 'game' && isStr(x.templateId);
+}
+
+function isWish(x: unknown): x is ShareWish {
+  return (
+    isObj(x) &&
+    isStr(x.id) &&
+    isWishTarget(x.target) &&
+    isStr(x.label) &&
+    isStr(x.note) &&
+    typeof x.votes === 'number' &&
+    typeof x.own === 'boolean' &&
+    typeof x.voted === 'boolean' &&
+    isStr(x.state) &&
+    WISH_STATES.has(x.state) &&
+    (x.reply === null || isStr(x.reply)) &&
+    isStr(x.createdAt)
+  );
+}
+
+const SETTING_TYPES = new Set<string>(['select', 'boolean', 'number', 'text']);
+
+function isSettingOption(x: unknown): x is WishSettingOption {
+  return (
+    isObj(x) &&
+    isStr(x.key) &&
+    isStr(x.label) &&
+    isStr(x.type) &&
+    SETTING_TYPES.has(x.type) &&
+    Array.isArray(x.options) &&
+    x.options.every((o) => isObj(o) && isStr(o.value) && isStr(o.label)) &&
+    (x.min === null || typeof x.min === 'number') &&
+    (x.max === null || typeof x.max === 'number')
+  );
+}
+
+export function isShareWishes(x: unknown): x is ShareWishes {
+  if (!isObj(x) || !Array.isArray(x.wishes) || !isObj(x.options)) return false;
+  if (typeof x.openMax !== 'number' || !x.wishes.every(isWish)) return false;
+  const o = x.options;
+  return (
+    Array.isArray(o.settings) &&
+    o.settings.every(isSettingOption) &&
+    Array.isArray(o.templates) &&
+    o.templates.every((t) => isObj(t) && isStr(t.id) && isStr(t.name)) &&
+    typeof o.mods === 'boolean'
+  );
+}
+
+export function isModHits(x: unknown): x is { hits: ModHit[] } {
+  return (
+    isObj(x) &&
+    Array.isArray(x.hits) &&
+    x.hits.every((h) => isObj(h) && isStr(h.projectId) && isStr(h.title) && isStr(h.description))
+  );
+}
+
+export const WISH_STATE_TEXT: Record<ShareWish['state'], { status: GameStatus; text: string }> = {
+  open: { status: 'busy', text: 'Offen' },
+  accepted: { status: 'ok', text: 'Angenommen' },
+  rejected: { status: 'off', text: 'Abgelehnt' },
+  done: { status: 'ok', text: 'Erledigt' },
+};
+
+/** Note check before sending: at most 280 characters, no control characters. */
+export function wishNoteError(note: string): string | null {
+  if (note.length > WISH_NOTE_MAX) return `Höchstens ${WISH_NOTE_MAX} Zeichen.`;
+  // Control and format (bidi) characters are refused by the core too.
+  if (/[\p{Cc}\p{Cf}]/u.test(note)) return 'Bitte nur normalen Text.';
+  return null;
+}
+
+/** Answers to POST /wishes that are not a page error. */
+export function wishError(f: Failure): string | null {
+  if (f.error === 'rate_limited') return 'Höchstens 5 neue Wünsche pro Stunde. Später wieder.';
+  if (f.error === 'busy')
+    return 'Es gibt schon 20 offene Wünsche. Warte, bis der Admin entscheidet.';
+  if (f.error === 'invalid_input') return 'Dieser Wunsch geht so nicht.';
+  return null;
+}
+
+/** "1 Stimme", "3 Stimmen". */
+export function votesText(n: number): string {
+  return `${n} ${n === 1 ? 'Stimme' : 'Stimmen'}`;
+}
+
+/** Setting value from the form: number and boolean typed, select as string. */
+export function settingValue(
+  opt: Pick<WishSettingOption, 'type'>,
+  raw: string,
+): string | number | boolean | null {
+  if (opt.type === 'boolean') return raw === 'true' ? true : raw === 'false' ? false : null;
+  if (opt.type === 'number') {
+    const n = Number(raw);
+    return raw.trim() !== '' && Number.isFinite(n) ? n : null;
+  }
+  return raw === '' ? null : raw;
 }

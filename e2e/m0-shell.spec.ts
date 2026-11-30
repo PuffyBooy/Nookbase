@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { ORIGIN } from './helpers/auth.js';
 
 test('core answers /api/health', async ({ request }) => {
   const res = await request.get('/api/health');
@@ -10,7 +11,8 @@ test('web app loads design tokens and self-hosted fonts behind the login', async
   const foreign: string[] = [];
   page.on('request', (req) => {
     const url = new URL(req.url());
-    if (url.protocol.startsWith('http') && url.host !== '127.0.0.1:8099') foreign.push(req.url());
+    if (url.protocol.startsWith('http') && url.host !== new URL(ORIGIN).host)
+      foreign.push(req.url());
   });
 
   await page.goto('/');
