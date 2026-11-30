@@ -19,7 +19,8 @@
       "key": "API_PORT",
       "label": "API (Port)",
       "default": 11434,
-      "protocol": "tcp"
+      "protocol": "tcp",
+      "fixed": true
     },
     {
       "type": "number",
@@ -39,7 +40,7 @@
     }
   ],
   "hints": [
-    "Ollama hat keine Anmeldung: der Port ist nur über die Tailnet-IP erreichbar.",
+    "Ollama hat keine Anmeldung: der Port 11434 ist nur über die Tailnet-IP erreichbar. Sollen andere Geräte im Tailnet ihn nicht nutzen, den Port per Tailscale-ACL auf den Server der Zentrale beschränken.",
     "Modelle lädt die Zentrale nur aus ihrer festen Liste (Einstellungen → KI)."
   ]
 }

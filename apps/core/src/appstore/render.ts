@@ -155,6 +155,10 @@ function resolveOne(
       return { value: v };
     }
     case 'port': {
+      if (p.fixed) {
+        if (has && input !== p.default) return { problem: `${label}: fest auf ${p.default}` };
+        return { value: p.default };
+      }
       const v = has ? input : (prev ?? p.default);
       if (typeof v !== 'number' || !Number.isInteger(v) || v < 1024 || v > 65535) {
         return { problem: `${label}: Port von 1024 bis 65535` };

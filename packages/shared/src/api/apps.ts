@@ -165,6 +165,11 @@ export const appParamSchema = z.discriminatedUnion('type', [
     protocol: z.enum(['tcp', 'udp']).default('tcp'),
     /** This port serves the app's web UI (link "Öffnen"). At most one per template. */
     web: z.boolean().default(false),
+    /**
+     * M36: always `default`, never changeable (install or later), e.g. Ollama
+     * 11434: the core calls exactly this port.
+     */
+    fixed: z.boolean().optional(),
   }),
   z
     .strictObject({
