@@ -182,7 +182,7 @@ export type ModuleSwitches = Partial<
     | 'speedtest'
     | 'domains'
     | 'apps'
-    | 'ai',
+    | 'ai'
     | 'projects',
     boolean
   >
