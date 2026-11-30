@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { backupTargetRpcParams } from './agent-backup-target.js';
+import { nasRpcParams } from './agent-nas.js';
 import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
 import { automationRpcParams } from './agent-automation.js';
@@ -965,6 +966,8 @@ export const rpcParamsByAction = {
   ...opsRpcParams,
   /** M13b: second copy of backups on a mounted NAS share (agent-backup-target.ts). */
   ...backupTargetRpcParams,
+  /** M41: SMB share of a NAS mounted by the agent at /opt/homelab/nas/<name> (agent-nas.ts). */
+  ...nasRpcParams,
   /** M23 Docker komplett: details, remove, images, volumes, networks, stacks (agent-docker.ts). */
   ...dockerRpcParams,
   'container.start': containerIdParams,

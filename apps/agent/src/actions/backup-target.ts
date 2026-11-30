@@ -15,6 +15,7 @@ import {
 import path from 'node:path';
 import {
   BACKUP_TARGET_DIR,
+  NAS_DIR,
   BACKUP_TARGET_MAX_GAMES,
   BACKUP_TARGET_RESERVE_BYTES,
   TRANSFER_CHUNK_BYTES,
@@ -109,8 +110,25 @@ const devOf: DevOf = (p) =>
     () => null,
   );
 
-export async function resolveTarget(ctx: ActionContext, dev: DevOf = devOf): Promise<Target> {
-  const mountPath = path.join(ctx.homelabRoot, BACKUP_TARGET_DIR);
+/**
+ * Where the copies go: /opt/homelab/backup-target, or with `nas` (M41) the share the
+ * agent mounted itself at /opt/homelab/nas/<nas>. Same mount-point rules for both.
+ */
+export function targetMountPath(ctx: Pick<ActionContext, 'homelabRoot'>, nas?: string): string {
+  if (nas === undefined) return path.join(ctx.homelabRoot, BACKUP_TARGET_DIR);
+  // The name was checked by the schema (nasMountNameSchema); never a path.
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(nas)) {
+    throw new ActionError('bad_path', 'invalid nas name');
+  }
+  return path.join(ctx.homelabRoot, NAS_DIR, nas);
+}
+
+export async function resolveTarget(
+  ctx: ActionContext,
+  dev: DevOf = devOf,
+  nas?: string,
+): Promise<Target> {
+  const mountPath = targetMountPath(ctx, nas);
   const view = hostPath(ctx.host, mountPath);
   const st = await lstat(view).catch(() => null);
   if (!st) return { state: 'missing', fs: null, view };
@@ -311,7 +329,7 @@ async function copyInto(
 
 /** Tests: replaces the mount check (a test cannot mount a share). */
 export interface TargetOptions {
-  resolve?: (ctx: ActionContext) => Promise<Target>;
+  resolve?: (ctx: ActionContext, nas?: string) => Promise<Target>;
   idleTimeoutMs?: number;
   /** store: time for sync, read-back and rename after transfer.end. */
   finalTimeoutMs?: number;
@@ -319,12 +337,15 @@ export interface TargetOptions {
 
 const FINAL_TIMEOUT_MS = 10 * 60_000;
 
+const defaultResolve = (ctx: ActionContext, nas?: string): Promise<Target> =>
+  resolveTarget(ctx, devOf, nas);
+
 export async function backupTargetStatus(
-  _params: RpcParams<'backup.target.status'>,
+  params: RpcParams<'backup.target.status'>,
   ctx: ActionContext,
   opts: TargetOptions = {},
 ): Promise<BackupTargetStatusData> {
-  const t = await (opts.resolve ?? resolveTarget)(ctx);
+  const t = await (opts.resolve ?? defaultResolve)(ctx, params.nas);
   const empty = { files: 0, bytes: 0, newest: null };
   if (t.state !== 'mounted' && t.state !== 'read_only') {
     return { state: t.state, fs: t.fs, freeBytes: null, totalBytes: null, games: [], core: empty };
@@ -437,8 +458,8 @@ export async function backupTargetSync(
 ): Promise<BackupTargetSyncData> {
   const release = acquire();
   try {
-    const resolve = opts.resolve ?? resolveTarget;
-    const t = await resolve(ctx);
+    const resolve = opts.resolve ?? defaultResolve;
+    const t = await resolve(ctx, params.nas);
     if (t.state !== 'mounted') {
       return { state: t.state, games: [], freeBytes: null, totalBytes: null };
     }
@@ -446,7 +467,7 @@ export async function backupTargetSync(
     const games: SyncGame[] = [];
     for (const gameId of [...new Set(params.gameIds)]) {
       // The share may drop during a long sync: never go on onto the server's own disk.
-      const now = await resolve(ctx);
+      const now = await resolve(ctx, params.nas);
       if (now.state !== 'mounted') {
         return { state: now.state, games, freeBytes: null, totalBytes: null };
       }
@@ -472,7 +493,7 @@ export async function backupTargetStore(
   const release = acquire();
   let started = false;
   try {
-    const t = await (opts.resolve ?? resolveTarget)(ctx);
+    const t = await (opts.resolve ?? defaultResolve)(ctx, params.nas);
     if (t.state !== 'mounted') {
       throw new ActionError('failed', `backup target ${t.state.replace('_', ' ')}`, false);
     }
