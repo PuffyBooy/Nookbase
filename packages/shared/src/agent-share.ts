@@ -51,7 +51,22 @@ export const shareRpcParams = {
   'share.remove': z.strictObject({}),
   /** State of the stack and of the funnel of the gateway node and of the host. */
   'share.status': z.strictObject({}),
+  /**
+   * Switches the share capability itself (2026-11-30, button in the server settings,
+   * step-up in the core). Always allowed: it only stores the choice in
+   * /data/capabilities.json. HZ_AGENT_ALLOW_SHARE=1 keeps it on (`fixed`);
+   * HZ_AGENT_NO_REMOTE_CAPABILITIES=1 refuses every change (`fixed`). On a change the
+   * agent reconnects so the hello carries the new capability.
+   */
+  'share.allow': z.strictObject({ allow: z.boolean() }),
 } as const;
+
+/** Result of share.allow. */
+export const shareAllowDataSchema = z.strictObject({
+  share: z.boolean(),
+  fixed: z.boolean(),
+});
+export type ShareAllowData = z.infer<typeof shareAllowDataSchema>;
 
 /** Result of share.install / share.remove. */
 export const shareInstallDataSchema = z.strictObject({ ok: z.literal(true) });
