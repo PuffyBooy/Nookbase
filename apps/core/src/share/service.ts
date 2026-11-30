@@ -300,14 +300,12 @@ export class ShareService {
       .map((r) => this.toLink(r));
   }
 
-  /** Creates a link. The plain token is returned once and never stored. */
-  async create(
-    gameId: string,
-    req: { person: string; perms: SharePerm[]; expires: ShareExpiry; pin?: string | undefined },
-  ): Promise<{ share: ShareLinkView; token: string }> {
+  /** 404 for an unknown game, 400 for rights the game cannot have. */
+  /** Throws when `perms` cannot be granted on `gameId` (no write). */
+  checkPerms(gameId: string, perms: readonly SharePerm[]): void {
     if (!this.deps.games.row(gameId)) throw new HttpError(404, 'not_found');
     // M12: a whitelist request needs a template with a whitelist command.
-    if (req.perms.includes('whitelist_request') && !this.deps.whitelist?.supported(gameId)) {
+    if (perms.includes('whitelist_request') && !this.deps.whitelist?.supported(gameId)) {
       throw new HttpError(
         400,
         'invalid_input',
@@ -316,9 +314,17 @@ export class ShareService {
       );
     }
     // M12: only templates with worldPaths (the rest of data/ can hold passwords).
-    if (req.perms.includes('world_download') && !this.worldSupported(gameId)) {
+    if (perms.includes('world_download') && !this.worldSupported(gameId)) {
       throw new HttpError(400, 'invalid_input', undefined, 'Dieses Spiel hat keine Weltdaten');
     }
+  }
+
+  /** Creates a link. The plain token is returned once and never stored. */
+  async create(
+    gameId: string,
+    req: { person: string; perms: SharePerm[]; expires: ShareExpiry; pin?: string | undefined },
+  ): Promise<{ share: ShareLinkView; token: string }> {
+    this.checkPerms(gameId, req.perms);
     const now = this.deps.now();
     const token = randomToken(32);
     const id = randomToken(12);
@@ -578,6 +584,55 @@ export class ShareService {
       link = { ...row, lastUsedAt };
     }
     return { link, perms: parsePerms(row.permsJson), ip: null, via };
+  }
+
+  /**
+   * M26: context for a grant of a friend (the friend's own token, state and PIN were
+   * checked by FriendService). By share id like contextForLink; the grant's own PIN is
+   * not asked (the friend's link is the authority). Revoked, expired, locked or unknown
+   * links give null.
+   */
+  contextForGrant(shareId: string, ip: string | null, via: ShareVia): ShareContext | null {
+    const row = this.row(shareId);
+    if (!row) return null;
+    if (this.stateOf(row) !== 'active') return null;
+    if (row.lockedUntil !== null && row.lockedUntil > this.deps.now()) return null;
+    let link = row;
+    if (row.lastUsedAt === null || this.deps.now() - row.lastUsedAt >= TOUCH_MS) {
+      const lastUsedAt = this.deps.now();
+      this.db.update(shareLinks).set({ lastUsedAt }).where(eq(shareLinks.id, row.id)).run();
+      link = { ...row, lastUsedAt };
+    }
+    return { link, perms: parsePerms(row.permsJson), ip, via };
+  }
+
+  /** M26: status of a grant for the friend overview (no audit entry, fixed texts only). */
+  peek(ctx: ShareContext): ShareStatus {
+    return this.statusOf(ctx);
+  }
+
+  /** M26: records a friend action on a grant in share_audit and audit_log. */
+  recordFor(ctx: ShareContext, action: ShareAuditAction, detail: string | null): void {
+    this.record(ctx, action, detail, { action: `share.${action}` });
+  }
+
+  /** M26: new rights for a link (friend grants). Same checks as create. */
+  setPerms(id: string, perms: SharePerm[]): ShareLinkView | null {
+    const row = this.row(id);
+    if (!row) return null;
+    this.checkPerms(row.gameId, perms);
+    const ordered = PERM_ORDER.filter((p) => perms.includes(p));
+    this.db
+      .update(shareLinks)
+      .set({ permsJson: JSON.stringify(ordered) })
+      .where(eq(shareLinks.id, id))
+      .run();
+    return this.toLink(this.row(id) as ShareLinkRow);
+  }
+
+  /** M26: shown name of a link (a friend's grants carry the friend's name). */
+  setPerson(id: string, person: string): void {
+    this.db.update(shareLinks).set({ person }).where(eq(shareLinks.id, id)).run();
   }
 
   /** State of a link (active, expired, revoked) without loading the view. */

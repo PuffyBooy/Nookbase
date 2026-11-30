@@ -172,6 +172,8 @@ async function main(): Promise<void> {
       services: config.services,
       ...(updates ? { updates } : {}),
       ...(relay ? { relay } : {}),
+      allowShare: config.allowShare,
+      ...(config.imageVersion ? { imageVersion: config.imageVersion } : {}),
     },
     (event) => conn.send(event),
   );
@@ -184,6 +186,7 @@ async function main(): Promise<void> {
     allowTerminal: config.allowTerminal,
     allowTasks: config.allowTasks,
     allowRelay: config.allowRelay,
+    allowShare: config.allowShare,
     docker: docker !== null,
     version: await agentVersion(),
     arch: normalizeArch(os.arch()),
@@ -235,6 +238,7 @@ async function main(): Promise<void> {
     terminal: config.allowTerminal,
     tasks: config.allowTasks,
     relay: config.allowRelay,
+    share: config.allowShare,
   });
   // Temp archives of backups that died with a previous agent process (no backup runs yet).
   const stale = await cleanupPartialBackups(config.homelabRoot);

@@ -341,6 +341,17 @@ Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.
 
 ---
 
+## M26: Freunde-Zugang mit einem Klick
+Wunsch des Admins, Plan in `docs/M26-FREUNDE-ZUGANG-PLAN.md`. Schemas: `packages/shared/src/api/friends.ts`, `packages/shared/src/api/share-setup.ts`, `packages/shared/src/agent-share.ts`. Keine Migration: Freunde und Einrichtung in `settings`, jedes Spiel eines Freundes ist ein normaler Benutzerlink.
+
+- **WP Schema** (`packages/shared`): Freund (Name, Ablauf, PIN, Spiele mit Rechten, Minecraft-Name), Freundes-Übersicht, Einrichtungs-Ansicht mit festen Fehlertexten, Agent-Aktionen `share.install|remove|status`.
+- **WP Agent ∥** (`apps/agent`, `deploy/`): feste Compose-Datei (Tailscale-Knoten `hz-share` + Gateway), Funnel nur für `/s/`, nur mit `HZ_AGENT_ALLOW_SHARE`, `install-agent.sh --share`.
+- **WP Core ∥** (`apps/core/src/share`): Freunde-Routen mit Step-up, Spiel-Schlüssel `X-Share-Game`, Einrichtung (Auth-Key mit Tag, ACL automatisch oder zum Kopieren, Installation, Prüfung, Aktivierung), Sperre aller Core-Routen für den Gateway-Knoten.
+- **WP Share ∥** (`apps/share`): Routen `friend` und `friend/minecraft`, Übersicht mit mehreren Spielen, Minecraft-Name.
+- **WP Web ∥** (`apps/web`): Seite „Freunde“ (Einladen mit Kopieren, QR, Teilen), Kachel „Freunde-Zugang“ in den Einstellungen.
+
+**Abnahme:** Ein Freund mit zwei Spielen startet eines davon über seinen Link, ein drittes Spiel gibt 403, Widerruf gibt sofort 410. Die Einrichtung läuft gegen eine Tailscale- und Agent-Attrappe bis „aktiv“ durch; ohne ACL-Recht wartet sie auf den Admin. Sicherheitstests: Gateway nur `/s/*`, Gateway-Knoten erreicht keine Core-Route außer `/api/share-gateway/*`, Spiel-Schlüssel nur aus den eigenen Freigaben, Rate-Limits, Minecraft-Name nur `[A-Za-z0-9_]{3,16}`, Einrichtung nur mit Step-up, Funnel am Host bricht ab, Secrets nie gespeichert oder in Fehlern.
+
 ## M33: Cloud-Ausbau
 Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über alle Clouds, mehr Einstellungen und weitere Anbieter als Module neben Azure (M22). Keine Migration: alles in `settings`.
 
