@@ -45,6 +45,7 @@ export * from './api/ai.js';
 export * from './api/ai-prices.js';
 export * from './agent-stack-revisions.js';
 export * from './api/stack-revisions.js';
+export * from './api/briefing.js';
 export * from './api/map.js';
 export * from './api/portforward.js';
 export * from './api/finance.js';
