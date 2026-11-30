@@ -188,6 +188,8 @@ export const wallStateSchema = z.strictObject({
   updatedAt: z.iso.datetime(),
   /** M35: compact briefing since 22:00 (counts only); absent on older cores. */
   briefing: wallBriefingSchema.nullable().optional(),
+  /** M31: door module on. Only then the wall asks /api/wall/door for the ring tile. */
+  door: z.boolean().optional(),
 });
 export type WallState = z.infer<typeof wallStateSchema>;
 

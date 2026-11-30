@@ -26,6 +26,7 @@ import { useModules } from '../../lib/useModules.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { consumersOf, fetchTopConsumers, topConsumersKey } from '../../lib/throttle.js';
 import { ContainersTile } from '../containers/ContainersTile.js';
+import { DoorRingAlert } from '../door/DoorRingAlert.js';
 import { GamesTile } from '../games/GamesTile.js';
 import { GithubTile } from '../github/GithubTile.js';
 import { HomeTile } from '../home/HomeTile.js';
@@ -76,7 +77,13 @@ export function OverviewPage(): ReactElement | null {
   });
 
   if (!servers.data) return null;
-  if (servers.data.length === 0) return <NoServers />;
+  if (servers.data.length === 0)
+    return (
+      <>
+        {modules.door ? <DoorRingAlert /> : null}
+        <NoServers />
+      </>
+    );
 
   const list = one ? servers.data.filter((s) => s.id === one) : servers.data;
   const crit = openCrit(alerts.data ?? [], one);
@@ -96,6 +103,7 @@ export function OverviewPage(): ReactElement | null {
 
   return (
     <>
+      {modules.door ? <DoorRingAlert /> : null}
       {/* M35: briefing first, for the whole hub (not filtered by the server switch). */}
       {!one ? <BriefingTile /> : null}
       {shown.length ? (

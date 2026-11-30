@@ -44,3 +44,4 @@ export * from './api/briefing.js';
 export * from './api/map.js';
 export * from './api/portforward.js';
 export * from './api/finance.js';
+export * from './api/door.js';
