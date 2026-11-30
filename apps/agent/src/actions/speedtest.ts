@@ -24,6 +24,8 @@ export const SPEEDTEST_BASE = `https://${SPEEDTEST_HOST}`;
 export const LATENCY_SAMPLES = 10;
 export const PARALLEL = 4;
 const REQUEST_TIMEOUT_MS = 5000;
+/** Extra time a direction may take after maxSeconds before it is cut off. */
+const HARD_STOP_GRACE_MS = 1500;
 const DOWN_CHUNK_START = 1024 * 1024;
 const DOWN_CHUNK_MAX = 25 * 1024 * 1024;
 const UP_CHUNK_START = 256 * 1024;
@@ -190,10 +192,19 @@ async function measure(
       size = Math.min(size * 2, maxChunk);
     }
   };
+  // Hard deadline on top of the abort: a stalled request (slow peer, a starved
+  // event loop) must never keep a direction running past maxMs + grace.
+  let hardTimer: ReturnType<typeof setTimeout> | undefined;
+  const hardStop = new Promise<void>((resolve) => {
+    hardTimer = setTimeout(resolve, maxMs + HARD_STOP_GRACE_MS);
+  });
   try {
-    await Promise.all(Array.from({ length: PARALLEL }, () => worker()));
+    await Promise.race([Promise.all(Array.from({ length: PARALLEL }, () => worker())), hardStop]);
   } finally {
+    stop = true;
+    ctrl.abort();
     clearTimeout(timer);
+    clearTimeout(hardTimer);
   }
   return { bytes, ms: Math.max(1, now() - start) };
 }
