@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Button } from './Button.js';
 import { copyText } from './clipboard.js';
 import { cx } from './cx.js';
+import { uiText } from './i18n.js';
 import { Icon } from './Icon.js';
 import { StatusDot } from './StatusDot.js';
 import type { Status } from './types.js';
@@ -64,6 +65,7 @@ export function GameServer({
   disabledActions,
   statusLabel,
 }: GameServerProps): ReactElement {
+  const txt = uiText();
   const pl = players || [0, 0];
   const off = (a: GameServerAction): true | undefined =>
     disabledActions?.includes(a) ? true : undefined;
@@ -87,7 +89,7 @@ export function GameServer({
                 copyText(address);
                 onCopy?.(address);
               }}
-              title="Adresse kopieren"
+              title={txt.copyAddress}
             >
               <span>{address}</span>
               <Icon name="copy" size={12} />
@@ -96,7 +98,7 @@ export function GameServer({
           <div className="hz-game-players">
             <span className="hz-num">{pl[0]}</span>
             <span className="hz-unit">{'/' + pl[1]}</span>
-            <div className="hz-label">Spieler</div>
+            <div className="hz-label">{txt.players}</div>
           </div>
         </div>
         <div className="hz-game-stats">

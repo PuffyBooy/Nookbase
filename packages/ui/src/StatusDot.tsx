@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { cx } from './cx.js';
+import { uiText } from './i18n.js';
 import type { Status } from './types.js';
 
 export interface StatusDotProps {
@@ -20,7 +21,7 @@ export const STATUS_TAG: Record<Status, string> = {
   busy: 'BOOT',
 };
 
-/** German long form for tooltip and screen readers. */
+/** German long form for tooltip and screen readers (English: i18n.ts, M42). */
 export const STATUS_LONG: Record<Status, string> = {
   ok: 'Läuft',
   warn: 'Warnung',
@@ -39,8 +40,9 @@ export function StatusDot({
   className,
 }: StatusDotProps): ReactElement {
   const s = status || 'ok';
+  const long = uiText().status[s];
   return (
-    <span className={cx('hz-status', 'hz-status-' + s, className)} title={label || STATUS_LONG[s]}>
+    <span className={cx('hz-status', 'hz-status-' + s, className)} title={label || long}>
       <span
         className={cx(
           'hz-dot',
@@ -49,7 +51,7 @@ export function StatusDot({
         aria-hidden={true}
       />
       {hideLabel ? (
-        <span className="hz-sr">{label || STATUS_LONG[s]}</span>
+        <span className="hz-sr">{label || long}</span>
       ) : (
         <span className="hz-status-label">{label || STATUS_TAG[s]}</span>
       )}

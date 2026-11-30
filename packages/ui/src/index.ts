@@ -50,3 +50,5 @@ export { MonthBars } from './MonthBars.js';
 export type { MonthBarsEntry, MonthBarsProps } from './MonthBars.js';
 export type { IconName, Status, Tone } from './types.js';
 export { cx } from './cx.js';
+export { setUiLanguage, uiLanguage, uiText, useUiText } from './i18n.js';
+export type { UiLanguage, UiText } from './i18n.js';
