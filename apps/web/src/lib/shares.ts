@@ -113,6 +113,7 @@ export const PERM_ORDER: readonly SharePerm[] = [
   'whitelist',
   'whitelist_request',
   'world_download',
+  'print',
   'wish',
   'console',
 ];
@@ -125,6 +126,7 @@ export const PERM_TEXT: Record<SharePerm, string> = {
   whitelist: 'Whitelist bearbeiten',
   whitelist_request: 'Whitelist-Anfrage',
   world_download: 'Welt herunterladen',
+  print: '3D-Druck anfragen',
   wish: 'Wünsche äußern',
   console: 'Befehle (Bausteine)',
 };
@@ -141,6 +143,7 @@ export const PERM_HINT: Partial<Record<SharePerm, string>> = {
   console_write: 'schließt Konsole lesen ein',
   whitelist_request: 'Freund trägt seinen Namen ein, du bestätigst',
   world_download: 'tar.zst, höchstens 1× pro Stunde',
+  print: 'Datei an den 3D-Drucker schicken, du gibst jeden Druck frei',
   wish: 'Mods, Einstellungen oder ein Spiel vorschlagen, du entscheidest',
   console: 'nur erlaubte Befehle wie Zeit und Wetter, kein freier Text',
 };
@@ -228,6 +231,8 @@ export const AUDIT_TEXT: Record<ShareAuditEntry['action'], string> = {
   whitelist_remove: 'hat von der Whitelist entfernt',
   whitelist_request: 'hat eine Whitelist-Anfrage gestellt',
   world_download: 'hat die Welt heruntergeladen',
+  print_request: 'hat einen Druckauftrag geschickt',
+  print_withdraw: 'hat einen Druckauftrag zurückgezogen',
   wish: 'hat sich etwas gewünscht',
   wish_vote: 'hat für einen Wunsch gestimmt',
   console_command: 'hat einen Baustein-Befehl gesendet',

@@ -39,6 +39,9 @@ export const PROGRAMS = new Set([
   // smartctl in the agent image, only for SMART reads (collect/storage.ts, fixed arguments,
   // --nocheck=standby so sleeping disks stay asleep).
   'smartctl',
+  // M30, optional in the image (HZ_AGENT_FFMPEG=1): one camera frame of a Bambu RTSPS
+  // printer from the agent's own 127.0.0.1 bridge (printer/rtsps.ts, fixed arguments).
+  'ffmpeg',
   // M26 share.status: host `tailscale funnel status --json` (read-only, fixed argv,
   // actions/share.ts), so funnel on the host's own node is noticed.
   'tailscale',

@@ -23,6 +23,8 @@ export const navItems: NavItem[] = [
   { id: 'security', label: 'Sicherheit', icon: 'lock', href: '/security', key: 's' },
   // M22, module cloud (off by default).
   { id: 'cloud', label: 'Cloud', icon: 'cloud', href: '/cloud', key: 'c' },
+  // M30, module printer (off by default).
+  { id: 'printer', label: '3D-Drucker', icon: 'plug', href: '/printer', key: 'd' },
   // M24: stage-1 suggestions need no module (the AI on top is module ai).
   { id: 'suggestions', label: 'Vorschläge', icon: 'check', href: '/suggestions', key: 'v' },
   // M37 live map (always on).

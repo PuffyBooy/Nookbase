@@ -54,6 +54,9 @@ export const SCRIPT_API_ROUTES: readonly string[] = [
  */
 export const DEVICE_API_ROUTES: readonly string[] = [
   '/api/wall/state',
+  // M30: printer tile and camera frame on the wall (read only, no ids).
+  '/api/printer/wall',
+  '/api/printer/wall/camera',
   // M31 (module door): the ring tile and its snapshot while the ring window is open.
   '/api/wall/door',
   '/api/wall/door/image',

@@ -1,4 +1,4 @@
-import type { FriendOverview, SharePerm, ShareStatus } from '@hz/shared';
+import type { FriendOverview, SharePerm, SharePrintStatus, ShareStatus } from '@hz/shared';
 
 /**
  * Pure logic of the share page (no DOM): token from the path, answers of the share API
@@ -6,7 +6,7 @@ import type { FriendOverview, SharePerm, ShareStatus } from '@hz/shared';
  * The core checks every right again on every request; this only decides what to show.
  */
 
-export type { FriendOverview, ShareStatus };
+export type { FriendOverview, SharePrintStatus, ShareStatus };
 export type GameStatus = ShareStatus['game']['status'];
 export type ConsoleLine = { id: string; text: string; kind: 'out' | 'cmd' | 'err'; ts: string };
 
@@ -168,6 +168,8 @@ export interface Controls {
   whitelistRequest: boolean;
   /** M12: download the world as tar.zst. */
   worldDownload: boolean;
+  /** M30: send print jobs to the 3D printer (the admin approves each one). */
+  print: boolean;
   /** M24: the wish list (suggest a mod, a setting or a new game, +1). */
   wish: boolean;
 }
@@ -184,6 +186,7 @@ export function controlsFor(s: Pick<ShareStatus, 'perms' | 'game'>): Controls {
     whitelist: p.has('whitelist') && s.game.whitelist,
     whitelistRequest: p.has('whitelist_request') && !p.has('whitelist') && s.game.whitelist,
     worldDownload: p.has('world_download'),
+    print: p.has('print'),
     wish: p.has('wish'),
   };
 }
@@ -342,6 +345,7 @@ const PERMS = new Set<string>([
   'whitelist',
   'whitelist_request',
   'world_download',
+  'print',
   'wish',
 ]);
 const REQUEST_STATES = new Set<string>(['pending', 'approved', 'rejected']);
@@ -528,6 +532,61 @@ export function failureOf(status: number, body: unknown, retryAfterHeader: strin
   // 410 without a known body: gone either way; "widerrufen" is the safer word.
   if (status === 410) return { status, error: 'revoked' };
   return { status, error: fallbackCode(status), retryAfter: headerRetry };
+}
+
+// ---- M30: print jobs ---------------------------------------------------------------------
+
+/** Same rule as the core (printerFileNameSchema, friends at most 100 characters). */
+export function printFileError(file: { name: string; size: number }): string | null {
+  if (!/^[A-Za-z0-9_()-][A-Za-z0-9 _.()-]*\.(?:3mf|gcode)$/i.test(file.name)) {
+    return 'Nur .3mf oder .gcode, Name nur mit Buchstaben, Ziffern, Leerzeichen und ._()-';
+  }
+  if (file.name.includes('..') || file.name.length > 104) return 'Dateiname ungültig oder zu lang.';
+  if (file.size < 1) return 'Datei ist leer.';
+  if (file.size > 200 * 1024 * 1024) return 'Datei ist größer als 200 MB.';
+  return null;
+}
+
+export const PRINT_STATE_TEXT: Record<
+  SharePrintStatus['jobs'][number]['state'],
+  { status: GameStatus; text: string }
+> = {
+  pending: { status: 'warn', text: 'wartet auf Freigabe' },
+  sending: { status: 'busy', text: 'wird gesendet' },
+  printing: { status: 'busy', text: 'druckt' },
+  finished: { status: 'ok', text: 'fertig, bitte abholen' },
+  failed: { status: 'crit', text: 'fehlgeschlagen' },
+  rejected: { status: 'off', text: 'abgelehnt' },
+  withdrawn: { status: 'off', text: 'zurückgezogen' },
+};
+
+export function printErrorLine(f: Failure): string {
+  if (f.error === 'busy') return 'Du hast schon 2 Aufträge in der Warteschlange.';
+  if (f.error === 'rate_limited') return 'Dein Kontingent für diese Woche ist aufgebraucht.';
+  if (f.error === 'unavailable') return 'Der 3D-Drucker nimmt gerade keine Aufträge an.';
+  if (f.error === 'invalid_input') return 'Datei ungültig: nur fertig geslicte .3mf oder .gcode.';
+  return errorLine(f);
+}
+
+const PRINT_STATES = new Set<string>(Object.keys(PRINT_STATE_TEXT));
+const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
+
+export function isSharePrintStatus(x: unknown): x is SharePrintStatus {
+  if (!isObj(x) || typeof x.available !== 'boolean') return false;
+  if (!isInt(x.perWeek) || !isInt(x.usedThisWeek) || !Array.isArray(x.jobs)) return false;
+  return x.jobs.every(
+    (j) =>
+      isObj(j) &&
+      isStr(j.id) &&
+      /^[A-Za-z0-9_-]{16}$/.test(j.id) &&
+      isStr(j.fileName) &&
+      isInt(j.bytes) &&
+      isStr(j.state) &&
+      PRINT_STATES.has(j.state) &&
+      isStr(j.createdAt) &&
+      (j.progress === null || isInt(j.progress)) &&
+      (j.remainingMin === null || isInt(j.remainingMin)),
+  );
 }
 
 // ---- M24: wish list ------------------------------------------------------------------

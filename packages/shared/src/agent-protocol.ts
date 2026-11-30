@@ -5,6 +5,7 @@ import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
 import { stackRevisionRpcParams } from './agent-stack-revisions.js';
 import { automationRpcParams } from './agent-automation.js';
+import { printerRpcParams } from './agent-printer.js';
 import { appBackupRpcParams } from './agent-apps.js';
 import { shareRpcParams } from './agent-share.js';
 import { projectRpcParams } from './agent-projects.js';
@@ -1035,6 +1036,8 @@ export const rpcParamsByAction = {
   ...nasRpcParams,
   /** M23 Docker komplett: details, remove, images, volumes, networks, stacks (agent-docker.ts). */
   ...dockerRpcParams,
+  /** M30 3D-Drucker Bambu Lab: MQTT/FTPS/camera of a printer in the LAN (agent-printer.ts). */
+  ...printerRpcParams,
   /** M26 Freunde-Zugang: share gateway node with Tailscale Funnel (agent-share.ts). */
   ...shareRpcParams,
   /** M24 stack versions and image switches with health gate (agent-stack-revisions.ts). */

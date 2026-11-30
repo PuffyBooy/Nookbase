@@ -25,6 +25,7 @@ import { setupFinance, type FinanceDeps, type FinanceHandle } from './finance/in
 import { setupSelfheal, type SelfhealDeps, type SelfhealHandle } from './selfheal/index.js';
 import { setupSpeedtest, type SpeedtestDeps, type SpeedtestHandle } from './speedtest/index.js';
 import { setupTasks, type TasksDeps, type TasksHandle } from './tasks/index.js';
+import { setupPrinter, type PrinterHandle } from './printer/index.js';
 import { setupProjects, type ProjectsFeatureDeps, type ProjectsHandle } from './projects/index.js';
 
 /**
@@ -82,6 +83,8 @@ export interface Features {
   speedtest: SpeedtestHandle;
   domains: DomainsHandle;
   apps: AppsHandle;
+  /** M30 3D-Drucker Bambu Lab. */
+  printer: PrinterHandle;
   portforward: PortForwardHandle;
   finance: FinanceHandle;
   projects: ProjectsHandle;
@@ -100,6 +103,7 @@ export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Feat
     apps,
     // M43: reads installed App-Store apps for the URL suggestions.
     finance: setupFinance(child('finance'), apps.service, deps.finance),
+    printer: setupPrinter(child('printer')),
     // M28: DNS records and certificates of project domains through the domains module.
     projects: setupProjects(child('projects'), domains.service, deps.projects),
   };
@@ -115,6 +119,7 @@ function handles(f: Features): FeatureHandle[] {
     f.portforward,
     f.finance,
     f.projects,
+    f.printer,
   ];
 }
 

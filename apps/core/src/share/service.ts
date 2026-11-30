@@ -488,7 +488,7 @@ export class ShareService {
   // ---- friend: authentication --------------------------------------------------------
 
   /** Records a friend action in share_audit and (optionally) audit_log. */
-  private record(
+  record(
     ctx: { link: ShareLinkRow; ip: string | null; via: ShareContextVia },
     action: ShareAuditAction,
     detail: string | null,
@@ -770,7 +770,7 @@ export class ShareService {
   }
 
   /** 403 and an audit entry unless the link has one of `perms`. Nothing else happens. */
-  private require(ctx: ShareContext, perms: SharePerm[], what: string): void {
+  require(ctx: ShareContext, perms: SharePerm[], what: string): void {
     if (perms.some((p) => ctx.perms.includes(p))) return;
     this.record(ctx, 'denied', what, { action: 'share.denied', details: { what } });
     throw new ShareError(403, 'forbidden');

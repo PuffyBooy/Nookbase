@@ -119,6 +119,11 @@ const MapPage = page(
   (m) => m.MapPage,
 );
 
+const PrinterPage = page(
+  () => import('../pages/printer/PrinterPage.js'),
+  (m) => m.PrinterPage,
+);
+
 const SuggestionsPage = page(
   () => import('../pages/suggestions/SuggestionsPage.js'),
   (m) => m.SuggestionsPage,
@@ -224,6 +229,7 @@ const BUILT = new Set([
   '/logs',
   '/security',
   '/cloud',
+  '/printer',
   '/suggestions',
   '/finance',
   '/door',
@@ -313,6 +319,7 @@ export function AppRoutes(): ReactElement {
         <Route path="logs" element={<G m="logsearch" c={LogSearchPage} />} />
         <Route path="security" element={<G m={SECURITY_MODULES} c={SecurityPage} />} />
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
+        <Route path="printer" element={<G m="printer" c={PrinterPage} />} />
         <Route path="suggestions" element={<L c={SuggestionsPage} />} />
         <Route path="suggestions/ask" element={<G m="ai" c={AskPage} />} />
         <Route path="map" element={<L c={MapPage} />} />

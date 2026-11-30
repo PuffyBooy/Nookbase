@@ -333,6 +333,8 @@ const REDACT = [
     'keys',
     'pin',
     'access_token',
+    // M30 printer access code.
+    'accessCode',
   ].flatMap((k) => [k, `*.${k}`, `body.${k}`, `req.body.${k}`]),
 ];
 
@@ -1497,6 +1499,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     shares,
     friends,
     now,
+    printJobs: features.printer.jobs,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1570,6 +1573,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     now,
     baseUrl: config.baseUrl,
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
+    printJobs: features.printer.jobs,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

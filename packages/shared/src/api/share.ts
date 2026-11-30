@@ -49,6 +49,11 @@ export const sharePermSchema = z.enum([
   /** M12: download the world as tar.zst (as long as the link is valid, 1 per hour). */
   'world_download',
   /**
+   * M30: send print jobs to the 3D printer (api/printer-jobs.ts); the admin approves
+   * every job, quota per link.
+   */
+  'print',
+  /**
    * M24 Wunschliste: suggest a mod, a setting or a new game and vote +1 (off by
    * default). The admin decides; the friend only sees the status.
    */
@@ -127,6 +132,8 @@ export const shareAuditActionSchema = z.enum([
   'whitelist_remove',
   'whitelist_request',
   'world_download',
+  'print_request',
+  'print_withdraw',
   'wish',
   'wish_vote',
   /** M27: a building block of the restricted console (right `console`). */

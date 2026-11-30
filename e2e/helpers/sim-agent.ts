@@ -291,6 +291,8 @@ export interface SimAgentOptions {
   ops?: SimOps;
   /** M13b: answer backup.target.* with a share in this state (setBackupTarget changes it). */
   backupTarget?: 'mounted' | 'not_mounted';
+  /** M30: answers further actions first (e.g. printer.* of helpers/fake-printer.ts). */
+  rpc?: (action: string, params: Record<string, unknown>) => SimRpcAnswer | undefined;
   /**
    * M28: answers RPCs first (e.g. project.*, proxy.set); `send` sends a raw agent message
    * (rpc.result, stream.data, stream.end). Returns true when it answered.
@@ -300,6 +302,9 @@ export interface SimAgentOptions {
     send: (msg: object) => void,
   ) => boolean;
 }
+
+/** Answer of a custom rpc handler (SimAgentOptions.rpc). */
+export type SimRpcAnswer = { ok: true; data: unknown } | { ok: false; code: string };
 
 /** M18 canned data for the operations modules. */
 export interface SimOps {
@@ -923,6 +928,20 @@ export class SimAgent {
     const action = String(msg.action);
     const params = (msg.params ?? {}) as Record<string, unknown>;
     this.rpcs.push({ action, params });
+    const custom = this.o.rpc?.(action, params);
+    if (custom) {
+      this.send(
+        custom.ok
+          ? { type: 'rpc.result', id, ok: true, data: custom.data }
+          : {
+              type: 'rpc.result',
+              id,
+              ok: false,
+              error: { code: custom.code, message: custom.code },
+            },
+      );
+      return;
+    }
     if (this.o.rpcHook?.({ id, action, params }, (m) => this.send(m))) return;
     if (action === 'container.logs') {
       this.startLogs(id, params);

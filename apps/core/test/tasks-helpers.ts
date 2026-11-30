@@ -40,9 +40,11 @@ export async function withAutomation(
     reply?: Reply;
     captureLogs?: boolean;
     name?: string;
+    env?: Record<string, string>;
   } = {},
 ): Promise<AutoSetup> {
   const t = await makeApp({
+    ...(opts.env ? { env: opts.env } : {}),
     modules: { tasks: true, selfheal: true, speedtest: true, ...opts.modules },
     // The fake clock jumps minutes at a time; the sim agent must not go stale.
     agentOptions: { staleAfterMs: 365 * 24 * 60 * MIN },

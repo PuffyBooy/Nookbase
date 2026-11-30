@@ -8,6 +8,7 @@ import {
   downloadName,
   errorLine,
   expiresText,
+  formatBytes,
   formatWhen,
   FRIEND_WL_TEXT,
   isFriendOverview,
@@ -18,6 +19,7 @@ import {
   isBlocksResponse,
   isModpackResponse,
   isOutputResponse,
+  isSharePrintStatus,
   packText,
   safePackLink,
   isModHits,
@@ -28,6 +30,9 @@ import {
   messageFor,
   pinText,
   playerError,
+  PRINT_STATE_TEXT,
+  printErrorLine,
+  printFileError,
   progressText,
   REQUEST_STATE_TEXT,
   settingValue,
@@ -44,6 +49,7 @@ import {
   type Failure,
   type PowerAction,
   type Screen,
+  type SharePrintStatus,
   type ShareStatus,
   type ShareWishes,
   type WishTarget,
@@ -230,6 +236,7 @@ class ReadyView {
   private readonly whitelistPart: HTMLElement | null;
   private readonly requestPart: RequestPart | null;
   private readonly worldPart: HTMLElement | null;
+  private readonly printPart: PrintPart | null;
   private readonly wishPart: WishPart | null;
   /** M27: client modpack info, filled once a pack is installed. */
   private readonly packPart = h('div', { class: 'sh-slot' });
@@ -245,6 +252,7 @@ class ReadyView {
       ? new RequestPart((next) => this.update(next))
       : null;
     this.worldPart = this.controls.worldDownload ? worldTile(() => this.status.game.name) : null;
+    this.printPart = this.controls.print ? new PrintPart() : null;
     this.wishPart = this.controls.wish ? new WishPart() : null;
     this.root = h(
       'main',
@@ -262,6 +270,7 @@ class ReadyView {
       this.whitelistPart,
       this.requestPart?.root,
       this.worldPart,
+      this.printPart?.root,
       this.packPart,
       this.wishPart?.root,
       this.foot,
@@ -938,6 +947,141 @@ class RequestPart {
             h('span', { class: 'hz-row-name' }, r.player),
             h('span', { class: 'hz-row-sub' }, formatWhen(new Date(r.createdAt))),
           ),
+        );
+      }),
+    );
+  }
+}
+
+// ---- M30: print jobs ---------------------------------------------------------------------
+
+/**
+ * Send a sliced file to the 3D printer. It waits until the admin approves it (someone has
+ * to clear the plate); the friend sees only their own jobs. Loaded once and after each
+ * action (the share API budget is shared with the status poll), plus a refresh button.
+ */
+class PrintPart {
+  readonly root: HTMLElement;
+  private readonly list = h('div', { class: 'sh-requests' });
+  private readonly quota = h('p', { class: 'sh-text' });
+  private readonly out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+
+  constructor() {
+    const pick = field(
+      'Datei',
+      { type: 'file', accept: '.3mf,.gcode' },
+      'Fertig geslict als .3mf oder .gcode, höchstens 200 MB. Der Admin gibt jeden Druck frei.',
+    );
+    const send = button({ label: 'Druckauftrag senden', type: 'submit', icon: 'plus' });
+    const reload = button({ label: 'Aktualisieren', variant: 'ghost', icon: 'refresh' });
+    const form = h(
+      'form',
+      { class: 'hz-form', novalidate: true },
+      pick.root,
+      h('div', { class: 'hz-form-actions' }, send, reload),
+      this.out,
+    );
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const file = pick.input.files?.[0];
+      const err = file ? printFileError(file) : 'Datei wählen.';
+      pick.setError(err);
+      if (!file || err) return;
+      send.disabled = true;
+      this.out.replaceChildren(h('p', { class: 'sh-text' }, `Lädt ${formatBytes(file.size)} …`));
+      const myGen = gen;
+      void call({
+        method: 'POST',
+        path: `/s/api/print?name=${encodeURIComponent(file.name)}`,
+        file,
+        guard: isSharePrintStatus,
+      }).then((r) => {
+        if (myGen !== gen) return;
+        send.disabled = false;
+        if (r.ok) {
+          pick.input.value = '';
+          this.out.replaceChildren(
+            alertBox('ok', `${file.name} gesendet.`, 'Der Admin bekommt eine Meldung.'),
+          );
+          say(`${file.name} gesendet.`);
+          this.render(r.data);
+        } else if (!fail(r.failure)) {
+          this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
+        }
+      });
+    });
+    reload.addEventListener('click', () => this.load());
+    this.root = tile({
+      title: '3D-Druck',
+      icon: 'plug',
+      body: [this.quota, form, this.list],
+    });
+    this.load();
+  }
+
+  load(): void {
+    const myGen = gen;
+    void call({ path: '/s/api/print', guard: isSharePrintStatus }).then((r) => {
+      if (myGen !== gen) return;
+      if (r.ok) this.render(r.data);
+      // The public gateway does not forward print jobs (yet); the status poll still
+      // catches a link that is really gone.
+      else if (r.failure.error === 'not_found') {
+        this.quota.textContent = 'Druckaufträge gehen nur über den Link im Heimnetz (Tailnet).';
+      } else if (!fail(r.failure))
+        this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
+    });
+  }
+
+  private withdraw(id: string): void {
+    const myGen = gen;
+    void call({ method: 'DELETE', path: `/s/api/print/${id}`, guard: isSharePrintStatus }).then(
+      (r) => {
+        if (myGen !== gen) return;
+        if (r.ok) this.render(r.data);
+        else if (!fail(r.failure)) {
+          this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
+        }
+      },
+    );
+  }
+
+  private render(s: SharePrintStatus): void {
+    this.quota.textContent = s.available
+      ? `Diese Woche ${s.usedThisWeek} von ${s.perWeek} Aufträgen.`
+      : 'Der 3D-Drucker nimmt gerade keine Aufträge an.';
+    if (!s.jobs.length) {
+      this.list.replaceChildren();
+      return;
+    }
+    this.list.replaceChildren(
+      h('div', { class: 'hz-label' }, 'Deine Aufträge'),
+      ...s.jobs.map((j) => {
+        const st = PRINT_STATE_TEXT[j.state];
+        const extra =
+          j.progress !== null
+            ? ` · ${j.progress} %${j.remainingMin !== null ? ` · noch ${j.remainingMin} min` : ''}`
+            : '';
+        let back: HTMLButtonElement | null = null;
+        if (j.state === 'pending') {
+          back = button({ label: 'Zurückziehen', variant: 'ghost', size: 'sm' });
+          back.addEventListener('click', () => this.withdraw(j.id));
+        }
+        return h(
+          'div',
+          { class: 'hz-row' },
+          statusDot(st.status, st.text, st.text),
+          h(
+            'div',
+            { class: 'hz-row-main' },
+            h('span', { class: 'hz-row-name' }, j.fileName),
+            h(
+              'span',
+              { class: 'hz-row-sub' },
+              `${st.text} · ${formatWhen(new Date(j.createdAt))}${extra}`,
+            ),
+          ),
+          back,
         );
       }),
     );

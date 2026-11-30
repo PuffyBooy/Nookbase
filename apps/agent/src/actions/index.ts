@@ -75,6 +75,7 @@ import { systemUpgrade } from './system-upgrade.js';
 import { updateApply, updateCheck } from './update.js';
 import { wolSend } from './wol-send.js';
 import { taskExec } from './task-exec.js';
+import { printerHandlers } from './printer.js';
 import {
   ActionError,
   type ActionContext,
@@ -173,6 +174,8 @@ export const handlers: ActionHandlers = {
   'docker.networks': dockerNetworks,
   'network.remove': networkRemove,
   'stack.op': stackOp,
+  // M30 3D-Drucker Bambu Lab
+  ...printerHandlers,
   // M26 Freunde-Zugang (HZ_AGENT_ALLOW_SHARE)
   'share.install': shareInstall,
   'share.remove': shareRemove,

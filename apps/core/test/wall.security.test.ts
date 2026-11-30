@@ -387,6 +387,8 @@ describe('the wall cookie is read-only', () => {
     const session = await pair(e, d.token);
     expect(DEVICE_API_ROUTES).toEqual([
       '/api/wall/state',
+      '/api/printer/wall',
+      '/api/printer/wall/camera',
       '/api/wall/door',
       '/api/wall/door/image',
     ]);
