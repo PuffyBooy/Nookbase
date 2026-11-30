@@ -389,6 +389,15 @@ Wunsch des Admins vom 27.11.2026. Ganz oben in der Übersicht steht, was seit de
 
 **Abnahme:** Der letzte Besuch wird pro Admin im Core gemerkt; „Gelesen“ klappt das Briefing ein, bis etwas Neues passiert; der Wandmodus zeigt eine kompakte Zeile; ausgeschaltete Module fehlen. Status immer mit Form und Text. Sicherheitstests: ohne Session 401, Wand-Cookie bekommt kein `/api/briefing`, fremde Felder im Body 400, `at` in der Zukunft wird gekappt, keine Werte aus `audit_log.details_json` in Antwort oder Wandzustand.
 
+## M34: Alles per Klick installieren
+Wunsch des Admins („alles soll darüber laufen“), Plan in `docs/M34-ALLES-PER-KLICK-PLAN.md`. Schema: `packages/shared/src/api/oneclick.ts`. Keine Migration: Zustand in `settings`.
+
+- **WP Schema** (`packages/shared`): Rezepte (Home Assistant, Pi-hole, AdGuard Home, Uptime Kuma, ntfy), Installationsanfrage, Phasen, feste Hinweise.
+- **WP Core** (`apps/core/src/oneclick`): Installation über `AppService.install`, tägliches App-Backup an, Takt bis „läuft und antwortet“, automatische Verbindung (HA-Onboarding + Langzeit-Token, Pi-hole-Passwort, AdGuard-Einrichtung), geführter Schritt für Kuma und ntfy. Routen `/api/apps/oneclick*`.
+- **WP Web** (`apps/web`): Kachel „Mit einem Klick“ im App-Store mit Assistent (Server, Erreichbarkeit, HA-Konto), Fortschritt, FRITZ!Box-DNS-Hinweis mit Menüpfad, HACS/BTicino als optionale Anleitung, Backups mit Link zum Wiederherstellen. Kein neuer Menüpunkt.
+
+**Abnahme:** Gegen einen simulierten Agent und Attrappen installiert „Home Assistant mit einem Klick“ die App, legt das HA-Konto an, holt ein Langzeit-Token und verbindet das Modul Home Assistant; Pi-hole und AdGuard Home werden installiert und als DNS-Filter verbunden, der FRITZ!Box-Hinweis nennt den Menüpfad und ändert nichts am Router; Uptime Kuma wird installiert und mit eingefügtem API-Schlüssel verbunden; jede so installierte App hat das tägliche Backup an und lässt sich wiederherstellen. Sicherheitstests: Step-up für Installation, Verbinden und Passwörter lesen; Passwörter und Tokens nie in Antwort, Log oder Audit, erzeugte Passwörter verschlüsselt; nur eingebaute Vorlagen werden verbunden; Verbindungsziel ist nur die Adresse der installierten App auf einer Tailscale-IP (`127.0.0.1` nur mit `HZ_DEMO=1`; M14-Regeln: keine Weiterleitung, nichts Link-lokales); jede Wartephase endet nach einer Frist; ein halb fertiges HA-Onboarding wird über den Login-Flow fortgesetzt; kein Host-Netz (keine Ausnahme nötig, HA läuft im Bridge-Netz).
+
 ---
 
 ## M39: Komfort (Teil 1)
