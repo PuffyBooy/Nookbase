@@ -67,6 +67,9 @@ export const EXTRA_ENV_KEYS = [
   'GIT_CEILING_DIRECTORIES',
   'HOME',
   'DEPLOY_SHA',
+  // M25 preview deploys: bind address (a tailnet IP) and port for the compose file.
+  'HZ_PREVIEW_HOST',
+  'HZ_PREVIEW_PORT',
 ] as const;
 export type ExtraEnv = Partial<Record<(typeof EXTRA_ENV_KEYS)[number], string>>;
 
