@@ -213,6 +213,7 @@ export function repo(over: Partial<RepoSummary> = {}): RepoSummary {
     htmlUrl: `https://github.com/${name}`,
     lastCommit: commit(),
     ci: 'ok',
+    writeEnabled: false,
     targets: [],
     updatedAt: '2026-11-25T22:03:00.000Z',
     ...over,

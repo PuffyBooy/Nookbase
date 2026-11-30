@@ -29,6 +29,8 @@ import { ContainerService } from './containers/service.js';
 import { createSecretBox } from './crypto.js';
 import { openDatabase, type DbHandle } from './db/index.js';
 import { seedDemo } from './demo/seed.js';
+import { githubExtRoutes } from './github/ext-routes.js';
+import { GithubExt } from './github/ext.js';
 import { githubRoutes } from './github/routes.js';
 import { GithubService } from './github/service.js';
 import type { FetchLike as GithubFetch } from './github/client.js';
@@ -205,6 +207,7 @@ export interface CoreServices {
   push: PushService;
   notifier: Notifier;
   github: GithubService;
+  githubExt: GithubExt;
   games: GameService;
   gameSchedules: GameScheduleService;
   gameNotifier: GameNotifier;
@@ -550,6 +553,17 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     snapshot: (topic) => github.deployer.snapshot(topic),
   });
   github.deployer.setPublisher(live);
+  // M25: permission report, PRs, Actions, releases.
+  const githubExt = new GithubExt({
+    db: db.db,
+    now,
+    github,
+    alerts,
+    scheduler,
+    log: app.log.child({ mod: 'github' }),
+    box,
+    hub,
+  });
   github.onChange((id, deleted) => live.mark('github', id, deleted ? 'remove' : 'upsert'));
   // Targets of a deleted server are gone (cascade); the repo summaries change.
   servers.onChange((_id, deleted) => {
@@ -634,6 +648,11 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     log: app.log.child({ mod: 'throttle' }),
   });
   containers.setControl((row) => throttle.control(row));
+  // M25 previews: the M10 RAM reserve holds there too.
+  githubExt.previews.setRamControl({
+    ramCheck: (serverId, needed, own) => throttle.ramCheck(serverId, needed, own),
+    holdRam: (serverId, bytes) => throttle.holdRam(serverId, bytes),
+  });
   games.setControl({
     throttleOf: (gameId) => throttle.throttleOf(gameId),
     ramCheck: (serverId, needed, own) => throttle.ramCheck(serverId, needed, own),
@@ -949,6 +968,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     push,
     notifier,
     github,
+    githubExt,
     games,
     gameSchedules,
     gameNotifier,
@@ -1026,6 +1046,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   checks.start();
   github.start();
+  githubExt.start();
   games.start();
   gameSchedules.start();
   scheduler.every('ha.tick', 1_000, () => ha.tick());
@@ -1080,6 +1101,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         checks.idle(),
         push.idle(),
         github.idle(),
+        githubExt.idle(),
         games.idle(),
         gameNotifier.idle(),
         relay.idle(),
@@ -1203,7 +1225,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   await app.register(checkRoutes, { prefix: '/api', db: db.db, now, checks });
   await app.register(pushRoutes, { prefix: '/api', db: db.db, now, push });
-  await app.register(githubRoutes, { prefix: '/api', db: db.db, now, github });
+  await app.register(githubRoutes, { prefix: '/api', db: db.db, now, github, ext: githubExt });
+  await app.register(githubExtRoutes, { prefix: '/api', db: db.db, now, github, ext: githubExt });
   await app.register(gameRoutes, { prefix: '/api', db: db.db, now, games });
   await app.register(gameFeatureRoutes, {
     prefix: '/api',

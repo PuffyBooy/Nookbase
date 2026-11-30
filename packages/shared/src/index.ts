@@ -8,6 +8,7 @@ export * from './api/containers.js';
 export * from './api/checks.js';
 export * from './api/push.js';
 export * from './api/github.js';
+export * from './api/github-ext.js';
 export * from './api/games.js';
 export * from './api/share.js';
 export * from './api/ha.js';

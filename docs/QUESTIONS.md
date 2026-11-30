@@ -320,6 +320,15 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - 2026-11-29, M24: **Spielregeln der Gameserver-Vorschläge** werden im Hintergrund neu berechnet (nach Inventar höchstens alle 15 Min, bei „Neu prüfen“, beim Öffnen des Reiters und nach „Anwenden“), weil sie Modrinth und Statistik brauchen.
 - 2026-11-29, M24: **MOTD** steht jetzt als Feld in Compose (`MOTD: "…"`). itzg/minecraft-server schreibt `server.properties` bei jedem Start aus der Umgebung und setzt ohne `MOTD` einen eigenen Text; die übrigen Schlüssel (Schwierigkeit, PvP, Sichtweite …) haben kein Env in Compose und bleiben, wie die Zentrale sie in die Datei schreibt.
 
+## M25 (GitHub-Ausbau)
+- 2026-11-29, M25: **Entschieden (Admin):** Job-Log-Weiterleitung als einzige Ausnahme von „keine Weiterleitungen“ (nur `https`, nur `*.actions.githubusercontent.com` und `*.blob.core.windows.net`, ohne Token), dokumentiert in `docs/SECURITY.md`.
+- 2026-11-29, M25: **Entschieden (Admin):** Bei Fine-grained-Tokens bleiben die Schreibrechte „unbekannt“, bis der erste schreibende Aufruf sie zeigt (403 mit `X-Accepted-GitHub-Permissions`); geprobt wird nur mit GET.
+- 2026-11-29, M25: **Entschieden (Admin):** Release-Deploys laufen durch das Health-Gate (3 Min wie M17), bei Fehler automatisch zurück auf den vorigen LIVE-Stand.
+- 2026-11-29, M25: **Entschieden (Admin):** Repos ohne Workflows/Checks dürfen gemergt werden; der Bestätigungsdialog sagt deutlich „keine CI“.
+- 2026-11-29, M25: **Entschieden (Admin):** „Servernamen verbergen“ gilt auch für Commit-Status und Deployments („Ziel N“). Der optionale PR-Kommentar zur Preview sagt nur „läuft auf Ziel N, Link in der Zentrale“, ohne Adresse. Previews privater Repos nutzen den Deploy-Key eines Ziels auf demselben Server. „Push aus dem CI“ ausschalten braucht keinen Code.
+- 2026-11-29, M25: **Verschoben auf M24:** „Warum?“ am roten Run und Sicherheitsfunde (Dependabot, Code-Scanning) als Vorschläge beim Repo und Server. Die Aufrufe stehen schon (lesend) in `GITHUB_CALLS`.
+- 2026-11-29, M25: **Annahme:** Eine Preview braucht mindestens 512 MB frei (nach Abzug der M10-Reserve). Die Compose-Datei eines PRs muss Ports als `${HZ_PREVIEW_HOST}:${HZ_PREVIEW_PORT}:<port>` veröffentlichen; alles andere lehnt der Agent nach `docker compose config` ab.
+- 2026-11-29, M25: **Offen:** „Repo aus Vorlage“ (nur Anleitung mit Link) und Previews/Release-Verlauf direkt im Repo-Detail sind noch nicht gebaut; Previews stehen unter GitHub → Automatik, Releases unter GitHub → Releases.
 ## M37: Live-Karte
 - Neue Komponente „Karte“ (SVG-Knoten mit Statusform und Mono-Tag, Kanten, Detail-Panel) als Vorschlag in `apps/web/src/styles/app.css` (`.app-map-*`), nur aus Tokens; nicht in `design/`. Bitte bei Gelegenheit in das Designsystem übernehmen oder anpassen.
 - Container → Netzwerk/Volume fehlt auf der Karte: das Inventar enthält keine Netzwerke und Mounts. Annahme: kein `container.inspect` für jeden Container bei jedem Laden (Last auf den Agents); die Details verlinken auf die Container-Seite.

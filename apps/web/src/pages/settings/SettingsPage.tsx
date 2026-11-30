@@ -28,6 +28,7 @@ import { ChecksSettingsTile } from './ChecksSettingsTile.js';
 import { AgentsSettingsTile, ServersSettingsTile } from './ServerSettingsTiles.js';
 import { TotpDialog } from './TotpDialog.js';
 import { WallDevicesTile } from './WallDevicesTile.js';
+import { GithubAccessTile } from './GithubAccessTile.js';
 import { GithubTile } from './GithubTiles.js';
 import { HaEntitiesTile, HaSettingsTile } from './HaTiles.js';
 import { NotifyTile, PushTile } from './PushTiles.js';
@@ -139,6 +140,7 @@ export function SettingsPage(): ReactElement {
           <UpdatesSettingsTile />
         </Anchor>
         {modules.github ? <GithubTile /> : null}
+        {modules.github ? <GithubAccessTile /> : null}
         <Anchor id="checks">
           <ChecksSettingsTile />
         </Anchor>
