@@ -298,3 +298,46 @@ body {
   font-family: var(--font-mono);
   color: var(--ink);
 }
+
+/* M26c: address with copy and QR code on the portal */
+.sh-addr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sh-addr .hz-addr {
+  margin-top: 0;
+}
+.sh-qr {
+  justify-self: start;
+  padding: var(--space-2);
+  background: var(--bg-100);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  line-height: 0;
+}
+.sh-qr-svg {
+  display: block;
+  width: 168px;
+  height: 168px;
+}
+.sh-qr-light {
+  fill: var(--bg-100);
+}
+.sh-qr-dark {
+  fill: var(--ink);
+}
+.sh-share-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink);
+  word-break: break-word;
+}
+.sh-quota {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+}

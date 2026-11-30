@@ -1,6 +1,9 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import {
+  adminFriendCreateRequestListSchema,
+  adminFriendCreateRequestResponseSchema,
   friendAdoptRequestSchema,
+  friendCreateRequestParamsSchema,
   friendCreateRequestSchema,
   friendCreateResponseSchema,
   friendIdParamsSchema,
@@ -12,6 +15,7 @@ import {
 import { requireStepUp } from '../auth/index.js';
 import type { Clock } from '../clock.js';
 import { HttpError } from '../http/errors.js';
+import type { FriendCreateService } from './friend-create.js';
 import type { FriendService } from './friends.js';
 import type { ShareService } from './service.js';
 
@@ -19,6 +23,8 @@ export interface FriendRoutesOptions {
   now: Clock;
   friends: FriendService;
   shares: ShareService;
+  /** M26b: friends' requests for own game servers. */
+  friendCreate: FriendCreateService;
   baseUrl: string | undefined;
 }
 
@@ -80,6 +86,23 @@ export const friendRoutes: FastifyPluginAsync<FriendRoutesOptions> = async (app,
     const id = idOf(request.params);
     const { friend, token } = found(f.newLink(id));
     return friendCreateResponseSchema.parse({ friend, urls: urls(request, token) });
+  });
+
+  // M26b: requests for own game servers. Approve/reject hand out or refuse access: step-up.
+  app.get('/friends/create-requests', async () =>
+    adminFriendCreateRequestListSchema.parse({ requests: o.friendCreate.list() }),
+  );
+
+  app.post('/friends/create-requests/:id/approve', { preHandler: stepUp }, async (request) => {
+    const { id } = friendCreateRequestParamsSchema.parse(request.params);
+    return adminFriendCreateRequestResponseSchema.parse({
+      request: await o.friendCreate.approve(id),
+    });
+  });
+
+  app.post('/friends/create-requests/:id/reject', { preHandler: stepUp }, async (request) => {
+    const { id } = friendCreateRequestParamsSchema.parse(request.params);
+    return adminFriendCreateRequestResponseSchema.parse({ request: o.friendCreate.reject(id) });
   });
 
   app.delete('/friends/:id', async (request) => {

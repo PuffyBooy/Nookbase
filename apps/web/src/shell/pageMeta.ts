@@ -322,6 +322,14 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     };
   }
 
+  if (pathname === '/games/friends') {
+    return {
+      title: plain('Freunde'),
+      sub: 'Freunde · ein persönlicher Link pro Freund · eigene Server nur mit PIN und Kontingent',
+      serverSwitch: false,
+    };
+  }
+
   const gameId = gameDetailId(pathname);
   if (gameId) {
     const g = data.games?.find((x) => x.id === gameId);

@@ -378,6 +378,68 @@ export class RelayService implements GameRelayHooks {
     return this.relayRow(gameId)?.ingressServerId ?? null;
   }
 
+  // ---- M26c: friend servers behind an ingress ---------------------------------------
+
+  /** The ingress is switched on (an assignment would be accepted in principle). */
+  ingressUsable(ingressId: string): boolean {
+    const server = this.serverRow(ingressId);
+    const ing = this.ingressRow(ingressId);
+    return (
+      server !== undefined &&
+      ing?.enabled === true &&
+      this.capable(server) &&
+      this.publicIpOf(ing, server) !== null
+    );
+  }
+
+  /** Public IPv4 of an ingress (the address friends use), null without. */
+  ingressIp(ingressId: string): string | null {
+    return this.publicIpOf(this.ingressRow(ingressId), this.serverRow(ingressId));
+  }
+
+  /**
+   * Host ports for a new game on `hostServerId` whose public ports all lie inside the
+   * ingress range and are free on the ingress and on the host. Local ports are left to
+   * the game service. Null when the ingress is not usable or the range is full.
+   */
+  pickPorts(
+    ingressId: string,
+    hostServerId: string,
+    ports: readonly {
+      name: string;
+      protocol: HostPort['protocol'];
+      count: number;
+      local?: boolean | undefined;
+    }[],
+  ): Record<string, number> | null {
+    const ing = this.ingressRow(ingressId);
+    if (!ing || !this.ingressUsable(ingressId)) return null;
+    const used = this.usedOnIngress(ingressId, '');
+    const host = this.deps.games.usedPortsOn(hostServerId);
+    for (const proto of ['tcp', 'udp'] as const) for (const p of host[proto]) used[proto].add(p);
+    const out: Record<string, number> = {};
+    const pub: HostPort[] = [];
+    for (const p of ports) {
+      if (p.local === true) continue;
+      let found: number | null = null;
+      for (let port = ing.portFrom; port + p.count - 1 <= ing.portTo; port += 1) {
+        if (isFree(used, { port, protocol: p.protocol, count: p.count })) {
+          found = port;
+          break;
+        }
+      }
+      if (found === null) return null;
+      markUsed(used, { port: found, protocol: p.protocol, count: p.count });
+      out[p.name] = found;
+      pub.push({ name: p.name, port: found, protocol: p.protocol, count: p.count });
+    }
+    // Route limit of the ingress (the game is not relayed yet: none of its routes count).
+    if (hostServerId !== ingressId && this.conflict(ingressId, '', hostServerId, pub) !== null) {
+      return null;
+    }
+    return out;
+  }
+
   // ---- checks -----------------------------------------------------------------------
 
   /** Ports in use on the ingress, without `gameId`: games running there and other relays. */
@@ -734,7 +796,12 @@ export class RelayService implements GameRelayHooks {
     return this.ingress(serverId) as Ingress;
   }
 
-  async setRelay(gameId: string, req: GameRelayRequest): Promise<GameRelay | null> {
+  /** `actor`: who decided (M26c: the admin approving a friend's server). */
+  async setRelay(
+    gameId: string,
+    req: GameRelayRequest,
+    actor: 'admin' | 'system' = 'admin',
+  ): Promise<GameRelay | null> {
     const game = this.deps.games.row(gameId);
     if (!game) throw new HttpError(404, 'not_found');
     const prev = this.relayRow(gameId);
@@ -743,7 +810,7 @@ export class RelayService implements GameRelayHooks {
       if (!prev) return null;
       this.deps.db.delete(gameRelays).where(eq(gameRelays.gameId, gameId)).run();
       writeAudit(this.deps.db, now, {
-        actor: 'admin',
+        actor,
         action: 'game.relay_removed',
         target: gameId,
         details: { name: game.name, ingress: prev.ingressServerId },
@@ -809,7 +876,7 @@ export class RelayService implements GameRelayHooks {
       .onConflictDoUpdate({ target: gameRelays.gameId, set: values })
       .run();
     writeAudit(this.deps.db, now, {
-      actor: 'admin',
+      actor,
       action: 'game.relay_set',
       target: gameId,
       details: {
