@@ -1,4 +1,5 @@
 import {
+  link,
   lstat,
   mkdir,
   mkdtemp,
@@ -19,7 +20,13 @@ import {
   rpcParamsByAction,
 } from '@hz/shared';
 import { ensureDataDirs } from '../src/actions/app-data.js';
-import { appBackup, appBackups, appExtractArgs, appRestore } from '../src/actions/app-backup.js';
+import {
+  appBackup,
+  appBackups,
+  appExtractArgs,
+  appRestore,
+  cleanupStaleAppRestores,
+} from '../src/actions/app-backup.js';
 import { isDirLocked } from '../src/actions/dir-lock.js';
 import { BEFORE_RESTORE_DIR } from '../src/actions/game-restore.js';
 import { ActionError } from '../src/actions/types.js';
@@ -147,6 +154,21 @@ describe('app.backup', () => {
     expect(rec.runs[0]?.args.slice(-3)).toEqual([dir, '--', 'data']);
     expect(await readdir(path.join(backups, 'vault'))).toEqual(['vault-20261130-030000.tar.zst']);
     expect(isDirLocked(dir)).toBe(false);
+    expect(r.restorable).toBe(true);
+  });
+
+  it('marks a backup with a symlink or hardlink in data/ as not restorable', async () => {
+    const { ctx } = makeCtx(root);
+    const sl = await makeApp('slink');
+    await symlink('/etc/passwd', path.join(sl, 'data', 'config', 'pw'));
+    expect((await appBackup({ appId: 'slink', keep: 2 }, ctx)).restorable).toBe(false);
+
+    const hl = await makeApp('hlink');
+    await link(
+      path.join(hl, 'data', 'config', 'db.sqlite'),
+      path.join(hl, 'data', 'config', 'db-copy'),
+    );
+    expect((await appBackup({ appId: 'hlink', keep: 2 }, ctx)).restorable).toBe(false);
   });
 
   it('keeps only `keep` archives', async () => {
@@ -221,7 +243,8 @@ describe('app.restore', () => {
     return { dir, fileName };
   }
 
-  const ctxOf = (docker: HostContext['docker'] = null) => {
+  // Docker answers "nothing runs" unless a test says otherwise (null means busy).
+  const ctxOf = (docker: HostContext['docker'] = running(0)) => {
     const { ctx } = makeCtx(root, { spawn: spawnFile, run: runFile });
     ctx.host = { ...ctx.host, docker };
     return ctx;
@@ -245,6 +268,21 @@ describe('app.restore', () => {
     const { dir, fileName } = await withBackup('live', okEntries());
     await rejectsWith(
       appRestore({ appId: 'live', fileName }, ctxOf(running(1)), COMPRESSION),
+      'busy',
+    );
+    expect(await readFile(path.join(dir, 'data', 'config', 'db.sqlite'), 'utf8')).toBe('current');
+  });
+
+  it('busy without Docker: it cannot tell whether the app runs (fail closed)', async () => {
+    const { dir, fileName } = await withBackup('nodock', okEntries());
+    await rejectsWith(appRestore({ appId: 'nodock', fileName }, ctxOf(null), COMPRESSION), 'busy');
+    const failing = {
+      listContainers: async () => {
+        throw new Error('docker down');
+      },
+    } as unknown as HostContext['docker'];
+    await rejectsWith(
+      appRestore({ appId: 'nodock', fileName }, ctxOf(failing), COMPRESSION),
       'busy',
     );
     expect(await readFile(path.join(dir, 'data', 'config', 'db.sqlite'), 'utf8')).toBe('current');
@@ -321,5 +359,34 @@ describe('app.restore', () => {
     expect(appExtractArgs('/a.tar.zst', '/s', 'zstd', true)).toContain('--same-owner');
     expect(appExtractArgs('/a.tar.zst', '/s', 'zstd', false)).toContain('--no-same-owner');
     expect(() => appExtractArgs('a.tar.zst', '/s')).toThrow(ActionError);
+  });
+});
+
+describe('cleanupStaleAppRestores', () => {
+  it('removes staging folders and partial archives of a dead agent, nothing else', async () => {
+    const stale = path.join(apps, '.restore-vault-0123456789ab');
+    await mkdir(path.join(stale, 'out', 'data'), { recursive: true });
+    await writeFile(path.join(stale, 'archive'), 'x');
+    await mkdir(path.join(apps, '.restore-other'));
+    await symlink(outside, path.join(apps, '.restore-evil-0123456789ab'));
+    await writeFile(path.join(outside, 'keep'), 'x');
+    await makeApp('vault');
+    await mkdir(path.join(backups, 'vault'), { recursive: true });
+    await writeFile(
+      path.join(backups, 'vault', '.vault-20261130-030000.tar.zst.0123abcd.partial'),
+      'p',
+    );
+    await writeFile(path.join(backups, 'vault', 'vault-20261130-030000.tar.zst'), 'ok');
+
+    const removed = await cleanupStaleAppRestores(root);
+    expect(removed).toHaveLength(2);
+    expect((await readdir(apps)).sort()).toEqual([
+      '.restore-evil-0123456789ab',
+      '.restore-other',
+      'vault',
+    ]);
+    expect(await readdir(path.join(backups, 'vault'))).toEqual(['vault-20261130-030000.tar.zst']);
+    expect(await readdir(outside)).toEqual(['keep']);
+    expect(await cleanupStaleAppRestores(path.join(base, 'missing'))).toEqual([]);
   });
 });

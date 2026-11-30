@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { constants, createWriteStream } from 'node:fs';
 import {
   chmod,
   lstat,
@@ -12,9 +13,11 @@ import {
   unlink,
 } from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import {
   APP_BACKUPS_DIR,
   APP_BACKUP_MAX_FILES,
+  ARCHIVE_MAX_ENTRIES,
   GAME_ARCHIVE_ROOT,
   appIdSchema,
   type AppBackupData,
@@ -30,6 +33,7 @@ import {
   backupFilePattern,
   backupStamp,
   ensureBackupDir,
+  partialFilePattern,
   tarArgs,
 } from './game-backup.js';
 import { removeTree } from './game-remove.js';
@@ -90,7 +94,8 @@ async function existingBackupDir(root: string, appId: string): Promise<string | 
 /** A container of the app runs (compose working_dir label). True when docker cannot tell. */
 export async function appRunning(ctx: ActionContext, dir: string): Promise<boolean> {
   const docker = ctx.host.docker as unknown as RunningDocker | null;
-  if (!docker) return false;
+  // Fail closed: without docker nobody can say the app is stopped.
+  if (!docker) return true;
   try {
     const list = await docker.listContainers({
       all: false,
@@ -100,6 +105,38 @@ export async function appRunning(ctx: ActionContext, dir: string): Promise<boole
   } catch {
     return true;
   }
+}
+
+/**
+ * True when the tree below `top` (same file system, like tar --one-file-system)
+ * holds anything app.restore refuses: symlinks, hard links (regular files with
+ * more than one link), devices, sockets or fifos. Never follows a symlink.
+ */
+export async function hasLinks(top: string): Promise<boolean> {
+  const root = await lstat(top);
+  const stack = [top];
+  let seen = 0;
+  while (stack.length > 0) {
+    const dir = stack.pop() as string;
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      seen += 1;
+      if (seen > ARCHIVE_MAX_ENTRIES) return true;
+      const st = await lstat(path.join(dir, name)).catch(() => null);
+      if (!st) continue;
+      if (st.isDirectory()) {
+        if (st.dev === root.dev) stack.push(path.join(dir, name));
+        continue;
+      }
+      if (!st.isFile() || st.nlink > 1) return true;
+    }
+  }
+  return false;
 }
 
 export async function appBackup(
@@ -142,8 +179,10 @@ export async function appBackup(
     tmpCreated = false;
     const size = (await stat(target)).size;
     await applyRetention(backupDir, params.appId, params.keep);
-    ctx.log.info('app backup written', { appId: params.appId, sizeBytes: size });
-    return { fileName: file, sizeBytes: size, changed: r.code === 1 };
+    // app.restore only takes files and folders; say so now, not at restore time.
+    const restorable = !(await hasLinks(data));
+    ctx.log.info('app backup written', { appId: params.appId, sizeBytes: size, restorable });
+    return { fileName: file, sizeBytes: size, changed: r.code === 1, restorable };
   } finally {
     if (tmpCreated) await unlink(tmp).catch(() => undefined);
     release();
@@ -174,6 +213,79 @@ export async function appBackups(
   }
   return { files };
 }
+
+/** Copies a regular file opened with O_NOFOLLOW to `dest` (created with O_EXCL, 0600). */
+async function copyNoFollow(src: string, dest: string): Promise<void> {
+  let fh;
+  try {
+    fh = await open(src, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    throw new ActionError('bad_path', 'backup is not a regular file');
+  }
+  try {
+    if (!(await fh.stat()).isFile())
+      throw new ActionError('bad_path', 'backup is not a regular file');
+    await pipeline(
+      fh.createReadStream({ autoClose: false }),
+      createWriteStream(dest, { flags: 'wx', mode: 0o600 }),
+    );
+  } catch (err) {
+    if (err instanceof ActionError) throw err;
+    throw new ActionError('failed', 'copying the backup failed');
+  } finally {
+    await fh.close().catch(() => undefined);
+  }
+}
+
+/**
+ * On agent start: deletes restore staging folders a crashed agent left in
+ * /opt/homelab/apps/ (`.restore-<appId>-<hex>`, real directories only) and
+ * partial archives in /opt/homelab/app-backups/<appId>/. Never throws.
+ */
+export async function cleanupStaleAppRestores(homelabRoot: string): Promise<string[]> {
+  const removed: string[] = [];
+  const root = await realpath(homelabRoot).catch(() => null);
+  if (root === null) return removed;
+  const apps = path.join(root, 'apps');
+  const ast = await lstat(apps).catch(() => null);
+  if (ast?.isDirectory()) {
+    for (const name of await readdir(apps).catch(() => [] as string[])) {
+      if (!STAGING_RE.test(name)) continue;
+      const p = path.join(apps, name);
+      const st = await lstat(p).catch(() => null);
+      if (!st?.isDirectory()) continue;
+      try {
+        await removeTree(p, st.dev);
+        removed.push(p);
+      } catch {
+        // Next start tries again.
+      }
+    }
+  }
+  const base = path.join(root, APP_BACKUPS_DIR);
+  const bst = await lstat(base).catch(() => null);
+  if (bst?.isDirectory()) {
+    for (const id of await readdir(base).catch(() => [] as string[])) {
+      if (!appIdSchema.safeParse(id).success) continue;
+      const dir = path.join(base, id);
+      const st = await lstat(dir).catch(() => null);
+      if (!st?.isDirectory()) continue;
+      const re = partialFilePattern(id);
+      for (const f of await readdir(dir).catch(() => [] as string[])) {
+        if (!re.test(f)) continue;
+        const p = path.join(dir, f);
+        const fst = await lstat(p).catch(() => null);
+        if (!fst?.isFile()) continue;
+        await unlink(p)
+          .then(() => removed.push(p))
+          .catch(() => undefined);
+      }
+    }
+  }
+  return removed;
+}
+
+const STAGING_RE = /^\.restore-[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?-[0-9a-f]{12}$/;
 
 /** Archive extract that keeps owners and permissions (see the file comment). */
 export function appExtractArgs(
@@ -232,17 +344,23 @@ export async function appRestore(
   try {
     try {
       await mkdir(staging, { mode: 0o700 });
+      await mkdir(path.join(staging, 'out'), { mode: 0o700 });
     } catch {
       throw new ActionError('failed', 'staging failed');
     }
-    const listing = await listAndCheckArchive(ctx.spawn, archive, compression, () => undefined);
-    const x = await ctx.run('tar', appExtractArgs(archive, staging, compression), {
+    // Check and extract the same bytes: copy the archive (opened without following
+    // a symlink) into the private staging folder first, then only use the copy.
+    const copy = path.join(staging, 'archive');
+    await copyNoFollow(archive, copy);
+    const out = path.join(staging, 'out');
+    const listing = await listAndCheckArchive(ctx.spawn, copy, compression, () => undefined);
+    const x = await ctx.run('tar', appExtractArgs(copy, out, compression), {
       timeoutMs: TAR_TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
     });
     if (x.error === 'not_found') throw new ActionError('failed', 'tar not available');
     if (x.error || x.code !== 0) throw new ActionError('failed', 'extracting failed');
-    const staged = path.join(staging, GAME_ARCHIVE_ROOT);
+    const staged = path.join(out, GAME_ARCHIVE_ROOT);
     // No owner: keep the archive's owners; special bits are cleared, links refused.
     const entries = await verifyExtractedTree(staged);
     if (await appRunning(ctx, dir)) throw new ActionError('busy', 'the app is running', false);
