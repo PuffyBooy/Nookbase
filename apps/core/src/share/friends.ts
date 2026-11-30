@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   discordUserIdSchema,
+  FRIEND_GRANTS_MAX,
   FRIENDS_MAX,
   friendGameKeySchema,
   friendOverviewResponseSchema,
@@ -307,6 +308,43 @@ export class FriendService {
       autoWhitelist: req.autoWhitelist,
     });
     return next ? this.view(next) : null;
+  }
+
+  /**
+   * M39 Teil 2: a redeemed invitation adds a game to the friend. A game the friend has
+   * already gets the union of both rights; a new one becomes a grant with its own expiry.
+   * Returns the grant key.
+   */
+  async addInviteGrant(
+    id: string,
+    gameId: string,
+    perms: SharePerm[],
+    expires: keyof typeof EXPIRY_MS,
+  ): Promise<string> {
+    const f = this.stored(id);
+    if (!f || this.stateOf(f) !== 'active') throw new HttpError(409, 'conflict');
+    const clean = z.array(sharePermSchema).parse(perms);
+    for (const key of f.grants) {
+      const row = this.deps.shares.row(key);
+      if (!row || row.gameId !== gameId || this.deps.shares.linkState(row) !== 'active') continue;
+      const merged = [...new Set([...this.deps.shares.toLink(row).perms, ...clean])];
+      this.deps.shares.setPerms(key, merged);
+      this.audit('friend.updated', id, { games: [{ gameId, perms: merged }], via: 'invite' });
+      return key;
+    }
+    if (f.grants.length >= FRIEND_GRANTS_MAX) throw new HttpError(409, 'conflict');
+    const { share } = await this.deps.shares.create(gameId, {
+      person: f.name,
+      perms: clean,
+      expires,
+    });
+    const next = this.change(id, (cur) => ({ ...cur, grants: [...cur.grants, share.id] }));
+    if (!next) {
+      this.deps.shares.revoke(share.id);
+      throw new HttpError(409, 'conflict');
+    }
+    this.audit('friend.updated', id, { games: [{ gameId, perms: clean }], via: 'invite' });
+    return share.id;
   }
 
   /** An existing share link becomes a grant (its own token keeps working). */

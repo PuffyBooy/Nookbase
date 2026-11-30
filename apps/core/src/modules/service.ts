@@ -94,6 +94,8 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
     // M26 friends and the share gateway assistant
     '/api/friends',
     '/api/share-setup',
+    // M39 Teil 2 invitation links
+    '/api/invites',
     // M15 game relay
     '/api/relay',
   ],

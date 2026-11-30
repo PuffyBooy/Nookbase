@@ -1,9 +1,11 @@
-import type { FriendPortal, SharePerm } from '@hz/shared';
+import type { FriendPortal, InviteInfo, SharePerm } from '@hz/shared';
 import {
+  errorLine,
   formatWhen,
   isFriendOverview,
   isSharePrintStatus,
   isSleeping,
+  type Failure,
   type GameStatus,
 } from './logic.js';
 
@@ -132,4 +134,102 @@ export function untilText(
   if (!active) return 'beendet';
   if (expiresAt === null) return 'ohne Ende';
   return `bis ${formatWhen(new Date(expiresAt), now)}`;
+}
+
+// ---- M39 Teil 2: invitation page -------------------------------------------------------
+
+export type { InviteInfo };
+
+const INVITE_PATH = /^\/s\/e\/([A-Za-z0-9_-]{43})\/?$/;
+const INVITE_IN_TEXT = /(?:^|\/s\/e\/)([A-Za-z0-9_-]{43})\/?$/;
+
+/** `/s/e/<43 chars base64url>`. */
+export function inviteTokenFromPath(pathname: string): string | null {
+  return INVITE_PATH.exec(pathname)?.[1] ?? null;
+}
+
+/** A pasted invitation: the whole link or only the token. Never a friend or door link. */
+export function inviteTokenFromText(text: string): string | null {
+  const t = text.trim();
+  if (/\/s\/(?:d\/)?[A-Za-z0-9_-]{43}\/?$/.test(t) && !/\/s\/e\//.test(t)) return null;
+  return INVITE_IN_TEXT.exec(t)?.[1] ?? null;
+}
+
+const PERMS = new Set(Object.keys(RIGHT_TEXT));
+const ACCESS = new Set(['1d', '7d', '14d', '30d', 'never']);
+
+export function isInviteInfo(x: unknown): x is InviteInfo {
+  if (!isObj(x) || !isStr(x.kind) || !INVITE_KINDS.has(x.kind)) return false;
+  if (!isStr(x.label) || !isStr(x.target) || !isIso(x.expiresAt)) return false;
+  if (!isStr(x.access) || !ACCESS.has(x.access)) return false;
+  return Array.isArray(x.perms) && x.perms.every((p) => isStr(p) && PERMS.has(p));
+}
+
+export function isInviteAccepted(x: unknown): x is { token: string } {
+  return isObj(x) && isStr(x.token) && /^[A-Za-z0-9_-]{43}$/.test(x.token);
+}
+
+const ACCESS_TEXT: Record<InviteInfo['access'], string> = {
+  '1d': '1 Tag',
+  '7d': '7 Tage',
+  '14d': '14 Tage',
+  '30d': '30 Tage',
+  never: 'ohne Ende',
+};
+
+/** "Gameserver survival: Starten und Stoppen · Wünsche" */
+export function inviteWhat(i: InviteInfo): string {
+  if (i.kind === 'game') return `Gameserver ${i.target}: ${rightsText(i.perms)}`;
+  if (i.kind === 'print') return 'Druckaufträge an den 3D-Drucker (der Admin gibt jeden frei).';
+  return `Projekt ${i.target}: Status ansehen.`;
+}
+
+export function inviteTerms(i: InviteInfo, now: Date = new Date()): string {
+  const dur = i.access === 'never' ? 'ohne Ende' : `für ${ACCESS_TEXT[i.access]}`;
+  return `Einlösbar einmal, bis ${formatWhen(new Date(i.expiresAt), now)}. Das Recht gilt ${dur}.`;
+}
+
+/** Same rule as the core (sharePersonSchema). */
+export function personError(name: string): string | null {
+  if (!name) return 'Name eingeben.';
+  if (name.length > 40 || !/^[\p{L}\p{N} ._'-]+$/u.test(name)) {
+    return "Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ ' -";
+  }
+  return null;
+}
+
+export interface InviteMessage {
+  final: boolean;
+  title: string;
+  text: string;
+}
+
+export function inviteFailure(f: Failure): InviteMessage {
+  switch (f.error) {
+    case 'not_found':
+      return {
+        final: true,
+        title: 'Einladung ungültig.',
+        text: 'Prüf, ob der Link vollständig ist.',
+      };
+    case 'expired':
+    case 'revoked':
+      return {
+        final: true,
+        title: 'Diese Einladung gilt nicht mehr.',
+        text: 'Sie wurde schon eingelöst, ist abgelaufen oder wurde widerrufen.',
+      };
+    case 'busy':
+      return {
+        final: false,
+        title: 'Das ging gerade nicht.',
+        text: 'Vielleicht gibt es schon zu viele Freunde. Frag den Admin.',
+      };
+    case 'invalid_input':
+      return { final: false, title: 'Eingabe ungültig.', text: 'Bitte prüfen.' };
+    case 'rate_limited':
+      return { final: false, title: 'Bitte kurz warten.', text: errorLine(f) };
+    default:
+      return { final: false, title: 'Das ging gerade nicht.', text: errorLine(f) };
+  }
 }

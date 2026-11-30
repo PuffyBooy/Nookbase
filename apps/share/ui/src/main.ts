@@ -57,27 +57,24 @@ import {
   canStart,
   hasMore,
   INVITE_KIND_TEXT,
+  inviteFailure,
+  inviteTerms,
+  inviteTokenFromPath,
+  inviteTokenFromText,
+  inviteWhat,
   isFriendPortal,
+  isInviteAccepted,
+  isInviteInfo,
+  personError,
   PROJECT_DOT,
   quotaText,
   rightsText,
   safeProjectUrl,
   untilText,
   type FriendPortal,
+  type InviteInfo,
   type PortalGame,
 } from './portal-logic.js';
-
-// ---- M39 Teil 2 hooks (filled in by the invitation part; null until then) ----------------
-
-/** Own print access with upload (tailnet), or null to show the read-only list. */
-function portalOwnPrint(_p: NonNullable<FriendPortal['print']>): HTMLElement | null {
-  return null;
-}
-
-/** "Einladungslink einlösen" on the portal, or null. */
-function portalRedeemForm(): HTMLElement | null {
-  return null;
-}
 
 /**
  * Share page for friends (SPEC 6.4): one game server, only the buttons the link allows.
@@ -1169,11 +1166,14 @@ class RequestPart {
  */
 class PrintPart {
   readonly root: HTMLElement;
+  /** M39 Teil 2: `/s/api/friend/print` for the friend's own print access. */
+  private readonly base: string;
   private readonly list = h('div', { class: 'sh-requests' });
   private readonly quota = h('p', { class: 'sh-text' });
   private readonly out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
 
-  constructor() {
+  constructor(base = '/s/api/print') {
+    this.base = base;
     const pick = field(
       'Datei',
       { type: 'file', accept: '.3mf,.gcode' },
@@ -1199,7 +1199,7 @@ class PrintPart {
       const myGen = gen;
       void call({
         method: 'POST',
-        path: `/s/api/print?name=${encodeURIComponent(file.name)}`,
+        path: `${this.base}?name=${encodeURIComponent(file.name)}`,
         file,
         guard: isSharePrintStatus,
       }).then((r) => {
@@ -1228,7 +1228,7 @@ class PrintPart {
 
   load(): void {
     const myGen = gen;
-    void call({ path: '/s/api/print', guard: isSharePrintStatus }).then((r) => {
+    void call({ path: this.base, guard: isSharePrintStatus }).then((r) => {
       if (myGen !== gen) return;
       if (r.ok) this.render(r.data);
       // The public gateway does not forward print jobs (yet); the status poll still
@@ -1242,7 +1242,7 @@ class PrintPart {
 
   private withdraw(id: string): void {
     const myGen = gen;
-    void call({ method: 'DELETE', path: `/s/api/print/${id}`, guard: isSharePrintStatus }).then(
+    void call({ method: 'DELETE', path: `${this.base}/${id}`, guard: isSharePrintStatus }).then(
       (r) => {
         if (myGen !== gen) return;
         if (r.ok) this.render(r.data);
@@ -1655,6 +1655,163 @@ function saveBlob(blob: Blob, name: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+// ---- M39 Teil 2: invitation page (/s/e/<token>) and redeeming on the portal -------------
+
+function inviteMessage(title: string, text: string): void {
+  document.title = `${title} · Einladung`;
+  mount(
+    h('main', { class: 'sh-page sh-narrow' }, heading(title), alertBox('warn', title, text)),
+    true,
+  );
+}
+
+async function startInvite(): Promise<void> {
+  const r = await call({ path: '/s/api/invite', guard: isInviteInfo });
+  if (r.ok) {
+    mount(inviteScreen(r.data), false);
+    return;
+  }
+  const m = inviteFailure(r.failure);
+  inviteMessage(m.title, m.text);
+}
+
+function inviteScreen(i: InviteInfo): HTMLElement {
+  document.title = 'Einladung';
+  const name = field(
+    'Dein Name',
+    { autocomplete: 'off', maxlength: 40, value: i.label },
+    'So sieht dich der Admin.',
+  );
+  const submit = button({ label: 'Annehmen', variant: 'primary', type: 'submit', icon: 'check' });
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    name.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = name.input.value.trim();
+    const err = personError(v);
+    name.setError(err);
+    if (err) {
+      name.input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/invite/accept',
+      body: { name: v },
+      guard: isInviteAccepted,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        mount(acceptedScreen(r.data.token), true);
+        return;
+      }
+      const m = inviteFailure(r.failure);
+      if (m.final) inviteMessage(m.title, m.text);
+      else out.replaceChildren(alertBox('crit', m.title, m.text));
+    });
+  });
+  return h(
+    'main',
+    { class: 'sh-page sh-narrow' },
+    heading('Einladung'),
+    tile({
+      title: `Für ${i.label}`,
+      icon: 'users',
+      body: [
+        h('p', { class: 'sh-text' }, inviteWhat(i)),
+        h('p', { class: 'sh-text' }, inviteTerms(i)),
+        form,
+        h(
+          'p',
+          { class: 'sh-text' },
+          'Schon einen persönlichen Link? Dann öffne ihn und füge diese Einladung dort unter „Einladungslink einlösen“ ein.',
+        ),
+      ],
+    }),
+  );
+}
+
+/** The new friend's own link, shown once; then the portal opens on it. */
+function acceptedScreen(friendToken: string): HTMLElement {
+  document.title = 'Willkommen · Benutzerlink';
+  const path = `/s/${friendToken}`;
+  const url = `${window.location.origin}${path}`;
+  const go = button({ label: 'Zu deinem Portal', variant: 'primary', icon: 'play' });
+  go.addEventListener('click', () => window.location.replace(path));
+  return h(
+    'main',
+    { class: 'sh-page sh-narrow' },
+    heading('Willkommen'),
+    alertBox(
+      'warn',
+      'Dein persönlicher Link wird nur jetzt angezeigt.',
+      'Speicher ihn (am besten „Zum Startbildschirm hinzufügen“). Die Einladung gilt nicht mehr.',
+    ),
+    tile({
+      title: 'Dein persönlicher Link',
+      icon: 'link',
+      body: [addressButton(url)],
+      footer: [go],
+    }),
+  );
+}
+
+/** M39 Teil 2: "Einladungslink einlösen" on the portal of an existing friend. */
+function portalRedeemForm(): HTMLElement | null {
+  const link = field(
+    'Einladungslink einlösen',
+    { autocomplete: 'off', spellcheck: 'false', maxlength: 300 },
+    'Den Link aus der Einladung hier einfügen. Das Recht kommt zu deinem Link dazu.',
+  );
+  const submit = button({ label: 'Einlösen', type: 'submit', icon: 'plus' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    link.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const invite = inviteTokenFromText(link.input.value);
+    link.setError(invite ? null : 'Das ist kein Einladungslink.');
+    if (!invite) {
+      link.input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/friend/invite',
+      body: { invite },
+      guard: isFriendPortal,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        show({ kind: 'friend', portal: r.data });
+        say('Einladung eingelöst.');
+        return;
+      }
+      // 404/410 here are about the invitation (the own link was checked just before).
+      const m = inviteFailure(r.failure);
+      if (m.final || !fail(r.failure)) link.setError(m.title);
+    });
+  });
+  return form;
+}
+
+/** M39 Teil 2: the friend's own print access with upload (tailnet only). */
+function portalOwnPrint(p: NonNullable<FriendPortal['print']>): HTMLElement | null {
+  if (!p.own || !p.canUpload) return null;
+  return new PrintPart('/s/api/friend/print').root;
+}
+
 // ---- polling -----------------------------------------------------------------------------
 
 /**
@@ -1714,7 +1871,13 @@ async function loadStatus(): Promise<void> {
 // ---- start -------------------------------------------------------------------------------
 
 append(app, [live]);
-if (!token) {
+const inviteToken = inviteTokenFromPath(window.location.pathname);
+if (inviteToken) {
+  // M39 Teil 2: an invitation (/s/e/<token>).
+  cred.token = inviteToken;
+  show({ kind: 'loading' });
+  void startInvite();
+} else if (!token) {
   show({ kind: 'invalid' });
 } else {
   show({ kind: 'loading' });

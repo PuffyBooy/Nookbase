@@ -1,0 +1,618 @@
+import { z } from 'zod';
+import {
+  DOOR_GUEST_MAX_HOURS,
+  DOOR_GUEST_WINDOW_MS,
+  INVITES_MAX,
+  inviteKindSchema,
+  inviteSchema,
+  sharePermSchema,
+  shareExpirySchema,
+  shareTokenSchema,
+  type DoorGuestState,
+  type FriendPortal,
+  type Invite,
+  type InviteCreateRequest,
+  type InviteInfo,
+  type InviteLinkExpiry,
+  type SharePerm,
+} from '@hz/shared';
+import type { Clock } from '../clock.js';
+import { randomToken, sha256Hex, timingSafeEqual } from '../crypto.js';
+import { writeAudit } from '../db/audit.js';
+import type { Db } from '../db/index.js';
+import { readSetting, writeSetting } from '../db/settings.js';
+import type { DoorService } from '../door/service.js';
+import type { GameService } from '../games/service.js';
+import { HttpError } from '../http/errors.js';
+import type { ModuleService } from '../modules/service.js';
+import type { FriendLink, PrintJobService } from '../printer/jobs.js';
+import type { ProjectService } from '../projects/service.js';
+import type { FriendService, StoredFriend } from './friends.js';
+import type { PortalExtras } from './portal.js';
+import { ShareError, type ShareService } from './service.js';
+
+/**
+ * M39 Teil 2 "Einladungslink für alles" (api/invites.ts). Invitations live in the
+ * settings table (key `share.invites`, JSON list, at most INVITES_MAX; no migration).
+ * Every write is a synchronous read-modify-write (better-sqlite3) with no await
+ * between the read and the write, so a claim ("first redeem", "first door press") is
+ * atomic: two parallel requests can never both see an unclaimed invitation.
+ */
+
+const KEY = 'share.invites';
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+/** Ended invitations stay this long in the list (then pruned). */
+const KEEP_MS = 30 * DAY;
+
+const LINK_MS: Record<InviteLinkExpiry, number> = {
+  '1h': HOUR,
+  '1d': DAY,
+  '7d': 7 * DAY,
+  '30d': 30 * DAY,
+};
+const ACCESS_MS: Record<z.infer<typeof shareExpirySchema>, number | null> = {
+  '1d': DAY,
+  '7d': 7 * DAY,
+  '14d': 14 * DAY,
+  '30d': 30 * DAY,
+  never: null,
+};
+
+/** Own hash domains: an invitation never matches a friend, a share link or a door link. */
+export const inviteTokenHash = (t: string): string => sha256Hex(`invite:${t}`);
+export const doorGuestTokenHash = (t: string): string => sha256Hex(`door-guest:${t}`);
+
+const storedSchema = z.object({
+  id: z.string(),
+  kind: inviteKindSchema,
+  label: z.string(),
+  target: z.string(),
+  tokenHash: z.string(),
+  createdAt: z.number(),
+  expiresAt: z.number(),
+  access: shareExpirySchema.nullable(),
+  revokedAt: z.number().nullable(),
+  gameId: z.string().nullable(),
+  perms: z.array(sharePermSchema),
+  projectId: z.string().nullable(),
+  redeemedAt: z.number().nullable(),
+  friendId: z.string().nullable(),
+  grantKey: z.string().nullable(),
+  accessUntil: z.number().nullable(),
+  firstUsedAt: z.number().nullable(),
+  opens: z.number().int().min(0),
+});
+type Stored = z.infer<typeof storedSchema>;
+
+export interface InviteServiceDeps {
+  db: Db;
+  now: Clock;
+  friends: FriendService;
+  shares: ShareService;
+  games: GameService;
+  modules: Pick<ModuleService, 'enabled'>;
+  printJobs?: PrintJobService | undefined;
+  projects?: (() => ProjectService | null) | undefined;
+  door?: Pick<DoorService, 'guestOpen' | 'settings'> | undefined;
+}
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+const isoOrNull = (ms: number | null): string | null => (ms === null ? null : iso(ms));
+
+/** Print-job owner id of a friend's own print access (FriendLink.id, 8-64 chars). */
+export const ownPrintId = (friendId: string): string => `fp-${friendId}`;
+
+export class InviteService implements PortalExtras {
+  constructor(private readonly deps: InviteServiceDeps) {}
+
+  // ---- storage -----------------------------------------------------------------------
+
+  private all(): Stored[] {
+    const raw = readSetting(this.deps.db, KEY);
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((r) => {
+      const p = storedSchema.safeParse(r);
+      return p.success ? [p.data] : [];
+    });
+  }
+
+  private save(list: Stored[]): void {
+    writeSetting(this.deps.db, KEY, list, this.deps.now());
+  }
+
+  private change(id: string, fn: (cur: Stored) => Stored | null): Stored | null {
+    const list = this.all();
+    const i = list.findIndex((x) => x.id === id);
+    const cur = list[i];
+    if (i < 0 || cur === undefined) return null;
+    const next = fn(cur);
+    if (next === null) return null;
+    list[i] = next;
+    this.save(list);
+    return next;
+  }
+
+  /**
+   * Finds an invitation by token hash. Every stored hash is compared in constant time
+   * and the loop never stops early, so the time does not depend on where (or whether)
+   * the token matches.
+   */
+  private byHash(list: readonly Stored[], hash: string): Stored | null {
+    let found: Stored | null = null;
+    for (const x of list) {
+      if (timingSafeEqual(x.tokenHash, hash) && found === null) found = x;
+    }
+    return found;
+  }
+
+  private audit(
+    action: string,
+    actor: string,
+    target: string,
+    details: Record<string, unknown>,
+  ): void {
+    writeAudit(this.deps.db, this.deps.now(), { actor, action, target, details });
+  }
+
+  // ---- state ---------------------------------------------------------------------------
+
+  private accessActive(x: Stored, now: number): boolean {
+    if (x.revokedAt !== null || x.redeemedAt === null || x.friendId === null) return false;
+    if (x.kind === 'game') {
+      const row = x.grantKey === null ? undefined : this.deps.shares.row(x.grantKey);
+      return row !== undefined && this.deps.shares.linkState(row) === 'active';
+    }
+    return x.accessUntil === null || x.accessUntil > now;
+  }
+
+  private stateOf(x: Stored, now: number): Invite['state'] {
+    if (x.revokedAt !== null) return 'revoked';
+    if (x.kind === 'door') {
+      if (x.firstUsedAt !== null) {
+        const end = Math.min(x.firstUsedAt + DOOR_GUEST_WINDOW_MS, x.expiresAt);
+        return now < end ? 'redeemed' : 'used';
+      }
+      return now < x.expiresAt ? 'open' : 'expired';
+    }
+    if (x.redeemedAt !== null) return this.accessActive(x, now) ? 'redeemed' : 'expired';
+    return now < x.expiresAt ? 'open' : 'expired';
+  }
+
+  private ended(x: Stored, now: number): boolean {
+    const st = this.stateOf(x, now);
+    return st === 'revoked' || st === 'expired' || st === 'used';
+  }
+
+  private view(x: Stored): Invite {
+    const now = this.deps.now();
+    const friend = x.friendId === null ? null : this.deps.friends.stored(x.friendId);
+    return inviteSchema.parse({
+      id: x.id,
+      kind: x.kind,
+      label: x.label,
+      target: x.target,
+      perms: x.perms,
+      state: this.stateOf(x, now),
+      createdAt: iso(x.createdAt),
+      expiresAt: iso(x.expiresAt),
+      access: x.access,
+      redeemedAt: isoOrNull(x.redeemedAt),
+      friend: friend?.name ?? null,
+      revokedAt: isoOrNull(x.revokedAt),
+      opens: x.opens,
+      windowUntil:
+        x.kind === 'door' && x.firstUsedAt !== null
+          ? iso(Math.min(x.firstUsedAt + DOOR_GUEST_WINDOW_MS, x.expiresAt))
+          : null,
+    });
+  }
+
+  // ---- admin -------------------------------------------------------------------------
+
+  /** Open and active first, newest first. */
+  list(): Invite[] {
+    const rank: Record<Invite['state'], number> = {
+      open: 0,
+      redeemed: 1,
+      used: 2,
+      expired: 3,
+      revoked: 4,
+    };
+    return this.all()
+      .map((x) => this.view(x))
+      .sort((a, b) => rank[a.state] - rank[b.state] || b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /** Drops invitations that ended more than KEEP_MS ago (and whose right is gone). */
+  private pruned(list: Stored[], now: number): Stored[] {
+    return list.filter((x) => {
+      if (!this.ended(x, now)) return true;
+      const end = Math.max(x.revokedAt ?? 0, x.expiresAt, x.accessUntil ?? 0, x.redeemedAt ?? 0);
+      return now - end < KEEP_MS;
+    });
+  }
+
+  private conflict(text: string): HttpError {
+    return new HttpError(409, 'conflict', undefined, text);
+  }
+
+  private targetOf(req: InviteCreateRequest): {
+    target: string;
+    gameId: string | null;
+    perms: SharePerm[];
+    projectId: string | null;
+  } {
+    switch (req.kind) {
+      case 'game': {
+        const perms = z.array(sharePermSchema).parse(req.perms);
+        // Same checks as a friend grant (unknown game 404, impossible rights 400).
+        this.deps.shares.checkPerms(req.gameId, perms);
+        const name = this.deps.games.row(req.gameId)?.name ?? 'Gameserver';
+        return { target: name, gameId: req.gameId, perms, projectId: null };
+      }
+      case 'print':
+        if (!this.deps.printJobs || !this.deps.modules.enabled('printer')) {
+          throw this.conflict('Das Modul 3D-Drucker ist aus');
+        }
+        return { target: '3D-Drucker', gameId: null, perms: [], projectId: null };
+      case 'project': {
+        const svc = this.deps.modules.enabled('projects') ? this.deps.projects?.() : null;
+        if (!svc) throw this.conflict('Das Modul Projekte ist aus');
+        const p = svc.list().find((x) => x.id === req.projectId);
+        if (!p) throw new HttpError(404, 'not_found');
+        return { target: p.name, gameId: null, perms: [], projectId: p.id };
+      }
+      case 'door': {
+        // The owner's explicit exception: only with module door and an opener set.
+        if (!this.deps.door || !this.deps.modules.enabled('door')) {
+          throw new HttpError(404, 'module_disabled');
+        }
+        if (this.deps.door.settings().openerEntity === null) {
+          throw this.conflict('Kein Türöffner eingestellt');
+        }
+        return { target: 'Haustür', gameId: null, perms: [], projectId: null };
+      }
+    }
+  }
+
+  /** Creates an invitation. The plain token is returned once and never stored. */
+  create(req: InviteCreateRequest): { invite: Invite; token: string } {
+    const { target, gameId, perms, projectId } = this.targetOf(req);
+    const now = this.deps.now();
+    const list = this.pruned(this.all(), now);
+    if (list.length >= INVITES_MAX) throw this.conflict('Zu viele Einladungslinks');
+    const token = randomToken(32);
+    const door = req.kind === 'door';
+    const hours = door ? Math.min(Math.max(1, Math.trunc(req.hours)), DOOR_GUEST_MAX_HOURS) : 0;
+    const x: Stored = {
+      id: randomToken(12),
+      kind: req.kind,
+      label: req.label,
+      target,
+      tokenHash: door ? doorGuestTokenHash(token) : inviteTokenHash(token),
+      createdAt: now,
+      expiresAt: door ? now + hours * HOUR : now + LINK_MS[req.expires],
+      access: door ? null : req.access,
+      revokedAt: null,
+      gameId,
+      perms,
+      projectId,
+      redeemedAt: null,
+      friendId: null,
+      grantKey: null,
+      accessUntil: null,
+      firstUsedAt: null,
+      opens: 0,
+    };
+    this.save([...list, x]);
+    this.audit(door ? 'door.guest_link_created' : 'invite.created', 'admin', x.id, {
+      kind: x.kind,
+      label: x.label,
+      target,
+      ...(door ? { hours } : { expires: req.expires, access: x.access, perms }),
+    });
+    return { invite: this.view(x), token };
+  }
+
+  /** Revokes at once; a redeemed right is taken away in the same step. Idempotent. */
+  revoke(id: string): Invite | null {
+    const next = this.change(id, (cur) => ({
+      ...cur,
+      revokedAt: cur.revokedAt ?? this.deps.now(),
+    }));
+    if (!next) return null;
+    if (next.kind === 'game' && next.grantKey !== null) this.deps.shares.revoke(next.grantKey);
+    this.audit(next.kind === 'door' ? 'door.guest_link_revoked' : 'invite.revoked', 'admin', id, {
+      kind: next.kind,
+      label: next.label,
+    });
+    return this.view(next);
+  }
+
+  // ---- invitation page ---------------------------------------------------------------
+
+  /** A redeemable invitation for `token` (404 unknown, 410 revoked/expired/used). */
+  private openInvite(token: string | undefined): Stored {
+    if (token === undefined || !shareTokenSchema.safeParse(token).success) {
+      throw new ShareError(404, 'not_found');
+    }
+    const x = this.byHash(this.all(), inviteTokenHash(token));
+    if (!x || x.kind === 'door') throw new ShareError(404, 'not_found');
+    if (x.revokedAt !== null) throw new ShareError(410, 'revoked');
+    if (x.redeemedAt !== null || this.deps.now() >= x.expiresAt) {
+      throw new ShareError(410, 'expired');
+    }
+    return x;
+  }
+
+  /** Answer of GET invite: what the invitation gives (no ids, no admin data). */
+  info(token: string | undefined): InviteInfo {
+    const x = this.openInvite(token);
+    if (x.kind === 'door' || x.access === null) throw new ShareError(404, 'not_found');
+    return {
+      kind: x.kind,
+      label: x.label,
+      target: x.target,
+      perms: x.perms,
+      expiresAt: iso(x.expiresAt),
+      access: x.access,
+    };
+  }
+
+  /**
+   * Claims the invitation synchronously (no await between read and write), so of two
+   * parallel redeems exactly one wins; the other gets 410.
+   */
+  private claim(token: string | undefined): Stored {
+    const x = this.openInvite(token);
+    const now = this.deps.now();
+    const claimed = this.change(x.id, (cur) =>
+      cur.redeemedAt === null && cur.revokedAt === null && now < cur.expiresAt
+        ? { ...cur, redeemedAt: now }
+        : null,
+    );
+    if (!claimed) throw new ShareError(410, 'expired');
+    return claimed;
+  }
+
+  private unclaim(id: string): void {
+    this.change(id, (cur) =>
+      cur.friendId === null ? { ...cur, redeemedAt: null, grantKey: null } : null,
+    );
+  }
+
+  /** Gives the right of a claimed invitation to the friend. */
+  private async attach(x: Stored, f: StoredFriend): Promise<void> {
+    const now = this.deps.now();
+    const access = x.access ?? 'never';
+    let grantKey: string | null = null;
+    if (x.kind === 'game') {
+      if (x.gameId === null) throw new ShareError(503, 'unavailable');
+      grantKey = await this.deps.friends.addInviteGrant(f.id, x.gameId, x.perms, access);
+    }
+    const ttl = ACCESS_MS[access];
+    this.change(x.id, (cur) => ({
+      ...cur,
+      friendId: f.id,
+      grantKey,
+      accessUntil: x.kind === 'game' || ttl === null ? null : now + ttl,
+    }));
+  }
+
+  private redeemFailed(err: unknown): never {
+    if (err instanceof ShareError) throw err;
+    if (err instanceof HttpError && err.status === 409) throw new ShareError(409, 'busy');
+    throw new ShareError(503, 'unavailable');
+  }
+
+  /**
+   * A new person redeems: a new friend (M26) with the invitation's right. Returns the
+   * friend's own token (shown once on the page). The friend lasts as long as the right.
+   */
+  async accept(token: string | undefined, name: string, ip: string | null): Promise<string> {
+    const x = this.claim(token);
+    let friendToken: string;
+    try {
+      const made = await this.deps.friends.create({
+        name,
+        expires: x.access ?? 'never',
+        autoWhitelist: false,
+        grants: [],
+      });
+      friendToken = made.token;
+      const f = this.deps.friends.stored(made.friend.id);
+      if (!f) throw new ShareError(503, 'unavailable');
+      try {
+        await this.attach(x, f);
+      } catch (err) {
+        this.deps.friends.revoke(f.id);
+        throw err;
+      }
+      this.audit('invite.redeemed', `friend:${f.id}`, x.id, {
+        kind: x.kind,
+        target: x.target,
+        newFriend: true,
+        ip,
+      });
+    } catch (err) {
+      this.unclaim(x.id);
+      this.redeemFailed(err);
+    }
+    return friendToken;
+  }
+
+  /** An existing friend redeems on the portal: the right is added to the friend. */
+  async redeemFor(f: StoredFriend, token: string, ip: string | null): Promise<void> {
+    const x = this.claim(token);
+    try {
+      await this.attach(x, f);
+    } catch (err) {
+      this.unclaim(x.id);
+      this.redeemFailed(err);
+    }
+    this.audit('invite.redeemed', `friend:${f.id}`, x.id, {
+      kind: x.kind,
+      target: x.target,
+      newFriend: false,
+      ip,
+    });
+  }
+
+  // ---- portal extras (M38) -----------------------------------------------------------
+
+  private mine(f: StoredFriend, kind: Stored['kind']): Stored[] {
+    const now = this.deps.now();
+    return this.all().filter(
+      (x) => x.kind === kind && x.friendId === f.id && this.accessActive(x, now),
+    );
+  }
+
+  ownPrint(f: StoredFriend): FriendLink | null {
+    if (!this.deps.printJobs) return null;
+    return this.mine(f, 'print').length > 0 ? { id: ownPrintId(f.id), person: f.name } : null;
+  }
+
+  projects(f: StoredFriend): FriendPortal['projects'] {
+    const svc = this.deps.modules.enabled('projects') ? this.deps.projects?.() : null;
+    if (!svc) return [];
+    const all = svc.list();
+    const seen = new Set<string>();
+    return this.mine(f, 'project').flatMap((x) => {
+      const p = x.projectId === null ? undefined : all.find((q) => q.id === x.projectId);
+      if (!p || seen.has(p.id)) return [];
+      seen.add(p.id);
+      const st = PROJECT_STATUS[p.status];
+      const url = p.domain?.public === true ? publicProjectUrl(p.domain.url) : null;
+      return [
+        {
+          name: p.name,
+          status: st.status,
+          statusText: st.text,
+          url,
+          expiresAt: isoOrNull(x.accessUntil),
+        },
+      ];
+    });
+  }
+
+  invitations(f: StoredFriend): FriendPortal['invitations'] {
+    const now = this.deps.now();
+    return this.all()
+      .filter((x) => x.friendId === f.id && x.redeemedAt !== null && x.kind !== 'door')
+      .sort((a, b) => (b.redeemedAt ?? 0) - (a.redeemedAt ?? 0))
+      .slice(0, 50)
+      .map((x) => {
+        let until = x.accessUntil;
+        if (x.kind === 'game' && x.grantKey !== null) {
+          const row = this.deps.shares.row(x.grantKey);
+          until = row?.expiresAt ?? null;
+        }
+        return {
+          kind: x.kind === 'game' ? 'game' : x.kind === 'print' ? 'print' : 'project',
+          target: x.target,
+          redeemedAt: iso(x.redeemedAt ?? x.createdAt),
+          expiresAt: isoOrNull(until),
+          active: this.accessActive(x, now),
+        };
+      });
+  }
+
+  // ---- guest door link ---------------------------------------------------------------
+
+  /** A live guest door link (404 unknown or module off, 410 revoked/expired/used). */
+  private doorLink(token: string | undefined): Stored {
+    if (!this.deps.door || !this.deps.modules.enabled('door')) {
+      // Same answer as an unknown token: the page never says whether there is a door.
+      throw new ShareError(404, 'not_found');
+    }
+    if (token === undefined || !shareTokenSchema.safeParse(token).success) {
+      throw new ShareError(404, 'not_found');
+    }
+    const x = this.byHash(this.all(), doorGuestTokenHash(token));
+    if (!x || x.kind !== 'door') throw new ShareError(404, 'not_found');
+    const st = this.stateOf(x, this.deps.now());
+    if (st === 'revoked') throw new ShareError(410, 'revoked');
+    if (st === 'expired' || st === 'used') throw new ShareError(410, 'expired');
+    return x;
+  }
+
+  private guestView(x: Stored, openedAt: number | null): DoorGuestState {
+    return {
+      state: x.firstUsedAt === null ? 'ready' : 'window',
+      expiresAt: iso(x.expiresAt),
+      windowUntil:
+        x.firstUsedAt === null
+          ? null
+          : iso(Math.min(x.firstUsedAt + DOOR_GUEST_WINDOW_MS, x.expiresAt)),
+      openedAt: isoOrNull(openedAt),
+    };
+  }
+
+  /** Key for rate limits per token (a hash, never the token itself). */
+  tokenKey(token: string): string {
+    return doorGuestTokenHash(token);
+  }
+
+  doorState(token: string | undefined): DoorGuestState {
+    return this.guestView(this.doorLink(token), null);
+  }
+
+  /**
+   * Guest press. The first press claims the link synchronously (the 5 minute window
+   * starts now, also if Home Assistant then refuses), so parallel first presses start the
+   * window once; the door path itself allows one open per 10 s.
+   */
+  async doorOpen(token: string | undefined, ip: string | null): Promise<DoorGuestState> {
+    const x = this.doorLink(token);
+    const door = this.deps.door;
+    if (!door) throw new ShareError(404, 'not_found');
+    const now = this.deps.now();
+    const claimed = this.change(x.id, (cur) =>
+      cur.revokedAt === null && cur.firstUsedAt === null ? { ...cur, firstUsedAt: now } : cur,
+    );
+    if (!claimed) throw new ShareError(404, 'not_found');
+    // Re-check after the claim (revoked or window over in between).
+    const st = this.stateOf(claimed, this.deps.now());
+    if (st === 'revoked') throw new ShareError(410, 'revoked');
+    if (st !== 'redeemed') throw new ShareError(410, 'expired');
+    let at: number;
+    try {
+      at = (await door.guestOpen({ id: x.id, name: x.label })).at;
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 429) {
+        throw new ShareError(429, 'rate_limited', { retryAfter: err.retryAfter ?? 10 });
+      }
+      throw new ShareError(503, 'unavailable');
+    }
+    const next = this.change(x.id, (cur) => ({ ...cur, opens: cur.opens + 1 })) ?? claimed;
+    this.audit('door.guest_open', `guest:${x.id}`, x.id, { label: x.label, ip });
+    return this.guestView(next, at);
+  }
+}
+
+const PROJECT_STATUS: Record<
+  'new' | 'deploying' | 'running' | 'stopped' | 'failed' | 'removing',
+  { status: FriendPortal['projects'][number]['status']; text: string }
+> = {
+  new: { status: 'warn', text: 'Wird bereitgestellt' },
+  deploying: { status: 'warn', text: 'Wird bereitgestellt' },
+  running: { status: 'up', text: 'Läuft' },
+  stopped: { status: 'off', text: 'Gestoppt' },
+  failed: { status: 'down', text: 'Fehler' },
+  removing: { status: 'off', text: 'Wird entfernt' },
+};
+
+/** Only a plain public https URL; never a tailnet name or address. */
+export function publicProjectUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password) return null;
+    const host = u.hostname.toLowerCase();
+    if (host.endsWith('.ts.net') || /^100\./.test(host) || host.includes(':')) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}

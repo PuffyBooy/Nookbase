@@ -32,6 +32,7 @@ import {
   type FriendDraftErrors,
 } from '../../lib/friends.js';
 import { encodeQr, qrPath } from '../../lib/qr.js';
+import { InvitesTile } from './InvitesTile.js';
 import {
   EXPIRY_OPTIONS,
   PERM_TEXT,
@@ -85,6 +86,7 @@ export function FriendsPage(): ReactElement {
             </div>
           ) : null}
         </Tile>
+        <InvitesTile games={games.data ?? []} />
       </div>
       {inviting ? (
         <InviteDialog

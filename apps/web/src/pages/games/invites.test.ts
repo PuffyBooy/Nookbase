@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import type { Invite } from '@hz/shared';
+import {
+  emptyInviteDraft,
+  inviteActive,
+  inviteState,
+  inviteSub,
+  validateInvite,
+} from '../../lib/invites.js';
+
+/* M39 Teil 2: invitation links on the page Freunde (form and texts). */
+
+const base: Invite = {
+  id: 'inv_abcdefgh',
+  kind: 'door',
+  label: 'Oma',
+  target: 'Haustür',
+  perms: [],
+  state: 'redeemed',
+  createdAt: '2026-11-30T10:00:00.000Z',
+  expiresAt: '2026-11-30T14:00:00.000Z',
+  access: null,
+  redeemedAt: null,
+  friend: null,
+  revokedAt: null,
+  opens: 2,
+  windowUntil: '2026-11-30T10:05:00.000Z',
+};
+
+describe('invite form', () => {
+  it('builds the request per kind', () => {
+    const d = {
+      ...emptyInviteDraft(),
+      label: 'Lena',
+      gameId: 'game_abcdef',
+      perms: ['wish', 'power'] as const,
+    };
+    expect(validateInvite({ ...d, perms: [...d.perms] }).body).toEqual({
+      kind: 'game',
+      label: 'Lena',
+      expires: '7d',
+      access: '30d',
+      gameId: 'game_abcdef',
+      perms: ['power', 'wish'],
+    });
+    expect(
+      validateInvite({ ...emptyInviteDraft(), kind: 'door', label: 'Oma', hours: '99' }).body,
+    ).toEqual({
+      kind: 'door',
+      label: 'Oma',
+      hours: 24,
+    });
+    expect(
+      validateInvite({ ...emptyInviteDraft(), kind: 'print', label: 'Max' }).body,
+    ).toMatchObject({
+      kind: 'print',
+    });
+  });
+
+  it('errors: name, target, rights', () => {
+    expect(validateInvite(emptyInviteDraft()).errors).toMatchObject({
+      label: 'Für wen? Namen eingeben.',
+      target: 'Gameserver wählen.',
+    });
+    expect(
+      validateInvite({ ...emptyInviteDraft(), label: 'Lena', gameId: 'g_abcdefgh', perms: [] })
+        .errors.perms,
+    ).toBe('Mindestens ein Recht wählen.');
+    expect(
+      validateInvite({ ...emptyInviteDraft(), kind: 'project', label: 'Lena' }).errors.target,
+    ).toBe('Projekt wählen.');
+  });
+});
+
+describe('invite texts', () => {
+  it('state with form and text, door opens counted', () => {
+    expect(inviteState(base).tag).toBe('BENUTZT');
+    expect(inviteSub(base)).toBe('Haustür (Gast-Link): Haustür · 2× geöffnet');
+    expect(inviteActive(base)).toBe(true);
+    expect(inviteState({ ...base, state: 'used' }).tag).toBe('VERBRAUCHT');
+    expect(inviteActive({ ...base, state: 'revoked' })).toBe(false);
+    expect(inviteState({ ...base, kind: 'game', state: 'redeemed', friend: 'Lena' }).when).toBe(
+      'von Lena',
+    );
+  });
+});

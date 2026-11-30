@@ -43,6 +43,8 @@ import { sendError } from '../http/errors.js';
 import type { PrintJobService } from '../printer/jobs.js';
 import type { FriendService } from './friends.js';
 import { WindowLimiter } from './limits.js';
+import { inviteApi } from './invite-api.js';
+import type { InviteService } from './invites.js';
 import type { FriendPortalService } from './portal.js';
 import {
   ResponseShapeError,
@@ -152,6 +154,8 @@ interface FriendApiOptions {
   printJobs?: PrintJobService;
   /** M38 Freunde-Portal (GET friend/portal). */
   portal?: FriendPortalService;
+  /** M39 Teil 2: invitations, own print access, guest door link. */
+  invites?: InviteService;
 }
 
 /**
@@ -251,6 +255,20 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       shareEmptyQuerySchema.parse(request.query ?? {});
       const { friend, ip } = await friendOf(request);
       return strictOut(friendPortalSchema, portal.portal(friend, ip, o.via));
+    });
+  }
+
+  // M39 Teil 2: invitations, the friend's own print access and the guest door link.
+  if (o.invites && portal) {
+    await inviteApi(app, {
+      invites: o.invites,
+      portal,
+      now: o.now,
+      via: o.via,
+      token: o.token,
+      ip: o.ip,
+      friendOf,
+      printJobs: o.printJobs,
     });
   }
 
@@ -405,6 +423,7 @@ export interface ShareTailnetOptions {
   uiDir: string;
   printJobs?: PrintJobService;
   portal?: FriendPortalService;
+  invites?: InviteService;
 }
 
 function shareTokenFromAuthorization(request: FastifyRequest): string | undefined {
@@ -446,6 +465,7 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
         ip: (request) => request.ip,
         ...(o.printJobs ? { printJobs: o.printJobs } : {}),
         ...(o.portal ? { portal: o.portal } : {}),
+        ...(o.invites ? { invites: o.invites } : {}),
       });
     },
     { prefix: '/api' },
@@ -480,6 +500,18 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
     return reply.type(type).header('x-content-type-options', 'nosniff').send(readFileSync(file));
   });
 
+  // M39 Teil 2: the guest door page has its own small page (door.html).
+  app.get('/d/:token', async (_request, reply) => {
+    const root = uiRoot();
+    if (root === null || !existsSync(join(root, 'door.html'))) return missing(reply);
+    return reply.type('text/html; charset=utf-8').send(readFileSync(join(root, 'door.html')));
+  });
+  app.get('/e/:token', async (_request, reply) => {
+    const root = uiRoot();
+    if (root === null) return missing(reply);
+    return reply.type('text/html; charset=utf-8').send(readFileSync(join(root, 'index.html')));
+  });
+
   // Same page for every token: the page itself never says whether a link exists.
   app.get('/:token', async (_request, reply) => {
     const root = uiRoot();
@@ -494,6 +526,7 @@ export interface ShareGatewayOptions {
   now: Clock;
   printJobs?: PrintJobService;
   portal?: FriendPortalService;
+  invites?: InviteService;
 }
 
 function bearer(request: FastifyRequest): string | undefined {
@@ -539,5 +572,6 @@ export const shareGatewayRoutes: FastifyPluginAsync<ShareGatewayOptions> = async
     ip: (request) => request.shareClientIp ?? request.ip,
     ...(o.printJobs ? { printJobs: o.printJobs } : {}),
     ...(o.portal ? { portal: o.portal } : {}),
+    ...(o.invites ? { invites: o.invites } : {}),
   });
 };

@@ -27,7 +27,7 @@ Jeder Link hat einen Ablauf zum Einlösen (1 h, 1 Tag, 7 Tage, 30 Tage) und eine
 - Der Gast braucht kein Login. `/s/d/<token>` zeigt nur „Tür öffnen“ und die Restzeit; nichts über die Wohnung (kein Name, keine Adresse, kein Bild, kein Verlauf).
 - **Einmal nutzbar:** Der erste Druck öffnet und startet ein Fenster von 5 Minuten, in dem der Gast noch einmal drücken darf; danach ist der Link tot. Das Fenster startet beim ersten Druck auch dann, wenn Home Assistant das Öffnen ablehnt (sicherste Variante).
 - Öffnen über denselben Weg wie M31 (`DoorService.open`, höchstens einmal pro 10 s, HA-Türöffner-Grenze), Quelle `guest` im Verlauf, mit Schnappschuss der Kamera; Push an den Admin bei **jedem** Öffnen.
-- Strenges Rate-Limit: 4 Drücke pro Link und Minute, eigenes Budget pro IP im Gateway, unbekannte Tokens zählen als Fehlversuch pro IP.
+- Strenges Rate-Limit: 3 Drücke pro Link und Minute (wie das Limit des Öffners), eigenes Budget pro IP im Gateway, unbekannte Tokens zählen als Fehlversuch pro IP.
 - Token 256 Bit, nur als SHA-256 mit eigenem Präfix gespeichert, Vergleich zeitkonstant. Mit diesem Token ist keine andere Route erreichbar (eigene Hash-Domäne), mit keinem anderen Token die Tür.
 - Durch den Funnel geht nur die Türseite (`/s/d/<token>`, `GET door`, `POST door/open`); Bilder, Verlauf und Einstellungen der Tür bleiben im Tailnet.
 

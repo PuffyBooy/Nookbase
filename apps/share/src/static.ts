@@ -24,6 +24,8 @@ export interface StaticFile {
 
 export interface UiFiles {
   index: Buffer | null;
+  /** M39 Teil 2: the guest door page (door.html), null when the build has none. */
+  door: Buffer | null;
   assets: ReadonlyMap<string, StaticFile>;
 }
 
@@ -35,13 +37,14 @@ export interface UiFiles {
  */
 export function loadUi(uiDir: string, warn: (msg: string) => void = () => {}): UiFiles {
   let index: Buffer | null = null;
+  let door: Buffer | null = null;
   const assets = new Map<string, StaticFile>();
   let root: string;
   try {
     root = fs.realpathSync(uiDir);
   } catch {
     warn('UI-Ordner nicht gefunden');
-    return { index, assets };
+    return { index, door, assets };
   }
   const indexPath = path.join(root, 'index.html');
   try {
@@ -51,13 +54,20 @@ export function loadUi(uiDir: string, warn: (msg: string) => void = () => {}): U
     // reported below
   }
   if (!index) warn('index.html fehlt im UI-Ordner');
+  const doorPath = path.join(root, 'door.html');
+  try {
+    const st = fs.lstatSync(doorPath);
+    if (st.isFile() && st.size <= MAX_FILE) door = fs.readFileSync(doorPath);
+  } catch {
+    door = null;
+  }
 
   const assetsDir = path.join(root, 'assets');
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(assetsDir, { withFileTypes: true });
   } catch {
-    return { index, assets };
+    return { index, door, assets };
   }
   let total = 0;
   for (const e of entries) {
@@ -70,5 +80,5 @@ export function loadUi(uiDir: string, warn: (msg: string) => void = () => {}): U
     total += st.size;
     assets.set(e.name, { body: fs.readFileSync(file), type });
   }
-  return { index, assets };
+  return { index, door, assets };
 }

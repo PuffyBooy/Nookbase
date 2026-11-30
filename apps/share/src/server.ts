@@ -39,6 +39,8 @@ export const LIMITS = {
   poll: 30,
   /** Page and assets. */
   page: 120,
+  /** M39 Teil 2: guest door page API (state and presses) per IP. */
+  door: 10,
   /** All IPs together, protects the core. */
   global: 600,
 } as const;
@@ -67,6 +69,9 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 };
 
 const PAGE_PATH = /^\/s\/[A-Za-z0-9_-]{43}$/;
+/** M39 Teil 2: invitation page (same UI) and guest door page (door.html). */
+const INVITE_PAGE_PATH = /^\/s\/e\/[A-Za-z0-9_-]{43}$/;
+const DOOR_PAGE_PATH = /^\/s\/d\/[A-Za-z0-9_-]{43}$/;
 const ASSET_PATH = /^\/s\/assets\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 /** Raw request path: plain characters only, no percent-encoding, no dot segments. */
 const SAFE_PATH = /^\/[A-Za-z0-9/._-]*$/;
@@ -185,6 +190,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
     api: new RateLimiter(LIMITS.api, 60_000),
     poll: new RateLimiter(LIMITS.poll, 60_000),
     page: new RateLimiter(LIMITS.page, 60_000),
+    door: new RateLimiter(LIMITS.door, 60_000),
     global: new RateLimiter(LIMITS.global, 60_000, 1),
     world: new RateLimiter(WORLD_PER_IP_HOUR, 60 * 60_000),
   };
@@ -316,7 +322,11 @@ export function createGateway(deps: GatewayDeps): http.Server {
     const pin = sharePinFrom(req.headers['x-share-pin']);
     if (pin === null) return sendError(res, 400, { ok: false, error: 'invalid_input' });
     const game = shareGameFrom(req.headers['x-share-game']);
-    if (game === null || (route.friend && game !== undefined)) {
+    if (game === null || ((route.friend || route.token) && game !== undefined)) {
+      return sendError(res, 400, { ok: false, error: 'invalid_input' });
+    }
+    // Invitations and guest door links have no PIN.
+    if (route.token && pin !== undefined) {
       return sendError(res, 400, { ok: false, error: 'invalid_input' });
     }
 
@@ -453,12 +463,25 @@ export function createGateway(deps: GatewayDeps): http.Server {
 
     if (method !== 'GET') return notFound(res);
     const asset = ASSET_PATH.exec(pathname);
-    const isPage = PAGE_PATH.test(pathname);
-    if (!asset && !isPage) return notFound(res);
-    ctx.route = isPage ? 'GET /s/:token' : `GET /s/assets/${asset?.[1] ?? ''}`;
+    const isDoor = DOOR_PAGE_PATH.test(pathname);
+    const isPage = PAGE_PATH.test(pathname) || INVITE_PAGE_PATH.test(pathname);
+    if (!asset && !isPage && !isDoor) return notFound(res);
+    ctx.route = isDoor
+      ? 'GET /s/d/:token'
+      : isPage
+        ? 'GET /s/:token'
+        : `GET /s/assets/${asset?.[1] ?? ''}`;
     const r = limiters.page.hit(rateLimitKey(ctx.ip), t);
     if (!r.ok) return limited(res, r.retryAfter, false);
 
+    if (isDoor) {
+      if (!ui.door) {
+        return send(res, 503, 'Nicht verfügbar', 'text/plain; charset=utf-8', {
+          'Cache-Control': 'no-store',
+        });
+      }
+      return send(res, 200, ui.door, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+    }
     if (isPage) {
       // The page never checks the token; the API does. So the answer is the same for all.
       if (!ui.index) {

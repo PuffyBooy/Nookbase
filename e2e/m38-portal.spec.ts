@@ -99,3 +99,55 @@ test('the friend portal shows the game with rights and starts it from the tile',
   // Nothing about the server or other friends on the page.
   await expect(friend.locator('body')).not.toContainText(AGENT_NAME);
 });
+
+test('M39 Teil 2: a game invitation becomes a new friend, a revoked one is dead', async ({
+  browser,
+}) => {
+  const made = await stepUpCall<{ urls: { tailnet: string } }>(page, totp, 'POST', '/api/invites', {
+    kind: 'game',
+    label: 'Jonas',
+    expires: '1d',
+    access: '30d',
+    gameId,
+    perms: ['wish'],
+  });
+  expect(made.status).toBe(201);
+  const token = made.data.urls.tailnet.split('/s/e/')[1] ?? '';
+  expect(token).toHaveLength(43);
+
+  const ctx = await browser.newContext({ colorScheme: 'dark', timezoneId: 'Europe/Vienna' });
+  const guest = await ctx.newPage();
+  await guest.goto(`${ORIGIN}/s/e/${token}`);
+  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Einladung');
+  await expect(guest.locator('body')).toContainText(GAME);
+  await guest.getByRole('button', { name: 'Annehmen' }).click();
+  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Willkommen');
+  await guest.getByRole('button', { name: 'Zu deinem Portal' }).click();
+  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Hallo Jonas');
+  await expect(
+    guest.locator('.hz-tile').filter({ hasText: GAME }).filter({ hasText: 'Du darfst' }),
+  ).toContainText('Du darfst: Wünsche');
+  // The invitation shows as redeemed in the portal.
+  await expect(guest.locator('.hz-tile').filter({ hasText: 'Deine Einladungen' })).toContainText(
+    GAME,
+  );
+
+  // Used once: the same invitation page now says it is no longer valid.
+  await guest.goto(`${ORIGIN}/s/e/${token}`);
+  await expect(guest.locator('body')).toContainText('Diese Einladung gilt nicht mehr.');
+
+  // A revoked invitation is dead at once.
+  const second = await stepUpCall<{ invite: { id: string }; urls: { tailnet: string } }>(
+    page,
+    totp,
+    'POST',
+    '/api/invites',
+    { kind: 'game', label: 'Ben', expires: '1d', access: '1d', gameId, perms: ['wish'] },
+  );
+  expect(second.status).toBe(201);
+  const revoked = await pageFetch(page, 'POST', `/api/invites/${second.data.invite.id}/revoke`);
+  expect(revoked.status).toBe(200);
+  await guest.goto(`${ORIGIN}/s/e/${second.data.urls.tailnet.split('/s/e/')[1] ?? ''}`);
+  await expect(guest.locator('body')).toContainText('Diese Einladung gilt nicht mehr.');
+  await ctx.close();
+});

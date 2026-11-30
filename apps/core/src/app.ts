@@ -103,6 +103,8 @@ import { portRoutes } from './servers/ports-routes.js';
 import { ServerService } from './servers/service.js';
 import { shareGatewayRoutes, shareTailnetRoutes } from './share/friend-routes.js';
 import { FriendPortalService } from './share/portal.js';
+import { InviteService } from './share/invites.js';
+import { inviteRoutes } from './share/invite-routes.js';
 import { FriendService } from './share/friends.js';
 import { friendRoutes } from './share/friends-routes.js';
 import { shareNodeFence } from './share/fence.js';
@@ -1496,7 +1498,30 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     baseUrl: config.baseUrl,
   });
   // ---- M38: Freunde-Portal (one page per friend) ---------------------------------------
-  const friendPortal = new FriendPortalService({ friends, printJobs: features.printer.jobs });
+  // M39 Teil 2: invitation links for a game, printing, a project or the door.
+  const invites = new InviteService({
+    db: db.db,
+    now,
+    friends,
+    shares,
+    games,
+    modules,
+    printJobs: features.printer.jobs,
+    projects: () => features.projects.service,
+    door: door.service,
+  });
+  const friendPortal = new FriendPortalService({
+    friends,
+    printJobs: features.printer.jobs,
+    extras: () => invites,
+  });
+  await app.register(inviteRoutes, {
+    prefix: '/api',
+    now,
+    invites,
+    shares,
+    baseUrl: config.baseUrl,
+  });
   await app.register(shareGatewayRoutes, {
     prefix: '/api/share-gateway',
     shares,
@@ -1504,6 +1529,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     now,
     printJobs: features.printer.jobs,
     portal: friendPortal,
+    invites,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1579,6 +1605,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
     printJobs: features.printer.jobs,
     portal: friendPortal,
+    invites,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

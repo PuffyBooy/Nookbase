@@ -52,6 +52,8 @@ export default defineConfig({
     assetsInlineLimit: 0,
     cssCodeSplit: false,
     modulePreload: { polyfill: false },
+    // M39 Teil 2: the guest door page is its own small entry (door.html).
+    rollupOptions: { input: { index: dir('./ui/index.html'), door: dir('./ui/door.html') } },
     target: 'es2022',
   },
 });
