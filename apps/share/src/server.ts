@@ -9,6 +9,7 @@ import {
   checkCoreAnswer,
   checkDownloadHeaders,
   findRoute,
+  shareGameFrom,
   sharePinFrom,
   shareTokenFrom,
   type ApiRoute,
@@ -314,6 +315,10 @@ export function createGateway(deps: GatewayDeps): http.Server {
     if (!token) return sendError(res, 404, { ok: false, error: 'not_found' });
     const pin = sharePinFrom(req.headers['x-share-pin']);
     if (pin === null) return sendError(res, 400, { ok: false, error: 'invalid_input' });
+    const game = shareGameFrom(req.headers['x-share-game']);
+    if (game === null || (route.friend && game !== undefined)) {
+      return sendError(res, 400, { ok: false, error: 'invalid_input' });
+    }
 
     let query = '';
     if (route.query) {
@@ -364,6 +369,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
       'X-Share-Client-Ip': ctx.ip,
     };
     if (pin !== undefined) headers['X-Share-Pin'] = pin;
+    if (game !== undefined) headers['X-Share-Game'] = game;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (route.download) {
       const w = limiters.world.hit(rateLimitKey(ctx.ip), now());

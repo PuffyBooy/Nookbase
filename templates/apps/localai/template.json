@@ -1,0 +1,47 @@
+{
+  "id": "localai",
+  "name": "LocalAI",
+  "description": "Lokale KI-Schnittstelle, die mit der OpenAI-API kompatibel ist: Text, Bilder, Sprache und Einbettungen.",
+  "category": "ki",
+  "version": "5.1.0",
+  "website": "https://localai.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 4096,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche und API (Port)",
+      "default": 8082,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Modelle in der Web-Oberfläche aus der Galerie installieren.",
+    "Ohne Grafikkarte nur kleine Modelle nutzen.",
+    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben."
+  ],
+  "keywords": [
+    "ki",
+    "ai",
+    "openai",
+    "api",
+    "llm",
+    "bilder",
+    "lokal"
+  ],
+  "steps": [
+    "Web-Oberfläche öffnen",
+    "Erstes Modell aus der Galerie installieren"
+  ],
+  "related": [
+    "ollama",
+    "open-webui"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

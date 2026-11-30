@@ -32,6 +32,11 @@ export const MODULES = [
   'cloud',
   'ai',
   'finance',
+  // M33: cloud providers next to Azure (need `cloud`).
+  'cloudhetzner',
+  'clouddigitalocean',
+  'cloudvultr',
+  'cloudoracle',
   'door',
   'projects',
 ] as const;
@@ -71,6 +76,11 @@ export const modulesSchema = z.strictObject({
   ai: z.boolean(),
   /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
   finance: z.boolean(),
+  /** M33 Cloud-Ausbau (api/cloud-providers.ts): one module per provider, off by default, needs `cloud`. */
+  cloudhetzner: z.boolean(),
+  clouddigitalocean: z.boolean(),
+  cloudvultr: z.boolean(),
+  cloudoracle: z.boolean(),
   /** M31 Tür und Gegensprechanlage (api/door.ts): needs Home Assistant. Off by default. */
   door: z.boolean(),
   /** M28 Projekte hosten (api/projects.ts): builds and runs repos on servers. Off by default. */
@@ -100,6 +110,10 @@ export const MODULE_DEFAULTS: Modules = {
   cloud: false,
   ai: false,
   finance: false,
+  cloudhetzner: false,
+  clouddigitalocean: false,
+  cloudvultr: false,
+  cloudoracle: false,
   door: false,
   projects: false,
 };
@@ -124,6 +138,11 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'ai',
   // Bank data (account balances, transactions) of the admin.
   'finance',
+  // M33: order machines that cost money with the admin's provider keys.
+  'cloudhetzner',
+  'clouddigitalocean',
+  'cloudvultr',
+  'cloudoracle',
   // Opens the front door (through Home Assistant).
   'door',
   // Builds and runs code from repositories on the servers.

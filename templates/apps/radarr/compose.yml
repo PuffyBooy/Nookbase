@@ -1,0 +1,15 @@
+# Radarr (templates/apps/README.md).
+services:
+  radarr:
+    image: linuxserver/radarr:7.0.3.10918-ls329
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:7878'
+    volumes:
+      - ./data/config:/config
+      - ./data/media:/media
+      - ./data/downloads:/downloads

@@ -1,0 +1,47 @@
+{
+  "id": "kavita",
+  "name": "Kavita",
+  "description": "Leser für Comics, Mangas und E-Books im Browser, mit Fortschritt, Leselisten und OPDS.",
+  "category": "medien",
+  "version": "0.9.1",
+  "website": "https://www.kavitareader.com",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 5000,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Bücher und Comics nach data/library/ kopieren; in Kavita als Bibliothek /library anlegen."
+  ],
+  "keywords": [
+    "comics",
+    "manga",
+    "ebook",
+    "buecher",
+    "books",
+    "reader",
+    "leser",
+    "opds"
+  ],
+  "steps": [
+    "Admin-Konto beim ersten Aufruf anlegen",
+    "Bibliothek /library hinzufügen und scannen"
+  ],
+  "related": [
+    "komga",
+    "calibre-web",
+    "audiobookshelf"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

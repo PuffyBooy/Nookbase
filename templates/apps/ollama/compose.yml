@@ -3,7 +3,7 @@
 # field binds: tailnet). CPU limit and a low CPU weight keep the server usable.
 services:
   ollama:
-    image: ollama/ollama:0.40.17
+    image: ollama/ollama:0.40.19
     restart: unless-stopped
     environment:
       OLLAMA_HOST: 0.0.0.0:11434

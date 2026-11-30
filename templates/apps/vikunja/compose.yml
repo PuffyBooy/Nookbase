@@ -1,0 +1,18 @@
+# Vikunja (templates/apps/README.md).
+services:
+  vikunja:
+    image: vikunja/vikunja:2.8.0
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: ${PUBLIC_URL}
+      VIKUNJA_SERVICE_JWTSECRET: ${JWT_SECRET}
+      VIKUNJA_DATABASE_TYPE: 'sqlite'
+      VIKUNJA_DATABASE_PATH: '/db/vikunja.db'
+      VIKUNJA_SERVICE_TIMEZONE: ${TZ}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:3456'
+    volumes:
+      - ./data/files:/app/vikunja/files
+      - ./data/db:/db

@@ -1,0 +1,54 @@
+{
+  "id": "photoprism",
+  "name": "PhotoPrism",
+  "description": "Foto-Verwaltung mit KI-Schlagwörtern, Gesichtern, Karten und Ordner-Ansicht für vorhandene Sammlungen.",
+  "category": "dateien",
+  "version": "261029",
+  "website": "https://www.photoprism.app",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 2048,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 2342,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "PHOTOPRISM_ADMIN_PASSWORD",
+      "label": "Admin-Passwort (Benutzer admin)",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "Fotos nach data/originals/ kopieren und in PhotoPrism unter „Bibliothek“ indizieren.",
+    "Die Vorlage nutzt SQLite; für sehr große Sammlungen empfiehlt PhotoPrism MariaDB."
+  ],
+  "keywords": [
+    "fotos",
+    "foto",
+    "bilder",
+    "photos",
+    "photo",
+    "galerie",
+    "ki",
+    "gesichter",
+    "karte"
+  ],
+  "steps": [
+    "Mit admin und dem Passwort aus den Geheimnissen anmelden",
+    "Fotos indizieren"
+  ],
+  "related": [
+    "immich"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

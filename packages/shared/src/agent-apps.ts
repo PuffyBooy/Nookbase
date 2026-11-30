@@ -1,0 +1,71 @@
+import { z } from 'zod';
+import { appIdSchema } from './agent-automation.js';
+
+/**
+ * M29 backup per app. Kept apart from agent-protocol.ts like agent-ops.ts (that
+ * file only spreads `appBackupRpcParams`). Must not import agent-protocol.ts.
+ *
+ * Layout: /opt/homelab/app-backups/<appId>/<appId>-YYYYMMDD-HHMMSS.tar.zst (UTC),
+ * an archive of /opt/homelab/apps/<appId>/data (the only folder app templates
+ * mount; compose.yml and .env are rewritten by the core). The agent builds every
+ * path itself from appId; no path comes from the wire. Never follows symlinks.
+ */
+
+export const APP_BACKUPS_DIR = 'app-backups';
+export const APP_BACKUP_MAX_FILES = 60;
+
+const appBackupFileName = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])-\d{8}-\d{6}\.tar\.zst$/);
+
+export const appBackupRpcParams = {
+  /**
+   * tar --zstd of data/ into a hidden temp file (O_EXCL), renamed when complete,
+   * then only the newest `keep` archives of the app stay. The app keeps running
+   * (files that change while read are a warning). `not_found` when the app has no
+   * data folder, `busy` while another action holds the folder.
+   * Result: appBackupDataSchema.
+   */
+  'app.backup': z.strictObject({
+    appId: appIdSchema,
+    keep: z.number().int().min(1).max(30).default(7),
+  }),
+  /** Archives of the app (regular files with the agent's own names only). Result: appBackupsDataSchema. */
+  'app.backups': z.strictObject({ appId: appIdSchema }),
+  /**
+   * Swaps data/ of a stopped app for the archive's (same member checks as
+   * game.restore, staging in /opt/homelab/apps/.restore-<id>/, the old data stays
+   * as .data-before-restore). `busy` while a container of the app runs
+   * (label homelab.app). Never starts the app. Result: appRestoreDataSchema.
+   */
+  'app.restore': z.strictObject({ appId: appIdSchema, fileName: appBackupFileName }),
+} as const;
+
+export const appBackupDataSchema = z.strictObject({
+  fileName: appBackupFileName,
+  sizeBytes: z.number().int().nonnegative(),
+  /** Some files changed while they were read. */
+  changed: z.boolean(),
+  /**
+   * False when data/ holds symlinks, hard links or special files: the archive
+   * keeps them but app.restore refuses such archives.
+   */
+  restorable: z.boolean(),
+});
+export type AppBackupData = z.infer<typeof appBackupDataSchema>;
+
+export const appBackupsDataSchema = z.strictObject({
+  files: z
+    .array(
+      z.strictObject({
+        fileName: appBackupFileName,
+        sizeBytes: z.number().int().nonnegative(),
+        mtimeMs: z.number().int().nonnegative(),
+      }),
+    )
+    .max(APP_BACKUP_MAX_FILES),
+});
+export type AppBackupsData = z.infer<typeof appBackupsDataSchema>;
+
+export const appRestoreDataSchema = z.strictObject({ entries: z.number().int().nonnegative() });
+export type AppRestoreData = z.infer<typeof appRestoreDataSchema>;

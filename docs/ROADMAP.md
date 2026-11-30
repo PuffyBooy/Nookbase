@@ -294,6 +294,15 @@ Wunsch des Admins vom 27.11.2026. Repo-Link einfügen → die Zentrale erkennt C
 ## M29: App-Store 2.0 mit Suche
 Wunsch des Admins vom 27.11.2026. Rund 80 eingebaute Apps in Kategorien, Suche (deutsch/englisch, tippfehlertolerant) und Filter (Architektur, RAM, installiert), Bundles, optionale Ausnahmen pro Vorlage mit Step-up (nie Docker-Socket oder privileged), optionaler Import von CasaOS-/Umbrel-Katalogen durch dieselbe Prüfung, Backup und Rollback pro App. Details: `docs/M29-APPSTORE-PLAN.md`.
 
+**Abnahme:**
+- Mindestens 75 eingebaute Vorlagen mit gepinnten, existierenden Images, ohne Docker-Socket und ohne `privileged` (Agent-Test über alle Vorlagen).
+- „passwort“ findet Vaultwarden, „fotos“ findet Immich und PhotoPrism, „jellyfn“ findet Jellyfin; Filter Architektur (auch „meine Server“), RAM, installiert, ohne Ausnahmen; Sortierung beliebt, neu, Name, RAM.
+- Pakete aus `store.json` installieren alle Apps mit Standardwerten auf einem Server; ist eine App nicht möglich, wird keine installiert.
+- Ausnahmen gibt es nur in eingebauten Vorlagen und nur aus der festen Liste; Installieren und Aktualisieren brauchen Step-up und die ausdrückliche Bestätigung. Socket, `privileged` und Host-Netz ohne Ausnahme werden abgelehnt (Sicherheitstests), Pfade außerhalb `./data/` ebenso.
+- Fremde Kataloge sind aus; CasaOS lässt sich mit Step-up einschalten, Umbrel nicht (keine Lizenz). Download nur von der festen URL, ohne Weiterleitung, mit Größenlimits; importierte Apps laufen durch dieselbe Prüfung, bekommen nie Ausnahmen, gesperrte Apps zeigen den Grund.
+- Pro App: frühere Versionen mit Zurücksetzen (Step-up, Name), Backups von `data/` sofort oder täglich, Wiederherstellen (Step-up, Name), alte Daten bleiben einmal liegen.
+- Kein neuer Menüpunkt; keine Migration (Zustand in `settings`). `pnpm check` grün.
+
 ---
 
 ## M30: 3D-Drucker Bambu Lab
@@ -338,6 +347,28 @@ Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.
 - **WP Web ∥** (`apps/web`, `packages/ui`): Seite „Finanzen" mit Kennzahlen, Sparzielen als Bild, das sich von unten füllt, 12-Monats-Balken, Kategorien, Konten, Depot, Einrichtung mit Anleitung.
 
 **Abnahme:** Gegen eine Firefly- und Ghostfolio-Attrappe zeigt die Seite Einnahmen, Ausgaben, Sparquote, 12 Monate und Kategorien richtig gerechnet (Cent-genau); ein Ziel „Motorrad" mit Firefly-Sparschwein füllt sich mit dem Stand; ein manuelles Ziel nimmt Einzahlungen; ein eigenes Foto wird hochgeladen und gefüllt dargestellt; ein Konto ohne neue Buchung seit 10 Tagen meldet sich. Sicherheitstests: Modul aus = 404, Zugänge nur mit Step-up, Token nie in Antwort/Log/Fehler, Token verworfen bei Origin-Wechsel, keine Weiterleitungen, link-lokale URLs abgelehnt, Bild nur PNG/JPEG/WebP per Magic Bytes (kein SVG/HTML), Größenlimit, Bild mit `nosniff` und CSP `sandbox`, Ziel-IDs ohne Pfadteile, Vorlagen bestehen die Compose-Prüfung.
+
+---
+
+## M26: Freunde-Zugang mit einem Klick
+Wunsch des Admins, Plan in `docs/M26-FREUNDE-ZUGANG-PLAN.md`. Schemas: `packages/shared/src/api/friends.ts`, `packages/shared/src/api/share-setup.ts`, `packages/shared/src/agent-share.ts`. Keine Migration: Freunde und Einrichtung in `settings`, jedes Spiel eines Freundes ist ein normaler Benutzerlink.
+
+- **WP Schema** (`packages/shared`): Freund (Name, Ablauf, PIN, Spiele mit Rechten, Minecraft-Name), Freundes-Übersicht, Einrichtungs-Ansicht mit festen Fehlertexten, Agent-Aktionen `share.install|remove|status`.
+- **WP Agent ∥** (`apps/agent`, `deploy/`): feste Compose-Datei (Tailscale-Knoten `hz-share` + Gateway), Funnel nur für `/s/`, nur mit `HZ_AGENT_ALLOW_SHARE`, `install-agent.sh --share`.
+- **WP Core ∥** (`apps/core/src/share`): Freunde-Routen mit Step-up, Spiel-Schlüssel `X-Share-Game`, Einrichtung (Auth-Key mit Tag, ACL automatisch oder zum Kopieren, Installation, Prüfung, Aktivierung), Sperre aller Core-Routen für den Gateway-Knoten.
+- **WP Share ∥** (`apps/share`): Routen `friend` und `friend/minecraft`, Übersicht mit mehreren Spielen, Minecraft-Name.
+- **WP Web ∥** (`apps/web`): Seite „Freunde“ (Einladen mit Kopieren, QR, Teilen), Kachel „Freunde-Zugang“ in den Einstellungen.
+
+**Abnahme:** Ein Freund mit zwei Spielen startet eines davon über seinen Link, ein drittes Spiel gibt 403, Widerruf gibt sofort 410. Die Einrichtung läuft gegen eine Tailscale- und Agent-Attrappe bis „aktiv“ durch; ohne ACL-Recht wartet sie auf den Admin. Sicherheitstests: Gateway nur `/s/*`, Gateway-Knoten erreicht keine Core-Route außer `/api/share-gateway/*`, Spiel-Schlüssel nur aus den eigenen Freigaben, Rate-Limits, Minecraft-Name nur `[A-Za-z0-9_]{3,16}`, Einrichtung nur mit Step-up, Funnel am Host bricht ab, Secrets nie gespeichert oder in Fehlern.
+
+## M33: Cloud-Ausbau
+Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über alle Clouds, mehr Einstellungen und weitere Anbieter als Module neben Azure (M22). Keine Migration: alles in `settings`.
+
+- **WP Schema** (`packages/shared`): Anbieter, Regionen, Größen, Zugangsdaten, Preise, Budget mit harter Grenze, Ausschaltzeit, Löschschutz; Module `cloudhetzner`, `clouddigitalocean`, `cloudvultr`, `cloudoracle`.
+- **WP Core ∥** (`apps/core/src/cloud`): Treiber-Schnittstelle, Azure ohne Verhaltensänderung, Treiber für Hetzner, DigitalOcean, Vultr und Oracle (HTTP-Signatur), Budget-Durchsetzung und Ausschaltzeit im Takt.
+- **WP Web ∥** (`apps/web`): Cloud-Seite mit Budget-Kachel (Prognose, harte Grenze, pro Anbieter), Zugang pro Anbieter, Bestellung bei anderen Anbietern, Löschschutz und Ausschaltzeit pro Server. Kein neuer Menüpunkt.
+
+**Abnahme:** Gegen Attrappen aller Anbieter (kein Netz) läuft pro Anbieter Bestellen mit Minecraft, Agent über Tailscale, Firewall nur mit dem Spielport, Schlafen, Wecken und Löschen ohne Reste; bei 100 % werden laufende Server schlafen gelegt und Bestellungen abgelehnt, Überschreiben geht nur mit Step-up; die Prognose rechnet die Nutzung bis Monatsende hoch; ein geschützter Server lässt sich nicht löschen; die Ausschaltzeit legt den Server schlafen; die M22-Tests bleiben grün. Sicherheitstests: Modul aus = 404, nur Hosts aus der Liste, keine Weiterleitungen, Zugangsdaten nie in Antwort, Audit, Log oder Klartext in der DB, Step-up für Zugang, Budget-Ausnahme und Löschschutz, Port 22 nie offen, Metadaten-Dienst für Container zu, OCI-Signatur und Schlüssel geprüft. AWS und GCP sind offen (siehe Plan).
 
 ---
 

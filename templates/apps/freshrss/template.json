@@ -2,7 +2,7 @@
   "id": "freshrss",
   "name": "FreshRSS",
   "description": "Feed-Reader für RSS und Atom im Browser, mit Apps über die Google-Reader- und Fever-Schnittstelle.",
-  "category": "werkzeuge",
+  "category": "wissen",
   "version": "1.31.0",
   "website": "https://freshrss.org",
   "arch": [
@@ -23,5 +23,24 @@
   "hints": [
     "Beim ersten Aufruf führt ein Assistent durch die Einrichtung (Datenbank SQLite wählen, Admin-Konto anlegen).",
     "Feeds werden zweimal pro Stunde aktualisiert."
-  ]
+  ],
+  "keywords": [
+    "rss",
+    "feed",
+    "feeds",
+    "nachrichten",
+    "news",
+    "atom",
+    "reader"
+  ],
+  "steps": [
+    "Einrichtung im Browser abschließen",
+    "Feeds per OPML importieren"
+  ],
+  "related": [
+    "miniflux",
+    "wallabag"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

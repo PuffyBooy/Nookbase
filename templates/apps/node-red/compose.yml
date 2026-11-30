@@ -1,0 +1,12 @@
+# Node-RED (templates/apps/README.md).
+services:
+  node-red:
+    image: nodered/node-red:5.0.10
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:1880'
+    volumes:
+      - ./data/data:/data

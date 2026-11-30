@@ -122,7 +122,7 @@ describe('M36 local AI end to end (fake agent, fake Ollama)', () => {
     const write = rpcsOf(s, 'compose.write')[0];
     expect(write?.params).toMatchObject({ dir: '/opt/homelab/apps/ki-ollama' });
     const files = (write?.params as { files: Record<string, string> }).files;
-    expect(files['compose.yml']).toContain('image: ollama/ollama:0.40.17');
+    expect(files['compose.yml']).toContain('image: ollama/ollama:0.40.19');
     expect(files['compose.yml']).toContain("'${BIND}:${API_PORT}:11434'");
     expect(files['.env']).toContain("BIND='100.64.0.5'");
     expect(files['.env']).toContain("CPUS='3'");

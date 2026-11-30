@@ -57,5 +57,25 @@
     "Das Security-Token wird nur einmal angezeigt. Sicher aufheben: Es ist der Login und wird im Modul Finanzen der Zentrale eingetragen.",
     "Trade Republic: Depot-Abrechnungen als Aktivitäten importieren (Portfolio > Aktivitäten > Importieren, CSV oder JSON). Eine direkte Anbindung gibt es nicht.",
     "Kurse holt Ghostfolio von Yahoo Finance, der Server braucht dafür Internetzugang."
-  ]
+  ],
+  "keywords": [
+    "depot",
+    "aktien",
+    "etf",
+    "portfolio",
+    "finanzen",
+    "geld",
+    "investieren",
+    "boerse"
+  ],
+  "steps": [
+    "Konto anlegen",
+    "Depot und Käufe eintragen",
+    "In der Zentrale unter Finanzen eintragen"
+  ],
+  "related": [
+    "firefly-iii"
+  ],
+  "exceptions": [],
+  "added": "2026-11-29"
 }

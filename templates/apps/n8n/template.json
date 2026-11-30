@@ -1,0 +1,51 @@
+{
+  "id": "n8n",
+  "name": "n8n",
+  "description": "Abläufe zwischen Diensten per Baukasten automatisieren: Auslöser, Bedingungen, Webhooks und über 400 Anbindungen.",
+  "category": "entwicklung",
+  "version": "2.49.8",
+  "website": "https://n8n.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 512,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 5678,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "ENCRYPTION_KEY",
+      "label": "Schlüssel für gespeicherte Zugänge",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "Die Vorlage erlaubt die Anmeldung über http im Tailnet. Für Webhooks von außen braucht es HTTPS."
+  ],
+  "keywords": [
+    "automatisierung",
+    "automation",
+    "workflow",
+    "zapier",
+    "webhook",
+    "integration"
+  ],
+  "steps": [
+    "Admin-Konto anlegen",
+    "Ersten Ablauf mit Zeitplan bauen"
+  ],
+  "related": [
+    "node-red",
+    "ntfy"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

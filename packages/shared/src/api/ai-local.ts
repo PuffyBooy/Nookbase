@@ -24,7 +24,7 @@ import { serverIdSchema } from './servers.js';
  */
 
 /** Pinned image of the template `ollama` (templates/apps/ollama/compose.yml). */
-export const OLLAMA_IMAGE = 'ollama/ollama:0.40.17';
+export const OLLAMA_IMAGE = 'ollama/ollama:0.40.19';
 /** The only port the core calls (host port of the app, container port 11434). */
 export const OLLAMA_PORT = 11434;
 /** Template id and the fixed app folder on the server (/opt/homelab/apps/ki-ollama). */

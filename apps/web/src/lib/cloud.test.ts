@@ -80,6 +80,9 @@ describe('sizes', () => {
       projectedEur: 30,
       percent: 105,
       state: 'over',
+      hardStop: false,
+      forecastEur: 0,
+      byProvider: [],
     });
     expect(t).toContain('Starten geht nur noch auf der Seite Cloud mit Bestätigung');
     expect(t).not.toContain('selbst starten');
@@ -184,6 +187,9 @@ describe('order', () => {
       idleMinutes: 15,
       confirmEurPerHour: 0.1027,
       overBudget: false,
+      protected: false,
+      offAt: null,
+      offDays: [],
       game: {
         templateId: 'minecraft-java',
         name: 'mc-freunde',
@@ -286,9 +292,9 @@ describe('Azure account form', () => {
     expect(f.clientSecret).toBe('');
     expect(f.tailscaleAuthKey).toBe('');
     expect(buildAzurePatch(s, f)).toEqual({ patch: {}, errors: {} });
-    expect(
-      buildAzurePatch(s, { ...f, region: 'westeurope', budgetEurPerMonth: '30' }).patch,
-    ).toEqual({ region: 'westeurope', budgetEurPerMonth: 30 });
+    expect(buildAzurePatch(s, { ...f, region: 'westeurope' }).patch).toEqual({
+      region: 'westeurope',
+    });
   });
 
   it('sends only changed credentials and checks them', () => {

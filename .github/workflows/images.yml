@@ -119,6 +119,7 @@ jobs:
             --platform linux/amd64,linux/arm64 \
             --file "$DOCKERFILE" \
             --provenance=mode=min \
+            --build-arg "HZ_IMAGE_VERSION=$VERSION" \
             --push \
             "${args[@]}" \
             .

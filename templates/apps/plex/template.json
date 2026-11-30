@@ -1,0 +1,58 @@
+{
+  "id": "plex",
+  "name": "Plex",
+  "description": "Bekannter Medienserver für Filme, Serien und Musik mit Apps für Fernseher, Handy und Browser.",
+  "category": "medien",
+  "version": "1.43.5.11079",
+  "website": "https://www.plex.tv",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 32400,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "string",
+      "key": "PLEX_CLAIM",
+      "label": "Claim-Code von plex.tv/claim (optional, 4 Minuten gültig)",
+      "required": false,
+      "default": "",
+      "pattern": "^claim-[A-Za-z0-9_-]{10,40}$"
+    }
+  ],
+  "hints": [
+    "Für die Anmeldung braucht Plex ein kostenloses Konto bei plex.tv. Den Claim-Code vor der Installation unter plex.tv/claim holen.",
+    "Medien nach data/media/ kopieren; in Plex als Bibliothek /data auswählen."
+  ],
+  "keywords": [
+    "film",
+    "filme",
+    "serien",
+    "musik",
+    "medienserver",
+    "movies",
+    "tv",
+    "streaming",
+    "plex media server"
+  ],
+  "steps": [
+    "Web-Oberfläche öffnen und mit dem plex.tv-Konto anmelden",
+    "Bibliothek /data anlegen",
+    "Fernseh-App mit dem Server verbinden"
+  ],
+  "related": [
+    "jellyfin",
+    "tdarr",
+    "seerr"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

@@ -1,0 +1,44 @@
+{
+  "id": "loki",
+  "name": "Loki",
+  "description": "Speichert Logs günstig und durchsuchbar, abgefragt über Grafana.",
+  "category": "ueberwachung",
+  "version": "3.7.11",
+  "website": "https://grafana.com/oss/loki/",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Schnittstelle (Port)",
+      "default": 3100,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Loki hat keine eigene Oberfläche: in Grafana als Datenquelle eintragen.",
+    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben."
+  ],
+  "keywords": [
+    "logs",
+    "protokolle",
+    "monitoring",
+    "ueberwachung",
+    "grafana"
+  ],
+  "steps": [
+    "In Grafana als Datenquelle eintragen",
+    "Logs per Promtail oder Alloy senden"
+  ],
+  "related": [
+    "grafana",
+    "prometheus"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}
