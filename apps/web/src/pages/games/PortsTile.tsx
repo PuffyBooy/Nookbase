@@ -18,15 +18,19 @@ import {
 } from '../../lib/games.js';
 import { mergeById } from '../../lib/live.js';
 import { gameErrorText } from './useGameAction.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { gameConfigDict } from './i18n.js';
+
+const tx = tr(gameConfigDict);
 
 /** Error of the whole form; step-up cancelled shows nothing (the dialog said it all). */
 function portsErrorText(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
   if (isApiError(err, 'conflict')) {
-    return 'Port ist auf diesem Server schon belegt (anderes Spiel, Container oder Dienst). Anderen wählen.';
+    return tx('portTaken');
   }
   if (isApiError(err, 'invalid_input') && !(isApiError(err) && err.hint)) {
-    return 'Port ungültig: 1024 bis 65535, nicht doppelt und nicht der RCON-Port.';
+    return tx('portInvalid');
   }
   return gameErrorText(err);
 }
@@ -42,21 +46,20 @@ export function PortsTile({
   game: GameSummary;
   tpl: TemplateInfo | undefined;
 }): ReactElement {
+  const t = useT(gameConfigDict);
   return (
-    <Tile title="Ports ändern" icon="globe" span={2}>
+    <Tile title={t('changePorts')} icon="globe" span={2}>
       {tpl ? (
         <PortsForm key={game.id} game={game} tpl={tpl} />
       ) : (
-        <p className="app-empty">
-          Vorlage {game.templateId} fehlt in templates/games/. Ohne sie lassen sich die Ports nicht
-          ändern.
-        </p>
+        <p className="app-empty">{t('tplMissing', { id: game.templateId })}</p>
       )}
     </Tile>
   );
 }
 
 function PortsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): ReactElement {
+  const t = useT(gameConfigDict);
   const qc = useQueryClient();
   const [draft, setDraft] = useState<Record<string, string>>(() => portsDraft(game));
   const [errors, setErrors] = useState<CreateErrors>({});
@@ -84,15 +87,12 @@ function PortsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): Rea
 
   return (
     <form className="hz-form" onSubmit={submit} noValidate data-testid="ports-form">
-      <p className="app-text">
-        Neue Ports gelten sofort, ein laufender Server startet dafür neu. Freunde ohne Tailscale
-        erreichen ihn erst wieder, wenn die Portweiterleitung angepasst ist. Braucht einen Code.
-      </p>
+      <p className="app-text">{t('portsIntro')}</p>
       <div className="app-fields">
         {tpl.ports.map((p) => (
           <Field
             key={p.name}
-            label={`Port ${p.name} (${protocolText(p.protocol)})`}
+            label={t('portLabel', { name: p.name, proto: protocolText(p.protocol) })}
             mono
             inputMode="numeric"
             value={draft[p.name] ?? ''}
@@ -104,8 +104,10 @@ function PortsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): Rea
             }}
             hint={
               p.local
-                ? 'nur lokal (127.0.0.1), keine Weiterleitung nötig'
-                : `jetzt ${portLabel(current.get(p.name) ?? p.default, p.protocol, p.count)}`
+                ? t('localOnly')
+                : t('now', {
+                    port: portLabel(current.get(p.name) ?? p.default, p.protocol, p.count),
+                  })
             }
             error={errors[`port:${p.name}`]}
             autoComplete="off"
@@ -116,7 +118,7 @@ function PortsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): Rea
       {done ? <PortsDone res={done} name={game.name} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" icon="refresh" disabled={change.isPending || game.status === 'busy'}>
-          {change.isPending ? 'Ändert …' : 'Ports ändern'}
+          {change.isPending ? t('changing') : t('changePorts')}
         </Button>
       </div>
     </form>
@@ -124,10 +126,11 @@ function PortsForm({ game, tpl }: { game: GameSummary; tpl: TemplateInfo }): Rea
 }
 
 function PortsDone({ res, name }: { res: GamePortsUpdateResponse; name: string }): ReactElement {
+  const t = useT(gameConfigDict);
   if (res.changed.length === 0) {
     return (
-      <Alert tone="info" title="Keine Änderung.">
-        Die Ports von {name} sind schon so eingestellt.
+      <Alert tone="info" title={t('noChange')}>
+        {t('noChangeText', { name })}
       </Alert>
     );
   }
@@ -135,15 +138,14 @@ function PortsDone({ res, name }: { res: GamePortsUpdateResponse; name: string }
     return (
       <div data-testid="forwarding-hint">
         <Alert tone="warn" title={res.forwardingHint}>
-          Ports von {name} geändert. Bis die Weiterleitung am Router (bzw. die Security List in der
-          Cloud) angepasst ist, erreichen Freunde ohne Tailscale den Server nicht.
+          {t('changedText', { name })}
         </Alert>
       </div>
     );
   }
   return (
-    <Alert tone="ok" title="Ports geändert.">
-      Nur lokale Ports, an der Weiterleitung ändert sich nichts.
+    <Alert tone="ok" title={t('portsChanged')}>
+      {t('localChanged')}
     </Alert>
   );
 }

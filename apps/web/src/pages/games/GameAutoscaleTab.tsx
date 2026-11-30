@@ -14,6 +14,10 @@ import { useServers } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
 import { formatWhen } from '../../lib/format.js';
 import { autoscaleKey, fetchAutoscale, saveAutoscale } from '../../lib/gamePlus.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { gameScaleDict } from './i18n.js';
+
+const tx = tr(gameScaleDict);
 
 interface Draft {
   enabled: boolean;
@@ -67,7 +71,8 @@ export function ruleOf(d: Draft): { ok: true; rule: AutoscaleRule } | { ok: fals
   const where = issue?.path.join('.') ?? '';
   return {
     ok: false,
-    error: issue?.code === 'custom' ? issue.message : `Wert prüfen: ${where || 'Regel'}.`,
+    error:
+      issue?.code === 'custom' ? issue.message : tx('checkValue', { where: where || tx('rule') }),
   };
 }
 
@@ -93,6 +98,7 @@ function AutoscaleForm({
   game: GameSummary;
   data: AutoscaleResponse;
 }): ReactElement {
+  const t = useT(gameScaleDict);
   const qc = useQueryClient();
   const servers = useServers();
   const [draft, setDraft] = useState<Draft>(() =>
@@ -121,7 +127,7 @@ function AutoscaleForm({
 
   return (
     <div className="hz-grid app-grid">
-      <Tile title="Auto-Skalierung" icon="cloud" span={4}>
+      <Tile title={t('title')} icon="cloud" span={4}>
         <div className="app-stack" data-testid="autoscale">
           {data.rule ? (
             <div className="app-actions" data-testid="autoscale-state">
@@ -132,26 +138,22 @@ function AutoscaleForm({
               </p>
             </div>
           ) : (
-            <p className="app-text">
-              Viele Spieler oder niedrige TPS: der Server zieht auf eine größere Azure-Maschine um,
-              mit Backup vorher. Die Adresse für Freunde bleibt über das Relay gleich. Nie über dem
-              Budget und nie ohne bestätigte Preise.
-            </p>
+            <p className="app-text">{t('intro')}</p>
           )}
           {noMachine ? (
-            <Alert tone="info" title="Noch keine Azure-Maschine.">
-              Unter Cloud eine Maschine bestellen, dann hier als großen Server wählen.
+            <Alert tone="info" title={t('noMachine')}>
+              {t('noMachineText')}
             </Alert>
           ) : (
             <form className="hz-form" onSubmit={submit} noValidate>
               <Toggle
-                label="Regel eingeschaltet"
+                label={t('ruleOn')}
                 checked={draft.enabled}
                 onChange={(on) => set('enabled', on)}
               />
               <div className="app-form-row">
                 <SelectField
-                  label="Großer Server (Azure)"
+                  label={t('bigServer')}
                   value={draft.bigServerId}
                   onChange={(e) => set('bigServerId', e.target.value)}
                   options={data.machines.map((m) => ({
@@ -160,7 +162,7 @@ function AutoscaleForm({
                   }))}
                 />
                 <SelectField
-                  label="Normaler Server"
+                  label={t('normalServer')}
                   value={draft.smallServerId}
                   onChange={(e) => set('smallServerId', e.target.value)}
                   options={(servers.data ?? []).map((s) => ({ value: s.id, label: s.name }))}
@@ -168,23 +170,23 @@ function AutoscaleForm({
               </div>
               <div className="app-form-row">
                 <Field
-                  label="Hoch ab … Spielern"
+                  label={t('upPlayers')}
                   mono
                   inputMode="numeric"
                   value={draft.upPlayers}
-                  hint="Leer: keine Spieler-Regel"
+                  hint={t('noPlayerRule')}
                   onChange={(e) => set('upPlayers', e.target.value)}
                 />
                 <Field
-                  label="oder TPS unter"
+                  label={t('orTps')}
                   mono
                   inputMode="decimal"
                   value={draft.upTpsBelow}
-                  hint="Leer: keine TPS-Regel"
+                  hint={t('noTpsRule')}
                   onChange={(e) => set('upTpsBelow', e.target.value)}
                 />
                 <Field
-                  label="für … Minuten"
+                  label={t('forMinutes')}
                   mono
                   inputMode="numeric"
                   value={draft.upMinutes}
@@ -193,14 +195,14 @@ function AutoscaleForm({
               </div>
               <div className="app-form-row">
                 <Field
-                  label="Zurück unter … Spielern"
+                  label={t('downPlayers')}
                   mono
                   inputMode="numeric"
                   value={draft.downPlayersBelow}
                   onChange={(e) => set('downPlayersBelow', e.target.value)}
                 />
                 <Field
-                  label="für … Minuten"
+                  label={t('forMinutes')}
                   mono
                   inputMode="numeric"
                   value={draft.downMinutes}
@@ -209,28 +211,28 @@ function AutoscaleForm({
               </div>
               <div className="app-form-row">
                 <SelectField
-                  label="Umziehen"
+                  label={t('move')}
                   value={draft.moveWhen}
                   onChange={(e) => set('moveWhen', e.target.value === 'time' ? 'time' : 'empty')}
                   options={[
-                    { value: 'empty', label: 'nur wenn niemand spielt' },
-                    { value: 'time', label: 'auch zur festen Uhrzeit' },
+                    { value: 'empty', label: t('onlyEmpty') },
+                    { value: 'time', label: t('alsoTime') },
                   ]}
                 />
                 {draft.moveWhen === 'time' ? (
                   <Field
-                    label="Uhrzeit"
+                    label={t('time')}
                     mono
                     value={draft.moveTime}
                     placeholder="04:00"
-                    hint="Spieler werden vorher angekündigt."
+                    hint={t('timeHint')}
                     onChange={(e) => set('moveTime', e.target.value)}
                   />
                 ) : null}
               </div>
               <Toggle
-                label="Vorher ankündigen"
-                hint="Im Spiel-Chat und auf Discord, wenn eingerichtet."
+                label={t('announce')}
+                hint={t('announceHint')}
                 checked={draft.announce}
                 onChange={(on) => set('announce', on)}
               />
@@ -239,11 +241,11 @@ function AutoscaleForm({
               <div className="hz-form-actions">
                 {data.rule ? (
                   <Button disabled={save.isPending} onClick={() => save.mutate(null)}>
-                    Regel löschen
+                    {t('deleteRule')}
                   </Button>
                 ) : null}
                 <Button variant="primary" type="submit" disabled={save.isPending}>
-                  {save.isPending ? 'Wird gespeichert …' : 'Regel speichern'}
+                  {save.isPending ? t('saving') : t('saveRule')}
                 </Button>
               </div>
             </form>

@@ -35,6 +35,11 @@ import { fetchProjects, projectsKey } from '../../lib/projects.js';
 import { encodeQr, qrPath } from '../../lib/qr.js';
 import { EXPIRY_OPTIONS, PERM_TEXT, permsFor, type ShareExpiry } from '../../lib/shares.js';
 import { useModules } from '../../lib/useModules.js';
+import { common } from '../../i18n/common.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { gameInviteDict } from './i18n.js';
+
+const tx = tr(gameInviteDict);
 
 const shownError = (err: unknown): string | null =>
   !err || isApiError(err, 'step_up_required') ? null : errorText(err);
@@ -46,6 +51,7 @@ const shownError = (err: unknown): string | null =>
  * revoking works at once.
  */
 export function InvitesTile({ games }: { games: GameSummary[] }): ReactElement {
+  const t = useT(gameInviteDict);
   const invites = useQuery({ queryKey: invitesKey, queryFn: ({ signal }) => fetchInvites(signal) });
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<InviteCreated | null>(null);
@@ -54,23 +60,18 @@ export function InvitesTile({ games }: { games: GameSummary[] }): ReactElement {
   return (
     <>
       <Tile
-        title="Einladungen"
+        title={t('title')}
         icon="link"
         span={4}
         count={list.filter(inviteActive).length || undefined}
         actions={
           <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
-            Einladungslink
+            {t('inviteLink')}
           </Button>
         }
       >
         {invites.isError && !invites.data ? <FormError title={errorText(invites.error)} /> : null}
-        {invites.data && list.length === 0 ? (
-          <p className="app-text">
-            Ein Link für einen Gameserver, den 3D-Drucker, ein Projekt oder einmal die Haustür. Wer
-            ihn öffnet, wird Freund oder bekommt das Recht dazu. Der Link gilt einmal.
-          </p>
-        ) : null}
+        {invites.data && list.length === 0 ? <p className="app-text">{t('empty')}</p> : null}
         {list.length ? (
           <div className="app-rows">
             {list.map((i) => (
@@ -97,6 +98,7 @@ export function InvitesTile({ games }: { games: GameSummary[] }): ReactElement {
 
 function InviteRow({ invite: i, onRevoke }: { invite: Invite; onRevoke: () => void }) {
   const st = inviteState(i);
+  const t = useT(gameInviteDict);
   return (
     <div className="hz-row" data-testid="invite">
       <div className="hz-row-main">
@@ -113,10 +115,10 @@ function InviteRow({ invite: i, onRevoke }: { invite: Invite; onRevoke: () => vo
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`Einladung für ${i.label} widerrufen`}
+            aria-label={t('revokeFor', { name: i.label })}
             onClick={onRevoke}
           >
-            Widerrufen
+            {t('revoke')}
           </Button>
         ) : null}
       </div>
@@ -125,6 +127,7 @@ function InviteRow({ invite: i, onRevoke }: { invite: Invite; onRevoke: () => vo
 }
 
 function RevokeDialog({ invite, onClose }: { invite: Invite; onClose: () => void }) {
+  const t = useT(gameInviteDict);
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: () => revokeInvite(invite.id),
@@ -136,16 +139,14 @@ function RevokeDialog({ invite, onClose }: { invite: Invite; onClose: () => void
   });
   return (
     <ConfirmDialog
-      title={`Einladung für ${invite.label} widerrufen?`}
-      action="Widerrufen"
+      title={t('revokeQ', { name: invite.label })}
+      action={t('revoke')}
       busy={m.isPending}
       error={m.error}
       onConfirm={() => m.mutate()}
       onClose={onClose}
     >
-      {invite.kind === 'door'
-        ? 'Der Gast-Link öffnet die Tür ab sofort nicht mehr.'
-        : 'Der Link gilt sofort nicht mehr. Wurde er schon eingelöst, ist das Recht gleich weg.'}
+      {invite.kind === 'door' ? t('revokeDoor') : t('revokeOther')}
     </ConfirmDialog>
   );
 }
@@ -159,6 +160,8 @@ function CreateDialog({
   onClose: () => void;
   onCreated: (c: InviteCreated) => void;
 }): ReactElement {
+  const t = useT(gameInviteDict);
+  const tc = useT(common);
   const qc = useQueryClient();
   const modules = useModules();
   const projects = useQuery({
@@ -200,24 +203,21 @@ function CreateDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title="Einladungslink erstellen" className="app-dialog-wide">
+    <Dialog open onClose={onClose} title={t('createTitle')} className="app-dialog-wide">
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
-        <p className="hz-dialog-text">
-          Der Link gilt einmal. Wer ihn öffnet, wird Freund oder bekommt das Recht zu seinem Link
-          dazu. Erstellen braucht einen frischen Code aus der App.
-        </p>
+        <p className="hz-dialog-text">{t('createIntro')}</p>
         <div className="app-form-row">
           <SelectField
-            label="Wofür"
+            label={t('what')}
             value={draft.kind}
             onChange={(e) => set('kind', e.target.value as InviteKind)}
             options={kinds}
           />
           <Field
-            label="Für wen"
+            label={t('forWhom')}
             value={draft.label}
             onChange={(e) => set('label', e.target.value)}
-            placeholder="z. B. Lena"
+            placeholder={t('forWhomPh')}
             maxLength={40}
             autoComplete="off"
             error={errors.label}
@@ -226,13 +226,13 @@ function CreateDialog({
         </div>
         {draft.kind === 'game' ? (
           <fieldset className="app-fieldset">
-            <legend className="hz-label">Gameserver und Rechte</legend>
+            <legend className="hz-label">{t('gameAndRights')}</legend>
             <SelectField
-              label="Gameserver"
+              label={t('gameserver')}
               value={draft.gameId}
               onChange={(e) => set('gameId', e.target.value)}
               options={[
-                { value: '', label: 'Bitte wählen' },
+                { value: '', label: t('pleasePick') },
                 ...games.map((g) => ({ value: g.id, label: g.name })),
               ]}
               error={errors.target}
@@ -256,24 +256,24 @@ function CreateDialog({
         ) : null}
         {draft.kind === 'project' ? (
           <SelectField
-            label="Projekt"
+            label={t('project')}
             value={draft.projectId}
             onChange={(e) => set('projectId', e.target.value)}
             options={[
-              { value: '', label: 'Bitte wählen' },
+              { value: '', label: t('pleasePick') },
               ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name })),
             ]}
-            hint="Der Freund sieht nur Name, Status und die öffentliche Adresse."
+            hint={t('projectHint')}
             error={errors.target}
           />
         ) : null}
         {draft.kind === 'door' ? (
           <>
-            <Alert tone="warn" title="Ausnahme: Dieser Link öffnet die Haustür.">
+            <Alert tone="warn" title={t('doorWarn')}>
               {doorHint()}
             </Alert>
             <SelectField
-              label="Gilt für"
+              label={t('validFor')}
               value={draft.hours}
               onChange={(e) => set('hours', e.target.value)}
               options={DOOR_HOUR_OPTIONS}
@@ -282,13 +282,13 @@ function CreateDialog({
         ) : (
           <div className="app-form-row">
             <SelectField
-              label="Link einlösbar"
+              label={t('redeemable')}
               value={draft.expires}
               onChange={(e) => set('expires', e.target.value as InviteDraft['expires'])}
               options={LINK_EXPIRY_OPTIONS}
             />
             <SelectField
-              label="Recht gilt"
+              label={t('rightValid')}
               value={draft.access}
               onChange={(e) => set('access', e.target.value as ShareExpiry)}
               options={EXPIRY_OPTIONS}
@@ -297,9 +297,9 @@ function CreateDialog({
         )}
         {shownError(create.error) ? <FormError title={shownError(create.error) ?? ''} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{tc('cancel')}</Button>
           <Button variant="primary" type="submit" icon="link" disabled={create.isPending}>
-            {create.isPending ? 'Erstellt …' : 'Link erstellen'}
+            {create.isPending ? t('creating') : t('createLink')}
           </Button>
         </div>
       </form>
@@ -314,6 +314,7 @@ function CreatedDialog({
   created: InviteCreated;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(gameInviteDict);
   const url = created.urls.public ?? created.urls.tailnet;
   const name = created.invite.label;
   const qr = useMemo(() => {
@@ -329,23 +330,22 @@ function CreatedDialog({
   async function share(): Promise<void> {
     setShareError(null);
     try {
-      await navigator.share({ title: 'Einladung', text: inviteShareText(created), url });
+      await navigator.share({ title: tx('inviteWord'), text: inviteShareText(created), url });
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setShareError('Teilen ging nicht. Link kopieren und selbst schicken.');
+        setShareError(tx('shareFailed'));
       }
     }
   }
   return (
-    <Dialog open onClose={onClose} title={`Einladung für ${name}`} dismissable={false}>
+    <Dialog open onClose={onClose} title={t('inviteFor', { name })} dismissable={false}>
       <div className="hz-dialog-body">
-        <Alert tone="warn" title="Der Link wird nur jetzt angezeigt.">
-          Gespeichert ist nur ein Hash. Verloren? Widerrufen und neu erstellen.
+        <Alert tone="warn" title={t('onlyNow')}>
+          {t('onlyNowText')}
         </Alert>
         {created.urls.public ? null : (
-          <Alert tone="info" title="Nur im Tailnet erreichbar.">
-            Für Leute ohne Tailscale zuerst unter Einstellungen → Freunde-Zugang das Gateway
-            einrichten.
+          <Alert tone="info" title={t('tailnetOnly')}>
+            {t('tailnetOnlyText')}
           </Alert>
         )}
         {qr ? (
@@ -354,7 +354,7 @@ function CreatedDialog({
               className="app-qr-svg"
               viewBox={`0 0 ${box} ${box}`}
               role="img"
-              aria-label={`QR-Code für die Einladung von ${name}`}
+              aria-label={t('qrLabel', { name })}
               shapeRendering="crispEdges"
             >
               <rect className="app-qr-light" width={box} height={box} />
@@ -362,24 +362,24 @@ function CreatedDialog({
             </svg>
           </div>
         ) : null}
-        <CopyBlock label={`Einladung für ${name}`} text={url} inline className="app-wall-url" />
+        <CopyBlock label={t('inviteFor', { name })} text={url} inline className="app-wall-url" />
         {shareError ? <FormError title={shareError} /> : null}
         <dl className="app-kv">
-          <dt>Wofür</dt>
+          <dt>{t('what')}</dt>
           <dd>
             {KIND_TEXT[created.invite.kind]}: {created.invite.target}
           </dd>
-          <dt>Gilt bis</dt>
+          <dt>{t('validUntil')}</dt>
           <dd>{inviteState(created.invite).when}</dd>
         </dl>
         <div className="hz-dialog-foot">
           {canShare ? (
             <Button icon="link" onClick={() => void share()}>
-              Teilen
+              {t('share')}
             </Button>
           ) : null}
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>

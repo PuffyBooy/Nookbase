@@ -40,6 +40,12 @@ import {
   permsText,
   type ShareExpiry,
 } from '../../lib/shares.js';
+import { common } from '../../i18n/common.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { gameFriendsDict, gameInviteDict } from './i18n.js';
+
+const tx = tr(gameFriendsDict);
+const ti = tr(gameInviteDict);
 
 const shownError = (err: unknown): string | null =>
   !err || isApiError(err, 'step_up_required') ? null : errorText(err);
@@ -50,6 +56,7 @@ const shownError = (err: unknown): string | null =>
  * once (410 for the friend), a new link makes the old one invalid.
  */
 export function FriendsPage(): ReactElement {
+  const t = useT(gameFriendsDict);
   const friends = useQuery({ queryKey: friendsKey, queryFn: ({ signal }) => fetchFriends(signal) });
   const games = useGames();
   const [inviting, setInviting] = useState(false);
@@ -63,19 +70,17 @@ export function FriendsPage(): ReactElement {
     <>
       <div className="app-toolbar">
         <Button variant="primary" icon="users" onClick={() => setInviting(true)}>
-          Freund einladen
+          {t('invite')}
         </Button>
       </div>
       <div className="hz-grid app-grid">
-        <Tile title="Freunde" icon="users" span={4} count={list.length || undefined}>
+        <Tile title={t('title')} icon="users" span={4} count={list.length || undefined}>
           {friends.isError && !friends.data ? <FormError title={errorText(friends.error)} /> : null}
-          {friends.isPending ? <p className="app-empty">Lade Freunde …</p> : null}
+          {friends.isPending ? <p className="app-empty">{t('loading')}</p> : null}
           {friends.data && list.length === 0 ? (
             <p className="app-text">
-              Noch keine Freunde. Ein Freund bekommt einen persönlichen Link für seine Gameserver,
-              ohne Konto und ohne Tailscale. Von außen erreichbar ist er, sobald unter{' '}
-              <Link to="/settings#freunde-zugang">Einstellungen → Freunde-Zugang</Link> das Gateway
-              eingerichtet ist.
+              {t('emptyBefore')} <Link to="/settings#freunde-zugang">{t('accessLink')}</Link>
+              {t('emptyAfter')}
             </p>
           ) : null}
           {list.length ? (
@@ -122,6 +127,8 @@ function FriendRow({
   onAction: (kind: 'revoke' | 'link' | 'delete') => void;
 }): ReactElement {
   const st = friendState(f);
+  const t = useT(gameFriendsDict);
+  const ti2 = useT(gameInviteDict);
   return (
     <div className="hz-row" data-testid="friend">
       <div className="hz-row-main">
@@ -131,7 +138,7 @@ function FriendRow({
         </span>
         {f.grants.map((g) => (
           <span className="hz-row-sub" key={g.key}>
-            {g.gameName}: {g.state === 'active' ? permsText(g.perms) : 'weggenommen'}
+            {g.gameName}: {g.state === 'active' ? permsText(g.perms) : t('takenAway')}
           </span>
         ))}
       </div>
@@ -144,28 +151,28 @@ function FriendRow({
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`Neuer Link für ${f.name}`}
+              aria-label={t('newLinkFor', { name: f.name })}
               onClick={() => onAction('link')}
             >
-              Neuer Link
+              {t('newLink')}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`${f.name} widerrufen`}
+              aria-label={t('revokeName', { name: f.name })}
               onClick={() => onAction('revoke')}
             >
-              Widerrufen
+              {ti2('revoke')}
             </Button>
           </>
         ) : (
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`${f.name} löschen`}
+            aria-label={t('deleteName', { name: f.name })}
             onClick={() => onAction('delete')}
           >
-            Löschen
+            {t('delete')}
           </Button>
         )}
       </div>
@@ -184,6 +191,8 @@ function FriendConfirm({
   onClose: () => void;
   onRenewed: (c: FriendCreated) => void;
 }): ReactElement {
+  const t = useT(gameFriendsDict);
+  const ti2 = useT(gameInviteDict);
   const qc = useQueryClient();
   const done = (): void => void qc.invalidateQueries({ queryKey: friendsKey });
   const m = useMutation({
@@ -201,19 +210,19 @@ function FriendConfirm({
   });
   const text = {
     revoke: {
-      title: `${friend.name} widerrufen?`,
-      action: 'Widerrufen',
-      body: 'Der Link und alle Gameserver darauf gelten sofort nicht mehr.',
+      title: t('revokeQ', { name: friend.name }),
+      action: ti2('revoke'),
+      body: t('revokeBody'),
     },
     link: {
-      title: `Neuer Link für ${friend.name}?`,
-      action: 'Neuer Link',
-      body: 'Der alte Link hört sofort auf zu funktionieren. Den neuen bekommst du gleich angezeigt.',
+      title: t('linkQ', { name: friend.name }),
+      action: t('newLink'),
+      body: t('linkBody'),
     },
     delete: {
-      title: `${friend.name} löschen?`,
-      action: 'Löschen',
-      body: 'Der Eintrag verschwindet aus der Liste. Das Protokoll bleibt.',
+      title: t('deleteQ', { name: friend.name }),
+      action: t('delete'),
+      body: t('deleteBody'),
     },
   }[kind];
   return (
@@ -239,6 +248,9 @@ function InviteDialog({
   onClose: () => void;
   onCreated: (c: FriendCreated) => void;
 }): ReactElement {
+  const t = useT(gameFriendsDict);
+  const ti2 = useT(gameInviteDict);
+  const tc = useT(common);
   const qc = useQueryClient();
   const [draft, setDraft] = useState<FriendDraft>(emptyFriendDraft);
   const [errors, setErrors] = useState<FriendDraftErrors>({});
@@ -267,26 +279,22 @@ function InviteDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title="Freund einladen" className="app-dialog-wide">
+    <Dialog open onClose={onClose} title={t('invite')} className="app-dialog-wide">
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
-        <p className="hz-dialog-text">
-          Ein Link für alle gewählten Gameserver, jeweils mit eigenen Rechten. Freunde sehen nie
-          Server, Adressen im Tailnet oder andere Freunde. Einladen braucht einen frischen Code aus
-          der App.
-        </p>
+        <p className="hz-dialog-text">{t('intro')}</p>
         <div className="app-form-row">
           <Field
-            label="Name"
+            label={t('name')}
             value={draft.name}
             onChange={(e) => set('name', e.target.value)}
-            placeholder="z. B. Lena"
+            placeholder={ti2('forWhomPh')}
             maxLength={40}
             autoComplete="off"
             error={errors.name}
             data-autofocus=""
           />
           <Field
-            label="Discord-ID (optional)"
+            label={t('discord')}
             mono
             inputMode="numeric"
             autoComplete="off"
@@ -297,8 +305,8 @@ function InviteDialog({
           />
         </div>
         <fieldset className="app-fieldset">
-          <legend className="hz-label">Gameserver und Rechte</legend>
-          {games.length === 0 ? <p className="app-text">Noch keine Gameserver.</p> : null}
+          <legend className="hz-label">{ti2('gameAndRights')}</legend>
+          {games.length === 0 ? <p className="app-text">{t('noGames')}</p> : null}
           {games.map((g) => {
             const perms = draft.grants[g.id];
             const allowed = permsFor(g.templateId).filter(
@@ -338,36 +346,36 @@ function InviteDialog({
           ) : null}
         </fieldset>
         <Toggle
-          label="Minecraft-Namen automatisch freigeben"
-          hint="Sonst bestätigst du jede Whitelist-Anfrage selbst."
+          label={t('autoWl')}
+          hint={t('autoWlHint')}
           checked={draft.autoWhitelist}
           onChange={(v) => set('autoWhitelist', v)}
         />
         <div className="app-form-row">
           <SelectField
-            label="Läuft ab nach"
+            label={t('expiresAfter')}
             value={draft.expires}
             onChange={(e) => set('expires', e.target.value as ShareExpiry)}
             options={EXPIRY_OPTIONS}
           />
           <Field
-            label="PIN (optional)"
+            label={t('pin')}
             mono
             inputMode="numeric"
             autoComplete="off"
             maxLength={4}
             value={draft.pin}
             onChange={(e) => set('pin', e.target.value.replace(/\s/g, ''))}
-            placeholder="4 Ziffern"
-            hint="Nach 5 falschen Versuchen 15 Min gesperrt."
+            placeholder={t('pinPh')}
+            hint={t('pinHint')}
             error={errors.pin}
           />
         </div>
         {shownError(create.error) ? <FormError title={shownError(create.error) ?? ''} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{tc('cancel')}</Button>
           <Button variant="primary" type="submit" icon="link" disabled={create.isPending}>
-            {create.isPending ? 'Lädt ein …' : 'Einladen'}
+            {create.isPending ? t('inviting') : t('inviteBtn')}
           </Button>
         </div>
       </form>
@@ -382,6 +390,8 @@ function CreatedDialog({
   created: FriendCreated;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(gameFriendsDict);
+  const ti2 = useT(gameInviteDict);
   const url = inviteUrl(created);
   const name = created.friend.name;
   const qr = useMemo(() => {
@@ -397,24 +407,22 @@ function CreatedDialog({
   async function share(): Promise<void> {
     setShareError(null);
     try {
-      await navigator.share({ title: 'Gameserver', text: inviteText(name), url });
+      await navigator.share({ title: tx('shareTitle'), text: inviteText(name), url });
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setShareError('Teilen ging nicht. Link kopieren und selbst schicken.');
+        setShareError(ti('shareFailed'));
       }
     }
   }
   return (
-    <Dialog open onClose={onClose} title={`Link für ${name}`} dismissable={false}>
+    <Dialog open onClose={onClose} title={t('linkFor', { name })} dismissable={false}>
       <div className="hz-dialog-body">
-        <Alert tone="warn" title="Der Link wird nur jetzt angezeigt.">
-          Gespeichert ist nur ein Hash. Schick ihn {name} jetzt. Verloren? „Neuer Link“ macht den
-          alten ungültig.
+        <Alert tone="warn" title={ti2('onlyNow')}>
+          {t('onlyNowText', { name })}
         </Alert>
         {created.urls.public ? null : (
-          <Alert tone="info" title="Nur im Tailnet erreichbar.">
-            Für Freunde ohne Tailscale zuerst unter Einstellungen → Freunde-Zugang das Gateway
-            einrichten, dann „Neuer Link“.
+          <Alert tone="info" title={ti2('tailnetOnly')}>
+            {t('tailnetText')}
           </Alert>
         )}
         {qr ? (
@@ -423,7 +431,7 @@ function CreatedDialog({
               className="app-qr-svg"
               viewBox={`0 0 ${box} ${box}`}
               role="img"
-              aria-label={`QR-Code für den Link von ${name}`}
+              aria-label={t('qrLabel', { name })}
               shapeRendering="crispEdges"
             >
               <rect className="app-qr-light" width={box} height={box} />
@@ -431,22 +439,22 @@ function CreatedDialog({
             </svg>
           </div>
         ) : null}
-        <CopyBlock label={`Link für ${name}`} text={url} inline className="app-wall-url" />
+        <CopyBlock label={t('linkFor', { name })} text={url} inline className="app-wall-url" />
         {shareError ? <FormError title={shareError} /> : null}
         <dl className="app-kv">
-          <dt>PIN</dt>
-          <dd>{created.friend.hasPin ? 'ja, separat mitteilen' : 'nein'}</dd>
-          <dt>Gameserver</dt>
+          <dt>{t('pinLabel')}</dt>
+          <dd>{created.friend.hasPin ? t('pinYes') : t('pinNo')}</dd>
+          <dt>{t('gameservers')}</dt>
           <dd>{created.friend.grants.map((g) => g.gameName).join(', ')}</dd>
         </dl>
         <div className="hz-dialog-foot">
           {canShare ? (
             <Button icon="link" onClick={() => void share()}>
-              Teilen
+              {ti2('share')}
             </Button>
           ) : null}
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {ti2('done')}
           </Button>
         </div>
       </div>

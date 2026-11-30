@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { resetLanguageForTests } from '../../i18n/lang.js';
 import { HaControl } from './HaControls.js';
 
 function html(el: ReactElement): string {
@@ -91,5 +92,17 @@ describe('HaControl', () => {
     expect(out).toContain('nur mit Bestätigung');
     // The confirm dialog only opens on click.
     expect(out).not.toContain('<dialog');
+  });
+});
+
+describe('English (M42)', () => {
+  it('says Home Assistant is unreachable in English', () => {
+    resetLanguageForTests('en');
+    try {
+      const out = html(<HaControl state={state('unreachable')} item={item({})} onToggle={noop} />);
+      expect(out).toContain('Home Assistant unreachable');
+    } finally {
+      resetLanguageForTests('de');
+    }
   });
 });
