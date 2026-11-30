@@ -124,7 +124,9 @@ function RecipeImportDialog({
     setRunning(false);
   }
 
-  const done = p ? p.steps.every((s) => steps[s.index]?.state === 'ok') : false;
+  const done = p
+    ? p.steps.length > 0 && p.steps.every((s) => steps[s.index]?.state === 'ok')
+    : false;
   const tooLarge = recipeTooLarge(yaml);
 
   return (
@@ -176,6 +178,9 @@ function RecipeImportDialog({
                 Stacks werden nicht mit angelegt: {p.stacks.join(', ')}
               </p>
             ) : null}
+            {p.steps.length === 0 ? (
+              <p className="app-empty">Das Rezept enthält nichts zum Anlegen.</p>
+            ) : null}
             <ol className="app-recipe-steps" aria-label="Schritte">
               {p.steps.map((st) => {
                 const s = steps[st.index] ?? { state: 'wait' as const };
@@ -211,7 +216,7 @@ function RecipeImportDialog({
             >
               {preview.isPending ? 'Prüfe …' : 'Vorschau'}
             </Button>
-          ) : !done ? (
+          ) : !done && p.steps.length > 0 ? (
             <Button variant="primary" disabled={running} onClick={() => void runAll()}>
               {running ? 'Läuft …' : 'Schritte ausführen'}
             </Button>

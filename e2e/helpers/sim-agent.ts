@@ -744,6 +744,23 @@ export class SimAgent {
     this.sendInventory();
   }
 
+  /** M24 extra: the kernel kills the container for memory (oom + die 137 + inventory). */
+  oomKill(name: string): void {
+    const c = this.container(name);
+    if (!c) return;
+    const ts = new Date().toISOString();
+    this.send({ type: 'event', ts, event: { kind: 'oom', dockerId: c.dockerId, name } });
+    c.state = 'exited';
+    c.exitCode = 137;
+    c.statusText = 'Exited (137) 1 second ago';
+    this.send({
+      type: 'event',
+      ts,
+      event: { kind: 'container', action: 'die', dockerId: c.dockerId, name, exitCode: 137 },
+    });
+    this.sendInventory();
+  }
+
   /** Pushes one log line to every open stream of the container (stdout or stderr). */
   logLine(name: string, text: string, channel: 'stdout' | 'stderr' = 'stdout'): void {
     const c = this.container(name);
