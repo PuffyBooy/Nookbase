@@ -39,6 +39,7 @@ const KEY = 'share.setup';
 const STEPS = shareSetupStepIdSchema.options;
 const INSTALL_TIMEOUT_MS = 11 * 60_000;
 const KEY_EXPIRY_S = 15 * 60;
+const PROBE_TRIES = 6;
 
 const E = {
   oauth: 'Tailscale-Anbindung fehlt. Erst unter Einstellungen → Tailscale eintragen.',
@@ -138,7 +139,7 @@ async function defaultProbe(publicUrl: string): Promise<boolean> {
   try {
     const res = await fetch(`${publicUrl}/s/api/status`, {
       redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(20_000),
     });
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
     return res.status === 404 && body?.error === 'not_found';
@@ -497,8 +498,14 @@ export class ShareSetupService {
         const next = this.stored();
         next.publicUrl = publicUrl;
         this.write(next);
-        if (!(await (this.deps.probe ?? defaultProbe)(publicUrl))) throw new StepFailed(E.probe);
-        return;
+        // The first HTTPS request makes Tailscale fetch the node's certificate, and
+        // public DNS for a new Funnel name needs a moment: try for about two minutes.
+        const probe = this.deps.probe ?? defaultProbe;
+        for (let i = 0; i < PROBE_TRIES; i++) {
+          if (await probe(publicUrl)) return;
+          if (i < PROBE_TRIES - 1) await sleep(10_000);
+        }
+        throw new StepFailed(E.probe);
       }
       case 'activate': {
         if (s.publicUrl === null) throw new StepFailed(E.probe);

@@ -97,7 +97,7 @@ async function build(
   o: {
     ts?: ReturnType<typeof fakeTailscale>;
     hub?: ReturnType<typeof fakeHub>;
-    probe?: boolean;
+    probe?: boolean | (() => boolean);
     onProbe?: () => void;
     acl?: 'auto' | 'manual';
     oauth?: boolean;
@@ -138,7 +138,7 @@ async function build(
     probe: async (url) => {
       probes.push(url);
       o.onProbe?.();
-      return o.probe ?? true;
+      return typeof o.probe === 'function' ? o.probe() : (o.probe ?? true);
     },
     sleep: async () => undefined,
     statusTries: 2,
@@ -229,6 +229,15 @@ describe('ACL snippet', () => {
 });
 
 describe('share setup (Weg A)', () => {
+  it('waits for the first certificate: a probe that fails at first still ends active', async () => {
+    let n = 0;
+    const b = await build({ probe: () => ++n >= 3 });
+    b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
+    await b.setup.settled();
+    expect(b.setup.view().state).toBe('active');
+    expect(b.probes).toHaveLength(3);
+  });
+
   it('one click: key, ACL, install, check, active', async () => {
     const b = await build();
     b.setup.start('srv-oracle-a1', 'auto', CORE_URL);
