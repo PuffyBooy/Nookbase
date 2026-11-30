@@ -136,34 +136,109 @@ describe('catalog', () => {
 });
 
 describe('install dialog', () => {
-  it('only fitting servers, tailnet by default, parameters per type, preview and install', () => {
+  const servers = [
+    server({ id: 'srv-home0001', name: 'heimserver', arch: 'x64', ramPct: 40 }),
+    server({ id: 'srv-pi000001', name: 'pi', arch: 'aarch64', ramPct: 10 }),
+  ];
+
+  it('step 1 explains the app and what the Zentrale does itself', () => {
+    const out = html(
+      <InstallForm templateId="vaultwarden" tpl={tpl} servers={servers} apps={[]} onClose={noop} />,
+    );
+    expect(out).toContain('Schritt 1 von 3 · Worum es geht');
+    expect(out).toContain('Passwort-Manager, kompatibel mit Bitwarden');
+    expect(out).toContain('Das erledigt die Zentrale für dich');
+    expect(out).toContain('erzeugt sichere Passwörter');
+    expect(out).toContain('Gut zu wissen');
+    expect(out).toContain('Braucht HTTPS');
+    expect(out).toContain('>Weiter<');
+    expect(out).not.toContain('compose.yml');
+  });
+
+  it('step 2: best fitting server picked, the rest filled in under Erweitert', () => {
     const out = html(
       <InstallForm
         templateId="vaultwarden"
         tpl={tpl}
-        servers={[
-          server({ id: 'srv-home0001', name: 'heimserver', arch: 'x64' }),
-          server({ id: 'srv-pi000001', name: 'pi', arch: 'aarch64' }),
-        ]}
+        servers={servers}
         apps={[app()]}
         onClose={noop}
+        initialStep="setup"
       />,
     );
+    expect(out).toContain('Schritt 2 von 3 · Einrichten');
+    expect(out).toContain('Du kannst direkt weiter.');
+    // pi has less RAM in use but the wrong architecture.
     expect(out).toContain('<option value="srv-home0001" selected="">heimserver · amd64</option>');
     expect(out).toContain(
       '<option value="srv-pi000001" disabled="">pi · läuft nicht auf arm64</option>',
     );
+    expect(out).toContain('Erweitert: Name, Ordner, Erreichbarkeit, Ports und Passwörter');
     expect(out).toContain('value="vaultwarden-2"');
     expect(out).toContain('/opt/homelab/apps/vaultwarden-2/');
     expect(out).toContain('<option value="tailnet" selected="">Nur Tailnet (Standard)</option>');
-    expect(out).toContain('Braucht HTTPS');
     expect(out).toMatch(/<input type="password"[^>]*autoComplete="new-password"/);
     expect(out).toContain('Leer lassen: die Zentrale erzeugt eins.');
     expect(out).toContain('aria-label="Registrierung offen"');
     expect(out).toContain('value="8081"');
-    expect(out).toContain('>Vorschau<');
     expect(out).toContain('hz-btn-primary');
     expect(out).not.toContain('Ports offen für alle Netze.');
+  });
+
+  it('step 2 fills the app address itself and asks only what it cannot know', () => {
+    const t: AppTemplateDetail = {
+      ...tpl,
+      meta: {
+        ...tpl.meta,
+        id: 'planka',
+        params: [
+          ...tpl.meta.params,
+          {
+            type: 'string',
+            key: 'BASE_URL',
+            label: 'Adresse mit http(s)://',
+            required: true,
+            pattern: '^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$',
+          },
+          {
+            type: 'string',
+            key: 'ADMIN_EMAIL',
+            label: 'E-Mail des Admins',
+            required: true,
+          },
+        ],
+      },
+    };
+    const out = html(
+      <InstallForm
+        templateId="planka"
+        tpl={t}
+        servers={[server({ id: 'srv-home0001', arch: 'x64', tailscaleIp: '100.64.0.20' })]}
+        apps={[]}
+        onClose={noop}
+        initialStep="setup"
+      />,
+    );
+    expect(out).toContain('Nur eine Angabe fehlt noch.');
+    expect(out).toContain('value="http://100.64.0.20:8081"');
+    // The e-mail comes before "Erweitert", the address after it.
+    expect(out.indexOf('E-Mail des Admins')).toBeLessThan(out.indexOf('Erweitert:'));
+    expect(out.indexOf('http://100.64.0.20:8081')).toBeGreaterThan(out.indexOf('Erweitert:'));
+  });
+
+  it('step 3 waits for the check before it installs', () => {
+    const out = html(
+      <InstallForm
+        templateId="vaultwarden"
+        tpl={tpl}
+        servers={servers}
+        apps={[]}
+        onClose={noop}
+        initialStep="check"
+      />,
+    );
+    expect(out).toContain('Schritt 3 von 3 · Prüfen und installieren');
+    expect(out.match(/<button[^>]*type="submit"[^>]*>/)?.[0]).toContain('disabled=""');
   });
 });
 
@@ -291,6 +366,7 @@ describe('change values of an installed app', () => {
         servers={[server({ id: 'srv-home0001', name: 'heimserver', arch: 'x64' })]}
         apps={[]}
         onClose={noop}
+        initialStep="setup"
       />,
     );
     expect(out).toMatch(/<textarea[^>]*placeholder="-----BEGIN PRIVATE KEY-----"/);
@@ -314,12 +390,18 @@ describe('M29 store', () => {
       },
     };
     const out = html(
-      <InstallForm templateId="wg-easy" tpl={wg} servers={[server({})]} apps={[]} onClose={noop} />,
+      <InstallForm
+        templateId="wg-easy"
+        tpl={wg}
+        servers={[server({})]}
+        apps={[]}
+        onClose={noop}
+        initialStep="check"
+      />,
     );
     expect(out).toContain('Diese Vorlage braucht Ausnahmen');
     expect(out).toContain('Zusatzrecht NET_ADMIN: WireGuard braucht das.');
     expect(out).toContain('Ausnahmen gelesen und erlaubt');
-    expect(out).toContain('Passt gut zu: nginx-proxy-manager');
     expect(out.match(/<button[^>]*type="submit"[^>]*>/)?.[0]).toContain('disabled=""');
   });
 
@@ -346,7 +428,8 @@ describe('M29 store', () => {
     );
     expect(out).toContain('Importiert aus CasaOS-AppStore (Apache-2.0)');
     expect(out).toContain('Braucht den Docker-Socket');
-    expect(out.match(/<button[^>]*type="submit"[^>]*>/)?.[0]).toContain('disabled=""');
+    // Step 1 cannot go on.
+    expect(out.match(/<button[^>]*><span>Weiter</)?.[0]).toContain('disabled=""');
   });
 
   it('catalog cards show logo, Ausnahme, importiert and gesperrt', () => {

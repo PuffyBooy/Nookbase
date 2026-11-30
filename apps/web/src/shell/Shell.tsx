@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
-import { NavRail, ServerSwitch, cx } from '@hz/ui';
+import { ServerSwitch, cx } from '@hz/ui';
 import { openCount } from '../lib/alerts.js';
 import { authStateKey } from '../lib/auth.js';
 import {
@@ -43,6 +43,7 @@ import {
   pageMeta,
   serverDetailId,
 } from './pageMeta.js';
+import { SideNav } from './SideNav.js';
 import { ThemeButton } from './ThemeButton.js';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -177,7 +178,7 @@ function ShellBody(): ReactElement {
   return (
     <div className="hz-page app-shell">
       <div className="app-rail" onClick={interceptLinks(go)}>
-        <NavRail items={items} active={active} title="homelab" />
+        <SideNav items={items} active={active} title="homelab" />
         <div className="app-rail-foot">
           <button type="button" className="hz-nav-item" onClick={() => setPaletteOpen(true)}>
             <span className="hz-nav-key" aria-hidden={true} />

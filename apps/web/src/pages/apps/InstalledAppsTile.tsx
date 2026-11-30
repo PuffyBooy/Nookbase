@@ -51,7 +51,7 @@ export function InstalledAppsTile({ apps }: { apps: readonly InstalledApp[] }): 
   const bad = list.filter((a) => ['crit', 'warn'].includes(appStatus(a))).length;
   return (
     <Tile
-      title="Installierte Apps"
+      title="Meine Apps"
       className="app-wrap-tile"
       icon="container"
       count={bad ? `${list.length} · ${plural(bad, 'Problem', 'Probleme')}` : String(list.length)}
@@ -65,7 +65,7 @@ export function InstalledAppsTile({ apps }: { apps: readonly InstalledApp[] }): 
     >
       {list.length === 0 ? (
         <p className="app-empty app-pad">
-          Noch keine App installiert. Unten im Katalog eine Vorlage wählen.
+          Noch keine App installiert. Unten im App-Store eine App wählen.
         </p>
       ) : (
         list.map((a) => <AppRow key={a.id} app={a} />)

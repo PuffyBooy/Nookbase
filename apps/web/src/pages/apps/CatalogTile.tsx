@@ -43,13 +43,14 @@ export function CatalogTile({
   const sources = [...new Set(templates.map((t) => t.source))];
   return (
     <Tile
-      title="Katalog"
+      title="App-Store"
       icon="cloud"
       count={grouped ? String(templates.length) : `${hits.length} von ${templates.length}`}
       span={4}
       footer={
         <span className="app-foot-text">
-          Images auf Versionen gepinnt · Ports nur über die gewählte Adresse · Daten unter ./data/
+          Antippen, dann führt dich ein Assistent durch · Versionen fest · nur im Tailnet · Daten
+          unter ./data/
         </span>
       }
     >
@@ -73,57 +74,64 @@ export function CatalogTile({
             ]}
             onChange={(e) => set({ category: e.target.value as StoreFilterState['category'] })}
           />
-          <SelectField
-            label="Architektur"
-            value={f.arch}
-            options={[
-              { value: '', label: 'Alle' },
-              {
-                value: 'own',
-                label: own.length ? `Meine Server (${own.join(', ')})` : 'Meine Server',
-                disabled: own.length === 0,
-              },
-              { value: 'amd64', label: 'amd64' },
-              { value: 'arm64', label: 'arm64' },
-            ]}
-            onChange={(e) => set({ arch: e.target.value as StoreFilterState['arch'] })}
-          />
-          <SelectField
-            label="RAM"
-            value={f.maxRamMb === null ? '' : String(f.maxRamMb)}
-            options={RAM_OPTIONS}
-            onChange={(e) => set({ maxRamMb: e.target.value ? Number(e.target.value) : null })}
-          />
-          <SelectField
-            label="Sortierung"
-            value={f.sort}
-            options={SORT_OPTIONS}
-            onChange={(e) => set({ sort: e.target.value as AppSort })}
-          />
-          {sources.length > 1 ? (
-            <SelectField
-              label="Quelle"
-              value={f.source}
-              options={[
-                { value: '', label: 'Alle' },
-                ...sources.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
-              ]}
-              onChange={(e) => set({ source: e.target.value as AppTemplateSource | '' })}
-            />
-          ) : null}
         </div>
-        <div className="app-filter-row">
-          <Toggle
-            label="Nur installierte"
-            checked={f.installed}
-            onChange={(v) => set({ installed: v })}
-          />
-          <Toggle
-            label="Ohne Ausnahmen"
-            checked={f.noExceptions}
-            onChange={(v) => set({ noExceptions: v })}
-          />
-        </div>
+        <details className="app-wizard-more">
+          <summary>Mehr Filter: Bauart, Speicher, Sortierung</summary>
+          <div className="hz-form">
+            <div className="app-filter-row">
+              <SelectField
+                label="Architektur"
+                value={f.arch}
+                options={[
+                  { value: '', label: 'Alle' },
+                  {
+                    value: 'own',
+                    label: own.length ? `Meine Server (${own.join(', ')})` : 'Meine Server',
+                    disabled: own.length === 0,
+                  },
+                  { value: 'amd64', label: 'amd64' },
+                  { value: 'arm64', label: 'arm64' },
+                ]}
+                onChange={(e) => set({ arch: e.target.value as StoreFilterState['arch'] })}
+              />
+              <SelectField
+                label="RAM"
+                value={f.maxRamMb === null ? '' : String(f.maxRamMb)}
+                options={RAM_OPTIONS}
+                onChange={(e) => set({ maxRamMb: e.target.value ? Number(e.target.value) : null })}
+              />
+              <SelectField
+                label="Sortierung"
+                value={f.sort}
+                options={SORT_OPTIONS}
+                onChange={(e) => set({ sort: e.target.value as AppSort })}
+              />
+              {sources.length > 1 ? (
+                <SelectField
+                  label="Quelle"
+                  value={f.source}
+                  options={[
+                    { value: '', label: 'Alle' },
+                    ...sources.map((s) => ({ value: s, label: SOURCE_LABELS[s] })),
+                  ]}
+                  onChange={(e) => set({ source: e.target.value as AppTemplateSource | '' })}
+                />
+              ) : null}
+            </div>
+            <div className="app-filter-row">
+              <Toggle
+                label="Nur installierte"
+                checked={f.installed}
+                onChange={(v) => set({ installed: v })}
+              />
+              <Toggle
+                label="Ohne Ausnahmen"
+                checked={f.noExceptions}
+                onChange={(v) => set({ noExceptions: v })}
+              />
+            </div>
+          </div>
+        </details>
         {grouped ? (
           groups.length === 0 ? (
             <p className="app-empty" role="status">

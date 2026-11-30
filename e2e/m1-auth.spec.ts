@@ -107,7 +107,14 @@ test('first setup: account, TOTP with QR, recovery codes, overview', async () =>
   // Fresh install: GitHub and Home Assistant are optional modules and start off.
   // Vorschläge (M24) needs no module.
   // The live map (M37) is always on.
+  // Sections (2026-11-30): "Werkzeuge" (Konsole, Vorschläge, Karte …) starts folded.
+  await expect(nav.getByRole('link')).toHaveCount(6);
+  const tools = nav.getByRole('button', { name: /Werkzeuge/ });
+  await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await tools.click();
   await expect(nav.getByRole('link')).toHaveCount(9);
+  await tools.click();
+  await expect(nav.getByRole('link')).toHaveCount(6);
   await expect(nav.getByRole('link', { name: /GitHub/ })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Übersicht/ })).toHaveAttribute(
     'aria-current',
