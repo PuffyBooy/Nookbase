@@ -6,7 +6,7 @@ import { api } from './api.js';
  * Optional modules (decision 2026-11-26): github, homeassistant, games, the M14
  * Anbindungen proxmox, dnsfilter, fritzbox, uptimekuma, storage (M13), the M18
  * operations modules (api/ops.ts), tasks, selfheal, speedtest, domains (M20), apps (M21)
- * cloud (M22, api/cloud.ts) and finance (M43, api/finance.ts). Their nav items, overview tiles, palette entries and
+ * cloud (M22, api/cloud.ts) with its providers (M33) and finance (M43, api/finance.ts). Their nav items, overview tiles, palette entries and
  * settings tiles are hidden while switched off. A page that belongs to several modules
  * (Automatik, Internet, Sicherheit, Netzwerk) stays visible while at least one of them is on.
  */
@@ -38,8 +38,14 @@ export const ALL_MODULES_ON: Modules = {
   apps: true,
   cloud: false,
   printer: false,
+  ai: false,
   finance: false,
+  cloudhetzner: false,
+  clouddigitalocean: false,
+  cloudvultr: false,
+  cloudoracle: false,
   door: false,
+  projects: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -63,8 +69,14 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   apps: 'App-Store',
   cloud: 'Cloud-Server',
   printer: '3D-Drucker',
+  ai: 'KI-Vorschläge',
   finance: 'Finanzen',
+  cloudhetzner: 'Cloud: Hetzner',
+  clouddigitalocean: 'Cloud: DigitalOcean',
+  cloudvultr: 'Cloud: Vultr',
+  cloudoracle: 'Cloud: Oracle (OCI)',
   door: 'Tür und Gegensprechanlage',
+  projects: 'Projekte hosten',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -92,9 +104,20 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   apps: 'Jellyfin, Nextcloud, Vaultwarden und Co. aus Vorlagen auf einem Server installieren.',
   cloud: 'Server bei Azure bestellen, die nur laufen, solange gespielt wird. Kostet Geld.',
   printer: 'Bambu-Lab-Drucker im LAN: Status, Kamera, Pause, Dateien und Drucken über den Agent.',
+  ai: 'Ein Sprachmodell sortiert und erklärt die Vorschläge und beantwortet Fragen. Braucht einen API-Key, sendet einen geschwärzten Schnappschuss.',
   finance:
     'Einnahmen, Ausgaben und Sparziele aus Firefly III (Bankabgleich) und Ghostfolio (Depot). Nur lesend.',
+  cloudhetzner:
+    'Server bei Hetzner Cloud bestellen (braucht Cloud-Server). Auch ausgeschaltet kostet er weiter.',
+  clouddigitalocean:
+    'Droplets bei DigitalOcean bestellen (braucht Cloud-Server). Auch ausgeschaltet kosten sie weiter.',
+  cloudvultr:
+    'Server bei Vultr bestellen (braucht Cloud-Server). Auch ausgeschaltet kostet er weiter.',
+  cloudoracle:
+    'VMs bei Oracle Cloud bestellen (braucht Cloud-Server), auch Always Free. Schlafend nur Speicherkosten.',
   door: 'Klingeln mit Bild aufs Handy und an die Wand, Öffnen mit Code. Braucht Home Assistant.',
+  projects:
+    'Eigene Repos per Link auf einem Server bauen und betreiben, mit Rollback. Standard nur im Tailnet.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -119,8 +142,14 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   apps: 'Apps',
   cloud: 'Cloud',
   printer: '3D-Drucker',
+  ai: 'Vorschläge',
   finance: 'Finanzen',
+  cloudhetzner: 'Cloud',
+  clouddigitalocean: 'Cloud',
+  cloudvultr: 'Cloud',
+  cloudoracle: 'Cloud',
   door: 'Tür',
+  projects: 'Projekte',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -144,8 +173,14 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   apps: 'cloud',
   cloud: 'cloud',
   printer: 'plug',
+  ai: 'check',
   finance: 'lock',
+  cloudhetzner: 'cloud',
+  clouddigitalocean: 'cloud',
+  cloudvultr: 'cloud',
+  cloudoracle: 'cloud',
   door: 'door',
+  projects: 'git',
 };
 
 /**
@@ -167,6 +202,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   printer: ['printer'],
   finance: ['finance'],
   door: ['door'],
+  projects: ['projects'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -184,6 +220,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   printer: ['printer'],
   finance: ['finance'],
   door: ['door'],
+  projects: ['projects'],
 };
 
 /** First module of a nav item, if any. */

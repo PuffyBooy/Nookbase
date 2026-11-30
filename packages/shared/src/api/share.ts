@@ -53,6 +53,11 @@ export const sharePermSchema = z.enum([
    * every job, quota per link.
    */
   'print',
+  /**
+   * M24 Wunschliste: suggest a mod, a setting or a new game and vote +1 (off by
+   * default). The admin decides; the friend only sees the status.
+   */
+  'wish',
 ]);
 export type SharePerm = z.infer<typeof sharePermSchema>;
 
@@ -122,6 +127,8 @@ export const shareAuditActionSchema = z.enum([
   'world_download',
   'print_request',
   'print_withdraw',
+  'wish',
+  'wish_vote',
   'pin_failed',
   'pin_locked',
   'denied',

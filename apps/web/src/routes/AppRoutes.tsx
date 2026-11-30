@@ -33,6 +33,10 @@ const DockerResourcesPage = page(
   () => import('../pages/containers/DockerResourcesPage.js'),
   (m) => m.DockerResourcesPage,
 );
+const StackPage = page(
+  () => import('../pages/containers/StackPage.js'),
+  (m) => m.StackPage,
+);
 const WallPage = page(
   () => import('../pages/wall/WallPage.js'),
   (m) => m.WallPage,
@@ -72,6 +76,10 @@ const GamesPage = page(
 const GameCreatePage = page(
   () => import('../pages/games/GameCreatePage.js'),
   (m) => m.GameCreatePage,
+);
+const FriendsPage = page(
+  () => import('../pages/games/FriendsPage.js'),
+  (m) => m.FriendsPage,
 );
 const GameDetailPage = page(
   () => import('../pages/games/GameDetailPage.js'),
@@ -116,6 +124,14 @@ const PrinterPage = page(
   (m) => m.PrinterPage,
 );
 
+const SuggestionsPage = page(
+  () => import('../pages/suggestions/SuggestionsPage.js'),
+  (m) => m.SuggestionsPage,
+);
+const AskPage = page(
+  () => import('../pages/suggestions/AskPage.js'),
+  (m) => m.AskPage,
+);
 const FinancePage = page(
   () => import('../pages/finance/FinancePage.js'),
   (m) => m.FinancePage,
@@ -124,6 +140,16 @@ const FinancePage = page(
 const DoorPage = page(
   () => import('../pages/door/DoorPage.js'),
   (m) => m.DoorPage,
+);
+
+const ProjectsPage = page(
+  () => import('../pages/projects/ProjectsPage.js'),
+  (m) => m.ProjectsPage,
+);
+
+const ProjectPage = page(
+  () => import('../pages/projects/ProjectPage.js'),
+  (m) => m.ProjectPage,
 );
 
 const VmsPage = page(
@@ -191,8 +217,10 @@ const BUILT = new Set([
   '/security',
   '/cloud',
   '/printer',
+  '/suggestions',
   '/finance',
   '/door',
+  '/projects',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -245,10 +273,12 @@ export function AppRoutes(): ReactElement {
         <Route path="servers/:id" element={<ServerDetailPage />} />
         <Route path="containers" element={<ContainersPage />} />
         <Route path="containers/docker" element={<L c={DockerResourcesPage} />} />
+        <Route path="containers/stacks/:serverId/:project" element={<L c={StackPage} />} />
         <Route path="containers/:id/logs" element={<ContainerLogsPage />} />
         <Route path="vms" element={<G m="proxmox" c={VmsPage} />} />
         <Route path="games" element={<G m="games" c={GamesPage} />} />
         <Route path="games/new" element={<G m="games" c={GameCreatePage} />} />
+        <Route path="games/friends" element={<G m="games" c={FriendsPage} />} />
         <Route path="games/:id" element={<G m="games" c={GameDetailPage} />} />
         <Route path="github" element={<G m="github" c={GithubPage} />} />
         <Route path="github/pulls" element={<G m="github" c={PullsPage} />} />
@@ -277,9 +307,13 @@ export function AppRoutes(): ReactElement {
         <Route path="security" element={<G m={SECURITY_MODULES} c={SecurityPage} />} />
         <Route path="cloud" element={<G m="cloud" c={CloudPage} />} />
         <Route path="printer" element={<G m="printer" c={PrinterPage} />} />
+        <Route path="suggestions" element={<L c={SuggestionsPage} />} />
+        <Route path="suggestions/ask" element={<G m="ai" c={AskPage} />} />
         <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
         <Route path="door" element={<G m="door" c={DoorPage} />} />
+        <Route path="projects" element={<G m="projects" c={ProjectsPage} />} />
+        <Route path="projects/:id" element={<G m="projects" c={ProjectPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

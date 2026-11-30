@@ -1,4 +1,4 @@
-import type { SharePerm, SharePrintStatus, ShareStatus } from '@hz/shared';
+import type { FriendOverview, SharePerm, SharePrintStatus, ShareStatus } from '@hz/shared';
 
 /**
  * Pure logic of the share page (no DOM): token from the path, answers of the share API
@@ -6,7 +6,7 @@ import type { SharePerm, SharePrintStatus, ShareStatus } from '@hz/shared';
  * The core checks every right again on every request; this only decides what to show.
  */
 
-export type { SharePrintStatus, ShareStatus };
+export type { FriendOverview, SharePrintStatus, ShareStatus };
 export type GameStatus = ShareStatus['game']['status'];
 export type ConsoleLine = { id: string; text: string; kind: 'out' | 'cmd' | 'err'; ts: string };
 
@@ -49,7 +49,9 @@ export type Screen =
   | { kind: 'revoked' }
   | { kind: 'pin'; wrong: boolean; triesLeft: number | null }
   | { kind: 'locked'; until: Date }
-  | { kind: 'ready'; status: ShareStatus };
+  | { kind: 'ready'; status: ShareStatus }
+  /** M26: a friend's link, overview of all game servers of the friend. */
+  | { kind: 'friend'; overview: FriendOverview };
 
 const LOCK_SECONDS = 15 * 60;
 
@@ -166,6 +168,8 @@ export interface Controls {
   worldDownload: boolean;
   /** M30: send print jobs to the 3D printer (the admin approves each one). */
   print: boolean;
+  /** M24: the wish list (suggest a mod, a setting or a new game, +1). */
+  wish: boolean;
 }
 
 export function controlsFor(s: Pick<ShareStatus, 'perms' | 'game'>): Controls {
@@ -180,6 +184,7 @@ export function controlsFor(s: Pick<ShareStatus, 'perms' | 'game'>): Controls {
     whitelistRequest: p.has('whitelist_request') && !p.has('whitelist') && s.game.whitelist,
     worldDownload: p.has('world_download'),
     print: p.has('print'),
+    wish: p.has('wish'),
   };
 }
 
@@ -338,6 +343,7 @@ const PERMS = new Set<string>([
   'whitelist_request',
   'world_download',
   'print',
+  'wish',
 ]);
 const REQUEST_STATES = new Set<string>(['pending', 'approved', 'rejected']);
 
@@ -368,6 +374,44 @@ export function isShareStatus(x: unknown): x is ShareStatus {
   }
   return true;
 }
+
+const FRIEND_WL = new Set<string>(['none', 'pending', 'approved', 'rejected']);
+
+/** M26: answer of GET /s/api/friend (the games carry the same game part as the status). */
+export function isFriendOverview(x: unknown): x is FriendOverview {
+  if (!isObj(x) || !isStr(x.person) || !Array.isArray(x.games)) return false;
+  if (x.expiresAt !== null && !isStr(x.expiresAt)) return false;
+  if (x.minecraftName !== null && !isStr(x.minecraftName)) return false;
+  return x.games.every(
+    (g) =>
+      isObj(g) &&
+      isStr(g.key) &&
+      isStr(g.whitelist) &&
+      FRIEND_WL.has(g.whitelist) &&
+      isShareStatus({
+        person: x.person,
+        perms: g.perms,
+        expiresAt: null,
+        game: g.game,
+        whitelistRequests: [],
+      }),
+  );
+}
+
+/** M26: the friend can enter a Minecraft name for the whitelist on at least one game. */
+export function wantsMinecraftName(o: FriendOverview): boolean {
+  return o.games.some(
+    (g) =>
+      g.game.whitelist && (g.perms.includes('whitelist') || g.perms.includes('whitelist_request')),
+  );
+}
+
+export const FRIEND_WL_TEXT: Record<FriendOverview['games'][number]['whitelist'], string> = {
+  none: '',
+  pending: 'Whitelist: wartet auf Freigabe',
+  approved: 'Whitelist: freigegeben',
+  rejected: 'Whitelist: abgelehnt',
+};
 
 export function isConsoleResponse(x: unknown): x is { lines: ConsoleLine[] } {
   if (!isObj(x) || !Array.isArray(x.lines)) return false;
@@ -482,4 +526,160 @@ export function isSharePrintStatus(x: unknown): x is SharePrintStatus {
       (j.progress === null || isInt(j.progress)) &&
       (j.remainingMin === null || isInt(j.remainingMin)),
   );
+}
+
+// ---- M24: wish list ------------------------------------------------------------------
+
+export type WishTarget =
+  | { kind: 'mod'; projectId: string; title: string }
+  | { kind: 'setting'; key: string; value: string | number | boolean }
+  | { kind: 'game'; templateId: string };
+
+export interface ShareWish {
+  id: string;
+  target: WishTarget;
+  label: string;
+  note: string;
+  votes: number;
+  own: boolean;
+  voted: boolean;
+  state: 'open' | 'accepted' | 'rejected' | 'done';
+  reply: string | null;
+  createdAt: string;
+}
+
+export interface WishSettingOption {
+  key: string;
+  label: string;
+  type: 'select' | 'boolean' | 'number' | 'text';
+  options: { value: string; label: string }[];
+  min: number | null;
+  max: number | null;
+}
+
+export interface ShareWishes {
+  wishes: ShareWish[];
+  options: {
+    settings: WishSettingOption[];
+    templates: { id: string; name: string }[];
+    mods: boolean;
+  };
+  openMax: number;
+}
+
+export interface ModHit {
+  projectId: string;
+  title: string;
+  description: string;
+}
+
+/** Same limit as the core (packages/shared WISH_NOTE_MAX). */
+export const WISH_NOTE_MAX = 280;
+
+const WISH_STATES = new Set<string>(['open', 'accepted', 'rejected', 'done']);
+
+function isWishTarget(x: unknown): x is WishTarget {
+  if (!isObj(x)) return false;
+  if (x.kind === 'mod') return isStr(x.projectId) && isStr(x.title);
+  if (x.kind === 'setting') {
+    const v = x.value;
+    return isStr(x.key) && (isStr(v) || typeof v === 'number' || typeof v === 'boolean');
+  }
+  return x.kind === 'game' && isStr(x.templateId);
+}
+
+function isWish(x: unknown): x is ShareWish {
+  return (
+    isObj(x) &&
+    isStr(x.id) &&
+    isWishTarget(x.target) &&
+    isStr(x.label) &&
+    isStr(x.note) &&
+    typeof x.votes === 'number' &&
+    typeof x.own === 'boolean' &&
+    typeof x.voted === 'boolean' &&
+    isStr(x.state) &&
+    WISH_STATES.has(x.state) &&
+    (x.reply === null || isStr(x.reply)) &&
+    isStr(x.createdAt)
+  );
+}
+
+const SETTING_TYPES = new Set<string>(['select', 'boolean', 'number', 'text']);
+
+function isSettingOption(x: unknown): x is WishSettingOption {
+  return (
+    isObj(x) &&
+    isStr(x.key) &&
+    isStr(x.label) &&
+    isStr(x.type) &&
+    SETTING_TYPES.has(x.type) &&
+    Array.isArray(x.options) &&
+    x.options.every((o) => isObj(o) && isStr(o.value) && isStr(o.label)) &&
+    (x.min === null || typeof x.min === 'number') &&
+    (x.max === null || typeof x.max === 'number')
+  );
+}
+
+export function isShareWishes(x: unknown): x is ShareWishes {
+  if (!isObj(x) || !Array.isArray(x.wishes) || !isObj(x.options)) return false;
+  if (typeof x.openMax !== 'number' || !x.wishes.every(isWish)) return false;
+  const o = x.options;
+  return (
+    Array.isArray(o.settings) &&
+    o.settings.every(isSettingOption) &&
+    Array.isArray(o.templates) &&
+    o.templates.every((t) => isObj(t) && isStr(t.id) && isStr(t.name)) &&
+    typeof o.mods === 'boolean'
+  );
+}
+
+export function isModHits(x: unknown): x is { hits: ModHit[] } {
+  return (
+    isObj(x) &&
+    Array.isArray(x.hits) &&
+    x.hits.every((h) => isObj(h) && isStr(h.projectId) && isStr(h.title) && isStr(h.description))
+  );
+}
+
+export const WISH_STATE_TEXT: Record<ShareWish['state'], { status: GameStatus; text: string }> = {
+  open: { status: 'busy', text: 'Offen' },
+  accepted: { status: 'ok', text: 'Angenommen' },
+  rejected: { status: 'off', text: 'Abgelehnt' },
+  done: { status: 'ok', text: 'Erledigt' },
+};
+
+/** Note check before sending: at most 280 characters, no control characters. */
+export function wishNoteError(note: string): string | null {
+  if (note.length > WISH_NOTE_MAX) return `Höchstens ${WISH_NOTE_MAX} Zeichen.`;
+  // Control and format (bidi) characters are refused by the core too.
+  if (/[\p{Cc}\p{Cf}]/u.test(note)) return 'Bitte nur normalen Text.';
+  return null;
+}
+
+/** Answers to POST /wishes that are not a page error. */
+export function wishError(f: Failure): string | null {
+  if (f.error === 'rate_limited') return 'Höchstens 5 neue Wünsche pro Stunde. Später wieder.';
+  if (f.error === 'busy')
+    return 'Es gibt schon 20 offene Wünsche. Warte, bis der Admin entscheidet.';
+  if (f.error === 'invalid_input') return 'Dieser Wunsch geht so nicht.';
+  return null;
+}
+
+/** "1 Stimme", "3 Stimmen". */
+export function votesText(n: number): string {
+  return `${n} ${n === 1 ? 'Stimme' : 'Stimmen'}`;
+}
+
+/** Setting value from the form: number and boolean typed, select as string. */
+export function settingValue(
+  opt: Pick<WishSettingOption, 'type'>,
+  raw: string,
+): string | number | boolean | null {
+  if (opt.type === 'boolean') return raw === 'true' ? true : raw === 'false' ? false : null;
+  if (opt.type === 'number') {
+    const n = Number(raw);
+    return raw.trim() !== '' && Number.isFinite(n) ? n : null;
+  }
+  return raw === '' ? null : raw;
 }

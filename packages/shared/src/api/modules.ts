@@ -31,8 +31,15 @@ export const MODULES = [
   'apps',
   'cloud',
   'printer',
+  'ai',
   'finance',
+  // M33: cloud providers next to Azure (need `cloud`).
+  'cloudhetzner',
+  'clouddigitalocean',
+  'cloudvultr',
+  'cloudoracle',
   'door',
+  'projects',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -68,10 +75,19 @@ export const modulesSchema = z.strictObject({
   cloud: z.boolean(),
   /** M30: 3D-Drucker Bambu Lab (api/printer.ts), off by default. */
   printer: z.boolean(),
+  /** M24 KI (api/ai.ts): sends a redacted snapshot to an AI provider, off by default. */
+  ai: z.boolean(),
   /** M43 Finanzen (api/finance.ts): reads Firefly III and Ghostfolio, savings goals. Off by default. */
   finance: z.boolean(),
+  /** M33 Cloud-Ausbau (api/cloud-providers.ts): one module per provider, off by default, needs `cloud`. */
+  cloudhetzner: z.boolean(),
+  clouddigitalocean: z.boolean(),
+  cloudvultr: z.boolean(),
+  cloudoracle: z.boolean(),
   /** M31 Tür und Gegensprechanlage (api/door.ts): needs Home Assistant. Off by default. */
   door: z.boolean(),
+  /** M28 Projekte hosten (api/projects.ts): builds and runs repos on servers. Off by default. */
+  projects: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -96,8 +112,14 @@ export const MODULE_DEFAULTS: Modules = {
   apps: false,
   cloud: false,
   printer: false,
+  ai: false,
   finance: false,
+  cloudhetzner: false,
+  clouddigitalocean: false,
+  cloudvultr: false,
+  cloudoracle: false,
   door: false,
+  projects: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -118,10 +140,19 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'cloud',
   // Holds the printer access code; controls a device that heats up.
   'printer',
+  // M24: sends data to an outside AI provider with the admin's key.
+  'ai',
   // Bank data (account balances, transactions) of the admin.
   'finance',
+  // M33: order machines that cost money with the admin's provider keys.
+  'cloudhetzner',
+  'clouddigitalocean',
+  'cloudvultr',
+  'cloudoracle',
   // Opens the front door (through Home Assistant).
   'door',
+  // Builds and runs code from repositories on the servers.
+  'projects',
 ];
 
 // GET /api/settings/modules -> Modules

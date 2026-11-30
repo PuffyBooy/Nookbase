@@ -12,6 +12,9 @@ import type {
 import fastifyRateLimit from '@fastify/rate-limit';
 import { z } from 'zod';
 import {
+  FRIEND_GAME_HEADER,
+  friendMinecraftRequestSchema,
+  friendOverviewResponseSchema,
   shareActionRequestSchema,
   shareCommandRequestSchema,
   shareCommandResponseSchema,
@@ -24,12 +27,18 @@ import {
   shareStatusResponseSchema,
   shareWhitelistAskSchema,
   shareWhitelistRequestSchema,
+  shareWishCreateSchema,
+  shareWishesResponseSchema,
+  shareWishModSearchQuerySchema,
+  shareWishModSearchResponseSchema,
+  shareWishVoteSchema,
 } from '@hz/shared';
 import { originAllowed } from '../auth/guard.js';
 import { FailureLimiter, loginLimits } from '../auth/rate-limit.js';
 import type { Clock } from '../clock.js';
 import { sendError } from '../http/errors.js';
 import type { PrintJobService } from '../printer/jobs.js';
+import type { FriendService } from './friends.js';
 import { WindowLimiter } from './limits.js';
 import {
   ResponseShapeError,
@@ -127,6 +136,8 @@ function shareErrorHandler(
 
 interface FriendApiOptions {
   shares: ShareService;
+  /** M26: friends with one link for several games (header X-Share-Game). */
+  friends: FriendService;
   now: Clock;
   via: ShareVia;
   /** Friend's share token from the request (header), or undefined. */
@@ -188,8 +199,44 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       const waitToken = l.token.hit(shareTokenHash(token));
       if (waitToken !== null) throw new ShareError(429, 'rate_limited', { retryAfter: waitToken });
     }
-    return o.shares.authenticate(token, header(request, 'x-share-pin'), ip, o.via);
+    const pin = header(request, 'x-share-pin');
+    // M26: a friend's game call names the game by its grant key.
+    const game = header(request, FRIEND_GAME_HEADER);
+    if (game !== undefined) return o.friends.gameContext(token, pin, ip, o.via, game);
+    return o.shares.authenticate(token, pin, ip, o.via);
   };
+
+  /** M26: friend-level calls (overview, Minecraft name); same limits as the game API. */
+  const friendOf = async (request: FastifyRequest) => {
+    const ip = o.ip(request);
+    const waitIp = limits.api.ip.hit(ip);
+    if (waitIp !== null) throw new ShareError(429, 'rate_limited', { retryAfter: waitIp });
+    const token = o.token(request);
+    if (token !== undefined && token !== '') {
+      const waitToken = limits.api.token.hit(shareTokenHash(token));
+      if (waitToken !== null) throw new ShareError(429, 'rate_limited', { retryAfter: waitToken });
+    }
+    if (header(request, FRIEND_GAME_HEADER) !== undefined) {
+      throw new ShareError(400, 'invalid_input');
+    }
+    const friend = await o.friends.authenticate(token, header(request, 'x-share-pin'), ip, o.via);
+    return { friend, ip };
+  };
+
+  app.get('/friend', async (request) => {
+    shareEmptyQuerySchema.parse(request.query ?? {});
+    const { friend, ip } = await friendOf(request);
+    return strictOut(friendOverviewResponseSchema, o.friends.overview(friend, ip, o.via));
+  });
+
+  app.post('/friend/minecraft', async (request) => {
+    const { friend, ip } = await friendOf(request);
+    const { player } = friendMinecraftRequestSchema.parse(request.body);
+    return strictOut(
+      friendOverviewResponseSchema,
+      await o.friends.setMinecraft(friend, player, ip, o.via),
+    );
+  });
 
   app.get('/status', async (request) => {
     const ctx = await ctxOf(request);
@@ -283,6 +330,31 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       return strictOut(sharePrintStatusSchema, jobs.friendStatus(ctx.link));
     });
   }
+  // M24 Wunschliste (right wish). The friend's text is stored as data and only
+  // ever rendered as text.
+  app.get('/wishes', async (request) => {
+    const ctx = await ctxOf(request);
+    shareEmptyQuerySchema.parse(request.query ?? {});
+    return strictOut(shareWishesResponseSchema, o.shares.wishes(ctx));
+  });
+
+  app.post('/wishes', async (request) => {
+    const ctx = await ctxOf(request);
+    const { target, note } = shareWishCreateSchema.parse(request.body);
+    return strictOut(shareWishesResponseSchema, await o.shares.wishCreate(ctx, target, note));
+  });
+
+  app.post('/wishes/vote', async (request) => {
+    const ctx = await ctxOf(request);
+    const { id } = shareWishVoteSchema.parse(request.body);
+    return strictOut(shareWishesResponseSchema, o.shares.wishVote(ctx, id));
+  });
+
+  app.get('/wishes/mods', async (request) => {
+    const ctx = await ctxOf(request);
+    const { q } = shareWishModSearchQuerySchema.parse(request.query ?? {});
+    return strictOut(shareWishModSearchResponseSchema, await o.shares.wishModSearch(ctx, q));
+  });
 
   // Nothing else exists under this API.
   app.route({
@@ -296,6 +368,7 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
 
 export interface ShareTailnetOptions {
   shares: ShareService;
+  friends: FriendService;
   now: Clock;
   baseUrl: string | undefined;
   /** Directory of the built share UI (index.html, assets/). */
@@ -335,6 +408,7 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
       });
       await friendApi(api, {
         shares: o.shares,
+        friends: o.friends,
         now: o.now,
         via: 'tailnet',
         token: shareTokenFromAuthorization,
@@ -384,6 +458,7 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
 
 export interface ShareGatewayOptions {
   shares: ShareService;
+  friends: FriendService;
   now: Clock;
   printJobs?: PrintJobService;
 }
@@ -424,6 +499,7 @@ export const shareGatewayRoutes: FastifyPluginAsync<ShareGatewayOptions> = async
   });
   await friendApi(app, {
     shares: o.shares,
+    friends: o.friends,
     now: o.now,
     via: 'gateway',
     token: (request) => header(request, 'x-share-token'),

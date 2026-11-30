@@ -3,8 +3,16 @@ import { backupTargetRpcParams } from './agent-backup-target.js';
 import { nasRpcParams } from './agent-nas.js';
 import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
+import { stackRevisionRpcParams } from './agent-stack-revisions.js';
 import { automationRpcParams } from './agent-automation.js';
 import { printerRpcParams } from './agent-printer.js';
+import { shareRpcParams } from './agent-share.js';
+import { projectRpcParams } from './agent-projects.js';
+import {
+  configValueSchema,
+  gameConfigFileSchema,
+  serverPropertyKeySchema,
+} from './api/game-settings.js';
 
 /**
  * Agent <-> core protocol (docs/ARCHITECTURE.md, "Agent-Protokoll").
@@ -124,6 +132,8 @@ export const helloSchema = z.strictObject({
     tasks: z.boolean().optional(),
     /** M15: HZ_AGENT_ALLOW_RELAY=1 on this server (game relay ingress). Missing on old agents. */
     relay: z.boolean().optional(),
+    /** M26: HZ_AGENT_ALLOW_SHARE=1 on this server (share gateway node, share.*). */
+    share: z.boolean().optional(),
   }),
 });
 export type Hello = z.infer<typeof helloSchema>;
@@ -978,6 +988,10 @@ export const rpcParamsByAction = {
   ...dockerRpcParams,
   /** M30 3D-Drucker Bambu Lab: MQTT/FTPS/camera of a printer in the LAN (agent-printer.ts). */
   ...printerRpcParams,
+  /** M26 Freunde-Zugang: share gateway node with Tailscale Funnel (agent-share.ts). */
+  ...shareRpcParams,
+  /** M24 stack versions and image switches with health gate (agent-stack-revisions.ts). */
+  ...stackRevisionRpcParams,
   'container.start': containerIdParams,
   'container.stop': containerIdParams,
   'container.restart': containerIdParams,
@@ -1142,6 +1156,36 @@ export const rpcParamsByAction = {
     fileName: modFileNameSchema,
   }),
   /**
+   * M24 settings. Reads only the given keys of a config file below
+   * /opt/homelab/games/<gameId>/data/ (regular file, no symlinks, at most
+   * 256 KiB). Keys are an allowlist (no RCON, query, port or password keys), so
+   * nothing secret leaves the file. A missing file is `exists: false`.
+   * Result: gameConfigReadDataSchema.
+   */
+  'game.config.read': z.strictObject({
+    gameId: gameFolderNameSchema,
+    file: gameConfigFileSchema,
+    keys: z.array(serverPropertyKeySchema).min(1).max(20),
+  }),
+  /**
+   * M24 settings. Sets `key=value` lines in a config file below
+   * /opt/homelab/games/<gameId>/data/: replaces the first line of the key, drops
+   * duplicates, appends missing keys, keeps every other line as it is. Keys are
+   * the allowlist, values the strict character set (no line break, quote, `;`,
+   * backslash or `=`); non-ASCII is written as \uXXXX. Written to an O_EXCL temp
+   * file in the same folder and renamed over the old one (owner and mode kept).
+   * Result: gameConfigSetDataSchema.
+   */
+  'game.config.set': z.strictObject({
+    gameId: gameFolderNameSchema,
+    file: gameConfigFileSchema,
+    values: z
+      .partialRecord(serverPropertyKeySchema, configValueSchema)
+      .refine((v) => Object.keys(v).length >= 1 && Object.keys(v).length <= 20, {
+        message: '1 to 20 keys',
+      }),
+  }),
+  /**
    * M12, stream. Restores /opt/homelab/backups/<gameId>/<fileName> into
    * /opt/homelab/games/<gameId>/data. Refused with `busy` while the game's
    * container runs. Checks every member with checkArchiveMember, extracts into
@@ -1243,6 +1287,8 @@ export const rpcParamsByAction = {
   'pty.close': z.strictObject({ streamId: streamIdSchema }),
   /** M20/M21: task.exec, speedtest.run/install/uninstall, cert.write, cert.remove, app.remove. */
   ...automationRpcParams,
+  /** M28: projects (build from a repo, revisions) and the Caddy proxy (agent-projects.ts). */
+  ...projectRpcParams,
 
   // M16 Server-Verwaltung ----------------------------------------------------
   /**
@@ -1303,6 +1349,7 @@ export const streamingActions: readonly RpcAction[] = [
   'game.import',
   'game.restore',
   'backup.target.store',
+  'project.build',
 ];
 /** Actions that need HZ_AGENT_ALLOW_TERMINAL=1 on the agent and step-up in the core. */
 export const terminalActions: readonly RpcAction[] = [

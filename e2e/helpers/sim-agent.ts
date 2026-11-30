@@ -293,6 +293,14 @@ export interface SimAgentOptions {
   backupTarget?: 'mounted' | 'not_mounted';
   /** M30: answers further actions first (e.g. printer.* of helpers/fake-printer.ts). */
   rpc?: (action: string, params: Record<string, unknown>) => SimRpcAnswer | undefined;
+  /**
+   * M28: answers RPCs first (e.g. project.*, proxy.set); `send` sends a raw agent message
+   * (rpc.result, stream.data, stream.end). Returns true when it answered.
+   */
+  rpcHook?: (
+    rpc: { id: string; action: string; params: Record<string, unknown> },
+    send: (msg: object) => void,
+  ) => boolean;
 }
 
 /** Answer of a custom rpc handler (SimAgentOptions.rpc). */
@@ -403,6 +411,8 @@ export class SimAgent {
   readonly rpcs: { action: string; params: Record<string, unknown> }[] = [];
   containers: SimContainer[];
   private ws: WebSocket | null = null;
+  /** M24: images of the override file per compose project. */
+  private stackOverrides = new Map<string, Record<string, string>>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly streams = new Map<string, LogStream>();
   /** Open PTYs by stream id. */
@@ -784,6 +794,23 @@ export class SimAgent {
     this.sendInventory();
   }
 
+  /** M24 extra: the kernel kills the container for memory (oom + die 137 + inventory). */
+  oomKill(name: string): void {
+    const c = this.container(name);
+    if (!c) return;
+    const ts = new Date().toISOString();
+    this.send({ type: 'event', ts, event: { kind: 'oom', dockerId: c.dockerId, name } });
+    c.state = 'exited';
+    c.exitCode = 137;
+    c.statusText = 'Exited (137) 1 second ago';
+    this.send({
+      type: 'event',
+      ts,
+      event: { kind: 'container', action: 'die', dockerId: c.dockerId, name, exitCode: 137 },
+    });
+    this.sendInventory();
+  }
+
   /** Pushes one log line to every open stream of the container (stdout or stderr). */
   logLine(name: string, text: string, channel: 'stdout' | 'stderr' = 'stdout'): void {
     const c = this.container(name);
@@ -915,6 +942,7 @@ export class SimAgent {
       );
       return;
     }
+    if (this.o.rpcHook?.({ id, action, params }, (m) => this.send(m))) return;
     if (action === 'container.logs') {
       this.startLogs(id, params);
       return;
@@ -1558,6 +1586,70 @@ export class SimAgent {
         .map((c) => c.name);
       ok({
         networks: [net('bridge', 'a', 'bridge', true), net('host', 'b', 'host', true), web],
+      });
+      return true;
+    }
+    // M24: stack versions. The override images live in memory; an image whose
+    // reference contains "broken" fails the health gate and is rolled back.
+    if (action === 'stack.snapshot' || action === 'stack.apply') {
+      const project = String(params.project);
+      const list = this.containers.filter((c) => c.composeProject === project);
+      if (!list.length) {
+        fail('not_found', 'no such project');
+        return true;
+      }
+      if (list.some((c) => c.role)) {
+        fail('not_allowed', 'protected container');
+        return true;
+      }
+      const snapshot = () => ({
+        via: 'host',
+        workingDir: `/srv/${project}`,
+        files: [
+          {
+            name: 'compose.yml',
+            text: `services:\n${list.map((c) => `  ${c.composeService ?? c.name}:\n    image: ${c.image}\n`).join('')}`,
+          },
+        ],
+        env: [{ key: 'TZ', value: 'Europe/Vienna', secret: false }],
+        services: list.map((c) => ({
+          service: c.composeService ?? c.name,
+          container: c.name,
+          image: c.image,
+          imageId: c.imageId ?? '',
+          digest: /@(sha256:[0-9a-f]{64})$/.exec(c.image)?.[1] ?? c.imageId ?? null,
+          state: c.state,
+        })),
+        override: this.stackOverrides.get(project) ?? null,
+      });
+      if (action === 'stack.snapshot') {
+        ok(snapshot());
+        return true;
+      }
+      const images = (params.images ?? {}) as Record<string, string>;
+      const before = new Map(list.map((c) => [c, { image: c.image, imageId: c.imageId }]));
+      const now = new Date().toISOString();
+      for (const c of list) {
+        const next = images[c.composeService ?? c.name];
+        if (!next) continue;
+        c.image = next;
+        this.recreate(c, now);
+        const pinned = /@(sha256:[0-9a-f]{64})$/.exec(next)?.[1];
+        if (pinned) c.imageId = pinned;
+      }
+      const broken = Object.values(images).some((r) => r.includes('broken'));
+      if (broken) {
+        for (const [c, b] of before) {
+          c.image = b.image;
+          if (b.imageId) c.imageId = b.imageId;
+        }
+      } else if (Object.keys(images).length) this.stackOverrides.set(project, images);
+      else this.stackOverrides.delete(project);
+      this.sendInventory();
+      ok({
+        outcome: broken ? 'rolled_back' : 'applied',
+        reason: broken ? 'web: health check failed' : null,
+        snapshot: snapshot(),
       });
       return true;
     }

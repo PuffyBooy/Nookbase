@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MODULES, modulesSchema, wallStateSchema } from '@hz/shared';
-import { moduleOfPath } from '../src/modules/service.js';
+import { moduleOfPath, modulesOfPath } from '../src/modules/service.js';
 import { stepUp, until, WsClient } from './agent-helpers.js';
 import { gameRequest, readyGame, rpcsOf, tick, withGames } from './games-helpers.js';
 import { authHeaders, completeSetup, makeApp, SAME_ORIGIN, type TestApp } from './helpers.js';
@@ -59,8 +59,14 @@ describe('optional modules', () => {
       apps: false,
       cloud: false,
       printer: false,
+      ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
+      projects: false,
     });
     const state = await t.app.inject({
       method: 'GET',
@@ -98,7 +104,7 @@ describe('optional modules', () => {
     // Every module has routes; all of them are gated.
     for (const m of MODULES) {
       expect(
-        routes.some((r) => moduleOfPath(r.url) === m),
+        routes.some((r) => modulesOfPath(r.url).includes(m)),
         m,
       ).toBe(true);
     }
@@ -171,8 +177,14 @@ describe('optional modules', () => {
       apps: false,
       cloud: false,
       printer: false,
+      ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
+      projects: false,
     });
     // Off and games on: no step-up.
     expect((await put(t, cookie, { games: false })).statusCode).toBe(200);
@@ -197,8 +209,14 @@ describe('optional modules', () => {
       apps: false,
       cloud: false,
       printer: false,
+      ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
+      projects: false,
     });
     // Invalid input.
     for (const body of [{}, { shell: true }, { github: 'yes' }, []]) {

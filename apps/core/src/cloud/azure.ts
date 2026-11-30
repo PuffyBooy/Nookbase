@@ -15,6 +15,7 @@ import {
 } from '@hz/shared';
 import type { Clock } from '../clock.js';
 import type { Config } from '../config.js';
+import { CloudError } from './errors.js';
 
 /**
  * Azure client of the cloud module (M22). Rules (packages/shared/src/api/cloud.ts):
@@ -86,13 +87,10 @@ export function azureEndpoints(config: Pick<Config, 'demo' | 'azureOverrides'>):
   };
 }
 
-export class AzureError extends Error {
-  constructor(
-    readonly text: CloudErrorText,
-    /** Retrying later may help (network, timeout, throttling, 5xx). */
-    readonly transient = false,
-  ) {
-    super(text);
+/** M33: a CloudError (the service handles every provider the same way). */
+export class AzureError extends CloudError {
+  constructor(text: CloudErrorText, transient = false) {
+    super(text, transient);
     this.name = 'AzureError';
   }
 }

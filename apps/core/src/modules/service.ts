@@ -91,6 +91,9 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
     '/api/settings/share-gateway',
     '/api/share-gateway',
     '/s',
+    // M26 friends and the share gateway assistant
+    '/api/friends',
+    '/api/share-setup',
     // M15 game relay
     '/api/relay',
   ],
@@ -112,9 +115,16 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   apps: ['/api/apps'],
   cloud: ['/api/cloud'],
   printer: ['/api/printer'],
+  ai: ['/api/ai'],
   finance: ['/api/finance'],
+  // M33: below /api/cloud, so both `cloud` and the provider module must be on.
+  cloudhetzner: ['/api/cloud/hetzner'],
+  clouddigitalocean: ['/api/cloud/digitalocean'],
+  cloudvultr: ['/api/cloud/vultr'],
+  cloudoracle: ['/api/cloud/oracle'],
   // M31: the door page API and the wall ring tile.
   door: ['/api/door', '/api/wall/door'],
+  projects: ['/api/projects'],
 };
 
 /** Module routes below another prefix (decoded path or route pattern). */
@@ -129,11 +139,16 @@ function under(path: string, prefix: string): boolean {
 
 /** The module a path belongs to, or null (the router is case-sensitive, so is this). */
 export function moduleOfPath(path: string): ModuleId | null {
-  for (const m of MODULES) {
-    if (MODULE_PREFIXES[m].some((p) => under(path, p))) return m;
-    if (MODULE_PATTERNS[m]?.some((re) => re.test(path))) return m;
-  }
-  return null;
+  return modulesOfPath(path)[0] ?? null;
+}
+
+/** Every module a path belongs to (M33: /api/cloud/hetzner is `cloud` and `cloudhetzner`). */
+export function modulesOfPath(path: string): ModuleId[] {
+  return MODULES.filter(
+    (m) =>
+      MODULE_PREFIXES[m].some((p) => under(path, p)) ||
+      (MODULE_PATTERNS[m]?.some((re) => re.test(path)) ?? false),
+  );
 }
 
 /**
@@ -147,8 +162,9 @@ export function installModuleGate(app: FastifyInstance, modules: ModuleService):
     const route = request.routeOptions.url;
     for (const p of [decoded, typeof route === 'string' ? route : null]) {
       if (p === null) continue;
-      const m = moduleOfPath(p);
-      if (m !== null && !modules.enabled(m)) return sendError(reply, 404, 'module_disabled');
+      if (modulesOfPath(p).some((m) => !modules.enabled(m))) {
+        return sendError(reply, 404, 'module_disabled');
+      }
     }
     return undefined;
   });

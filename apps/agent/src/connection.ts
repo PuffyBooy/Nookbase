@@ -30,6 +30,8 @@ export interface ConnectionOptions {
   allowTasks?: boolean;
   /** HZ_AGENT_ALLOW_RELAY=1 (capability relay in hello). */
   allowRelay?: boolean;
+  /** HZ_AGENT_ALLOW_SHARE=1 (capability share in hello). */
+  allowShare?: boolean;
   docker: boolean;
   version: string;
   arch: string;
@@ -192,6 +194,7 @@ export class AgentConnection {
         docker: this.o.docker,
         tasks: this.o.allowTasks === true,
         relay: this.o.allowRelay === true,
+        share: this.o.allowShare === true,
       },
     });
     const handshakeTimeout = this.o.handshakeTimeoutMs ?? 15_000;

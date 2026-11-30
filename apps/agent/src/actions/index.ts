@@ -29,6 +29,7 @@ import {
   volumeRemove,
 } from './docker-resources.js';
 import { stackOp } from './stack.js';
+import { stackApply, stackSnapshot } from './stack-revision.js';
 import { containerLogs } from './logs.js';
 import { logsSearch } from './logs-search.js';
 import { imageScan } from './image-scan.js';
@@ -38,8 +39,17 @@ import { nasMount, nasStatus, nasUnmount } from './nas-mount.js';
 import { deployRun } from './deploy.js';
 import { deployKey } from './deploy-key.js';
 import { deployRemove } from './preview.js';
+import {
+  projectBuild,
+  projectInspect,
+  projectCleanup,
+  projectRemove,
+  projectStatus,
+} from './project.js';
+import { proxySet } from './proxy.js';
 import { gameBackup } from './game-backup.js';
 import { gameBackupsPurge } from './game-backups-purge.js';
+import { gameConfigRead, gameConfigSet } from './game-config.js';
 import { gameExport } from './game-export.js';
 import { gameImport } from './game-import.js';
 import { gameModsInstall, gameModsList, gameModsRemove } from './game-mods.js';
@@ -48,6 +58,7 @@ import { gameWakeArm, gameWakeDisarm } from './game-wake.js';
 import { gameRemove } from './game-remove.js';
 import { gameRcon, gameStatus } from './games.js';
 import { relaySet } from './relay.js';
+import { shareInstall, shareRemove, shareStatus } from './share.js';
 import { ptyClose, ptyInput, ptyOpen, ptyResize } from './pty.js';
 import { cleanup, cleanupPreview } from './system-cleanup.js';
 import { speedtestInstall, speedtestRun, speedtestUninstall } from './speedtest.js';
@@ -110,6 +121,8 @@ export const handlers: ActionHandlers = {
   'game.mods.list': gameModsList,
   'game.mods.install': gameModsInstall,
   'game.mods.remove': gameModsRemove,
+  'game.config.read': gameConfigRead,
+  'game.config.set': gameConfigSet,
   'game.restore': (p, ctx, id) => gameRestore(p, ctx, id),
   // M16 Server-Verwaltung
   'system.du': systemDu,
@@ -154,6 +167,20 @@ export const handlers: ActionHandlers = {
   'stack.op': stackOp,
   // M30 3D-Drucker Bambu Lab
   ...printerHandlers,
+  // M26 Freunde-Zugang (HZ_AGENT_ALLOW_SHARE)
+  'share.install': shareInstall,
+  'share.remove': shareRemove,
+  'share.status': shareStatus,
+  // M28 Projekte hosten
+  'project.inspect': (p, ctx) => projectInspect(p, ctx),
+  'project.build': (p, ctx, id) => projectBuild(p, ctx, id),
+  'project.status': (p, ctx) => projectStatus(p, ctx),
+  'project.cleanup': (p, ctx) => projectCleanup(p, ctx),
+  'project.remove': (p, ctx) => projectRemove(p, ctx),
+  'proxy.set': (p, ctx) => proxySet(p, ctx),
+  // M24 Docker schnell wechseln
+  'stack.snapshot': stackSnapshot,
+  'stack.apply': stackApply,
 };
 
 export function hasGitSegment(p: unknown): boolean {

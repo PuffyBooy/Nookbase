@@ -28,10 +28,12 @@ import { DuTile } from './DuTile.js';
 import { HistoryTile } from './HistoryTile.js';
 import { OpenPortsTile } from './OpenPortsTile.js';
 import { ProcessesTile } from './ProcessesTile.js';
+import { RecipeTile } from './RecipeTile.js';
 import { RebootDialog } from './RebootDialog.js';
 import { ServerSectionNav } from './ServerSectionNav.js';
 import { ServicesTile } from './ServicesTile.js';
 import { ShutdownDialog } from './ShutdownDialog.js';
+import { ServerSuggestionsTile } from '../suggestions/ServerSuggestionsTile.js';
 import { viaText } from '../../lib/wol.js';
 import { WolTile, useWake, useWol, wakeErrorOf } from './WolTile.js';
 
@@ -318,6 +320,8 @@ function Detail({ d }: { d: ServerDetail }) {
         />
         <ProcessesTile serverId={s.id} offline={offline} />
 
+        <ServerSuggestionsTile serverId={s.id} />
+
         <ServerContainers server={s} />
 
         {/* One primary per page: Aufräumen on a disk problem wins over "Jetzt aktualisieren". */}
@@ -328,6 +332,8 @@ function Detail({ d }: { d: ServerDetail }) {
         </div>
 
         <WolTile serverId={s.id} serverName={s.name} servers={servers.data ?? []} />
+
+        <RecipeTile serverId={s.id} serverName={s.name} />
 
         <Tile title="Aktionen" icon="power" span={4}>
           <div className="app-actions">

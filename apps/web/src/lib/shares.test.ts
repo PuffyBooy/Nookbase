@@ -52,6 +52,7 @@ describe('share texts', () => {
       'console_write',
       'world_download',
       'print',
+      'wish',
     ]);
   });
 

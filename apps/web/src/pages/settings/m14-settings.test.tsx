@@ -54,8 +54,14 @@ describe('Einstellungen → Anbindungen', () => {
         apps: false,
         cloud: false,
         printer: false,
+        ai: false,
         finance: false,
+        cloudhetzner: false,
+        clouddigitalocean: false,
+        cloudvultr: false,
+        cloudoracle: false,
         door: false,
+        projects: false,
       }),
     ).toEqual(['proxmox', 'fritzbox']);
   });

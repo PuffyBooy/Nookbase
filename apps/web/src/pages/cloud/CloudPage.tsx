@@ -1,19 +1,22 @@
-import type { CloudBudget, CloudMachine, CloudOverview } from '@hz/shared';
+import type {
+  CloudBudget,
+  CloudMachine,
+  CloudMachineUpdateRequest,
+  CloudOverview,
+} from '@hz/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Button, Metric, StatusDot, Tile, UsageBar } from '@hz/ui';
+import { Button, Tile } from '@hz/ui';
 import { Dialog } from '../../components/Dialog.js';
 import { FormError } from '../../components/FormError.js';
 import { isApiError } from '../../lib/api.js';
 import {
-  budgetStatus,
   CLOUD_TARGET,
   budgetText,
   cloudConflict,
   cloudKey,
   fetchCloud,
-  formatEur,
   formatEurHour,
   MACHINE_PARAM,
   startMachine,
@@ -25,18 +28,22 @@ import {
 } from '../../lib/cloud.js';
 import { useGames } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
-import { formatGrouped, formatNumber } from '../../lib/format.js';
 import { isModuleOn } from '../../lib/modules.js';
 import { useModules } from '../../lib/useModules.js';
 import { useNow } from '../../lib/useNow.js';
 import { AzureTile } from './AzureTile.js';
+import { BudgetTile } from './BudgetTile.js';
 import { DeleteMachineDialog } from './DeleteMachineDialog.js';
 import { MachinesTile, type MachineAction } from './MachinesTile.js';
 import { OrderFields } from './OrderFields.js';
+import { ProviderOrderTile } from './ProviderOrderTile.js';
+import { ProviderTile } from './ProviderTile.js';
 import { useMachineOrder } from './useMachineOrder.js';
 
+export { BudgetTile } from './BudgetTile.js';
+
 /**
- * /cloud (M22, module cloud): problems first (budget, Azure errors), then the machines
+ * /cloud (M22, module cloud; M33: budget over all clouds and the provider modules): problems first (budget, Azure errors), then the machines
  * with state, costs and actions, then the Azure account and the order form.
  */
 export function CloudPage(): ReactElement | null {
@@ -88,10 +95,14 @@ export function CloudPage(): ReactElement | null {
   });
 
   const idle = useMutation({
-    mutationFn: (v: { m: CloudMachine; minutes: number }) => updateMachine(v.m.id, v.minutes),
+    mutationFn: (v: { m: CloudMachine; body: CloudMachineUpdateRequest }) =>
+      updateMachine(v.m.id, v.body),
     onMutate: () => setRowError(null),
     onSuccess: replace,
-    onError: (err, v) => setRowError({ id: v.m.id, text: errorText(err) }),
+    onError: (err, v) => {
+      if (isApiError(err, 'step_up_required')) return;
+      setRowError({ id: v.m.id, text: errorText(err) });
+    },
   });
 
   function onAction(m: CloudMachine, action: MachineAction): void {
@@ -115,10 +126,14 @@ export function CloudPage(): ReactElement | null {
           }
           rowError={rowError}
           onAction={onAction}
-          onIdle={(m, minutes) => idle.mutate({ m, minutes })}
+          onIdle={(m, minutes) => idle.mutate({ m, body: { idleMinutes: minutes } })}
+          onUpdate={(m, body) => idle.mutate({ m, body })}
         />
-        <BudgetTile budget={data.budget} />
+        <BudgetTile budget={data.budget} editable />
         <AzureTile settings={data.azure} now={now} />
+        {data.providers.map((p) => (
+          <ProviderTile key={p.provider} settings={p} now={now} />
+        ))}
         {data.azure.status === 'ok' ? (
           <OrderTile overview={data} gamesOn={isModuleOn(modules, 'games')} />
         ) : (
@@ -128,6 +143,7 @@ export function CloudPage(): ReactElement | null {
             </p>
           </Tile>
         )}
+        <ProviderOrderTile overview={data} />
       </div>
       {deleting ? (
         <DeleteMachineDialog machine={deleting} onClose={() => setDeleting(null)} />
@@ -142,36 +158,6 @@ export function CloudPage(): ReactElement | null {
         />
       ) : null}
     </>
-  );
-}
-
-/** Month so far of the budget as UsageBar, the projection and the state with text. */
-export function BudgetTile({ budget: b }: { budget: CloudBudget }): ReactElement {
-  const st = budgetStatus(b);
-  return (
-    <Tile title="Budget" icon="cpu" status={st.status} statusLabel={st.label} span={2}>
-      <div className="app-stack" data-testid="cloud-budget">
-        <div className="app-metrics">
-          <Metric label="Monat bisher" value={formatGrouped(b.monthEur, 2, 2)} unit="€" />
-          <Metric label="Hochrechnung" value={formatGrouped(b.projectedEur, 2, 2)} unit="€" />
-          <Metric label="Budget" value={formatGrouped(b.limitEur, 2, 2)} unit="€" />
-        </div>
-        <UsageBar
-          label="Budget"
-          value={b.percent}
-          detail={`${formatEur(b.monthEur)} von ${formatEur(b.limitEur)} · ${formatNumber(Math.round(b.percent), 0)} %`}
-          warnAt={80}
-          critAt={100}
-        />
-        <p className="app-cost-budget">
-          <StatusDot status={st.status} label={st.label} className="app-status-auto" />
-          <span>{budgetText(b)}</span>
-        </p>
-        <p className="app-foot-text">
-          Hochrechnung: alles bleibt bis Monatsende so, wie es jetzt ist.
-        </p>
-      </div>
-    </Tile>
   );
 }
 

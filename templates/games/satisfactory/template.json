@@ -72,5 +72,22 @@
       ],
       "default": "12G"
     }
+  ],
+  "settings": [
+    {
+      "key": "max-players",
+      "label": "Max. Spieler",
+      "description": "Wie viele Spieler gleichzeitig verbunden sein dürfen.",
+      "group": "Spieler",
+      "type": "number",
+      "default": 4,
+      "min": 1,
+      "max": 16,
+      "target": {
+        "kind": "field",
+        "field": "MAXPLAYERS"
+      },
+      "live": "restart"
+    }
   ]
 }

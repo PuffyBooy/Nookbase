@@ -10,11 +10,17 @@ import {
   expiresText,
   formatBytes,
   formatWhen,
+  FRIEND_WL_TEXT,
+  isFriendOverview,
+  wantsMinecraftName,
+  type FriendOverview,
   isConsoleResponse,
   isFinal,
   isOutputResponse,
   isSharePrintStatus,
+  isModHits,
   isShareStatus,
+  isShareWishes,
   isSleeping,
   mergeLines,
   messageFor,
@@ -25,6 +31,12 @@ import {
   printFileError,
   progressText,
   REQUEST_STATE_TEXT,
+  settingValue,
+  votesText,
+  WISH_NOTE_MAX,
+  WISH_STATE_TEXT,
+  wishError,
+  wishNoteError,
   screenFor,
   statusLine,
   tokenFromPath,
@@ -35,6 +47,8 @@ import {
   type Screen,
   type SharePrintStatus,
   type ShareStatus,
+  type ShareWishes,
+  type WishTarget,
 } from './logic.js';
 
 /**
@@ -64,7 +78,12 @@ const app: HTMLElement = root;
 const live = h('div', { class: 'hz-sr', 'aria-live': 'polite' });
 
 const token = tokenFromPath(window.location.pathname);
-const cred: Credentials = { token: token ?? '', pin: null };
+const cred: Credentials = { token: token ?? '', pin: null, game: null };
+/**
+ * M26: `link` = a share link for one game; `friend` = a friend's personal link for several
+ * games (overview first, then one game with X-Share-Game). Found out with the first call.
+ */
+let mode: 'unknown' | 'link' | 'friend' = 'unknown';
 
 let screen: Screen = { kind: 'loading' };
 let gen = 0;
@@ -106,6 +125,10 @@ function show(next: Screen): void {
   view = null;
   clearTimers();
   gen++;
+  if (next.kind === 'friend') {
+    mount(friendScreen(next.overview), prev !== 'loading');
+    return;
+  }
   if (next.kind === 'loading') mount(loadingScreen(), false);
   else if (next.kind === 'pin') mount(pinScreen(next), true);
   else mount(messageScreen(next), true);
@@ -113,7 +136,7 @@ function show(next: Screen): void {
     const wait = Math.max(1000, next.until.getTime() - Date.now());
     lockTimer = setTimeout(() => {
       cred.pin = null;
-      void loadStatus();
+      void start();
     }, wait);
   }
 }
@@ -179,7 +202,7 @@ function pinScreen(s: Extract<Screen, { kind: 'pin' }>): HTMLElement {
     }
     cred.pin = v;
     submit.disabled = true;
-    void loadStatus();
+    void start();
   });
   return h(
     'main',
@@ -210,6 +233,7 @@ class ReadyView {
   private readonly requestPart: RequestPart | null;
   private readonly worldPart: HTMLElement | null;
   private readonly printPart: PrintPart | null;
+  private readonly wishPart: WishPart | null;
 
   constructor(s: ShareStatus) {
     this.status = s;
@@ -221,10 +245,17 @@ class ReadyView {
       : null;
     this.worldPart = this.controls.worldDownload ? worldTile(() => this.status.game.name) : null;
     this.printPart = this.controls.print ? new PrintPart() : null;
+    this.wishPart = this.controls.wish ? new WishPart() : null;
     this.root = h(
       'main',
       { class: 'sh-page' },
-      h('header', { class: 'sh-head' }, this.title, this.sub),
+      h(
+        'header',
+        { class: 'sh-head' },
+        this.title,
+        this.sub,
+        mode === 'friend' ? backButton() : null,
+      ),
       this.gameTile,
       this.errorSlot,
       this.consolePart?.root,
@@ -232,6 +263,7 @@ class ReadyView {
       this.requestPart?.root,
       this.worldPart,
       this.printPart?.root,
+      this.wishPart?.root,
       this.foot,
     );
     this.render();
@@ -390,6 +422,162 @@ class ReadyView {
       this.renderGame();
       fail(r.failure);
     }
+  }
+}
+
+// ---- M26: a friend's overview -------------------------------------------------------------
+
+function backButton(): HTMLButtonElement {
+  return button({
+    label: 'Alle Gameserver',
+    size: 'sm',
+    variant: 'ghost',
+    onClick: () => {
+      cred.game = null;
+      show({ kind: 'loading' });
+      void start();
+    },
+  });
+}
+
+function openGame(key: string): void {
+  cred.game = key;
+  show({ kind: 'loading' });
+  void start();
+}
+
+function friendGameTile(g: FriendOverview['games'][number]): HTMLElement {
+  const wl = FRIEND_WL_TEXT[g.whitelist];
+  return tile({
+    title: g.game.name,
+    icon: 'gamepad',
+    meta: [
+      isSleeping(g.game)
+        ? statusDot(g.game.status, 'Schläft – Starten weckt den Server', 'Schläft')
+        : statusDot(g.game.status, g.game.statusText),
+    ],
+    body: [
+      h('p', { class: 'sh-text' }, g.game.game + (g.game.version ? ` · ${g.game.version}` : '')),
+      h('p', { class: 'sh-text' }, statusLine(g.game)),
+      g.game.address ? addressButton(g.game.address) : null,
+      wl ? h('p', { class: 'sh-text' }, wl) : null,
+    ],
+    footer: [
+      button({
+        label: 'Öffnen',
+        size: 'sm',
+        icon: 'play',
+        onClick: () => openGame(g.key),
+        attrs: { 'aria-label': `${g.game.name} öffnen` },
+      }),
+    ],
+  });
+}
+
+function minecraftTile(o: FriendOverview): HTMLElement {
+  const name = field(
+    'Minecraft-Name',
+    { autocomplete: 'off', maxlength: 16, spellcheck: 'false', value: o.minecraftName ?? '' },
+    'Damit kommst du auf die Whitelist. Der Admin bestätigt das.',
+  );
+  const submit = button({ label: 'Eintragen', variant: 'primary', type: 'submit' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    name.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = name.input.value.trim();
+    const err = playerError(v);
+    name.setError(err);
+    if (err) {
+      name.input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/friend/minecraft',
+      body: { player: v },
+      guard: isFriendOverview,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        show({ kind: 'friend', overview: r.data });
+        say(`${v} eingetragen.`);
+      } else if (!fail(r.failure)) {
+        name.setError(errorLine(r.failure));
+      }
+    });
+  });
+  return tile({ title: 'Whitelist', icon: 'users', body: [form] });
+}
+
+function friendScreen(o: FriendOverview): HTMLElement {
+  document.title = 'Deine Gameserver · Benutzerlink';
+  const games = o.games.length
+    ? o.games.map(friendGameTile)
+    : [alertBox('info', 'Noch kein Gameserver freigegeben.', 'Frag den Admin.')];
+  return h(
+    'main',
+    { class: 'sh-page' },
+    h(
+      'header',
+      { class: 'sh-head' },
+      heading(`Hallo ${o.person}`),
+      h('p', { class: 'sh-sub' }, 'Deine Gameserver'),
+    ),
+    ...games,
+    wantsMinecraftName(o) ? minecraftTile(o) : null,
+    h(
+      'div',
+      { class: 'hz-form-actions' },
+      button({
+        label: 'Aktualisieren',
+        size: 'sm',
+        icon: 'refresh',
+        onClick: () => void start(),
+      }),
+    ),
+    h(
+      'p',
+      { class: 'sh-foot' },
+      `Persönlicher Link für ${o.person} · ${expiresText(o.expiresAt)} · Tipp: „Zum Startbildschirm hinzufügen“ speichert ihn.`,
+    ),
+  );
+}
+
+/**
+ * First call: the friend overview. A share link answers 404 there and is a single game
+ * (mode link). A friend's link with an open game polls that game's status.
+ */
+async function start(): Promise<void> {
+  if (mode === 'link' || (mode === 'friend' && cred.game)) return loadStatus();
+  const myGen = gen;
+  const r = await call({ path: '/s/api/friend', guard: isFriendOverview });
+  if (myGen !== gen) return;
+  if (r.ok) {
+    mode = 'friend';
+    show({ kind: 'friend', overview: r.data });
+    return;
+  }
+  if (mode === 'unknown' && r.failure.error === 'not_found') {
+    mode = 'link';
+    return loadStatus();
+  }
+  if (r.failure.error === 'pin_wrong' || r.failure.error === 'locked') cred.pin = null;
+  if (!fail(r.failure)) {
+    mount(
+      h(
+        'main',
+        { class: 'sh-page sh-narrow' },
+        heading('Benutzerlink'),
+        alertBox('warn', errorLine(r.failure)),
+      ),
+      false,
+    );
   }
 }
 
@@ -839,6 +1027,302 @@ class PrintPart {
   }
 }
 
+// ---- M24: wish list ------------------------------------------------------------------------
+
+/**
+ * Friends suggest a mod, a setting or a new game and vote +1. Everything a friend wrote
+ * (note, titles from the list) is set as text only, never as HTML.
+ */
+class WishPart {
+  readonly root: HTMLElement;
+  private readonly list = h('div', { class: 'sh-requests', 'aria-live': 'polite' });
+  private readonly out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  private readonly formSlot = h('div', {});
+  private data: ShareWishes | null = null;
+
+  constructor() {
+    this.root = tile({
+      title: 'Wünsche',
+      icon: 'plus',
+      body: [
+        h(
+          'p',
+          { class: 'sh-text' },
+          'Schlag eine Mod, eine Einstellung oder ein neues Spiel vor. Der Admin entscheidet.',
+        ),
+        this.formSlot,
+        this.out,
+        this.list,
+      ],
+    });
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    const myGen = gen;
+    const r = await call({ path: '/s/api/wishes', guard: isShareWishes });
+    if (myGen !== gen) return;
+    if (r.ok) this.set(r.data, true);
+    else if (!fail(r.failure)) this.out.replaceChildren(alertBox('warn', errorLine(r.failure)));
+  }
+
+  private set(d: ShareWishes, rebuildForm: boolean): void {
+    this.data = d;
+    if (rebuildForm)
+      this.formSlot.replaceChildren(wishForm(d, this.out, (next) => this.set(next, false)));
+    this.renderList();
+  }
+
+  private renderList(): void {
+    const wishes = this.data?.wishes ?? [];
+    if (!wishes.length) {
+      this.list.replaceChildren(h('p', { class: 'sh-text' }, 'Noch keine Wünsche.'));
+      return;
+    }
+    this.list.replaceChildren(
+      h('div', { class: 'hz-label' }, 'Wünsche'),
+      ...wishes.map((w) => {
+        const st = WISH_STATE_TEXT[w.state];
+        const vote =
+          w.state === 'open' && !w.own && !w.voted
+            ? button({
+                label: '+1',
+                size: 'sm',
+                attrs: { 'aria-label': `${w.label}: +1` },
+                onClick: () => this.vote(w.id),
+              })
+            : null;
+        return h(
+          'div',
+          { class: 'hz-row', 'data-testid': 'share-wish' },
+          statusDot(st.status, st.text, st.text),
+          h(
+            'div',
+            { class: 'hz-row-main' },
+            h('span', { class: 'hz-row-name' }, w.label),
+            h(
+              'span',
+              { class: 'hz-row-sub' },
+              `${votesText(w.votes)} · ${formatWhen(new Date(w.createdAt))}${w.own ? ' · von dir' : ''}`,
+            ),
+            w.note ? h('span', { class: 'sh-text', 'data-testid': 'wish-note' }, w.note) : null,
+            w.reply ? h('span', { class: 'sh-text' }, `Antwort: ${w.reply}`) : null,
+          ),
+          vote,
+        );
+      }),
+    );
+  }
+
+  private vote(id: string): void {
+    const myGen = gen;
+    void call({
+      method: 'POST',
+      path: '/s/api/wishes/vote',
+      body: { id },
+      guard: isShareWishes,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      if (r.ok) this.set(r.data, false);
+      else if (!fail(r.failure)) this.out.replaceChildren(alertBox('crit', errorLine(r.failure)));
+    });
+  }
+}
+
+type TargetReader = () => WishTarget | null;
+
+function modPicker(detail: HTMLElement): TargetReader {
+  let picked: { projectId: string; title: string } | null = null;
+  const q = field('Mod suchen', { autocomplete: 'off', maxlength: 60, placeholder: 'Karte' });
+  const hits = h('div', { class: 'sh-requests' });
+  const find = button({ label: 'Suchen', size: 'sm' });
+  find.addEventListener('click', () => {
+    const text = q.input.value.trim();
+    q.setError(text.length < 2 ? 'Mindestens 2 Zeichen.' : null);
+    if (text.length < 2) return;
+    find.disabled = true;
+    const myGen = gen;
+    void call({
+      path: `/s/api/wishes/mods?q=${encodeURIComponent(text)}`,
+      guard: isModHits,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      find.disabled = false;
+      if (!r.ok) {
+        if (!fail(r.failure)) hits.replaceChildren(alertBox('warn', errorLine(r.failure)));
+        return;
+      }
+      if (!r.data.hits.length) {
+        hits.replaceChildren(h('p', { class: 'sh-text' }, 'Nichts gefunden.'));
+        return;
+      }
+      hits.replaceChildren(
+        ...r.data.hits.map((m) => {
+          const pick = button({ label: m.title, size: 'sm', attrs: { 'aria-pressed': 'false' } });
+          pick.addEventListener('click', () => {
+            picked = { projectId: m.projectId, title: m.title };
+            for (const b of hits.querySelectorAll('button')) {
+              b.setAttribute('aria-pressed', b === pick ? 'true' : 'false');
+            }
+          });
+          return h(
+            'div',
+            { class: 'hz-row' },
+            h(
+              'div',
+              { class: 'hz-row-main' },
+              pick,
+              h('span', { class: 'hz-row-sub' }, m.description),
+            ),
+          );
+        }),
+      );
+    });
+  });
+  detail.replaceChildren(q.root, h('div', { class: 'hz-form-actions' }, find), hits);
+  return () => (picked ? { kind: 'mod', ...picked } : null);
+}
+
+function settingPicker(detail: HTMLElement, d: ShareWishes): TargetReader {
+  const keySel = select(
+    'Einstellung',
+    d.options.settings.map((o) => ({ value: o.key, label: o.label })),
+  );
+  const valueSlot = h('div', {});
+  let readValue: () => string = () => '';
+  const showValue = (): void => {
+    const opt = d.options.settings.find((o) => o.key === keySel.el.value);
+    if (!opt) return;
+    if (opt.type === 'select' || opt.type === 'boolean') {
+      const choices =
+        opt.type === 'boolean'
+          ? [
+              { value: 'true', label: 'an' },
+              { value: 'false', label: 'aus' },
+            ]
+          : opt.options;
+      const v = select('Wert', choices);
+      valueSlot.replaceChildren(v.root);
+      readValue = () => v.el.value;
+    } else {
+      const v = field('Wert', {
+        type: 'number',
+        min: opt.min ?? undefined,
+        max: opt.max ?? undefined,
+        inputmode: 'numeric',
+      });
+      valueSlot.replaceChildren(v.root);
+      readValue = () => v.input.value;
+    }
+  };
+  keySel.el.addEventListener('change', showValue);
+  showValue();
+  detail.replaceChildren(keySel.root, valueSlot);
+  return () => {
+    const opt = d.options.settings.find((o) => o.key === keySel.el.value);
+    const value = opt ? settingValue(opt, readValue()) : null;
+    return opt && value !== null ? { kind: 'setting', key: opt.key, value } : null;
+  };
+}
+
+function wishForm(
+  d: ShareWishes,
+  out: HTMLElement,
+  onWishes: (next: ShareWishes) => void,
+): HTMLElement {
+  const kinds: { value: WishTarget['kind']; label: string }[] = [
+    ...(d.options.mods ? [{ value: 'mod' as const, label: 'Mod' }] : []),
+    ...(d.options.settings.length ? [{ value: 'setting' as const, label: 'Einstellung' }] : []),
+    ...(d.options.templates.length ? [{ value: 'game' as const, label: 'Neues Spiel' }] : []),
+  ];
+  if (!kinds.length) return h('p', { class: 'sh-text' }, 'Hier gibt es nichts zu wünschen.');
+  const kindSel = select('Was wünschst du dir?', kinds);
+  const detail = h('div', { class: 'hz-form' });
+  let target: TargetReader = () => null;
+  const showKind = (): void => {
+    const kind = kindSel.el.value as WishTarget['kind'];
+    if (kind === 'mod') target = modPicker(detail);
+    else if (kind === 'setting') target = settingPicker(detail, d);
+    else {
+      const tplSel = select(
+        'Spiel',
+        d.options.templates.map((t) => ({ value: t.id, label: t.name })),
+      );
+      detail.replaceChildren(tplSel.root);
+      target = () => (tplSel.el.value ? { kind: 'game', templateId: tplSel.el.value } : null);
+    }
+  };
+  kindSel.el.addEventListener('change', showKind);
+  showKind();
+
+  const note = field(
+    'Warum? (optional)',
+    { autocomplete: 'off', maxlength: WISH_NOTE_MAX },
+    `Höchstens ${WISH_NOTE_MAX} Zeichen. Der Admin sieht deinen Namen.`,
+  );
+  const send = button({ label: 'Wunsch senden', type: 'submit', icon: 'plus' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    kindSel.root,
+    detail,
+    note.root,
+    h('div', { class: 'hz-form-actions' }, send),
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = note.input.value.trim();
+    const err = wishNoteError(text);
+    note.setError(err);
+    if (err) return;
+    const t = target();
+    if (!t) {
+      out.replaceChildren(alertBox('warn', 'Bitte zuerst auswählen, was du dir wünschst.'));
+      return;
+    }
+    send.disabled = true;
+    const myGen = gen;
+    void call({
+      method: 'POST',
+      path: '/s/api/wishes',
+      body: { target: t, note: text },
+      guard: isShareWishes,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      send.disabled = false;
+      if (r.ok) {
+        note.input.value = '';
+        out.replaceChildren(alertBox('ok', 'Wunsch gesendet.', 'Der Admin bekommt eine Meldung.'));
+        onWishes(r.data);
+        return;
+      }
+      const line = wishError(r.failure);
+      if (line) out.replaceChildren(alertBox('warn', line));
+      else if (!fail(r.failure)) out.replaceChildren(alertBox('crit', errorLine(r.failure)));
+    });
+  });
+  return form;
+}
+
+let selectN = 0;
+
+/** A labelled <select> with hz-field markup; option texts are set as text. */
+function select(
+  label: string,
+  options: { value: string; label: string }[],
+): { root: HTMLDivElement; el: HTMLSelectElement } {
+  const id = `sh-s${++selectN}`;
+  const el = h('select', { id, class: 'hz-input' });
+  for (const o of options) el.append(h('option', { value: o.value }, o.label));
+  const root = h(
+    'div',
+    { class: 'hz-field' },
+    h('label', { class: 'hz-field-label', for: id }, label),
+    el,
+  );
+  return { root, el };
+}
+
 // ---- M12: world download ------------------------------------------------------------------
 
 function worldTile(gameName: () => string): HTMLElement {
@@ -966,5 +1450,6 @@ if (!token) {
   show({ kind: 'invalid' });
 } else {
   show({ kind: 'loading' });
-  void loadStatus();
+  // Friend overview first; a plain share link answers 404 there (start() then polls it).
+  void start();
 }
