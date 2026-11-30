@@ -124,6 +124,10 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   // M31: the door page API and the wall ring tile.
   door: ['/api/door', '/api/wall/door'],
   projects: ['/api/projects'],
+  // M40: admin API, the guest page and API in the tailnet. The gateway route checks the
+  // module itself after its bearer token (like every share-gateway route, 401 first); the
+  // public way also needs `games` (the share gateway belongs to it).
+  filerequest: ['/api/file-requests', '/s/u', '/s/api/file-request'],
 };
 
 /** Module routes below another prefix (decoded path or route pattern). */

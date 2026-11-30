@@ -39,6 +39,8 @@ export const MODULES = [
   'cloudoracle',
   'door',
   'projects',
+  // M40: public upload-only links through the share gateway.
+  'filerequest',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -85,6 +87,8 @@ export const modulesSchema = z.strictObject({
   door: z.boolean(),
   /** M28 Projekte hosten (api/projects.ts): builds and runs repos on servers. Off by default. */
   projects: z.boolean(),
+  /** M40 Datei-Sammel-Links (api/file-requests.ts): public upload links. Off by default. */
+  filerequest: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -116,6 +120,7 @@ export const MODULE_DEFAULTS: Modules = {
   cloudoracle: false,
   door: false,
   projects: false,
+  filerequest: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -147,6 +152,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'door',
   // Builds and runs code from repositories on the servers.
   'projects',
+  // Opens a public upload surface (through the share gateway).
+  'filerequest',
 ];
 
 // GET /api/settings/modules -> Modules

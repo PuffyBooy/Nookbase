@@ -132,6 +132,11 @@ const FinancePage = page(
   (m) => m.FinancePage,
 );
 
+const FileRequestsPage = page(
+  () => import('../pages/files/FileRequestsPage.js'),
+  (m) => m.FileRequestsPage,
+);
+
 const DoorPage = page(
   () => import('../pages/door/DoorPage.js'),
   (m) => m.DoorPage,
@@ -215,6 +220,7 @@ const BUILT = new Set([
   '/finance',
   '/door',
   '/projects',
+  '/files',
 ]);
 
 export function AppRoutes(): ReactElement {
@@ -307,6 +313,7 @@ export function AppRoutes(): ReactElement {
         <Route path="door" element={<G m="door" c={DoorPage} />} />
         <Route path="projects" element={<G m="projects" c={ProjectsPage} />} />
         <Route path="projects/:id" element={<G m="projects" c={ProjectPage} />} />
+        <Route path="files" element={<G m="filerequest" c={FileRequestsPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (

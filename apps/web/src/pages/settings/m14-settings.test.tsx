@@ -61,6 +61,7 @@ describe('Einstellungen → Anbindungen', () => {
         cloudoracle: false,
         door: false,
         projects: false,
+        filerequest: false,
       }),
     ).toEqual(['proxmox', 'fritzbox']);
   });

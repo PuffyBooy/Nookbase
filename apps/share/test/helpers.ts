@@ -12,6 +12,8 @@ export const GATEWAY_TOKEN = 'G'.repeat(20) + 'a'.repeat(23);
 export const SHARE_TOKEN = 'Ab3_-' + 'x'.repeat(38);
 export const INDEX_HTML =
   '<!doctype html><title>Share</title><script src="/s/assets/app.js"></script>';
+/** M40 upload page. */
+export const UPLOAD_HTML = '<!doctype html><title>Upload</title>';
 
 export interface CoreRequest {
   method: string;
@@ -48,6 +50,7 @@ export function makeUiDir(): string {
   const ui = path.join(base, 'ui');
   fs.mkdirSync(path.join(ui, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(ui, 'index.html'), INDEX_HTML);
+  fs.writeFileSync(path.join(ui, 'upload.html'), UPLOAD_HTML);
   fs.writeFileSync(path.join(ui, 'assets', 'app.js'), 'console.log(1)');
   fs.writeFileSync(path.join(ui, 'assets', 'app.css'), 'body{}');
   fs.writeFileSync(path.join(ui, 'assets', 'app.js.map'), '{}');

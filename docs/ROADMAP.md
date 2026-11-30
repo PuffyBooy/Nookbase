@@ -375,3 +375,15 @@ Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über
 Wunsch des Admins vom 27.11.2026. Ganz oben in der Übersicht steht, was seit dem letzten Besuch passiert ist (Meldungen, Neustarts, Selbstheilung, Updates, Backups, Aufgaben, Deploys, Spieler, Websites, Speedtest-Ausreißer), wie es jetzt steht und was offen ist. Kein Push, Text aus Regeln ohne KI. Details: `docs/M35-BRIEFING-PLAN.md`.
 
 **Abnahme:** Der letzte Besuch wird pro Admin im Core gemerkt; „Gelesen“ klappt das Briefing ein, bis etwas Neues passiert; der Wandmodus zeigt eine kompakte Zeile; ausgeschaltete Module fehlen. Status immer mit Form und Text. Sicherheitstests: ohne Session 401, Wand-Cookie bekommt kein `/api/briefing`, fremde Felder im Body 400, `at` in der Zukunft wird gekappt, keine Werte aus `audit_log.details_json` in Antwort oder Wandzustand.
+
+---
+
+## M40: Datei-Sammel-Link (File-Request)
+Wunsch des Admins vom 27.11.2026, Plan in `docs/M40-DATEI-SAMMEL-LINK-PLAN.md`. Schemas: `packages/shared/src/api/file-requests.ts`. Keine Migration: Links und Eingänge in `settings`, Dateien unter `HZ_FILE_REQUEST_DIR` (Standard `<HZ_DATA_DIR>/file-requests`).
+
+- **WP Schema** (`packages/shared`): Typ-Katalog (3mf, stl, obj, step, gcode, pdf, png, jpg, zip, txt), Link mit Ablauf, Größe, Typen, Zielordner und Höchstzahl, Eingang mit Scan-Zustand, Gast-Antworten mit festen Fehlercodes, Namens-Bereinigung; Modul `filerequest`.
+- **WP Core ∥** (`apps/core/src/filerequest`): Links mit Step-up, Token nur als Hash, Upload als Stream mit Größengrenze, Magic Bytes, Quarantäne mit `O_EXCL|O_NOFOLLOW`, ClamAV über `HZ_CLAMAV_ADDR` (`INSTREAM`), Freigabe mit Step-up, Ablage im Zielordner ohne Überschreiben, Push pro Upload, Audit, Haken für die Druck-Warteschlange.
+- **WP Share ∥** (`apps/share`): Seite `/s/u/<token>`, Routen `/s/api/file-request` und `/s/api/file-request/upload` mit Header-Prüfung, Rate-Limits pro IP und Link, Stream zum Core ohne Puffern.
+- **WP Web ∥** (`apps/web`): Seite „Sammel-Links“ (`/files`, nur mit Modul): Link erstellen (einmal angezeigt), Liste, Widerruf, Eingänge mit Scan-Zustand, Freigabe, Löschen, erneut scannen.
+
+**Abnahme:** Ein Link für `.3mf/.stl` nimmt über das Gateway eine STL an, eine `.exe` und eine als `.stl` getarnte Datei werden abgelehnt; ohne Scanner wartet die Datei in Quarantäne, bis der Admin sie mit Step-up freigibt, und liegt dann im Zielordner; mit Scanner wird eine saubere Datei sofort abgelegt, ein Fund bleibt gesperrt und meldet sich; Widerruf gibt sofort 410, nach Ablauf oder Höchstzahl ist Schluss. Sicherheitstests: Modul aus = 404, Erstellen und Freigeben nur mit Step-up, Token nie gespeichert, geloggt oder in Antworten, Größe beim Streamen begrenzt, kein Pfad vom Gast (`../`, Symlink im Ziel), feste Fehlercodes, Rate-Limits pro IP und Link, Gateway-Knoten erreicht nur `/api/share-gateway/*`.

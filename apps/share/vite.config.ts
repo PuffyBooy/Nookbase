@@ -52,6 +52,10 @@ export default defineConfig({
     assetsInlineLimit: 0,
     cssCodeSplit: false,
     modulePreload: { polyfill: false },
+    // M40: the upload page /s/u/<token> is its own small entry.
+    rollupOptions: {
+      input: { index: dir('./ui/index.html'), upload: dir('./ui/upload.html') },
+    },
     target: 'es2022',
   },
 });

@@ -469,6 +469,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/files') {
+    return {
+      title: plain('Sammel-Links'),
+      sub: 'Sammel-Links · Dateien empfangen · nur Hochladen, Quarantäne bis geprüft',
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/door') {
     return {
       title: plain('Tür'),

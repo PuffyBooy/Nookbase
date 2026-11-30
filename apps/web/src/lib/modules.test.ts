@@ -39,6 +39,7 @@ const off = {
   cloudoracle: false,
   door: false,
   projects: false,
+  filerequest: false,
 };
 
 describe('modules', () => {

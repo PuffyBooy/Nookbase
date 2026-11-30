@@ -24,6 +24,8 @@ export interface StaticFile {
 
 export interface UiFiles {
   index: Buffer | null;
+  /** M40: the guest upload page (upload.html). */
+  upload?: Buffer | null;
   assets: ReadonlyMap<string, StaticFile>;
 }
 
@@ -35,6 +37,7 @@ export interface UiFiles {
  */
 export function loadUi(uiDir: string, warn: (msg: string) => void = () => {}): UiFiles {
   let index: Buffer | null = null;
+  let upload: Buffer | null = null;
   const assets = new Map<string, StaticFile>();
   let root: string;
   try {
@@ -51,13 +54,20 @@ export function loadUi(uiDir: string, warn: (msg: string) => void = () => {}): U
     // reported below
   }
   if (!index) warn('index.html fehlt im UI-Ordner');
+  try {
+    const uploadPath = path.join(root, 'upload.html');
+    const st = fs.lstatSync(uploadPath);
+    if (st.isFile() && st.size <= MAX_FILE) upload = fs.readFileSync(uploadPath);
+  } catch {
+    // optional: without it /s/u/<token> answers 503
+  }
 
   const assetsDir = path.join(root, 'assets');
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(assetsDir, { withFileTypes: true });
   } catch {
-    return { index, assets };
+    return { index, upload, assets };
   }
   let total = 0;
   for (const e of entries) {
@@ -70,5 +80,5 @@ export function loadUi(uiDir: string, warn: (msg: string) => void = () => {}): U
     total += st.size;
     assets.set(e.name, { body: fs.readFileSync(file), type });
   }
-  return { index, assets };
+  return { index, upload, assets };
 }

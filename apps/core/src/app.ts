@@ -105,6 +105,11 @@ import { shareNodeFence } from './share/fence.js';
 import { ShareSetupService, type ShareSetupDeps } from './share/setup.js';
 import { shareSetupRoutes } from './share/setup-routes.js';
 import { redactShareUrl } from './share/redact.js';
+import { ClamdScanner } from './filerequest/clamav.js';
+import { FileStore } from './filerequest/files.js';
+import { fileRequestGatewayRoutes, fileRequestTailnetRoutes } from './filerequest/guest-routes.js';
+import { fileRequestRoutes } from './filerequest/routes.js';
+import { FileRequestService } from './filerequest/service.js';
 import { shareRoutes } from './share/routes.js';
 import { ShareService } from './share/service.js';
 import { exportRoutes, removeStaleExports } from './settings/export.js';
@@ -264,6 +269,8 @@ export interface CoreServices {
   stacks: { store: RevisionStore; setAdvisor(fn: StackUpdateAdvisor | null): void };
   /** M41 NAS-Integration. */
   nas: NasService;
+  /** M40 Datei-Sammel-Links (filerequest/service.ts). */
+  fileRequests: FileRequestService;
   db: DbHandle;
 }
 
@@ -716,6 +723,21 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     mods: gameMods,
   });
 
+  // ---- M40: Datei-Sammel-Links (public upload through the share gateway) ---------
+  const fileRequests = new FileRequestService({
+    db: db.db,
+    now,
+    files: new FileStore(config.fileRequestDir ?? join(config.dataDir, 'file-requests')),
+    scanner: config.clamav ? new ClamdScanner(config.clamav) : null,
+    alerts,
+    log: app.log.child({ mod: 'filerequest' }),
+  });
+  const startFileRequests = (): void => {
+    fileRequests.start().catch((err: unknown) => {
+      app.log.error({ err: { name: (err as Error).name } }, 'file request start failed');
+    });
+  };
+
   // ---- M8: Home Assistant -------------------------------------------------------
   const ha = new HaService({
     db: db.db,
@@ -1051,6 +1073,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   };
 
   app.decorate('hzCore', {
+    fileRequests,
     backupTarget,
     stacks,
     nas,
@@ -1193,6 +1216,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     discordBot.setEnabled(modules.enabled('discordbot'));
     voice.setEnabled(modules.enabled('voice'));
     await removeStaleExports(config.dataDir);
+    if (modules.enabled('filerequest')) startFileRequests();
+  });
+  modules.onChange((m, on) => {
+    if (m === 'filerequest' && on) startFileRequests();
   });
   app.addHook('preClose', async () => {
     scheduler.stop();
@@ -1213,6 +1240,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         integrations.idle(),
         notify.idle(),
         featuresIdle(features),
+        fileRequests.idle(),
       ]),
       new Promise((r) => setTimeout(r, 3_000).unref()),
     ]);
@@ -1447,6 +1475,28 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         checks: checks.list(),
       };
     },
+  });
+  // M40: static paths of these routes win over the wildcards of the M26 share routes.
+  await app.register(fileRequestRoutes, {
+    prefix: '/api',
+    now,
+    files: fileRequests,
+    shares,
+    baseUrl: config.baseUrl,
+  });
+  await app.register(fileRequestGatewayRoutes, {
+    prefix: '/api/share-gateway/file-request',
+    files: fileRequests,
+    shares,
+    now,
+    enabled: () => modules.enabled('filerequest'),
+  });
+  await app.register(fileRequestTailnetRoutes, {
+    prefix: '/s',
+    files: fileRequests,
+    now,
+    baseUrl: config.baseUrl,
+    uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
   });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',
