@@ -76,7 +76,13 @@ export function OverviewPage(): ReactElement | null {
   });
 
   if (!servers.data) return null;
-  if (servers.data.length === 0) return <NoServers />;
+  if (servers.data.length === 0)
+    return (
+      <>
+        {modules.door ? <DoorRingAlert /> : null}
+        <NoServers />
+      </>
+    );
 
   const list = one ? servers.data.filter((s) => s.id === one) : servers.data;
   const crit = openCrit(alerts.data ?? [], one);
