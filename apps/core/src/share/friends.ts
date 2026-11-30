@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   discordUserIdSchema,
+  FRIEND_GRANTS_MAX,
   FRIENDS_MAX,
   friendGameKeySchema,
   friendOverviewResponseSchema,
@@ -271,9 +272,14 @@ export class FriendService {
     const keep: string[] = [];
     const drop: string[] = [];
     const seen = new Set<string>();
+    const fromInvites: string[] = [];
     for (const key of f.grants) {
       const row = this.deps.shares.row(key);
       if (!row) continue;
+      if (this.inviteGrant(key)) {
+        fromInvites.push(key);
+        continue;
+      }
       const perms = byGame.get(row.gameId);
       if (perms === undefined || seen.has(row.gameId) || row.revokedAt !== null) {
         drop.push(key);
@@ -300,13 +306,53 @@ export class FriendService {
     const next = this.change(id, (cur) => ({
       ...cur,
       autoWhitelist: req.autoWhitelist,
-      grants: [...keep, ...added],
+      grants: [...keep, ...fromInvites, ...added],
     }));
     this.audit('friend.updated', id, {
       games: req.grants.map((g) => ({ gameId: g.gameId, perms: g.perms })),
       autoWhitelist: req.autoWhitelist,
     });
     return next ? this.view(next) : null;
+  }
+
+  /**
+   * M39 Teil 2: grants that belong to a redeemed invitation. The admin takes them away by
+   * revoking the invitation; editing the friend (update) leaves them as they are.
+   */
+  private inviteGrant: (key: string) => boolean = () => false;
+
+  setInviteGrants(fn: (key: string) => boolean): void {
+    this.inviteGrant = fn;
+  }
+
+  /**
+   * M39 Teil 2: a redeemed invitation becomes its own grant (own share row, own rights,
+   * own expiry), never merged into an existing one: revoking the invitation then takes
+   * away exactly what it gave. 409 only when the friend has FRIEND_GRANTS_MAX grants.
+   * Returns the grant key.
+   */
+  async addInviteGrant(
+    id: string,
+    gameId: string,
+    perms: SharePerm[],
+    expires: keyof typeof EXPIRY_MS,
+  ): Promise<string> {
+    const f = this.stored(id);
+    if (!f || this.stateOf(f) !== 'active') throw new HttpError(409, 'conflict');
+    const clean = z.array(sharePermSchema).parse(perms);
+    if (f.grants.length >= FRIEND_GRANTS_MAX) throw new HttpError(409, 'conflict');
+    const { share } = await this.deps.shares.create(gameId, {
+      person: f.name,
+      perms: clean,
+      expires,
+    });
+    const next = this.change(id, (cur) => ({ ...cur, grants: [...cur.grants, share.id] }));
+    if (!next) {
+      this.deps.shares.revoke(share.id);
+      throw new HttpError(409, 'conflict');
+    }
+    this.audit('friend.updated', id, { games: [{ gameId, perms: clean }], via: 'invite' });
+    return share.id;
   }
 
   /** An existing share link becomes a grant (its own token keeps working). */

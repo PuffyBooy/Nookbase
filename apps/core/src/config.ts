@@ -104,6 +104,16 @@ export const configSchema = z.object({
   HZ_AZURE_PRICES_URL: optionalEnv(z.string().max(100)),
   /** Tailscale API base for tests/e2e: only with HZ_DEMO=1 and http://127.0.0.1:<port>. */
   HZ_TAILSCALE_API_URL: optionalEnv(z.string().max(100)),
+  // M40: target root of the Datei-Sammel-Links (default <HZ_DATA_DIR>/file-requests),
+  // e.g. a bind mount of an M41 NAS share.
+  HZ_FILE_REQUEST_DIR: optionalEnv(z.string().min(1).max(4096)),
+  // M40: clamd for the virus scan, host:port on loopback, a private IPv4 or *.ts.net.
+  HZ_CLAMAV_ADDR: optionalEnv(
+    z
+      .string()
+      .max(200)
+      .refine(clamavAddrOk, 'HZ_CLAMAV_ADDR: host:port (Loopback, private IPv4 oder *.ts.net)'),
+  ),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('production'),
 });
 
@@ -133,6 +143,10 @@ export interface Config {
   /** Raw Azure endpoint overrides; cloud/azure.ts decides whether they apply. */
   azureOverrides: { login?: string; management?: string; prices?: string };
   tailscaleApiOverride?: string;
+  /** M40: target root of file requests; undefined = <dataDir>/file-requests. */
+  fileRequestDir?: string | undefined;
+  /** M40: clamd address, or undefined (then every upload waits for the admin). */
+  clamav?: { host: string; port: number } | undefined;
 }
 
 export function isLoopback(host: string): boolean {
@@ -192,5 +206,30 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(c.HZ_TAILSCALE_API_URL !== undefined
       ? { tailscaleApiOverride: c.HZ_TAILSCALE_API_URL }
       : {}),
+    fileRequestDir: c.HZ_FILE_REQUEST_DIR,
+    clamav: c.HZ_CLAMAV_ADDR === undefined ? undefined : parseClamavAddr(c.HZ_CLAMAV_ADDR),
   };
+}
+
+/** `host:port` of clamd: loopback, a private IPv4 (RFC 1918) or a MagicDNS name. */
+export function parseClamavAddr(v: string): { host: string; port: number } | undefined {
+  const m = /^([A-Za-z0-9.-]{1,253}):(\d{1,5})$/.exec(v);
+  if (!m?.[1] || !m[2]) return undefined;
+  const host = m[1].toLowerCase();
+  const port = Number(m[2]);
+  if (port < 1 || port > 65535) return undefined;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if ([v4[1], v4[2], v4[3], v4[4]].some((x) => Number(x) > 255)) return undefined;
+    const ok =
+      a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    return ok ? { host, port } : undefined;
+  }
+  if (host === 'localhost' || host.endsWith('.ts.net')) return { host, port };
+  return undefined;
+}
+
+function clamavAddrOk(v: string): boolean {
+  return parseClamavAddr(v) !== undefined;
 }

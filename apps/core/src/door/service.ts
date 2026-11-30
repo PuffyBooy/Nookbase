@@ -456,12 +456,14 @@ export class DoorService {
    * door opener limit of the HA module (3 per minute).
    */
   async open(
-    source: 'phone' | 'wall',
+    source: 'phone' | 'wall' | 'guest',
     device: { id: string; name: string } | null,
+    extra: { imageId?: string | null } = {},
   ): Promise<number> {
     const s = this.settings();
-    const actor = device ? `wall:${device.id}` : 'admin';
-    const base = { source, device: device?.name ?? null };
+    const actor =
+      source === 'guest' && device ? `guest:${device.id}` : device ? `wall:${device.id}` : 'admin';
+    const base = { source, device: device?.name ?? null, ...extra };
     if (s.openerEntity === null) {
       throw new HttpError(409, 'conflict', undefined, 'Kein Türöffner eingestellt');
     }
@@ -487,6 +489,71 @@ export class DoorService {
     this.lastOpenAt = at;
     this.audit('door.open', actor, base);
     return at;
+  }
+
+  // ---- guest link (M39 Teil 2) ---------------------------------------------------------
+
+  /**
+   * Open from a guest door link. The caller (InviteService) checked the link, its
+   * single-use window and the rate limits; this is the same open path as the phone and
+   * the wall (one open per DOOR_OPEN_INTERVAL_MS, HA opener limit). A snapshot of the
+   * camera goes into the history entry, and every opening sends a push to the admin.
+   * `stillValid` is checked synchronously right before the press; null means the link
+   * ended meanwhile (revoked, module off, window or expiry over) and nothing was pressed.
+   */
+  async guestOpen(
+    guest: { id: string; name: string },
+    stillValid: () => boolean,
+  ): Promise<{ at: number; imageId: string | null } | null> {
+    if (this.settings().openerEntity === null) {
+      throw new HttpError(409, 'conflict', undefined, 'Kein Türöffner eingestellt');
+    }
+    const actor = `guest:${guest.id}`;
+    const base = { source: 'guest', device: guest.name };
+    // A press inside the interval is refused here, before the snapshot, and never reaches
+    // the opener.
+    const now = this.deps.now();
+    if (now < this.openBlockedUntil) {
+      this.audit('door.open_failed', actor, { ...base, reason: 'Zu schnell hintereinander' });
+      const wait = Math.max(1, Math.ceil((this.openBlockedUntil - now) / 1000));
+      throw new HttpError(429, 'rate_limited', wait, 'Die Tür wurde gerade erst geöffnet');
+    }
+    const imageId = await this.snapshot(now);
+    // The snapshot took time: revoked, module off or window over in between means no open.
+    if (!stillValid()) {
+      this.audit('door.open_failed', actor, { ...base, imageId, reason: 'Link nicht mehr gültig' });
+      return null;
+    }
+    const at = await this.open('guest', guest, { imageId });
+    const time = clockTime(at);
+    this.track(
+      this.deps.push.sendUrgent({
+        title: 'Gast-Link: Tür geöffnet',
+        body: `${guest.name} · ${time}`,
+        level: 'warn',
+        url: '/door',
+        tag: 'door:guest',
+        ...(imageId !== null ? { image: `/api/door/images/${imageId}` } : {}),
+      }),
+    );
+    return { at, imageId };
+  }
+
+  /** Snapshot of the configured camera, stored like a ring image; null without camera. */
+  private async snapshot(at: number): Promise<string | null> {
+    const cam = this.settings().cameraEntity;
+    if (cam === null) return null;
+    try {
+      const img = await this.deps.ha.cameraImage(cam, {
+        timeoutMs: DOOR_SNAPSHOT_TIMEOUT_MS,
+        maxBytes: DOOR_IMAGE_MAX_BYTES,
+      });
+      return await this.images.write(at, img.data);
+    } catch (err) {
+      const kind = err instanceof HaCameraError ? err.kind : 'store';
+      this.deps.log.info({ kind }, 'door snapshot failed');
+      return null;
+    }
   }
 
   // ---- wall ----------------------------------------------------------------------------

@@ -1,8 +1,15 @@
 import { z } from 'zod';
 import {
+  doorGuestOpenRequestSchema,
+  doorGuestStateSchema,
+  friendInviteRedeemSchema,
+  inviteAcceptRequestSchema,
+  inviteAcceptResponseSchema,
+  inviteInfoSchema,
   friendGameKeySchema,
   friendMinecraftRequestSchema,
   friendOverviewResponseSchema,
+  friendPortalSchema,
   shareActionRequestSchema,
   shareCommandRequestSchema,
   shareCommandResponseSchema,
@@ -42,14 +49,20 @@ export interface ApiRoute {
     | 'wishes/vote'
     | 'wishes/mods'
     | 'console/blocks'
-    | 'modpack';
+    | 'modpack'
+    | 'friend/portal'
+    | 'friend/invite'
+    | 'invite'
+    | 'invite/accept'
+    | 'door'
+    | 'door/open';
   request?: z.ZodType;
   query?: z.ZodType;
   response: z.ZodType;
   /** Free-text fields (game output) get tailnet addresses masked instead of refused. */
   freeText: boolean;
-  /** GET console polls have their own, larger budget. */
-  budget: 'api' | 'poll';
+  /** GET console polls have their own, larger budget; the guest door page a strict one. */
+  budget: 'api' | 'poll' | 'door';
   /** M12: the answer is a file (world download), streamed through, never buffered. */
   download?: true;
   /**
@@ -57,6 +70,11 @@ export interface ApiRoute {
    * every other route forwards a valid X-Share-Game (the friend's game key).
    */
   friend?: true;
+  /**
+   * M39 Teil 2: the token is an invitation or a guest door link, not a friend or a share
+   * link. These routes never take X-Share-Game or X-Share-Pin.
+   */
+  token?: 'invite' | 'door';
 }
 
 export const API_ROUTES: readonly ApiRoute[] = [
@@ -187,6 +205,65 @@ export const API_ROUTES: readonly ApiRoute[] = [
     freeText: false,
     budget: 'api',
     friend: true,
+  },
+  // M38 Freunde-Portal: everything of the friend in one answer (strict schema).
+  {
+    method: 'GET',
+    name: 'friend/portal',
+    query: z.strictObject({}),
+    response: friendPortalSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  // M39 Teil 2: redeem an invitation on the portal (body: the invitation token).
+  {
+    method: 'POST',
+    name: 'friend/invite',
+    request: friendInviteRedeemSchema,
+    response: friendPortalSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  // M39 Teil 2: invitation page /s/e/<token>.
+  {
+    method: 'GET',
+    name: 'invite',
+    query: z.strictObject({}),
+    response: inviteInfoSchema,
+    freeText: false,
+    budget: 'api',
+    token: 'invite',
+  },
+  {
+    method: 'POST',
+    name: 'invite/accept',
+    request: inviteAcceptRequestSchema,
+    response: inviteAcceptResponseSchema,
+    freeText: false,
+    budget: 'api',
+    token: 'invite',
+  },
+  // M39 Teil 2: the guest door page, the only door route through the gateway. No image,
+  // no history, no settings: those stay in the tailnet.
+  {
+    method: 'GET',
+    name: 'door',
+    query: z.strictObject({}),
+    response: doorGuestStateSchema,
+    freeText: false,
+    budget: 'door',
+    token: 'door',
+  },
+  {
+    method: 'POST',
+    name: 'door/open',
+    request: doorGuestOpenRequestSchema,
+    response: doorGuestStateSchema,
+    freeText: false,
+    budget: 'door',
+    token: 'door',
   },
 ];
 

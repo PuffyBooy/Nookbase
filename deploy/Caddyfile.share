@@ -20,7 +20,14 @@ spiel.example.duckdns.org {
 		-Via
 	}
 
-	request_body {
+	# M40 Datei-Sammel-Link: only the upload route takes large bodies (the gateway and
+	# the core enforce the per-link limit while streaming); everything else stays small.
+	@upload path /s/api/file-request/upload
+	request_body @upload {
+		max_size 1GB
+	}
+	@small not path /s/api/file-request/upload
+	request_body @small {
 		max_size 8KB
 	}
 
@@ -31,6 +38,7 @@ spiel.example.duckdns.org {
 			header_up -Cookie
 			header_up -X-Share-Token
 			header_up -X-Share-Client-Ip
+			header_up -X-Upload-Token
 			header_down -Server
 		}
 	}

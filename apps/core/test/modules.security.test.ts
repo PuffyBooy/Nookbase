@@ -67,6 +67,7 @@ describe('optional modules', () => {
       cloudoracle: false,
       door: false,
       projects: false,
+      filerequest: false,
     });
     const state = await t.app.inject({
       method: 'GET',
@@ -185,6 +186,7 @@ describe('optional modules', () => {
       cloudoracle: false,
       door: false,
       projects: false,
+      filerequest: false,
     });
     // Off and games on: no step-up.
     expect((await put(t, cookie, { games: false })).statusCode).toBe(200);
@@ -217,6 +219,7 @@ describe('optional modules', () => {
       cloudoracle: false,
       door: false,
       projects: false,
+      filerequest: false,
     });
     // Invalid input.
     for (const body of [{}, { shell: true }, { github: 'yes' }, []]) {

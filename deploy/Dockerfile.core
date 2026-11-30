@@ -13,7 +13,7 @@ COPY . .
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 RUN pnpm --filter @hz/web... --filter @hz/core... build
 # Share page for the tailnet (/s/<token>): the same mini UI as the public gateway.
-RUN pnpm --filter @hz/share run build:ui && test -f apps/share/dist/ui/index.html
+RUN pnpm --filter @hz/share run build:ui && test -f apps/share/dist/ui/index.html && test -f apps/share/dist/ui/upload.html
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
   pnpm --filter @hz/core --prod deploy --legacy /out \
   && mkdir -p /out/web \

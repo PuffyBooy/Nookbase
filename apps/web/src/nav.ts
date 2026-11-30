@@ -35,6 +35,8 @@ export const navItems: NavItem[] = [
   { id: 'door', label: 'Tür', icon: 'door', href: '/door', key: 't' },
   // M28, module projects (off by default).
   { id: 'projects', label: 'Projekte', icon: 'git', href: '/projects', key: 'p' },
+  // M40, module filerequest (off by default).
+  { id: 'files', label: 'Sammel-Links', icon: 'link', href: '/files', key: 'u' },
 ];
 
 /**

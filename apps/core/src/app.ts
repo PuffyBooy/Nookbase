@@ -102,12 +102,20 @@ import { PortAuditService } from './servers/ports.js';
 import { portRoutes } from './servers/ports-routes.js';
 import { ServerService } from './servers/service.js';
 import { shareGatewayRoutes, shareTailnetRoutes } from './share/friend-routes.js';
+import { FriendPortalService } from './share/portal.js';
+import { InviteService } from './share/invites.js';
+import { inviteRoutes } from './share/invite-routes.js';
 import { FriendService } from './share/friends.js';
 import { friendRoutes } from './share/friends-routes.js';
 import { shareNodeFence } from './share/fence.js';
 import { ShareSetupService, type ShareSetupDeps } from './share/setup.js';
 import { shareSetupRoutes } from './share/setup-routes.js';
 import { redactShareUrl } from './share/redact.js';
+import { ClamdScanner } from './filerequest/clamav.js';
+import { FileStore } from './filerequest/files.js';
+import { fileRequestGatewayRoutes, fileRequestTailnetRoutes } from './filerequest/guest-routes.js';
+import { fileRequestRoutes } from './filerequest/routes.js';
+import { FileRequestService } from './filerequest/service.js';
 import { shareRoutes } from './share/routes.js';
 import { ShareService } from './share/service.js';
 import { exportRoutes, removeStaleExports } from './settings/export.js';
@@ -288,6 +296,8 @@ export interface CoreServices {
   stacks: { store: RevisionStore; setAdvisor(fn: StackUpdateAdvisor | null): void };
   /** M41 NAS-Integration. */
   nas: NasService;
+  /** M40 Datei-Sammel-Links (filerequest/service.ts). */
+  fileRequests: FileRequestService;
   /** M27 Gameserver Plus: modpack import, worlds, auto scaling. */
   gamePlus: GamePlus;
   db: DbHandle;
@@ -744,6 +754,25 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     mods: gameMods,
   });
 
+  // ---- M40: Datei-Sammel-Links (public upload through the share gateway) ---------
+  const fileRequests = new FileRequestService({
+    db: db.db,
+    now,
+    // Quarantine below HZ_DATA_DIR, never inside the (shared) target tree.
+    files: new FileStore(
+      config.fileRequestDir ?? join(config.dataDir, 'file-requests'),
+      join(config.dataDir, 'file-request-quarantine'),
+    ),
+    scanner: config.clamav ? new ClamdScanner(config.clamav) : null,
+    alerts,
+    log: app.log.child({ mod: 'filerequest' }),
+  });
+  const startFileRequests = (): void => {
+    fileRequests.start().catch((err: unknown) => {
+      app.log.error({ err: { name: (err as Error).name } }, 'file request start failed');
+    });
+  };
+
   // ---- M8: Home Assistant -------------------------------------------------------
   const ha = new HaService({
     db: db.db,
@@ -1120,6 +1149,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
 
   app.decorate('hzCore', {
+    fileRequests,
     gamePlus,
     backupTarget,
     stacks,
@@ -1264,6 +1294,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     discordBot.setEnabled(modules.enabled('discordbot'));
     voice.setEnabled(modules.enabled('voice'));
     await removeStaleExports(config.dataDir);
+    if (modules.enabled('filerequest')) startFileRequests();
+  });
+  modules.onChange((m, on) => {
+    if (m === 'filerequest' && on) startFileRequests();
   });
   app.addHook('preClose', async () => {
     scheduler.stop();
@@ -1284,11 +1318,13 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         integrations.idle(),
         notify.idle(),
         featuresIdle(features),
+        fileRequests.idle(),
         localAi.idle(),
       ]),
       new Promise((r) => setTimeout(r, 3_000).unref()),
     ]);
     ha.stop();
+    fileRequests.stop();
     discordBot.shutdown();
     voice.shutdown();
     door.shutdown();
@@ -1495,12 +1531,56 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     setup: shareSetup,
     baseUrl: config.baseUrl,
   });
+  // ---- M38: Freunde-Portal (one page per friend) ---------------------------------------
+  // M39 Teil 2: invitation links for a game, printing, a project or the door.
+  // M40 -> M30: a released .3mf/.gcode of a file request link with print queue on waits
+  // in the print queue (the admin approves it, it never starts by itself). The hook is
+  // set only while module printer is on.
+  const queueJobs = features.printer.jobs;
+  const syncPrintHook = (): void => {
+    fileRequests.setPrintHook(
+      queueJobs && modules.enabled('printer')
+        ? async (file) => {
+            await queueJobs.queueFile(file);
+          }
+        : null,
+    );
+  };
+  syncPrintHook();
+  modules.onChange((id) => {
+    if (id === 'printer') syncPrintHook();
+  });
+  const invites = new InviteService({
+    db: db.db,
+    now,
+    friends,
+    shares,
+    games,
+    modules,
+    printJobs: features.printer.jobs,
+    projects: () => features.projects.service,
+    door: door.service,
+  });
+  const friendPortal = new FriendPortalService({
+    friends,
+    printJobs: features.printer.jobs,
+    extras: () => invites,
+  });
+  await app.register(inviteRoutes, {
+    prefix: '/api',
+    now,
+    invites,
+    shares,
+    baseUrl: config.baseUrl,
+  });
   await app.register(shareGatewayRoutes, {
     prefix: '/api/share-gateway',
     shares,
     friends,
     now,
     printJobs: features.printer.jobs,
+    portal: friendPortal,
+    invites,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1567,6 +1647,29 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       gameIdOf: (row) => throttle.control(row).gameId,
     }),
   });
+  // M40: static paths of these routes win over the wildcards of the M26 share routes.
+  await app.register(fileRequestRoutes, {
+    prefix: '/api',
+    now,
+    files: fileRequests,
+    // The public way exists only with the gateway (module games) set up.
+    publicBase: () => (modules.enabled('games') ? shares.publicBase() : null),
+    baseUrl: config.baseUrl,
+  });
+  await app.register(fileRequestGatewayRoutes, {
+    prefix: '/api/share-gateway/file-request',
+    files: fileRequests,
+    shares,
+    now,
+    enabled: () => modules.enabled('filerequest'),
+  });
+  await app.register(fileRequestTailnetRoutes, {
+    prefix: '/s',
+    files: fileRequests,
+    now,
+    baseUrl: config.baseUrl,
+    uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
+  });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',
     shares,
@@ -1575,6 +1678,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     baseUrl: config.baseUrl,
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),
     printJobs: features.printer.jobs,
+    portal: friendPortal,
+    invites,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

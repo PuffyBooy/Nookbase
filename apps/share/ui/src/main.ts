@@ -13,7 +13,6 @@ import {
   FRIEND_WL_TEXT,
   isFriendOverview,
   wantsMinecraftName,
-  type FriendOverview,
   isConsoleResponse,
   isFinal,
   isBlocksResponse,
@@ -54,6 +53,28 @@ import {
   type ShareWishes,
   type WishTarget,
 } from './logic.js';
+import {
+  canStart,
+  hasMore,
+  INVITE_KIND_TEXT,
+  inviteFailure,
+  inviteTerms,
+  inviteTokenFromPath,
+  inviteTokenFromText,
+  inviteWhat,
+  isFriendPortal,
+  isInviteAccepted,
+  isInviteInfo,
+  personError,
+  PROJECT_DOT,
+  quotaText,
+  rightsText,
+  safeProjectUrl,
+  untilText,
+  type FriendPortal,
+  type InviteInfo,
+  type PortalGame,
+} from './portal-logic.js';
 
 /**
  * Share page for friends (SPEC 6.4): one game server, only the buttons the link allows.
@@ -130,7 +151,7 @@ function show(next: Screen): void {
   clearTimers();
   gen++;
   if (next.kind === 'friend') {
-    mount(friendScreen(next.overview), prev !== 'loading');
+    mount(friendScreen(next.portal), prev !== 'loading');
     return;
   }
   if (next.kind === 'loading') mount(loadingScreen(), false);
@@ -456,8 +477,29 @@ function openGame(key: string): void {
   void start();
 }
 
-function friendGameTile(g: FriendOverview['games'][number]): HTMLElement {
+function friendGameTile(g: PortalGame): HTMLElement {
   const wl = FRIEND_WL_TEXT[g.whitelist];
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const footer: HTMLButtonElement[] = [];
+  if (canStart(g)) {
+    const go = button({
+      label: 'Starten',
+      variant: 'primary',
+      size: 'sm',
+      icon: 'play',
+      attrs: { 'aria-label': `${g.game.name} starten` },
+    });
+    go.addEventListener('click', () => void startFromPortal(g, go, out));
+    footer.push(go);
+  }
+  footer.push(
+    button({
+      label: hasMore(g) ? 'Öffnen' : 'Details',
+      size: 'sm',
+      onClick: () => openGame(g.key),
+      attrs: { 'aria-label': `${g.game.name} öffnen` },
+    }),
+  );
   return tile({
     title: g.game.name,
     icon: 'gamepad',
@@ -470,21 +512,38 @@ function friendGameTile(g: FriendOverview['games'][number]): HTMLElement {
       h('p', { class: 'sh-text' }, g.game.game + (g.game.version ? ` · ${g.game.version}` : '')),
       h('p', { class: 'sh-text' }, statusLine(g.game)),
       g.game.address ? addressButton(g.game.address) : null,
+      h('p', { class: 'sh-text' }, `Du darfst: ${rightsText(g.perms)}`),
       wl ? h('p', { class: 'sh-text' }, wl) : null,
+      out,
     ],
-    footer: [
-      button({
-        label: 'Öffnen',
-        size: 'sm',
-        icon: 'play',
-        onClick: () => openGame(g.key),
-        attrs: { 'aria-label': `${g.game.name} öffnen` },
-      }),
-    ],
+    footer,
   });
 }
 
-function minecraftTile(o: FriendOverview): HTMLElement {
+/** M38: start a game right from the portal (same API and checks as on the game page). */
+async function startFromPortal(
+  g: PortalGame,
+  btn: HTMLButtonElement,
+  out: HTMLElement,
+): Promise<void> {
+  btn.disabled = true;
+  out.replaceChildren(h('span', { class: 'sh-busy' }, `${ACTION_TEXT.start.verb} …`));
+  const myGen = gen;
+  const r = await request(
+    { ...cred, game: g.key },
+    { method: 'POST', path: '/s/api/action', body: { action: 'start' }, guard: isShareStatus },
+  );
+  if (myGen !== gen) return;
+  btn.disabled = false;
+  if (r.ok) {
+    say(`${r.data.game.name} ${ACTION_TEXT.start.done}.`);
+    void start();
+  } else if (!fail(r.failure)) {
+    out.replaceChildren(alertBox('crit', errorLine(r.failure)));
+  }
+}
+
+function minecraftTile(o: FriendPortal): HTMLElement {
   const name = field(
     'Minecraft-Name',
     { autocomplete: 'off', maxlength: 16, spellcheck: 'false', value: o.minecraftName ?? '' },
@@ -515,8 +574,8 @@ function minecraftTile(o: FriendOverview): HTMLElement {
     }).then((r) => {
       submit.disabled = false;
       if (r.ok) {
-        show({ kind: 'friend', overview: r.data });
         say(`${v} eingetragen.`);
+        void start();
       } else if (!fail(r.failure)) {
         name.setError(errorLine(r.failure));
       }
@@ -525,8 +584,150 @@ function minecraftTile(o: FriendOverview): HTMLElement {
   return tile({ title: 'Whitelist', icon: 'users', body: [form] });
 }
 
-function friendScreen(o: FriendOverview): HTMLElement {
-  document.title = 'Deine Gameserver · Benutzerlink';
+/** One row per print job (own jobs only; no printer name, no other people). */
+function printJobRows(
+  jobs: SharePrintStatus['jobs'],
+  onWithdraw?: (id: string) => void,
+): HTMLElement[] {
+  return jobs.map((j) => {
+    const st = PRINT_STATE_TEXT[j.state];
+    const extra =
+      j.progress !== null
+        ? ` · ${j.progress} %${j.remainingMin !== null ? ` · noch ${j.remainingMin} min` : ''}`
+        : '';
+    let back: HTMLButtonElement | null = null;
+    if (j.state === 'pending' && onWithdraw) {
+      back = button({ label: 'Zurückziehen', variant: 'ghost', size: 'sm' });
+      back.addEventListener('click', () => onWithdraw(j.id));
+    }
+    return h(
+      'div',
+      { class: 'hz-row' },
+      statusDot(st.status, st.text, st.text),
+      h(
+        'div',
+        { class: 'hz-row-main' },
+        h('span', { class: 'hz-row-name' }, j.fileName),
+        h(
+          'span',
+          { class: 'hz-row-sub' },
+          `${st.text} · ${formatWhen(new Date(j.createdAt))}${extra}`,
+        ),
+      ),
+      back,
+    );
+  });
+}
+
+/** M38: the friend's print jobs and quota (M30). */
+function portalPrintTile(p: NonNullable<FriendPortal['print']>): HTMLElement {
+  const own = portalOwnPrint(p);
+  if (own) return own;
+  return tile({
+    title: 'Deine Druckaufträge',
+    icon: 'plug',
+    body: [
+      h('p', { class: 'sh-text' }, quotaText(p)),
+      p.jobs.length
+        ? h('div', { class: 'sh-requests' }, ...printJobRows(p.jobs))
+        : h('p', { class: 'sh-text' }, 'Noch keine Druckaufträge.'),
+      h(
+        'p',
+        { class: 'sh-text' },
+        p.own
+          ? 'Neue Aufträge sendest du über deinen Link im Heimnetz (Tailnet).'
+          : 'Neue Aufträge sendest du beim Gameserver mit 3D-Druck, über den Link im Heimnetz.',
+      ),
+    ],
+  });
+}
+
+/** M38: hosted projects shared with the friend (read only). */
+function portalProjectsTile(projects: FriendPortal['projects']): HTMLElement {
+  return tile({
+    title: 'Mit dir geteilt',
+    icon: 'link',
+    body: [
+      h(
+        'div',
+        { class: 'sh-requests' },
+        ...projects.map((pr) => {
+          const url = pr.url === null ? null : safeProjectUrl(pr.url);
+          return h(
+            'div',
+            { class: 'hz-row' },
+            statusDot(PROJECT_DOT[pr.status], pr.statusText, pr.statusText),
+            h(
+              'div',
+              { class: 'hz-row-main' },
+              h('span', { class: 'hz-row-name' }, pr.name),
+              h(
+                'span',
+                { class: 'hz-row-sub' },
+                `Projekt · ${pr.statusText} · ${untilText(pr.expiresAt, true)}`,
+              ),
+              url
+                ? h(
+                    'a',
+                    {
+                      class: 'hz-row-sub',
+                      href: url,
+                      rel: 'noopener noreferrer',
+                      target: '_blank',
+                    },
+                    url,
+                  )
+                : null,
+            ),
+          );
+        }),
+      ),
+    ],
+  });
+}
+
+/** M38: the friend's redeemed invitations (and, M39 Teil 2, redeeming a new one). */
+function portalInvitesTile(p: FriendPortal): HTMLElement | null {
+  const redeem = portalRedeemForm();
+  if (!p.invitations.length && !redeem) return null;
+  return tile({
+    title: 'Deine Einladungen',
+    icon: 'users',
+    body: [
+      p.invitations.length
+        ? h(
+            'div',
+            { class: 'sh-requests' },
+            ...p.invitations.map((i) =>
+              h(
+                'div',
+                { class: 'hz-row' },
+                statusDot(
+                  i.active ? 'ok' : 'off',
+                  i.active ? 'aktiv' : 'beendet',
+                  i.active ? 'Aktiv' : 'Beendet',
+                ),
+                h(
+                  'div',
+                  { class: 'hz-row-main' },
+                  h('span', { class: 'hz-row-name' }, i.target),
+                  h(
+                    'span',
+                    { class: 'hz-row-sub' },
+                    `${INVITE_KIND_TEXT[i.kind]} · eingelöst ${formatWhen(new Date(i.redeemedAt))} · ${untilText(i.expiresAt, i.active)}`,
+                  ),
+                ),
+              ),
+            ),
+          )
+        : null,
+      redeem,
+    ],
+  });
+}
+
+function friendScreen(o: FriendPortal): HTMLElement {
+  document.title = 'Dein Portal · Benutzerlink';
   const games = o.games.length
     ? o.games.map(friendGameTile)
     : [alertBox('info', 'Noch kein Gameserver freigegeben.', 'Frag den Admin.')];
@@ -537,9 +738,12 @@ function friendScreen(o: FriendOverview): HTMLElement {
       'header',
       { class: 'sh-head' },
       heading(`Hallo ${o.person}`),
-      h('p', { class: 'sh-sub' }, 'Deine Gameserver'),
+      h('p', { class: 'sh-sub' }, 'Deine Gameserver, Druckaufträge und was mit dir geteilt ist'),
     ),
     ...games,
+    o.print ? portalPrintTile(o.print) : null,
+    o.projects.length ? portalProjectsTile(o.projects) : null,
+    portalInvitesTile(o),
     wantsMinecraftName(o) ? minecraftTile(o) : null,
     h(
       'div',
@@ -560,17 +764,17 @@ function friendScreen(o: FriendOverview): HTMLElement {
 }
 
 /**
- * First call: the friend overview. A share link answers 404 there and is a single game
+ * First call: the friend portal (M38). A share link answers 404 there and is a single game
  * (mode link). A friend's link with an open game polls that game's status.
  */
 async function start(): Promise<void> {
   if (mode === 'link' || (mode === 'friend' && cred.game)) return loadStatus();
   const myGen = gen;
-  const r = await call({ path: '/s/api/friend', guard: isFriendOverview });
+  const r = await call({ path: '/s/api/friend/portal', guard: isFriendPortal });
   if (myGen !== gen) return;
   if (r.ok) {
     mode = 'friend';
-    show({ kind: 'friend', overview: r.data });
+    show({ kind: 'friend', portal: r.data });
     return;
   }
   if (mode === 'unknown' && r.failure.error === 'not_found') {
@@ -962,11 +1166,14 @@ class RequestPart {
  */
 class PrintPart {
   readonly root: HTMLElement;
+  /** M39 Teil 2: `/s/api/friend/print` for the friend's own print access. */
+  private readonly base: string;
   private readonly list = h('div', { class: 'sh-requests' });
   private readonly quota = h('p', { class: 'sh-text' });
   private readonly out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
 
-  constructor() {
+  constructor(base = '/s/api/print') {
+    this.base = base;
     const pick = field(
       'Datei',
       { type: 'file', accept: '.3mf,.gcode' },
@@ -992,7 +1199,7 @@ class PrintPart {
       const myGen = gen;
       void call({
         method: 'POST',
-        path: `/s/api/print?name=${encodeURIComponent(file.name)}`,
+        path: `${this.base}?name=${encodeURIComponent(file.name)}`,
         file,
         guard: isSharePrintStatus,
       }).then((r) => {
@@ -1021,7 +1228,7 @@ class PrintPart {
 
   load(): void {
     const myGen = gen;
-    void call({ path: '/s/api/print', guard: isSharePrintStatus }).then((r) => {
+    void call({ path: this.base, guard: isSharePrintStatus }).then((r) => {
       if (myGen !== gen) return;
       if (r.ok) this.render(r.data);
       // The public gateway does not forward print jobs (yet); the status poll still
@@ -1035,7 +1242,7 @@ class PrintPart {
 
   private withdraw(id: string): void {
     const myGen = gen;
-    void call({ method: 'DELETE', path: `/s/api/print/${id}`, guard: isSharePrintStatus }).then(
+    void call({ method: 'DELETE', path: `${this.base}/${id}`, guard: isSharePrintStatus }).then(
       (r) => {
         if (myGen !== gen) return;
         if (r.ok) this.render(r.data);
@@ -1448,6 +1655,163 @@ function saveBlob(blob: Blob, name: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+// ---- M39 Teil 2: invitation page (/s/e/<token>) and redeeming on the portal -------------
+
+function inviteMessage(title: string, text: string): void {
+  document.title = `${title} · Einladung`;
+  mount(
+    h('main', { class: 'sh-page sh-narrow' }, heading(title), alertBox('warn', title, text)),
+    true,
+  );
+}
+
+async function startInvite(): Promise<void> {
+  const r = await call({ path: '/s/api/invite', guard: isInviteInfo });
+  if (r.ok) {
+    mount(inviteScreen(r.data), false);
+    return;
+  }
+  const m = inviteFailure(r.failure);
+  inviteMessage(m.title, m.text);
+}
+
+function inviteScreen(i: InviteInfo): HTMLElement {
+  document.title = 'Einladung';
+  const name = field(
+    'Dein Name',
+    { autocomplete: 'off', maxlength: 40, value: i.label },
+    'So sieht dich der Admin.',
+  );
+  const submit = button({ label: 'Annehmen', variant: 'primary', type: 'submit', icon: 'check' });
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    name.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = name.input.value.trim();
+    const err = personError(v);
+    name.setError(err);
+    if (err) {
+      name.input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/invite/accept',
+      body: { name: v },
+      guard: isInviteAccepted,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        mount(acceptedScreen(r.data.token), true);
+        return;
+      }
+      const m = inviteFailure(r.failure);
+      if (m.final) inviteMessage(m.title, m.text);
+      else out.replaceChildren(alertBox('crit', m.title, m.text));
+    });
+  });
+  return h(
+    'main',
+    { class: 'sh-page sh-narrow' },
+    heading('Einladung'),
+    tile({
+      title: `Für ${i.label}`,
+      icon: 'users',
+      body: [
+        h('p', { class: 'sh-text' }, inviteWhat(i)),
+        h('p', { class: 'sh-text' }, inviteTerms(i)),
+        form,
+        h(
+          'p',
+          { class: 'sh-text' },
+          'Schon einen persönlichen Link? Dann öffne ihn und füge diese Einladung dort unter „Einladungslink einlösen“ ein.',
+        ),
+      ],
+    }),
+  );
+}
+
+/** The new friend's own link, shown once; then the portal opens on it. */
+function acceptedScreen(friendToken: string): HTMLElement {
+  document.title = 'Willkommen · Benutzerlink';
+  const path = `/s/${friendToken}`;
+  const url = `${window.location.origin}${path}`;
+  const go = button({ label: 'Zu deinem Portal', variant: 'primary', icon: 'play' });
+  go.addEventListener('click', () => window.location.replace(path));
+  return h(
+    'main',
+    { class: 'sh-page sh-narrow' },
+    heading('Willkommen'),
+    alertBox(
+      'warn',
+      'Dein persönlicher Link wird nur jetzt angezeigt.',
+      'Speicher ihn (am besten „Zum Startbildschirm hinzufügen“). Die Einladung gilt nicht mehr.',
+    ),
+    tile({
+      title: 'Dein persönlicher Link',
+      icon: 'link',
+      body: [addressButton(url)],
+      footer: [go],
+    }),
+  );
+}
+
+/** M39 Teil 2: "Einladungslink einlösen" on the portal of an existing friend. */
+function portalRedeemForm(): HTMLElement | null {
+  const link = field(
+    'Einladungslink einlösen',
+    { autocomplete: 'off', spellcheck: 'false', maxlength: 300 },
+    'Den Link aus der Einladung hier einfügen. Das Recht kommt zu deinem Link dazu.',
+  );
+  const submit = button({ label: 'Einlösen', type: 'submit', icon: 'plus' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    link.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const invite = inviteTokenFromText(link.input.value);
+    link.setError(invite ? null : 'Das ist kein Einladungslink.');
+    if (!invite) {
+      link.input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/friend/invite',
+      body: { invite },
+      guard: isFriendPortal,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        show({ kind: 'friend', portal: r.data });
+        say('Einladung eingelöst.');
+        return;
+      }
+      // 404/410 here are about the invitation (the own link was checked just before).
+      const m = inviteFailure(r.failure);
+      if (m.final || !fail(r.failure)) link.setError(m.title);
+    });
+  });
+  return form;
+}
+
+/** M39 Teil 2: the friend's own print access with upload (tailnet only). */
+function portalOwnPrint(p: NonNullable<FriendPortal['print']>): HTMLElement | null {
+  if (!p.own || !p.canUpload) return null;
+  return new PrintPart('/s/api/friend/print').root;
+}
+
 // ---- polling -----------------------------------------------------------------------------
 
 /**
@@ -1507,7 +1871,13 @@ async function loadStatus(): Promise<void> {
 // ---- start -------------------------------------------------------------------------------
 
 append(app, [live]);
-if (!token) {
+const inviteToken = inviteTokenFromPath(window.location.pathname);
+if (inviteToken) {
+  // M39 Teil 2: an invitation (/s/e/<token>).
+  cred.token = inviteToken;
+  show({ kind: 'loading' });
+  void startInvite();
+} else if (!token) {
   show({ kind: 'invalid' });
 } else {
   show({ kind: 'loading' });
