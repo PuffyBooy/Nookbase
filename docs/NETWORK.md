@@ -48,9 +48,27 @@ Benutzerlinks funktionieren standardmäßig nur im Tailnet. Sollen Freunde ohne 
 - Der Core akzeptiert auf dieser API nur: Share-Token prüfen, Status eines Gameservers lesen und die erlaubten Aktionen dieses Tokens ausführen.
 - Rate-Limit am Gateway: 10 Anfragen pro Minute pro IP, 5 falsche PINs sperren den Link für 15 Min.
 
+### Freunde-Zugang mit einem Klick (M26, Weg A)
+
+Statt Caddy und DDNS kann die Zentrale das Gateway selbst einrichten (Einstellungen → Freunde-Zugang, mit Step-up):
+
+- Auf einem Server, dessen Agent mit `install-agent.sh --share` (`HZ_AGENT_ALLOW_SHARE=1`) installiert ist, startet der Agent eine feste Compose-Datei: einen eigenen Tailscale-Knoten `hz-share` (Tag `tag:homelab-share`) und das Gateway im selben Netz-Namespace.
+- Funnel gibt **nur** den Pfad `/s/` dieses Knotens frei. Der Host selbst, die Zentrale und alle Agents bleiben ohne Funnel; hat der Host Funnel an, bricht die Einrichtung ab.
+- Die Tailnet-ACL erlaubt `tag:homelab-share` nur `hz-core:443` und gibt nur diesem Tag das Funnel-Attribut. Die Zentrale trägt das automatisch ein (OAuth-Recht `policy_file`) oder zeigt den Ausschnitt zum Kopieren.
+- Erlaubt die Policy allen Geräten Zugriff (`src: ["*"]` in `acls` oder `grants`, so die Standard-Policy eines neuen Tailnets) oder Funnel für andere Geräte, bricht der ACL-Schritt ab, automatisch wie von Hand (dann beim „Weiter“, sofern die Zentrale die Policy lesen darf). Erst `"*"` durch `autogroup:member` ersetzen und Funnel auf `tag:homelab-share` beschränken.
+- Die Tailnet-IPs des Knotens sperrt der Core ab der Installation, in jedem Zustand, bis der Agent den Knoten entfernt hat.
+- Anfragen von den Tailnet-IPs des Knotens bekommen im Core 404 für alles außer `/api/share-gateway/*`, noch vor der Anmeldung.
+- Der Auth-Key (einmalig, mit Tag) und das Gateway-Token liegen nur im Arbeitsspeicher und in den Env-Dateien des Agents (0600); der Auth-Key wird nach dem Start gelöscht.
+
 ## Checks von außen
 
 Damit „Website erreichbar“ auch wirklich von außen geprüft wird, kann ein Check auf `oracle-a1` ausgeführt werden (`from_agent_id`). So erkennt man z. B., ob die Heim-IP oder eine Portweiterleitung ausgefallen ist.
+
+## Lokale KI (M36, optional)
+
+- Ollama lauscht nur auf der Tailnet-IP des gewählten Servers, Port 11434 (fest), nie auf `0.0.0.0`. Der Core ruft nur `http://<Tailnet-IP>:11434` mit festen Pfaden auf.
+- Ollama hat **keine Anmeldung**: jedes Gerät im Tailnet kann den Port erreichen. Sollen andere Geräte ihn nicht nutzen, Port 11434 per Tailscale-ACL auf den Server der Zentrale beschränken, z. B. `{"action": "accept", "src": ["tag:zentrale"], "dst": ["tag:ki:11434"]}` und keine andere Regel für diesen Port.
+- Modelle lädt Ollama selbst aus `registry.ollama.ai` (ausgehend, HTTPS).
 
 ## Ausgehende Verbindungen der Zusatzmodule (M18)
 

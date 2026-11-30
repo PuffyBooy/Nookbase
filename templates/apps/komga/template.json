@@ -1,0 +1,46 @@
+{
+  "id": "komga",
+  "name": "Komga",
+  "description": "Server für Comics und Mangas (CBZ, CBR, PDF, EPUB) mit Leser im Browser und OPDS für Lese-Apps.",
+  "category": "medien",
+  "version": "1.30.2",
+  "website": "https://komga.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 512,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 25600,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Dateien nach data/books/ kopieren; in Komga als Bibliothek /data anlegen."
+  ],
+  "keywords": [
+    "comics",
+    "manga",
+    "cbz",
+    "ebook",
+    "books",
+    "buecher",
+    "opds",
+    "reader"
+  ],
+  "steps": [
+    "Beim ersten Aufruf das Admin-Konto anlegen",
+    "Bibliothek /data hinzufügen"
+  ],
+  "related": [
+    "kavita",
+    "calibre-web"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

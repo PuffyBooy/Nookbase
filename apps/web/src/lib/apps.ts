@@ -94,10 +94,15 @@ export function installApp(body: AppInstallRequest): Promise<InstalledApp> {
   return api('/api/apps', { method: 'POST', body, schema: installedAppSchema });
 }
 
-export function appAction(id: string, action: AppAction): Promise<InstalledApp> {
+/** Update of an app whose template has exceptions needs `acceptExceptions` (and step-up, api() asks). */
+export function appAction(
+  id: string,
+  action: AppAction,
+  acceptExceptions = false,
+): Promise<InstalledApp> {
   return api(`/api/apps/${enc(id)}/${action}`, {
     method: 'POST',
-    body: {},
+    body: action === 'update' ? { acceptExceptions } : {},
     schema: installedAppSchema,
   });
 }

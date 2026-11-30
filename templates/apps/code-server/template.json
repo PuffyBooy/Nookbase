@@ -1,0 +1,53 @@
+{
+  "id": "code-server",
+  "name": "code-server",
+  "description": "VS Code im Browser: programmieren von jedem Gerät, mit Erweiterungen und Terminal im Container.",
+  "category": "entwicklung",
+  "version": "4.146.0",
+  "website": "https://coder.com/docs/code-server",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 1024,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8443,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "password",
+      "key": "PASSWORD",
+      "label": "Passwort für die Anmeldung",
+      "generate": true,
+      "minLength": 16
+    }
+  ],
+  "hints": [
+    "Das Terminal läuft im Container, nicht auf dem Server selbst.",
+    "Einige Erweiterungen (Webviews, Zwischenablage) brauchen HTTPS, zum Beispiel per tailscale serve."
+  ],
+  "keywords": [
+    "vscode",
+    "code",
+    "ide",
+    "editor",
+    "programmieren",
+    "development",
+    "terminal"
+  ],
+  "steps": [
+    "Mit dem Passwort aus den Geheimnissen anmelden",
+    "Projekt nach /home/coder klonen"
+  ],
+  "related": [
+    "forgejo",
+    "gitea"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

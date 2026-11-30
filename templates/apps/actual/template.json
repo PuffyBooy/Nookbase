@@ -1,0 +1,47 @@
+{
+  "id": "actual",
+  "name": "Actual Budget",
+  "description": "Haushaltsbuch nach der Umschlag-Methode: Budget planen, Ausgaben erfassen, Konten abgleichen.",
+  "category": "finanzen",
+  "version": "26.11.0",
+  "website": "https://actualbudget.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 5006,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Beim ersten Aufruf ein Server-Passwort festlegen.",
+    "Der Browser braucht HTTPS für die Offline-Funktion, zum Beispiel per tailscale serve."
+  ],
+  "keywords": [
+    "budget",
+    "haushaltsbuch",
+    "finanzen",
+    "geld",
+    "money",
+    "ausgaben",
+    "ynab"
+  ],
+  "steps": [
+    "Server-Passwort festlegen",
+    "Konten anlegen",
+    "Monatsbudget verteilen"
+  ],
+  "related": [
+    "firefly-iii",
+    "wallos"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

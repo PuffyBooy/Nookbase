@@ -14,6 +14,12 @@ import {
   formatTemp,
   formatUptime,
 } from '../../lib/format.js';
+import {
+  CLEANUP_PATH,
+  PROBLEMS_PATH,
+  UPDATE_ASSISTANT_PATH,
+  withServer,
+} from '../../lib/comfort.js';
 import { useContainers, useServers } from '../../lib/data.js';
 import { useLiveState, useLiveTopic } from '../../lib/live.js';
 import { fetchServer, serverKey } from '../../lib/servers.js';
@@ -362,6 +368,22 @@ function Detail({ d }: { d: ServerDetail }) {
             >
               Herunterfahren
             </Button>
+            {/* M39 Komfort: pages for this server (no own nav entry). */}
+            <Link
+              className="hz-btn hz-btn-secondary hz-btn-md"
+              to={withServer(PROBLEMS_PATH, s.id)}
+            >
+              Was ist kaputt?
+            </Link>
+            <Link className="hz-btn hz-btn-secondary hz-btn-md" to={withServer(CLEANUP_PATH, s.id)}>
+              Docker aufräumen
+            </Link>
+            <Link
+              className="hz-btn hz-btn-secondary hz-btn-md"
+              to={withServer(UPDATE_ASSISTANT_PATH, s.id)}
+            >
+              Update-Assistent
+            </Link>
             <span className="app-text">
               {offline
                 ? `Agent offline. Aufräumen, Neustart und Herunterfahren gehen wieder, sobald ${s.name} sich meldet.`

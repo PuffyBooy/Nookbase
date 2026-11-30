@@ -1,0 +1,94 @@
+{
+  "id": "woodpecker",
+  "name": "Woodpecker CI",
+  "description": "Einfache CI/CD-Pipelines für Forgejo und Gitea, Pipelines als YAML im Repository.",
+  "category": "entwicklung",
+  "version": "3.21.0",
+  "website": "https://woodpecker-ci.org",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 256,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 8004,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "GRPC_PORT",
+      "label": "Verbindung für Agents (Port)",
+      "default": 9002,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "string",
+      "key": "WOODPECKER_HOST",
+      "label": "Eigene Adresse mit http(s)://",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "string",
+      "key": "FORGEJO_URL",
+      "label": "Adresse von Forgejo oder Gitea",
+      "required": true,
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$"
+    },
+    {
+      "type": "string",
+      "key": "FORGEJO_CLIENT",
+      "label": "OAuth-Client-ID aus Forgejo",
+      "required": true,
+      "pattern": "^[A-Za-z0-9-]{8,80}$"
+    },
+    {
+      "type": "password",
+      "key": "FORGEJO_SECRET",
+      "label": "OAuth-Client-Secret aus Forgejo",
+      "generate": false,
+      "optional": true,
+      "minLength": 8,
+      "maxLength": 512
+    },
+    {
+      "type": "password",
+      "key": "AGENT_SECRET",
+      "label": "Geheimnis für Agents",
+      "generate": true,
+      "minLength": 16,
+      "charset": "base64url"
+    }
+  ],
+  "hints": [
+    "Vorher in Forgejo eine OAuth-Anwendung mit der Weiterleitung <Adresse>/authorize anlegen.",
+    "Pipelines laufen in einem Woodpecker-Agent. Der Agent braucht den Docker-Socket und ist darum nicht im Store; ihn von Hand auf einem eigenen Build-Server einrichten."
+  ],
+  "keywords": [
+    "ci",
+    "cd",
+    "pipeline",
+    "build",
+    "git",
+    "forgejo",
+    "gitea",
+    "tests"
+  ],
+  "steps": [
+    "OAuth-Anwendung in Forgejo anlegen",
+    "Mit dem Forgejo-Konto anmelden",
+    "Agent auf einem Build-Server einrichten"
+  ],
+  "related": [
+    "forgejo",
+    "gitea"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

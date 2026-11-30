@@ -1,0 +1,70 @@
+{
+  "id": "adguard-home",
+  "name": "AdGuard Home",
+  "description": "DNS-Werbeblocker für alle Geräte: blockiert Werbung und Tracker, mit Statistik und Kinderschutz.",
+  "category": "netzwerk",
+  "version": "0.107.80",
+  "website": "https://adguard.com/adguard-home/overview.html",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 128,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 3004,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "port",
+      "key": "DNS_PORT",
+      "label": "DNS über TCP (Port)",
+      "default": 53,
+      "protocol": "tcp",
+      "web": false
+    },
+    {
+      "type": "port",
+      "key": "DNS_UDP_PORT",
+      "label": "DNS über UDP (Port)",
+      "default": 53,
+      "protocol": "udp",
+      "web": false
+    }
+  ],
+  "hints": [
+    "Im Einrichtungsassistent als Port der Web-Oberfläche 3000 lassen (nur dieser Port ist freigegeben).",
+    "Als DNS-Server im Tailnet eintragen: Tailscale-Admin, DNS, Nameserver = Tailnet-IP dieses Servers.",
+    "Auf einem Server darf nur ein DNS-Dienst Port 53 belegen (nicht zusammen mit Pi-hole)."
+  ],
+  "keywords": [
+    "dns",
+    "werbeblocker",
+    "adblock",
+    "werbung",
+    "tracker",
+    "kinderschutz",
+    "pihole"
+  ],
+  "steps": [
+    "Einrichtungsassistent durchlaufen",
+    "Tailnet-DNS auf diesen Server stellen",
+    "Filterlisten wählen"
+  ],
+  "related": [
+    "unbound",
+    "pihole"
+  ],
+  "exceptions": [
+    {
+      "kind": "low_port",
+      "value": 53,
+      "reason": "DNS-Server antworten nur auf Port 53; Geräte und Tailscale-DNS fragen dort."
+    }
+  ],
+  "added": "2026-11-30"
+}

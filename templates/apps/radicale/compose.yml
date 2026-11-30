@@ -1,0 +1,13 @@
+# Radicale (templates/apps/README.md).
+services:
+  radicale:
+    image: tomsquest/docker-radicale:3.9.2.0
+    restart: unless-stopped
+    environment:
+      UID: ${PUID}
+      GID: ${PGID}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:5232'
+    volumes:
+      - ./data/data:/data

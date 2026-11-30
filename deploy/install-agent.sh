@@ -4,7 +4,7 @@
 #   sudo HZ_AGENT_TOKEN=<token> ./deploy/install-agent.sh \
 #     --url wss://heimserver.<tailnet>.ts.net/agent --name oracle-a1 \
 #     [--image <image> | --build-local] [--allow-terminal] [--tasks]
-#     [--allow-relay | --no-relay] [--smart]
+#     [--allow-relay | --no-relay] [--share | --no-share] [--smart]
 #
 # Image: by default the multi-arch image ghcr.io/puffybooy/homelab-agent:latest
 # (amd64 + arm64) is pulled. Pin a build with --image ghcr.io/puffybooy/homelab-agent:sha-<short>
@@ -18,6 +18,9 @@
 # agent then forwards the public game ports into the tailnet. Only on the server with
 # the public IPv4 whose firewall opens the game ports, never on the home server.
 # --no-relay switches it off again (also without a new token).
+# --share lets the core set up the friends gateway on this server (M26,
+# HZ_AGENT_ALLOW_SHARE=1): an own Tailscale node "hz-share" with Funnel that serves
+# only the share page /s/*. Core and agent stay non-public. --no-share switches it off.
 #
 # --smart lets the agent read SMART values of the disks (NAS, M13): it adds
 # deploy/docker-compose.agent.smart.yml (read access to the disks, CAP_SYS_RAWIO).
@@ -49,6 +52,8 @@ allow_terminal=0
 tasks=0
 # Empty: keep what agent.env says (0 for a new one); 1/0 from --allow-relay/--no-relay.
 allow_relay=""
+# Same for --share/--no-share (M26 friends gateway).
+allow_share=""
 smart=0
 build_local=0
 if [[ "${HZ_BUILD_LOCAL:-0}" == 1 ]]; then build_local=1; fi
@@ -60,7 +65,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -74,6 +79,8 @@ while [[ $# -gt 0 ]]; do
     --tasks) tasks=1; shift ;;
     --allow-relay) allow_relay=1; shift ;;
     --no-relay) allow_relay=0; shift ;;
+    --share) allow_share=1; shift ;;
+    --no-share) allow_share=0; shift ;;
     --smart) smart=1; shift ;;
     --token-stdin) token_stdin=1; shift ;;
     --token|--token=*) die "das Token nie als Argument übergeben, sondern über HZ_AGENT_TOKEN oder --token-stdin" ;;
@@ -141,16 +148,20 @@ if [[ -n "$token" || ! -f "$CONF_DIR/agent.env" ]]; then
     printf 'HZ_AGENT_ALLOW_TERMINAL=%s\n' "$allow_terminal"
     printf 'HZ_AGENT_ALLOW_TASKS=%s\n' "$tasks"
     printf 'HZ_AGENT_ALLOW_RELAY=%s\n' "${allow_relay:-0}"
+    printf 'HZ_AGENT_ALLOW_SHARE=%s\n' "${allow_share:-0}"
   } >"$tmp"
   chmod 0600 "$tmp"
   mv -f "$tmp" "$CONF_DIR/agent.env"
 else
   # Existing configuration without a new token: --allow-terminal / --tasks switch the
-  # flag on, --allow-relay / --no-relay switch the ingress, in place (everything else,
+  # flag on, --allow-relay / --no-relay switch the ingress, --share / --no-share the
+  # friends gateway, in place (everything else,
   # including the agent token, is copied unchanged and never printed).
   relay_flag=""
   [[ -n "$allow_relay" ]] && relay_flag="HZ_AGENT_ALLOW_RELAY:$allow_relay:set"
-  for flag in HZ_AGENT_ALLOW_TERMINAL:"$allow_terminal":on HZ_AGENT_ALLOW_TASKS:"$tasks":on $relay_flag; do
+  share_flag=""
+  [[ -n "$allow_share" ]] && share_flag="HZ_AGENT_ALLOW_SHARE:$allow_share:set"
+  for flag in HZ_AGENT_ALLOW_TERMINAL:"$allow_terminal":on HZ_AGENT_ALLOW_TASKS:"$tasks":on $relay_flag $share_flag; do
     IFS=: read -r key value mode <<<"$flag"
     [[ "$mode" == set || "$value" == 1 ]] || continue
     tmp="$(mktemp "$CONF_DIR/.agent.env.XXXXXX")"

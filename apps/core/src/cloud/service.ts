@@ -1,11 +1,32 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import {
+  CLOUD_BILLED_WHILE_OFF,
+  CLOUD_EXTRA_PROVIDERS,
+  CLOUD_PROVIDER_LABELS,
+  CLOUD_PROVIDER_MODULE,
+  CLOUD_PROVIDERS,
+  CLOUD_REGIONS,
+  cloudFixedEurPerMonth,
+  cloudProviderSchema,
+  cloudRegionInfo,
+  CLOUD_PRICE_TABLE_DATE,
+  estimateCloudCost,
+  isCloudRegion,
+  OCI_BOOT_GB_DEFAULT,
+  type CloudBudgetUpdateRequest,
+  type CloudExtraProvider,
+  type CloudMachineUpdateRequest,
+  type CloudProvider,
+  type CloudProviderPricesResponse,
+  type CloudProviderSettings,
+  type CloudProviderSettingsRequest,
+  type ProviderMachineCreateRequest,
+  type AzureMachineCreateRequest,
   AZURE_DISK_EUR_PER_MONTH,
   AZURE_PUBLIC_IP_EUR_PER_HOUR,
   AZURE_VM_SIZES,
   azureDiskTypeSchema,
-  azureRegionSchema,
   azureVmSize,
   CLOUD_BUDGET_WARN_PERCENT,
   CLOUD_GAME_TEXT,
@@ -48,8 +69,15 @@ import { HttpError } from '../http/errors.js';
 import type { GameCloudHost, GameService } from '../games/service.js';
 import { OnboardingError, type OnboardingService } from '../servers/onboarding.js';
 import type { ServerService } from '../servers/service.js';
-import { AzureError, nsgRules, type AzureClient, type AzureCredentials } from './azure.js';
-import { cloudInitCustomData } from './cloud-init.js';
+import type { ModuleService } from '../modules/service.js';
+import { nsgRules, type AzureClient } from './azure.js';
+import { AzureDriver } from './azure-driver.js';
+import { renderCloudInit } from './cloud-init.js';
+import type { CloudDriver, MachineRef } from './driver.js';
+import { CloudError } from './errors.js';
+import { BudgetStore, MachineMetaStore, type MachineMeta } from './extras.js';
+import type { ProviderDriver } from './providers/base.js';
+import { KeyError, type ProviderCredentials } from './providers/store.js';
 import { AzureAccountStore, UNREADABLE } from './store.js';
 
 export const CLOUD_TICK_MS = 5_000;
@@ -142,7 +170,28 @@ export interface CloudServiceDeps {
   servers: ServerService;
   games: GameService;
   azure: AzureClient;
+  /** M33: drivers of the extra providers. */
+  extra: Record<CloudExtraProvider, ProviderDriver>;
+  /** M33: provider modules. */
+  modules: Pick<ModuleService, 'enabled'>;
 }
+
+/** Fallback text when a provider answered something the core cannot read. */
+function unexpectedText(p: CloudProvider): CloudErrorText {
+  return p === 'azure' ? 'Unerwartete Antwort von Azure' : 'Unerwartete Antwort des Anbieters';
+}
+
+function isExtra(p: CloudProvider): p is CloudExtraProvider {
+  return (CLOUD_EXTRA_PROVIDERS as readonly string[]).includes(p);
+}
+
+/** ISO weekday (1 = Monday) of a calendar weekday (0 = Sunday). */
+function isoWeekday(d: number): number {
+  return d === 0 ? 7 : d;
+}
+
+/** Auto-off fires within this window after its time (the core may have been down). */
+const AUTO_OFF_WINDOW_MS = 60 * 60_000;
 
 interface PriceEntry {
   at: number;
@@ -162,6 +211,10 @@ interface Waiter {
  */
 export class CloudService implements GameCloudHost {
   readonly store: AzureAccountStore;
+  /** M33: total budget over all clouds and per-machine extras (settings). */
+  readonly budgetStore: BudgetStore;
+  readonly meta: MachineMetaStore;
+  private readonly azureDriver: AzureDriver;
   private active = false;
   private ticking: Promise<void> | null = null;
   private again = false;
@@ -183,6 +236,55 @@ export class CloudService implements GameCloudHost {
 
   constructor(private readonly deps: CloudServiceDeps) {
     this.store = new AzureAccountStore(deps.db, deps.box, deps.now);
+    this.budgetStore = new BudgetStore(deps.db, deps.now);
+    this.meta = new MachineMetaStore(deps.db, deps.now);
+    this.azureDriver = new AzureDriver(deps.azure, this.store);
+  }
+
+  // ---- providers (M33) ----------------------------------------------------------
+
+  private providerOf(r: CloudMachineRow): CloudProvider {
+    const p = cloudProviderSchema.safeParse(r.provider);
+    return p.success ? p.data : 'azure';
+  }
+
+  private driver(p: CloudProvider): CloudDriver {
+    return (isExtra(p) ? this.deps.extra[p] : this.azureDriver) as CloudDriver;
+  }
+
+  private driverOf(r: CloudMachineRow): CloudDriver {
+    return this.driver(this.providerOf(r));
+  }
+
+  extraDriver(p: CloudExtraProvider): ProviderDriver {
+    return this.deps.extra[p];
+  }
+
+  providerEnabled(p: CloudExtraProvider): boolean {
+    return this.deps.modules.enabled(CLOUD_PROVIDER_MODULE[p]);
+  }
+
+  /** The machine as its driver sees it; saveRefs also updates `refs` in place. */
+  private ref(r: CloudMachineRow): MachineRef {
+    const refs: Record<string, string> = { ...this.meta.get(r.id).refs };
+    const meta = this.meta;
+    return {
+      id: r.id,
+      name: r.name,
+      region: r.region,
+      size: r.size,
+      diskType: r.diskType,
+      diskGb: r.diskGb,
+      publicIp: r.publicIpEnabled,
+      refs,
+      saveRefs(patch) {
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === null) Reflect.deleteProperty(refs, k);
+          else refs[k] = v;
+        }
+        meta.saveRefs(r.id, patch);
+      },
+    };
   }
 
   get enabled(): boolean {
@@ -223,10 +325,6 @@ export class CloudService implements GameCloudHost {
   private stateOf(r: CloudMachineRow): CloudMachineState {
     const p = cloudMachineStateSchema.safeParse(r.state);
     return p.success ? p.data : 'failed';
-  }
-
-  private regionOf(r: CloudMachineRow): AzureRegion {
-    return azureRegionSchema.parse(r.region);
   }
 
   private diskTypeOf(r: CloudMachineRow): AzureDiskType {
@@ -324,7 +422,21 @@ export class CloudService implements GameCloudHost {
     return u?.s ?? 0;
   }
 
-  private costOf(r: CloudMachineRow): CloudCost {
+  private costOf(r: CloudMachineRow, meta: MachineMeta = this.meta.get(r.id)): CloudCost {
+    const p = this.providerOf(r);
+    if (isExtra(p)) {
+      return estimateCloudCost({
+        provider: p,
+        computeEurPerHour: r.computeEurPerHour,
+        monthCapEur: meta.monthCapEur,
+        fixedEurPerMonth: cloudFixedEurPerMonth(p, {
+          diskGb: r.diskGb,
+          publicIp: r.publicIpEnabled,
+          freeTier: meta.freeTier,
+        }),
+        source: r.priceSource === 'live' ? 'live' : 'estimate',
+      });
+    }
     return estimateAzureCost({
       computeEurPerHour: r.computeEurPerHour,
       diskType: this.diskTypeOf(r),
@@ -335,15 +447,31 @@ export class CloudService implements GameCloudHost {
   }
 
   /** Disk + IP per hour (billed also while deallocated). */
-  private fixedPerHour(r: CloudMachineRow): number {
+  private fixedPerHour(r: CloudMachineRow, meta: MachineMeta): number {
+    const p = this.providerOf(r);
+    if (isExtra(p)) {
+      return (
+        cloudFixedEurPerMonth(p, {
+          diskGb: r.diskGb,
+          publicIp: r.publicIpEnabled,
+          freeTier: meta.freeTier,
+        }) / HOURS_PER_MONTH
+      );
+    }
     const disk = AZURE_DISK_EUR_PER_MONTH[this.diskTypeOf(r)][r.diskGb] ?? 0;
     return disk / HOURS_PER_MONTH + (r.publicIpEnabled ? AZURE_PUBLIC_IP_EUR_PER_HOUR : 0);
   }
 
+  /**
+   * Cost of the month so far, if everything stays as it is (projected), and the
+   * forecast from the running share so far (M33). Hetzner, DigitalOcean and Vultr bill
+   * the whole time the machine exists; a monthly cap of the size limits the compute part.
+   */
   private usageOf(
     r: CloudMachineRow,
     now: number,
-  ): { hours: number; eur: number; projected: number } {
+    meta: MachineMeta = this.meta.get(r.id),
+  ): { hours: number; eur: number; projected: number; forecast: number } {
     const month = monthKey(now);
     let seconds = this.monthSeconds(r.id, month);
     const billable = r.vmPowered;
@@ -353,27 +481,46 @@ export class CloudService implements GameCloudHost {
     }
     const hours = seconds / 3600;
     const existedHours = Math.max(0, now - Math.max(monthStart(now), r.createdAt)) / 3_600_000;
-    const fixed = this.fixedPerHour(r);
-    const eur = hours * r.computeEurPerHour + existedHours * fixed;
+    const fixed = this.fixedPerHour(r, meta);
+    const billedOff = CLOUD_BILLED_WHILE_OFF[this.providerOf(r)];
+    const computeHours = billedOff ? existedHours : hours;
+    const cap = meta.monthCapEur;
+    const compute = (h: number): number => {
+      const v = h * r.computeEurPerHour;
+      return cap === null ? v : Math.min(cap, v);
+    };
+    const eur = compute(computeHours) + existedHours * fixed;
     const left = Math.max(0, nextMonthStart(now) - now) / 3_600_000;
-    const projected = eur + left * (billable ? r.computeEurPerHour + fixed : fixed);
-    return { hours, eur, projected };
+    const projected =
+      compute(computeHours + (billable || billedOff ? left : 0)) + (existedHours + left) * fixed;
+    const share = billedOff
+      ? 1
+      : existedHours > 0
+        ? Math.min(1, hours / existedHours)
+        : billable
+          ? 1
+          : 0;
+    const forecast = compute(computeHours + left * share) + (existedHours + left) * fixed;
+    return { hours, eur, projected, forecast };
   }
 
   machineView(r: CloudMachineRow): CloudMachine {
     const now = this.deps.now();
-    const size = azureVmSize(r.size);
-    const u = this.usageOf(r, now);
+    const provider = this.providerOf(r);
+    const meta = this.meta.get(r.id);
+    const size =
+      provider === 'azure' ? azureVmSize(r.size) : { vcpus: meta.vcpus, ramGb: meta.ramGb };
+    const u = this.usageOf(r, now, meta);
     const pending = this.pendingOf(r);
     return {
       id: r.id,
-      provider: 'azure',
+      provider,
       name: r.name,
       size: r.size,
-      vcpus: size?.vcpus ?? 0,
+      vcpus: Math.round(size?.vcpus ?? 0),
       ramGb: size?.ramGb ?? 0,
-      region: this.regionOf(r),
-      diskType: this.diskTypeOf(r),
+      region: r.region,
+      diskType: r.diskType,
       diskGb: r.diskGb,
       publicIp: r.publicIp,
       serverId: r.serverId,
@@ -383,10 +530,14 @@ export class CloudService implements GameCloudHost {
       idleMinutes: r.idleMinutes,
       pendingGameName: pending?.name ?? null,
       gameIds: r.serverId ? this.deps.games.gameIdsOn(r.serverId) : [],
-      cost: this.costOf(r),
+      cost: this.costOf(r, meta),
       monthHours: Math.round(u.hours * 100) / 100,
       monthEur: round2(u.eur),
       createdAt: new Date(r.createdAt).toISOString(),
+      protected: meta.protected,
+      autoOff: { offAt: meta.offAt, offDays: meta.offDays },
+      budgetExempt: meta.budgetExemptMonth === monthKey(now),
+      billedWhileOff: CLOUD_BILLED_WHILE_OFF[provider],
     };
   }
 
@@ -394,16 +545,41 @@ export class CloudService implements GameCloudHost {
     return this.machineView(this.requireRow(id));
   }
 
+  /** Total budget over all clouds (M33: one limit, hard stop, forecast, per provider). */
   budget(): CloudBudget {
     const now = this.deps.now();
     let month = 0;
     let projected = 0;
+    let forecast = 0;
+    const per = new Map<
+      CloudProvider,
+      { machines: number; monthEur: number; forecastEur: number }
+    >();
     for (const r of this.rows()) {
       const u = this.usageOf(r, now);
       month += u.eur;
       projected += u.projected;
+      forecast += u.forecast;
+      const p = this.providerOf(r);
+      const e = per.get(p) ?? { machines: 0, monthEur: 0, forecastEur: 0 };
+      e.machines += 1;
+      e.monthEur += u.eur;
+      e.forecastEur += u.forecast;
+      per.set(p, e);
     }
-    const limit = this.store.budget();
+    // Machines deleted this month still count (their month cost was frozen on delete).
+    for (const [p, eur] of Object.entries(this.budgetStore.spent(monthKey(now)))) {
+      if (!(CLOUD_PROVIDERS as readonly string[]).includes(p)) continue;
+      month += eur;
+      projected += eur;
+      forecast += eur;
+      const key = p as CloudProvider;
+      const e = per.get(key) ?? { machines: 0, monthEur: 0, forecastEur: 0 };
+      e.monthEur += eur;
+      e.forecastEur += eur;
+      per.set(key, e);
+    }
+    const { limitEur: limit, hardStop } = this.budgetStore.get();
     const percent = limit > 0 ? (month / limit) * 100 : 0;
     const state: CloudBudget['state'] =
       percent >= 100 ? 'over' : percent >= CLOUD_BUDGET_WARN_PERCENT ? 'warn' : 'ok';
@@ -413,6 +589,21 @@ export class CloudService implements GameCloudHost {
       projectedEur: round2(projected),
       percent: Math.round(percent * 10) / 10,
       state,
+      hardStop,
+      forecastEur: round2(forecast),
+      byProvider: CLOUD_PROVIDERS.flatMap((p) => {
+        const e = per.get(p);
+        return e
+          ? [
+              {
+                provider: p,
+                machines: e.machines,
+                monthEur: round2(e.monthEur),
+                forecastEur: round2(e.forecastEur),
+              },
+            ]
+          : [];
+      }),
     };
   }
 
@@ -422,18 +613,22 @@ export class CloudService implements GameCloudHost {
 
   overview(): CloudOverview {
     return {
-      azure: this.store.view(),
+      azure: this.settings(),
       machines: this.rows()
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((r) => this.machineView(r)),
       budget: this.budget(),
+      providers: CLOUD_EXTRA_PROVIDERS.filter((p) => this.providerEnabled(p)).map((p) =>
+        this.deps.extra[p].store.view(),
+      ),
     };
   }
 
   // ---- settings ---------------------------------------------------------------
 
   settings(): AzureSettings {
-    return this.store.view();
+    // M33: the budget is the total over all clouds (cloud.budget).
+    return { ...this.store.view(), budgetEurPerMonth: this.budgetStore.get().limitEur };
   }
 
   updateSettings(req: AzureSettingsRequest): AzureSettings {
@@ -449,6 +644,9 @@ export class CloudService implements GameCloudHost {
       );
     }
     const res = this.store.update(req);
+    if (req.budgetEurPerMonth !== undefined) {
+      this.budgetStore.set({ limitEur: req.budgetEurPerMonth });
+    }
     if (res.accessChanged) this.deps.azure.dropToken();
     writeAudit(this.deps.db, this.deps.now(), {
       actor: 'admin',
@@ -456,7 +654,7 @@ export class CloudService implements GameCloudHost {
       target: 'azure',
       details: { fields: res.fields, secretDropped: res.secretDropped },
     });
-    return this.store.view();
+    return this.settings();
   }
 
   async test(): Promise<AzureSettings> {
@@ -464,13 +662,13 @@ export class CloudService implements GameCloudHost {
     if (creds.kind === 'missing') {
       throw new HttpError(409, 'conflict', undefined, 'Azure-Zugang ist unvollständig');
     }
-    if (creds.kind === 'unreadable') return this.store.view();
+    if (creds.kind === 'unreadable') return this.settings();
     try {
       this.deps.azure.dropToken();
       await this.deps.azure.testAccess(creds.value);
       this.store.markOk();
     } catch (err) {
-      this.store.markError(err instanceof AzureError ? err.text : 'Unerwartete Antwort von Azure');
+      this.store.markError(err instanceof CloudError ? err.text : 'Unerwartete Antwort von Azure');
     }
     writeAudit(this.deps.db, this.deps.now(), {
       actor: 'admin',
@@ -478,14 +676,15 @@ export class CloudService implements GameCloudHost {
       target: 'azure',
       details: { status: this.store.view().status },
     });
-    return this.store.view();
+    return this.settings();
   }
 
   clearSettings(): void {
-    if (this.rows().length > 0) {
+    if (this.rows().some((r) => this.providerOf(r) === 'azure')) {
       throw new HttpError(409, 'conflict', undefined, 'Erst alle Cloud-Server löschen');
     }
-    this.store.clear();
+    // M33: the Tailscale key also serves the other providers.
+    this.store.clear(CLOUD_EXTRA_PROVIDERS.some((p) => this.deps.extra[p].store.secretSet()));
     this.deps.azure.dropToken();
     writeAudit(this.deps.db, this.deps.now(), {
       actor: 'admin',
@@ -512,7 +711,7 @@ export class CloudService implements GameCloudHost {
       return { prices: entry.prices, at: entry.prices ? now : null };
     } catch (err) {
       this.deps.log.info(
-        { err: err instanceof AzureError ? err.text : 'error' },
+        { err: err instanceof CloudError ? err.text : 'error' },
         'azure prices failed',
       );
       this.prices.set(region, { at: now, prices: null });
@@ -560,9 +759,397 @@ export class CloudService implements GameCloudHost {
     };
   }
 
+  // ---- extra providers (M33) -------------------------------------------------------
+
+  providerSettings(p: CloudExtraProvider): CloudProviderSettings {
+    return this.deps.extra[p].store.view();
+  }
+
+  /**
+   * Region and sizes freely; identity and secret with step-up (route). While machines
+   * of the provider exist the identity cannot change, and a new key must see every one
+   * of them (else they could not be put to sleep or deleted any more).
+   */
+  async updateProviderSettings(
+    p: CloudExtraProvider,
+    req: CloudProviderSettingsRequest,
+  ): Promise<CloudProviderSettings> {
+    const d = this.deps.extra[p];
+    const mine = this.rows().filter((r) => this.providerOf(r) === p);
+    let preview;
+    try {
+      preview = d.store.preview(req);
+    } catch (err) {
+      if (err instanceof KeyError)
+        throw new HttpError(400, 'invalid_input', undefined, err.userMessage);
+      throw err;
+    }
+    if (mine.length > 0 && d.store.identityChanges(req)) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Erst alle Cloud-Server dieses Anbieters löschen, dann Konto oder Region wechseln',
+      );
+    }
+    if (mine.length > 0 && preview.secret !== null) {
+      const cur = d.store.credentials();
+      const probe: ProviderCredentials = {
+        ...(cur.kind === 'ok'
+          ? cur.value
+          : {
+              provider: p,
+              region: preview.next.region,
+              tenancyId: preview.next.tenancyId,
+              userId: preview.next.userId,
+              compartmentId: preview.next.compartmentId,
+              fingerprint: preview.next.fingerprint,
+            }),
+        secret: preview.secret,
+        fingerprint: preview.next.fingerprint,
+      };
+      for (const r of mine) {
+        let seen: boolean;
+        try {
+          seen = (await d.power(probe, this.ref(r))) !== null || this.stateOf(r) === 'creating';
+        } catch {
+          seen = false;
+        }
+        if (!seen) {
+          throw new HttpError(
+            409,
+            'conflict',
+            undefined,
+            'Der neue Schlüssel sieht die bestehenden Cloud-Server nicht',
+          );
+        }
+      }
+    }
+    const res = d.store.update(req);
+    if (res.accessChanged) d.dropToken();
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'admin',
+      action: 'cloud.settings_updated',
+      target: p,
+      details: { fields: res.fields },
+    });
+    return d.store.view();
+  }
+
+  async testProvider(p: CloudExtraProvider): Promise<CloudProviderSettings> {
+    const d = this.deps.extra[p];
+    const creds = d.store.credentials();
+    if (creds.kind === 'missing') {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        `Zugang zu ${CLOUD_PROVIDER_LABELS[p]} ist unvollständig`,
+      );
+    }
+    if (creds.kind === 'unreadable') return d.store.view();
+    try {
+      d.dropToken();
+      await d.test(creds.value);
+      d.store.markOk();
+    } catch (err) {
+      d.store.markError(err instanceof CloudError ? err.text : unexpectedText(p));
+    }
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'admin',
+      action: 'cloud.settings_tested',
+      target: p,
+      details: { status: d.store.view().status },
+    });
+    return d.store.view();
+  }
+
+  clearProvider(p: CloudExtraProvider): void {
+    if (this.rows().some((r) => this.providerOf(r) === p)) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Erst alle Cloud-Server dieses Anbieters löschen',
+      );
+    }
+    this.deps.extra[p].store.clear();
+    this.deps.extra[p].dropToken();
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'admin',
+      action: 'cloud.settings_deleted',
+      target: p,
+    });
+  }
+
+  /** M33: the Tailscale key for every provider (also settable in the Azure form). */
+  setTailscaleKey(key: string): AzureSettings {
+    this.store.setTailscaleKey(key);
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'admin',
+      action: 'cloud.settings_updated',
+      target: 'tailscale',
+      details: { fields: ['tailscaleAuthKey'] },
+    });
+    return this.settings();
+  }
+
+  private async offers(p: CloudExtraProvider, region: string) {
+    const d = this.deps.extra[p];
+    const creds = d.store.credentials();
+    const cat = await d.catalog(creds.kind === 'ok' ? creds.value : null, region);
+    const allowed = d.store.stored().allowedSizes;
+    return { ...cat, allowed: (size: string) => allowed.length === 0 || allowed.includes(size) };
+  }
+
+  async providerPrices(
+    p: CloudExtraProvider,
+    q: { region?: string | undefined; diskGb?: number | undefined; publicIp: boolean },
+  ): Promise<CloudProviderPricesResponse> {
+    const d = this.deps.extra[p];
+    const region = q.region ?? d.store.stored().region;
+    if (!isCloudRegion(p, region))
+      throw new HttpError(400, 'invalid_input', undefined, 'Unbekannte Region');
+    const diskGb = p === 'oracle' ? (q.diskGb ?? OCI_BOOT_GB_DEFAULT) : 0;
+    const { sizes, fetchedAt, allowed } = await this.offers(p, region);
+    return {
+      provider: p,
+      region,
+      regions: cloudRegionInfo(p),
+      fetchedAt: fetchedAt === null ? null : new Date(fetchedAt).toISOString(),
+      priceDate: CLOUD_PRICE_TABLE_DATE,
+      billedWhileOff: CLOUD_BILLED_WHILE_OFF[p],
+      sizes: sizes.map((o) => ({
+        size: o.size,
+        vcpus: o.vcpus,
+        ramGb: o.ramGb,
+        freeTier: o.freeTier,
+        shared: o.shared,
+        allowed: allowed(o.size),
+        cost: estimateCloudCost({
+          provider: p,
+          computeEurPerHour: o.computeEurPerHour,
+          monthCapEur: o.monthCapEur,
+          fixedEurPerMonth: cloudFixedEurPerMonth(p, {
+            diskGb,
+            publicIp: q.publicIp,
+            freeTier: o.freeTier,
+          }),
+          source: o.source,
+        }),
+      })),
+    };
+  }
+
   // ---- order ------------------------------------------------------------------
 
   async create(req: CloudMachineCreateRequest): Promise<CloudMachine> {
+    if (req.provider !== 'azure') return this.createExtra(req);
+    return this.createAzure(req);
+  }
+
+  /** Free name and slot (checked before and after the price await). */
+  private slot(name: string): void {
+    const rows = this.rows();
+    if (rows.length >= CLOUD_MAX_MACHINES) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        `Höchstens ${CLOUD_MAX_MACHINES} Cloud-Server`,
+      );
+    }
+    if (
+      rows.some((r) => r.name === name) ||
+      this.deps.tokens.nameTaken(name) ||
+      this.deps.onboarding.nameBusy(name)
+    ) {
+      throw new HttpError(409, 'conflict', undefined, 'Name ist schon vergeben');
+    }
+  }
+
+  /** Over budget: refused without override; with it (step-up in the route) exempt this month. */
+  private budgetGate(overBudget: boolean): boolean {
+    if (!this.overBudget()) return false;
+    if (!overBudget) throw new HttpError(409, 'over_budget', undefined, CLOUD_GAME_TEXT.overBudget);
+    return true;
+  }
+
+  private async createExtra(req: ProviderMachineCreateRequest): Promise<CloudMachine> {
+    const refuse = (message: string): never => {
+      throw new HttpError(409, 'conflict', undefined, message);
+    };
+    const p = req.provider;
+    const label = CLOUD_PROVIDER_LABELS[p];
+    if (!this.providerEnabled(p)) refuse(`${label} ist unter Module ausgeschaltet`);
+    const d = this.deps.extra[p];
+    const creds = d.store.credentials();
+    if (creds.kind === 'unreadable') refuse(UNREADABLE);
+    if (creds.kind !== 'ok') refuse(`Zugang zu ${label} ist unvollständig`);
+    if (this.store.tailscaleKey().kind !== 'ok') refuse('Tailscale-Auth-Key fehlt');
+    if (!this.deps.onboarding.hub()) {
+      refuse(
+        'Ohne https-Adresse der Zentrale (HZ_BASE_URL) kann kein Cloud-Server eingerichtet werden',
+      );
+    }
+    this.slot(req.name);
+    const region = req.region ?? d.store.stored().region;
+    if (!CLOUD_REGIONS[p].includes(region))
+      throw new HttpError(400, 'invalid_input', undefined, 'Unbekannte Region');
+    const { sizes, allowed } = await this.offers(p, region);
+    const offer = sizes.find((o) => o.size === req.size);
+    if (!offer) refuse('Größe in der Region nicht verfügbar');
+    const o = offer as NonNullable<typeof offer>;
+    if (!allowed(o.size)) refuse('Diese Größe ist in den Einstellungen nicht freigegeben');
+    if (req.game) {
+      const { ramBytes } = this.deps.games.validatePending(req.game);
+      const needGb = (ramBytes ?? 0) / GIB + CLOUD_OS_RAM_GB;
+      if (needGb > o.ramGb) {
+        const rec = [...sizes]
+          .filter((x) => allowed(x.size) && x.ramGb >= needGb)
+          .sort((a, b) => a.computeEurPerHour - b.computeEurPerHour)[0];
+        refuse(
+          rec ? `Zu wenig RAM für das Spiel, empfohlen: ${rec.size}` : 'Zu wenig RAM für das Spiel',
+        );
+      }
+    }
+    this.slot(req.name);
+    const diskGb = p === 'oracle' ? (req.diskGb ?? OCI_BOOT_GB_DEFAULT) : 0;
+    const cost = estimateCloudCost({
+      provider: p,
+      computeEurPerHour: o.computeEurPerHour,
+      monthCapEur: o.monthCapEur,
+      fixedEurPerMonth: cloudFixedEurPerMonth(p, {
+        diskGb,
+        publicIp: req.publicIp,
+        freeTier: o.freeTier,
+      }),
+      source: o.source,
+    });
+    if (Math.abs(req.confirmEurPerHour - cost.runningEurPerHour) > CLOUD_PRICE_TOLERANCE_EUR) {
+      throw new HttpError(
+        409,
+        'price_changed',
+        undefined,
+        `Der Preis hat sich geändert: jetzt ${formatEurHour(cost.runningEurPerHour)}`,
+        undefined,
+        cost.runningEurPerHour,
+      );
+    }
+    const exempt = this.budgetGate(req.overBudget);
+    const id = randomToken(12);
+    const now = this.deps.now();
+    this.insertRow(id, now, {
+      provider: p,
+      name: req.name,
+      size: o.size,
+      region,
+      diskType: p === 'oracle' ? 'boot' : 'included',
+      diskGb,
+      publicIp: req.publicIp,
+      idleMinutes: req.idleMinutes,
+      game: req.game,
+      computeEurPerHour: o.computeEurPerHour,
+      priceSource: o.source,
+    });
+    this.meta.patch(id, {
+      protected: req.protected,
+      offAt: req.offAt,
+      offDays: req.offDays,
+      monthCapEur: o.monthCapEur,
+      freeTier: o.freeTier,
+      vcpus: o.vcpus,
+      ramGb: o.ramGb,
+      budgetExemptMonth: exempt ? monthKey(now) : null,
+    });
+    this.auditOrder(id, now, req, o.size, region, diskGb, cost.runningEurPerHour);
+    this.kick();
+    return this.machine(id);
+  }
+
+  private insertRow(
+    id: string,
+    now: number,
+    v: {
+      provider: CloudProvider;
+      name: string;
+      size: string;
+      region: string;
+      diskType: string;
+      diskGb: number;
+      publicIp: boolean;
+      idleMinutes: number;
+      game: CloudPendingGame | undefined;
+      computeEurPerHour: number;
+      priceSource: CloudCost['source'];
+    },
+  ): void {
+    try {
+      this.deps.db
+        .insert(cloudMachines)
+        .values({
+          id,
+          provider: v.provider,
+          name: v.name,
+          size: v.size,
+          region: v.region,
+          diskType: v.diskType,
+          diskGb: v.diskGb,
+          publicIpEnabled: v.publicIp,
+          publicIp: null,
+          serverId: null,
+          onboardingId: null,
+          state: 'creating',
+          stateText: CLOUD_MACHINE_STATE_TEXT.creating,
+          error: null,
+          idleMinutes: v.idleMinutes,
+          idleSince: null,
+          pendingGameJson: v.game
+            ? this.deps.box.encrypt(JSON.stringify(v.game), `cloud_machines.pending_game:${id}`)
+            : null,
+          computeEurPerHour: v.computeEurPerHour,
+          priceSource: v.priceSource,
+          stateChangedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    } catch {
+      throw new HttpError(409, 'conflict', undefined, 'Name ist schon vergeben');
+    }
+  }
+
+  private auditOrder(
+    id: string,
+    now: number,
+    req: CloudMachineCreateRequest,
+    size: string,
+    region: string,
+    diskGb: number,
+    eurPerHour: number,
+  ): void {
+    writeAudit(this.deps.db, now, {
+      actor: 'admin',
+      action: 'cloud.machine_ordered',
+      target: id,
+      details: {
+        name: req.name,
+        provider: req.provider,
+        size,
+        region,
+        ...(req.provider === 'azure' ? { diskType: req.diskType } : {}),
+        diskGb,
+        publicIp: req.publicIp,
+        eurPerHour,
+        overBudget: req.overBudget,
+        protected: req.protected,
+        offAt: req.offAt,
+        ...(req.game ? { game: { name: req.game.name, templateId: req.game.templateId } } : {}),
+      },
+    });
+  }
+
+  private async createAzure(req: AzureMachineCreateRequest): Promise<CloudMachine> {
     const refuse = (message: string): never => {
       throw new HttpError(409, 'conflict', undefined, message);
     };
@@ -575,19 +1162,7 @@ export class CloudService implements GameCloudHost {
         'Ohne https-Adresse der Zentrale (HZ_BASE_URL) kann kein Cloud-Server eingerichtet werden',
       );
     }
-    const slot = (): void => {
-      const rows = this.rows();
-      if (rows.length >= CLOUD_MAX_MACHINES) {
-        refuse(`Höchstens ${CLOUD_MAX_MACHINES} Cloud-Server`);
-      }
-      if (
-        rows.some((r) => r.name === req.name) ||
-        this.deps.tokens.nameTaken(req.name) ||
-        this.deps.onboarding.nameBusy(req.name)
-      ) {
-        refuse('Name ist schon vergeben');
-      }
-    };
+    const slot = (): void => this.slot(req.name);
     slot();
     const size = azureVmSize(req.size);
     if (!size) throw new HttpError(400, 'invalid_input');
@@ -623,61 +1198,29 @@ export class CloudService implements GameCloudHost {
         cost.runningEurPerHour,
       );
     }
-    if (this.overBudget() && !req.overBudget) {
-      throw new HttpError(409, 'over_budget', undefined, CLOUD_GAME_TEXT.overBudget);
-    }
+    const exempt = this.budgetGate(req.overBudget);
     const id = randomToken(12);
     const now = this.deps.now();
-    try {
-      this.deps.db
-        .insert(cloudMachines)
-        .values({
-          id,
-          provider: req.provider,
-          name: req.name,
-          size: size.size,
-          region,
-          diskType: req.diskType,
-          diskGb: req.diskGb,
-          publicIpEnabled: req.publicIp,
-          publicIp: null,
-          serverId: null,
-          onboardingId: null,
-          state: 'creating',
-          stateText: CLOUD_MACHINE_STATE_TEXT.creating,
-          error: null,
-          idleMinutes: req.idleMinutes,
-          idleSince: null,
-          pendingGameJson: req.game
-            ? this.deps.box.encrypt(JSON.stringify(req.game), `cloud_machines.pending_game:${id}`)
-            : null,
-          computeEurPerHour: compute.eurPerHour,
-          priceSource: compute.source,
-          stateChangedAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-    } catch {
-      refuse('Name ist schon vergeben');
-    }
-    writeAudit(this.deps.db, now, {
-      actor: 'admin',
-      action: 'cloud.machine_ordered',
-      target: id,
-      details: {
-        name: req.name,
-        provider: req.provider,
-        size: size.size,
-        region,
-        diskType: req.diskType,
-        diskGb: req.diskGb,
-        publicIp: req.publicIp,
-        eurPerHour: cost.runningEurPerHour,
-        overBudget: req.overBudget,
-        ...(req.game ? { game: { name: req.game.name, templateId: req.game.templateId } } : {}),
-      },
+    this.insertRow(id, now, {
+      provider: 'azure',
+      name: req.name,
+      size: size.size,
+      region,
+      diskType: req.diskType,
+      diskGb: req.diskGb,
+      publicIp: req.publicIp,
+      idleMinutes: req.idleMinutes,
+      game: req.game,
+      computeEurPerHour: compute.eurPerHour,
+      priceSource: compute.source,
     });
+    this.meta.patch(id, {
+      protected: req.protected,
+      offAt: req.offAt,
+      offDays: req.offDays,
+      budgetExemptMonth: exempt ? monthKey(now) : null,
+    });
+    this.auditOrder(id, now, req, size.size, region, req.diskGb, cost.runningEurPerHour);
     this.kick();
     return this.machine(id);
   }
@@ -690,8 +1233,9 @@ export class CloudService implements GameCloudHost {
     const st = this.stateOf(r);
     if (st === 'running' || st === 'starting') return this.machineView(r);
     if (!this.canStart(r)) throw new HttpError(409, 'busy');
-    if (this.overBudget() && !overBudget) {
-      throw new HttpError(409, 'over_budget', undefined, CLOUD_GAME_TEXT.overBudget);
+    // Over budget: only with override (step-up in the route); the hard stop then skips it.
+    if (this.budgetGate(overBudget)) {
+      this.meta.patch(id, { budgetExemptMonth: monthKey(this.deps.now()) });
     }
     this.requestStart(r, 'admin');
     return this.machine(id);
@@ -774,14 +1318,26 @@ export class CloudService implements GameCloudHost {
     }
   }
 
-  update(id: string, idleMinutes: number): CloudMachine {
+  isProtected(id: string): boolean {
+    return this.meta.get(this.requireRow(id).id).protected;
+  }
+
+  /** Idle time, auto-off and deletion protection (switching it off: step-up in the route). */
+  update(id: string, body: CloudMachineUpdateRequest): CloudMachine {
     const r = this.requireRow(id);
-    this.patch(id, { idleMinutes, idleSince: null });
+    if (body.idleMinutes !== undefined) {
+      this.patch(id, { idleMinutes: body.idleMinutes, idleSince: null });
+    }
+    const metaPatch: Partial<MachineMeta> = {};
+    if (body.offAt !== undefined) metaPatch.offAt = body.offAt;
+    if (body.offDays !== undefined) metaPatch.offDays = body.offDays;
+    if (body.protected !== undefined) metaPatch.protected = body.protected;
+    if (Object.keys(metaPatch).length > 0) this.meta.patch(id, metaPatch);
     writeAudit(this.deps.db, this.deps.now(), {
       actor: 'admin',
       action: 'cloud.machine_updated',
       target: id,
-      details: { name: r.name, idleMinutes },
+      details: { name: r.name, ...body },
     });
     return this.machine(id);
   }
@@ -791,6 +1347,14 @@ export class CloudService implements GameCloudHost {
     const r = this.requireRow(id);
     if (confirmName !== r.name) throw new HttpError(400, 'confirm_mismatch');
     if (this.stateOf(r) === 'deleting') return this.machineView(r);
+    if (this.meta.get(id).protected) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        'Löschschutz ist an: erst in den Einstellungen des Cloud-Servers ausschalten',
+      );
+    }
     if (r.serverId && this.deps.games.gameIdsOn(r.serverId).length > 0) {
       throw new HttpError(
         409,
@@ -801,6 +1365,8 @@ export class CloudService implements GameCloudHost {
     }
     if (r.onboardingId) this.deps.onboarding.cancel(r.onboardingId);
     this.wantStart.delete(id);
+    // A new delete starts its give-up counter and the leftover sweep afresh.
+    this.meta.saveRefs(id, { delTries: null, swept: null });
     this.setState(id, 'deleting', { idleSince: null, pendingGameJson: null });
     this.resolveWaiters(id, false);
     writeAudit(this.deps.db, this.deps.now(), {
@@ -835,6 +1401,24 @@ export class CloudService implements GameCloudHost {
     return busy ? OFF_REFUSAL : null;
   }
 
+  /**
+   * M33: a provider module stays on while its machines need care. Hetzner, DigitalOcean
+   * and Vultr bill a sleeping machine too: off only once none is left.
+   */
+  providerOffRefusal(p: CloudExtraProvider): string | null {
+    const mine = this.rows().filter((r) => this.providerOf(r) === p);
+    const busy = CLOUD_BILLED_WHILE_OFF[p]
+      ? mine.length > 0
+      : mine.some((r) => {
+          const st = this.stateOf(r);
+          return r.vmPowered || (st !== 'deallocated' && st !== 'failed');
+        });
+    if (!busy) return null;
+    return CLOUD_BILLED_WHILE_OFF[p]
+      ? `Erst alle Cloud-Server bei ${CLOUD_PROVIDER_LABELS[p]} löschen`
+      : `Erst alle Cloud-Server bei ${CLOUD_PROVIDER_LABELS[p]} schlafen legen oder löschen`;
+  }
+
   // ---- GameCloudHost -------------------------------------------------------------
 
   startGate(serverId: string): 'ready' | 'wake' | 'over_budget' {
@@ -843,8 +1427,13 @@ export class CloudService implements GameCloudHost {
     if (!r) return 'ready';
     const st = this.stateOf(r);
     if (st === 'starting') return 'wake';
-    if (this.canStart(r)) return this.overBudget() ? 'over_budget' : 'wake';
+    if (this.canStart(r)) return this.overBudget() && !this.exempt(r) ? 'over_budget' : 'wake';
     return 'ready';
+  }
+
+  /** Started (or ordered) over budget with step-up this month: the budget lets it run. */
+  private exempt(r: CloudMachineRow): boolean {
+    return this.meta.get(r.id).budgetExemptMonth === monthKey(this.deps.now());
   }
 
   ensureRunning(serverId: string, actor: string): Promise<boolean> {
@@ -942,6 +1531,9 @@ export class CloudService implements GameCloudHost {
       return;
     }
     const run = async (): Promise<void> => {
+      // `ticking` is set before the first step runs: a kick from inside a step's
+      // synchronous part (a listener) must not start a second tick next to this one.
+      await Promise.resolve();
       do {
         this.again = false;
         await this.runTick();
@@ -969,8 +1561,15 @@ export class CloudService implements GameCloudHost {
   }
 
   private async runTick(): Promise<void> {
-    const creds = this.store.credentials();
-    const value = creds.kind === 'ok' ? creds.value : null;
+    // Credentials once per tick and provider (decrypting is not free).
+    const creds = new Map<CloudProvider, unknown>();
+    const credsFor = (p: CloudProvider): unknown => {
+      if (!creds.has(p)) {
+        const c = this.driver(p).credentials();
+        creds.set(p, c.kind === 'ok' ? c.value : null);
+      }
+      return creds.get(p) ?? null;
+    };
     for (const { id } of this.rows()) {
       if (!this.active) return;
       // Fresh row: an earlier step awaited, a request may have changed this one.
@@ -978,7 +1577,7 @@ export class CloudService implements GameCloudHost {
       if (!r) continue;
       const st = this.stateOf(r);
       try {
-        await this.step(r, value);
+        await this.step(r, credsFor(this.providerOf(r)));
       } catch (err) {
         this.onStepError(id, st, err);
       }
@@ -988,24 +1587,34 @@ export class CloudService implements GameCloudHost {
     for (const r of this.rows()) {
       if (r.vmPowered && now - r.updatedAt >= 60_000) this.patch(r.id, {});
     }
-    this.credentialsAlert(value === null);
+    for (const p of CLOUD_PROVIDERS) this.credentialsAlert(p, credsFor(p) === null);
     this.expireWaiters(now);
     this.budgetAlerts();
+    this.enforce(now);
   }
 
   /** Without readable credentials no VM can be put to sleep or deleted: say so. */
-  private credentialsAlert(missing: boolean): void {
-    const stuck = missing && this.rows().some((r) => r.vmPowered || this.stateOf(r) === 'deleting');
-    const active = this.deps.alerts.active(CREDENTIALS_ALERT) !== null;
+  private credentialsAlert(p: CloudProvider, missing: boolean): void {
+    const key = p === 'azure' ? CREDENTIALS_ALERT : `${CREDENTIALS_ALERT}:${p}`;
+    const stuck =
+      missing &&
+      this.rows().some(
+        (r) => this.providerOf(r) === p && (r.vmPowered || this.stateOf(r) === 'deleting'),
+      );
+    const active = this.deps.alerts.active(key) !== null;
     if (!stuck) {
-      if (active) this.deps.alerts.resolve(CREDENTIALS_ALERT);
+      if (active) this.deps.alerts.resolve(key);
       return;
     }
     if (active) return;
+    const title =
+      p === 'azure'
+        ? 'Azure-Zugang nicht lesbar'
+        : `Zugang zu ${CLOUD_PROVIDER_LABELS[p]} nicht lesbar`;
     this.deps.alerts.raise(
-      CREDENTIALS_ALERT,
+      key,
       'crit',
-      'Azure-Zugang nicht lesbar',
+      title,
       `${UNREADABLE}. Bis dahin kann die Zentrale Cloud-Server weder schlafen legen noch löschen, laufende VMs kosten weiter.`,
       null,
       'system',
@@ -1016,11 +1625,15 @@ export class CloudService implements GameCloudHost {
   private onStepError(id: string, st: CloudMachineState, err: unknown): void {
     const r = this.row(id);
     if (!r) return;
-    const text: CloudErrorText =
-      err instanceof AzureError ? err.text : 'Unerwartete Antwort von Azure';
-    const transient = err instanceof AzureError ? err.transient : false;
-    if (text === 'Zugangsdaten ungültig' || text === 'Keine Berechtigung in der Ressourcengruppe') {
-      this.store.markError(text);
+    const p = this.providerOf(r);
+    const text: CloudErrorText = err instanceof CloudError ? err.text : unexpectedText(p);
+    const transient = err instanceof CloudError ? err.transient : false;
+    if (
+      text === 'Zugangsdaten ungültig' ||
+      text === 'Keine Berechtigung in der Ressourcengruppe' ||
+      text === 'Keine Berechtigung beim Anbieter'
+    ) {
+      this.driver(p).markError(text);
     }
     this.deps.log.info({ machineId: id, state: st, error: text }, 'cloud step failed');
     // A stop or delete from meanwhile wins; a failed machine keeps its first error.
@@ -1030,7 +1643,10 @@ export class CloudService implements GameCloudHost {
       return;
     }
     if (st === 'creating') this.fail(r, text);
-    else if (st === 'starting') {
+    else if (st === 'deleting' && text === 'Löschen beim Anbieter hängt fest') {
+      // Gave up after many tries: crit alert, the admin checks the console and deletes again.
+      this.fail(r, text);
+    } else if (st === 'starting') {
       // The start POST was refused (4xx): the VM stays off. A failure after it: the VM
       // may run, so it is put to sleep again.
       const started = this.startIssued.has(id);
@@ -1088,56 +1704,55 @@ export class CloudService implements GameCloudHost {
   }
 
   /** `r` is fresh: read right before the step, nothing awaited yet. */
-  private async step(r: CloudMachineRow, creds: AzureCredentials | null): Promise<void> {
+  private async step(r: CloudMachineRow, creds: unknown): Promise<void> {
     const st = this.stateOf(r);
     const now = this.deps.now();
+    const d = this.driverOf(r);
     switch (st) {
       case 'creating':
         if (now - r.stateChangedAt > INSTALL_TIMEOUT_MS) {
           this.fail(r, 'Zeitüberschreitung');
           return;
         }
-        if (!creds) {
+        if (creds === null) {
           this.fail(r, UNREADABLE);
           return;
         }
-        return this.provision(r, creds);
+        return this.provision(r, creds, d);
       case 'installing':
-        return this.install(r, creds);
+        return this.install(r, creds, d);
       case 'running':
-        return this.running(r, creds);
+        return this.running(r, creds, d);
       case 'stopping':
         if (this.stopJobs.has(r.id)) return;
-        if (!creds) return this.waitForCredentials(r);
-        return this.stopping(r, creds);
+        if (creds === null) return this.waitForCredentials(r);
+        return this.stopping(r, creds, d);
       case 'starting':
         if (now - r.stateChangedAt > START_TIMEOUT_MS) {
-          if (this.fail(r, 'Agent hat sich nicht gemeldet') && creds) {
-            await this.deps.azure
-              .deallocate(creds, r.name, this.regionOf(r))
-              .catch(() => undefined);
+          if (this.fail(r, 'Agent hat sich nicht gemeldet') && creds !== null) {
+            await d.stop(creds, this.ref(r)).catch(() => undefined);
           }
           return;
         }
-        if (!creds) {
+        if (creds === null) {
           this.fail(r, UNREADABLE);
           return;
         }
-        return this.starting(r, creds);
+        return this.starting(r, creds, d);
       case 'deleting':
-        if (!creds) return this.waitForCredentials(r);
-        return this.deleting(r, creds);
+        if (creds === null) return this.waitForCredentials(r);
+        return this.deleting(r, creds, d);
       case 'deallocated': {
-        if (!creds) return;
-        if (r.vmPowered) await this.powerOff(r, creds);
+        if (creds === null) return;
+        if (r.vmPowered) await this.powerOff(r, creds, d);
         const fresh = this.still(r.id, 'deallocated');
-        if (fresh?.serverId) await this.syncNsg(fresh, creds);
+        if (fresh?.serverId) await this.syncNsg(fresh, creds, d);
         return;
       }
       case 'failed':
         if (!r.vmPowered) return;
-        if (!creds) return this.waitForCredentials(r);
-        return this.powerOff(r, creds);
+        if (creds === null) return this.waitForCredentials(r);
+        return this.powerOff(r, creds, d);
     }
   }
 
@@ -1150,78 +1765,55 @@ export class CloudService implements GameCloudHost {
   }
 
   /**
-   * The machine is off (deallocated/failed) but its VM may still be powered: ask
-   * Azure, and deallocate again until it reports deallocated (or gone).
+   * The machine is off (deallocated/failed) but its VM may still be powered: ask the
+   * provider, and stop again until it reports off (or gone).
    */
-  private async powerOff(r: CloudMachineRow, creds: AzureCredentials): Promise<void> {
+  private async powerOff(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
     const st = this.stateOf(r);
-    const region = this.regionOf(r);
-    const ps = await this.deps.azure.powerState(creds, r.name, region);
-    if (ps === 'deallocated' || ps === null) {
+    const m = this.ref(r);
+    const ps = await d.power(creds, m);
+    if (ps === 'off' || ps === null) {
       this.patch(r.id, { vmPowered: false });
       return;
     }
-    if (ps === 'deallocating' || !this.still(r.id, st)) return;
-    await this.deps.azure.deallocate(creds, r.name, region);
+    if (ps === 'stopping' || !this.still(r.id, st)) return;
+    await d.stop(creds, m);
   }
 
-  private async provision(r: CloudMachineRow, creds: AzureCredentials): Promise<void> {
-    const az = this.deps.azure;
-    const region = this.regionOf(r);
-    const steps: ('vnet' | 'nsg' | 'ip' | 'nic' | 'vm')[] = r.publicIpEnabled
-      ? ['vnet', 'nsg', 'ip', 'nic', 'vm']
-      : ['vnet', 'nsg', 'nic', 'vm'];
-    const say = (stateText: string): boolean =>
-      this.patch(r.id, { stateText }, 'creating') !== undefined;
-    for (const kind of steps) {
-      const ps = await az.provisioningState(creds, kind, r.name, region);
-      const fresh = this.still(r.id, 'creating');
-      if (!fresh) return;
-      if (ps === 'Failed' || ps === 'Canceled') {
-        this.fail(fresh, 'Unerwartete Antwort von Azure');
+  private async provision(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
+    const step = await d.provision(creds, this.ref(r));
+    const fresh = this.still(r.id, 'creating');
+    if (!fresh) return;
+    switch (step.kind) {
+      case 'failed':
+        this.fail(fresh, unexpectedText(d.provider));
+        return;
+      case 'wait':
+        return;
+      case 'run':
+        if (this.patch(r.id, { stateText: step.text }, 'creating')) await step.run();
+        return;
+      case 'create':
+        return this.putVm(fresh, creds, d);
+      case 'ready': {
+        // The VM exists and runs (also if its create answered with a transient error).
+        const done = this.setState(
+          r.id,
+          'installing',
+          {
+            publicIp: step.publicIp,
+            vmPowered: true,
+            stateText: 'Docker, Tailscale und Agent werden installiert',
+          },
+          'creating',
+        );
+        if (done) this.appliedNsg.set(r.id, '[]');
         return;
       }
-      if (ps === 'InProgress') return;
-      if (ps === 'Succeeded') continue;
-      switch (kind) {
-        case 'vnet':
-          if (say('Netzwerk wird angelegt')) await az.putVnet(creds, region);
-          return;
-        case 'nsg':
-          if (say('Firewall wird angelegt')) await az.putNsg(creds, r.name, region, []);
-          return;
-        case 'ip':
-          if (say('Öffentliche IP wird angelegt')) await az.putPublicIp(creds, r.name, region);
-          return;
-        case 'nic':
-          if (say('Netzwerkkarte wird angelegt')) {
-            await az.putNic(creds, r.name, region, r.publicIpEnabled);
-          }
-          return;
-        case 'vm':
-          return this.putVm(fresh, creds, region);
-      }
     }
-    const ip = r.publicIpEnabled ? await az.publicIpAddress(creds, r.name, region) : null;
-    // The VM exists and runs (also if its PUT answered with a transient error).
-    const done = this.setState(
-      r.id,
-      'installing',
-      {
-        publicIp: ip,
-        vmPowered: true,
-        stateText: 'Docker, Tailscale und Agent werden installiert',
-      },
-      'creating',
-    );
-    if (done) this.appliedNsg.set(r.id, '[]');
   }
 
-  private async putVm(
-    r: CloudMachineRow,
-    creds: AzureCredentials,
-    region: AzureRegion,
-  ): Promise<void> {
+  private async putVm(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
     const key = this.store.tailscaleKey();
     if (key.kind === 'unreadable') {
       this.fail(r, UNREADABLE);
@@ -1240,7 +1832,7 @@ export class CloudService implements GameCloudHost {
     let code: string;
     let onboardingId: string;
     try {
-      const o = this.deps.onboarding.create(r.name, `Azure ${region}`, {
+      const o = this.deps.onboarding.create(r.name, `${d.label} ${r.region}`, {
         ttlMs: INSTALL_TIMEOUT_MS,
       });
       code = o.code;
@@ -1256,7 +1848,7 @@ export class CloudService implements GameCloudHost {
       }
       throw err;
     }
-    // From the PUT on the VM may run: billed until Azure reports it deallocated or gone.
+    // From the create on the VM may run: billed until the provider reports it off or gone.
     const set = this.patch(
       r.id,
       { onboardingId, vmPowered: true, stateText: 'Server wird bestellt' },
@@ -1266,26 +1858,19 @@ export class CloudService implements GameCloudHost {
       this.deps.onboarding.cancel(onboardingId);
       return;
     }
-    const customData = cloudInitCustomData({
+    const userData = renderCloudInit({
       name: r.name,
       tailscaleAuthKey: key.value,
       hubOrigin: hub.origin,
       code,
+      blockMetadata: d.provider !== 'azure',
     });
     try {
-      await this.deps.azure.putVm(creds, {
-        name: r.name,
-        region,
-        size: r.size,
-        diskType: this.diskTypeOf(r),
-        diskGb: r.diskGb,
-        publicIp: r.publicIpEnabled,
-        customData,
-      });
+      await d.createVm(creds, this.ref(set), { userData });
     } catch (err) {
       // Timeout, network, 5xx: the VM may exist; the code stays and the next tick
-      // asks Azure. A definite refusal (4xx) created nothing: the code goes.
-      if (!(err instanceof AzureError && err.transient)) {
+      // asks the provider. A definite refusal (4xx) created nothing: the code goes.
+      if (!(err instanceof CloudError && err.transient)) {
         this.deps.onboarding.cancel(onboardingId);
         this.patch(r.id, { onboardingId: null, vmPowered: false });
       }
@@ -1293,7 +1878,7 @@ export class CloudService implements GameCloudHost {
     }
   }
 
-  private async install(r: CloudMachineRow, creds: AzureCredentials | null): Promise<void> {
+  private async install(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
     const now = this.deps.now();
     const status = r.onboardingId ? this.deps.onboarding.status(r.onboardingId) : null;
     if (
@@ -1317,42 +1902,43 @@ export class CloudService implements GameCloudHost {
         details: { name: r.name, serverId },
       });
       this.deps.alerts.resolve(`cloud:${r.id}:failed`);
-      await this.running(next, creds);
+      await this.running(next, creds, d);
       return;
     }
     if (!status || status.state === 'expired' || now - r.stateChangedAt > INSTALL_TIMEOUT_MS) {
       // A VM without agent only costs money (retried while failed).
-      if (this.fail(r, 'Agent hat sich nicht gemeldet') && creds) {
-        await this.deps.azure.deallocate(creds, r.name, this.regionOf(r)).catch(() => undefined);
+      if (this.fail(r, 'Agent hat sich nicht gemeldet') && creds !== null) {
+        await d.stop(creds, this.ref(r)).catch(() => undefined);
       }
     }
   }
 
-  private async running(r: CloudMachineRow, creds: AzureCredentials | null): Promise<void> {
+  private async running(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
     if (!r.serverId) return;
     if (this.deps.hub.isConnected(r.serverId)) {
       this.offlineSince.delete(r.id);
       if (r.pendingGameJson !== null) this.createPendingGame(r, r.serverId);
-    } else if (await this.agentGone(r, r.serverId, creds)) return;
-    if (creds) await this.syncNsg(r, creds);
+    } else if (await this.agentGone(r, r.serverId, creds, d)) return;
+    if (creds !== null) await this.syncNsg(r, creds, d);
     const fresh = this.still(r.id, 'running');
     if (!fresh) return;
     if (this.ready(fresh)) {
       this.startRequestedAt.delete(fresh.id);
       this.resolveWaiters(fresh.id, true);
     }
-    if (creds) await this.idleCheck(fresh, creds);
+    if (creds !== null) await this.idleCheck(fresh, creds, d);
   }
 
   /**
    * The agent of a running VM is gone (crash, Tailscale down): after
-   * CLOUD_START_TIMEOUT_MINUTES the VM is deallocated anyway, nobody can use it.
+   * CLOUD_START_TIMEOUT_MINUTES the VM is put to sleep anyway, nobody can use it.
    * True if the machine was put to sleep.
    */
   private async agentGone(
     r: CloudMachineRow,
     serverId: string,
-    creds: AzureCredentials | null,
+    creds: unknown,
+    d: CloudDriver,
   ): Promise<boolean> {
     const now = this.deps.now();
     let since = this.offlineSince.get(r.id);
@@ -1360,7 +1946,7 @@ export class CloudService implements GameCloudHost {
       since = this.deps.hub.disconnectedAt(serverId) ?? now;
       this.offlineSince.set(r.id, since);
     }
-    if (now - since <= START_TIMEOUT_MS || !creds) return false;
+    if (now - since <= START_TIMEOUT_MS || creds === null) return false;
     if (!this.setState(r.id, 'stopping', { idleSince: null }, 'running')) return true;
     this.offlineSince.delete(r.id);
     writeAudit(this.deps.db, now, {
@@ -1377,7 +1963,7 @@ export class CloudService implements GameCloudHost {
       serverId,
       'system',
     );
-    await this.deps.azure.deallocate(creds, r.name, this.regionOf(r));
+    await d.stop(creds, this.ref(r));
     return true;
   }
 
@@ -1422,13 +2008,17 @@ export class CloudService implements GameCloudHost {
     }
   }
 
-  /** NSG = exactly the public game ports of the games on the server. */
-  private async syncNsg(r: CloudMachineRow, creds: AzureCredentials): Promise<void> {
+  /**
+   * Firewall = exactly the public game ports of the games on the server. M33: at the
+   * extra providers (which always have an address) "no public IP" keeps it closed.
+   */
+  private async syncNsg(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
     if (!r.serverId) return;
-    const rules = nsgRules(this.deps.games.publicPortsOn(r.serverId));
+    const closed = d.provider !== 'azure' && !r.publicIpEnabled;
+    const rules = closed ? [] : nsgRules(this.deps.games.publicPortsOn(r.serverId));
     const key = JSON.stringify(rules);
     if (this.appliedNsg.get(r.id) === key) return;
-    await this.deps.azure.putNsg(creds, r.name, this.regionOf(r), rules);
+    await d.firewall(creds, this.ref(r), rules);
     this.appliedNsg.set(r.id, key);
     writeAudit(this.deps.db, this.deps.now(), {
       actor: 'system',
@@ -1449,7 +2039,7 @@ export class CloudService implements GameCloudHost {
     });
   }
 
-  private async idleCheck(r: CloudMachineRow, creds: AzureCredentials): Promise<void> {
+  private async idleCheck(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
     if (r.idleMinutes <= 0 || !this.idleNow(r)) {
       if (r.idleSince !== null) this.patch(r.id, { idleSince: null }, 'running');
       return;
@@ -1467,21 +2057,26 @@ export class CloudService implements GameCloudHost {
       target: r.id,
       details: { name: r.name, idleMinutes: r.idleMinutes },
     });
+    const costNote = CLOUD_BILLED_WHILE_OFF[d.provider]
+      ? `${d.label} berechnet ihn auch ausgeschaltet weiter; nur Löschen spart Geld.`
+      : 'Es fallen nur Speicherkosten an;';
     this.deps.alerts.log(
       `cloud:${r.id}:sleep`,
       'info',
       `Cloud-Server ${r.name} schläft`,
-      `Seit ${r.idleMinutes} Min spielt niemand. Es fallen nur Speicherkosten an; ein Start eines Spiels weckt ihn.`,
+      CLOUD_BILLED_WHILE_OFF[d.provider]
+        ? `Seit ${r.idleMinutes} Min spielt niemand. ${costNote} Ein Start eines Spiels weckt ihn.`
+        : `Seit ${r.idleMinutes} Min spielt niemand. ${costNote} ein Start eines Spiels weckt ihn.`,
       r.serverId,
       'system',
     );
-    await this.deps.azure.deallocate(creds, r.name, this.regionOf(r));
+    await d.stop(creds, this.ref(r));
   }
 
-  private async stopping(r: CloudMachineRow, creds: AzureCredentials): Promise<void> {
-    const region = this.regionOf(r);
-    const ps = await this.deps.azure.powerState(creds, r.name, region);
-    if (ps === 'deallocated' || ps === null) {
+  private async stopping(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
+    const m = this.ref(r);
+    const ps = await d.power(creds, m);
+    if (ps === 'off' || ps === null) {
       this.patch(r.id, { vmPowered: false });
       const fresh = this.still(r.id, 'stopping');
       if (!fresh) return;
@@ -1490,25 +2085,25 @@ export class CloudService implements GameCloudHost {
         if (this.setState(r.id, 'starting', {}, 'stopping')) this.wantStart.delete(r.id);
         return;
       }
-      if (this.setState(r.id, 'deallocated', {}, 'stopping')) await this.syncNsg(fresh, creds);
+      if (this.setState(r.id, 'deallocated', {}, 'stopping')) await this.syncNsg(fresh, creds, d);
       return;
     }
-    if (ps === 'deallocating' || !this.still(r.id, 'stopping')) return;
-    await this.deps.azure.deallocate(creds, r.name, region);
+    if (ps === 'stopping' || !this.still(r.id, 'stopping')) return;
+    await d.stop(creds, m);
   }
 
-  private async starting(r: CloudMachineRow, creds: AzureCredentials): Promise<void> {
-    const region = this.regionOf(r);
+  private async starting(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
     const now = this.deps.now();
+    const m = this.ref(r);
     if (!this.startIssued.has(r.id)) {
       this.startRequestedAt.set(r.id, this.startRequestedAt.get(r.id) ?? now);
       // Billed from the start request on (a timed-out POST may have started it).
       if (!this.patch(r.id, { vmPowered: true, stateText: 'VM startet' }, 'starting')) return;
-      await this.deps.azure.start(creds, r.name, region);
+      await d.start(creds, m);
       if (this.still(r.id, 'starting')) this.startIssued.add(r.id);
       return;
     }
-    const ps = await this.deps.azure.powerState(creds, r.name, region);
+    const ps = await d.power(creds, m);
     const fresh = this.still(r.id, 'starting');
     if (!fresh || ps !== 'running') return;
     if (!fresh.serverId || !this.deps.hub.isConnected(fresh.serverId)) {
@@ -1527,23 +2122,19 @@ export class CloudService implements GameCloudHost {
     this.resolveWaiters(r.id, true);
   }
 
-  private async deleting(r: CloudMachineRow, creds: AzureCredentials): Promise<void> {
-    const az = this.deps.azure;
-    const region = this.regionOf(r);
-    for (const kind of ['vm', 'nic', 'ip', 'nsg', 'disk'] as const) {
-      const ps = await az.provisioningState(creds, kind, r.name, region);
-      if (ps === null) {
-        // The VM is gone: nothing runs any more.
-        if (kind === 'vm') this.patch(r.id, { vmPowered: false });
-        continue;
-      }
-      const stateText = `${CLOUD_MACHINE_STATE_TEXT.deleting}: ${DELETE_TEXT[kind]}`;
-      if (!this.patch(r.id, { stateText }, 'deleting')) return;
-      if (ps !== 'InProgress') await az.remove(creds, kind, r.name, region);
+  private async deleting(r: CloudMachineRow, creds: unknown, d: CloudDriver): Promise<void> {
+    const step = await d.deleteStep(creds, this.ref(r));
+    if (step.kind === 'gone') {
+      this.patch(r.id, { vmPowered: false });
+      const fresh = this.still(r.id, 'deleting');
+      if (fresh) this.finishDelete(fresh);
       return;
     }
-    const fresh = this.still(r.id, 'deleting');
-    if (fresh) this.finishDelete(fresh);
+    // The VM is gone: nothing runs any more.
+    if (step.vmGone) this.patch(r.id, { vmPowered: false });
+    const stateText = `${CLOUD_MACHINE_STATE_TEXT.deleting}: ${step.text}`;
+    if (!this.patch(r.id, { stateText }, 'deleting')) return;
+    if (step.kind === 'run') await step.run();
   }
 
   private finishDelete(r: CloudMachineRow): void {
@@ -1557,7 +2148,11 @@ export class CloudService implements GameCloudHost {
       this.deps.servers.delete(serverId);
     }
     this.deps.alerts.resolveAllWithPrefix(`cloud:${r.id}:`);
+    // The budget keeps this month's cost of the machine after the row is gone.
+    const now = this.deps.now();
+    this.budgetStore.addSpent(monthKey(now), this.providerOf(r), this.usageOf(r, now).eur);
     this.deps.db.delete(cloudMachines).where(eq(cloudMachines.id, r.id)).run();
+    this.meta.remove(r.id);
     this.appliedNsg.delete(r.id);
     this.offlineSince.delete(r.id);
     this.startIssued.delete(r.id);
@@ -1571,6 +2166,106 @@ export class CloudService implements GameCloudHost {
     });
   }
 
+  // ---- M33: hard stop and auto-off -------------------------------------------------
+
+  /**
+   * Puts a running machine to sleep from the tick (games first, then the provider stop),
+   * like the admin stop. A game in setup, backup or move: next tick.
+   */
+  private systemStop(
+    r: CloudMachineRow,
+    action: string,
+    details: Record<string, unknown>,
+  ): boolean {
+    if (
+      r.serverId !== null &&
+      this.deps.games.gameIdsOn(r.serverId).some((g) => this.deps.games.isBusy(g))
+    ) {
+      return false;
+    }
+    if (!this.setState(r.id, 'stopping', { idleSince: null }, 'running')) return false;
+    this.wantStart.delete(r.id);
+    this.resolveWaiters(r.id, false);
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'system',
+      action,
+      target: r.id,
+      details: { name: r.name, ...details },
+    });
+    if (r.serverId) {
+      const serverId = r.serverId;
+      this.stopJobs.add(r.id);
+      this.track(
+        this.stopGames(serverId).finally(() => {
+          this.stopJobs.delete(r.id);
+          this.kick();
+        }),
+      );
+    }
+    return true;
+  }
+
+  private enforce(now: number): void {
+    const budget = this.budget();
+    const month = monthKey(now);
+    const w = localTime(now);
+    const day = `${w.year}-${String(w.month).padStart(2, '0')}-${String(w.day).padStart(2, '0')}`;
+    for (const r of this.rows()) {
+      const st = this.stateOf(r);
+      const meta = this.meta.get(r.id);
+      const p = this.providerOf(r);
+      // Hard stop at 100 %: sleep, never delete. Started with override: left alone.
+      // Machines still creating/installing are stopped once they reach running (an
+      // order over budget needed the override anyway, so these are exempt or older).
+      if (
+        budget.state === 'over' &&
+        budget.hardStop &&
+        st === 'running' &&
+        meta.budgetExemptMonth !== month
+      ) {
+        if (
+          this.systemStop(r, 'cloud.machine_budget_stop', {
+            monthEur: budget.monthEur,
+            limitEur: budget.limitEur,
+          })
+        ) {
+          this.deps.alerts.log(
+            `cloud:${r.id}:budget`,
+            'info',
+            `Cloud-Server ${r.name} wegen Budget schlafen gelegt`,
+            CLOUD_BILLED_WHILE_OFF[p]
+              ? `Das Cloud-Budget von ${formatEur(budget.limitEur)} ist aufgebraucht. Achtung: ${CLOUD_PROVIDER_LABELS[p]} berechnet ihn auch ausgeschaltet weiter, nur Löschen spart Geld. Starten nur mit Bestätigung auf der Seite Cloud.`
+              : `Das Cloud-Budget von ${formatEur(budget.limitEur)} ist aufgebraucht. Er wird nicht gelöscht; starten nur mit Bestätigung auf der Seite Cloud.`,
+            r.serverId,
+            'system',
+          );
+        }
+        continue;
+      }
+      // Daily auto-off (HZ_TIMEZONE), once per day; a later start that day stays on.
+      if (meta.offAt === null || meta.lastAutoOffDay === day) continue;
+      if (meta.offDays.length > 0 && !meta.offDays.includes(isoWeekday(w.weekday))) continue;
+      const [hh, mm] = meta.offAt.split(':').map(Number);
+      const at = fromLocal(w.year, w.month, w.day, hh ?? 0, mm ?? 0);
+      if (now < at) continue;
+      if (now - at > AUTO_OFF_WINDOW_MS || st !== 'running') {
+        this.meta.patch(r.id, { lastAutoOffDay: day });
+        continue;
+      }
+      if (this.systemStop(r, 'cloud.machine_auto_off', { offAt: meta.offAt })) {
+        this.meta.patch(r.id, { lastAutoOffDay: day });
+        this.deps.alerts.log(
+          `cloud:${r.id}:sleep`,
+          'info',
+          `Cloud-Server ${r.name} schläft (Zeitplan)`,
+          `Automatisch ausgeschaltet um ${meta.offAt}. Ein Start eines Spiels weckt ihn.`,
+          r.serverId,
+          'system',
+        );
+      }
+    }
+  }
+
   private budgetAlerts(): void {
     if (this.rows().length === 0 && !this.deps.alerts.active(BUDGET_ALERT)) return;
     const b = this.budget();
@@ -1581,7 +2276,9 @@ export class CloudService implements GameCloudHost {
         BUDGET_ALERT,
         'crit',
         'Cloud-Budget aufgebraucht',
-        `${body} Automatische Starts sind gesperrt.`,
+        b.hardStop
+          ? `${body} Keine neuen Bestellungen, laufende Cloud-Server werden schlafen gelegt (nicht gelöscht). Starten nur mit Bestätigung.`
+          : `${body} Automatische Starts sind gesperrt.`,
         null,
         'system',
       );
@@ -1598,12 +2295,27 @@ export class CloudService implements GameCloudHost {
       this.deps.alerts.resolve(BUDGET_ALERT, { title: 'Cloud-Budget wieder im Rahmen', body });
     }
   }
-}
 
-const DELETE_TEXT = {
-  vm: 'VM',
-  nic: 'Netzwerkkarte',
-  ip: 'öffentliche IP',
-  nsg: 'Firewall',
-  disk: 'Festplatte',
-} as const;
+  /** M33: total budget; lifting a reached limit needs step-up (route: liftsLimit). */
+  updateBudget(req: CloudBudgetUpdateRequest): CloudBudget {
+    this.budgetStore.set({
+      ...(req.limitEur !== undefined ? { limitEur: req.limitEur } : {}),
+      ...(req.hardStop !== undefined ? { hardStop: req.hardStop } : {}),
+    });
+    writeAudit(this.deps.db, this.deps.now(), {
+      actor: 'admin',
+      action: 'cloud.budget_updated',
+      target: 'budget',
+      details: { ...req },
+    });
+    this.budgetAlerts();
+    return this.budget();
+  }
+
+  /** Whether a budget change lifts a reached limit (raising it, or switching the stop off). */
+  liftsLimit(req: { limitEur?: number | undefined; hardStop?: boolean | undefined }): boolean {
+    const b = this.budget();
+    if (b.state !== 'over') return false;
+    return (req.limitEur !== undefined && req.limitEur > b.limitEur) || req.hardStop === false;
+  }
+}

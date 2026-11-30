@@ -1,0 +1,158 @@
+{
+  "order": [
+    "jellyfin",
+    "nextcloud",
+    "immich",
+    "vaultwarden",
+    "home-assistant",
+    "adguard-home",
+    "pihole",
+    "uptime-kuma",
+    "paperless-ngx",
+    "plex",
+    "sonarr",
+    "radarr",
+    "prowlarr",
+    "qbittorrent",
+    "seerr",
+    "audiobookshelf",
+    "navidrome",
+    "syncthing",
+    "open-webui",
+    "ollama",
+    "nginx-proxy-manager",
+    "wg-easy",
+    "grafana",
+    "prometheus",
+    "mealie",
+    "tandoor",
+    "forgejo",
+    "gitea",
+    "n8n",
+    "node-red",
+    "mosquitto",
+    "zigbee2mqtt",
+    "esphome",
+    "frigate",
+    "photoprism",
+    "freshrss",
+    "miniflux",
+    "stirling-pdf",
+    "filebrowser",
+    "bookstack",
+    "wikijs",
+    "vikunja",
+    "planka",
+    "memos",
+    "linkding",
+    "actual",
+    "firefly-iii",
+    "ghostfolio",
+    "ntfy",
+    "gotify",
+    "matrix",
+    "mattermost",
+    "emby",
+    "kavita",
+    "komga",
+    "calibre-web",
+    "lidarr",
+    "bazarr",
+    "sabnzbd",
+    "tdarr",
+    "code-server",
+    "registry",
+    "woodpecker",
+    "unbound",
+    "speedtest-tracker",
+    "loki",
+    "beszel",
+    "healthchecks",
+    "changedetection",
+    "searxng",
+    "kiwix",
+    "wallabag",
+    "joplin-server",
+    "trilium",
+    "radicale",
+    "2fauth",
+    "localai",
+    "whisper",
+    "heimdall",
+    "cyberchef",
+    "wallos"
+  ],
+  "bundles": [
+    {
+      "id": "medien-komplett",
+      "name": "Mediathek komplett",
+      "description": "Jellyfin als Mediaserver, Seerr für Wünsche, Sonarr und Radarr für Serien und Filme, Prowlarr für die Indexer.",
+      "apps": [
+        "jellyfin",
+        "seerr",
+        "sonarr",
+        "radarr",
+        "prowlarr"
+      ]
+    },
+    {
+      "id": "smarthome-basis",
+      "name": "Smart Home Basis",
+      "description": "Home Assistant mit Mosquitto als MQTT-Broker und Zigbee2MQTT für Zigbee-Geräte.",
+      "apps": [
+        "home-assistant",
+        "mosquitto",
+        "zigbee2mqtt"
+      ]
+    },
+    {
+      "id": "messwerte",
+      "name": "Messwerte und Logs",
+      "description": "Prometheus sammelt Messwerte, Loki speichert Logs, Grafana zeigt beides als Dashboard.",
+      "apps": [
+        "grafana",
+        "prometheus",
+        "loki"
+      ]
+    },
+    {
+      "id": "dns-werbefrei",
+      "name": "Werbefreies DNS",
+      "description": "AdGuard Home blockiert Werbung, Unbound löst Namen selbst auf, ganz ohne fremde DNS-Anbieter.",
+      "apps": [
+        "adguard-home",
+        "unbound"
+      ]
+    },
+    {
+      "id": "buero",
+      "name": "Papierloses Büro",
+      "description": "Nextcloud für Dateien, Paperless-ngx für gescannte Dokumente, Stirling-PDF zum Bearbeiten.",
+      "apps": [
+        "nextcloud",
+        "paperless-ngx",
+        "stirling-pdf"
+      ]
+    },
+    {
+      "id": "lesen",
+      "name": "Lesen und Merken",
+      "description": "FreshRSS und Miniflux für Feeds, linkding für Lesezeichen und Artikel zum späteren Lesen.",
+      "apps": [
+        "freshrss",
+        "miniflux",
+        "linkding"
+      ]
+    },
+    {
+      "id": "hoeren",
+      "name": "Musik und Hörbücher",
+      "description": "Navidrome für Musik, Audiobookshelf für Hörbücher und Podcasts, Lidarr sucht neue Alben.",
+      "apps": [
+        "navidrome",
+        "audiobookshelf",
+        "lidarr"
+      ]
+    }
+  ]
+}

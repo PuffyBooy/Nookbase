@@ -1,0 +1,46 @@
+{
+  "id": "esphome",
+  "name": "ESPHome",
+  "description": "Eigene Sensoren und Schalter mit ESP32 und ESP8266 per YAML bauen und drahtlos aktualisieren.",
+  "category": "smarthome",
+  "version": "2026.11.1",
+  "website": "https://esphome.io",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 512,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche (Port)",
+      "default": 6052,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "hints": [
+    "Ohne Host-Netzwerk zeigt ESPHome Geräte nicht automatisch als online (kein mDNS); Updates per IP-Adresse gehen trotzdem.",
+    "Das erste Aufspielen per USB im Browser mit web.esphome.io erledigen.",
+    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben."
+  ],
+  "keywords": [
+    "esp32",
+    "esp8266",
+    "sensoren",
+    "smarthome",
+    "diy",
+    "firmware"
+  ],
+  "steps": [
+    "Erstes Gerät anlegen",
+    "Firmware per USB aufspielen",
+    "In Home Assistant hinzufügen"
+  ],
+  "related": [
+    "home-assistant"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

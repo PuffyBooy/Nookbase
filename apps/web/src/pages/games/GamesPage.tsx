@@ -4,6 +4,7 @@ import { Button, Tile } from '@hz/ui';
 import { FormError } from '../../components/FormError.js';
 import { useGames, useServerFilter } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
+import { FRIENDS_HREF } from '../../lib/friends.js';
 import { sortGames } from '../../lib/games.js';
 import { useLiveTopic } from '../../lib/live.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
@@ -54,7 +55,12 @@ export function GamesPage(): ReactElement | null {
 
   return (
     <>
-      <div className="app-toolbar">{create}</div>
+      <div className="app-toolbar">
+        <Button icon="users" onClick={() => void navigate(FRIENDS_HREF)}>
+          Freunde
+        </Button>
+        {create}
+      </div>
       <div className="hz-grid app-grid">
         {list.map((g) => (
           <div key={g.id} className="hz-span-2 app-game">

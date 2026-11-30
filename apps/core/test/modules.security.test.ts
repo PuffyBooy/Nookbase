@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MODULES, modulesSchema, wallStateSchema } from '@hz/shared';
-import { moduleOfPath } from '../src/modules/service.js';
+import { moduleOfPath, modulesOfPath } from '../src/modules/service.js';
 import { stepUp, until, WsClient } from './agent-helpers.js';
 import { gameRequest, readyGame, rpcsOf, tick, withGames } from './games-helpers.js';
 import { authHeaders, completeSetup, makeApp, SAME_ORIGIN, type TestApp } from './helpers.js';
@@ -60,6 +60,10 @@ describe('optional modules', () => {
       cloud: false,
       ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
       projects: false,
     });
@@ -99,7 +103,7 @@ describe('optional modules', () => {
     // Every module has routes; all of them are gated.
     for (const m of MODULES) {
       expect(
-        routes.some((r) => moduleOfPath(r.url) === m),
+        routes.some((r) => modulesOfPath(r.url).includes(m)),
         m,
       ).toBe(true);
     }
@@ -173,6 +177,10 @@ describe('optional modules', () => {
       cloud: false,
       ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
       projects: false,
     });
@@ -200,6 +208,10 @@ describe('optional modules', () => {
       cloud: false,
       ai: false,
       finance: false,
+      cloudhetzner: false,
+      clouddigitalocean: false,
+      cloudvultr: false,
+      cloudoracle: false,
       door: false,
       projects: false,
     });

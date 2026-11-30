@@ -1,0 +1,70 @@
+{
+  "id": "whisper",
+  "name": "Whisper ASR",
+  "description": "Spracherkennung als Web-Dienst: Audio und Video in Text umwandeln, auf Deutsch und vielen anderen Sprachen.",
+  "category": "ki",
+  "version": "2.0.1",
+  "website": "https://ahmetoner.com/whisper-asr-webservice/",
+  "arch": [
+    "amd64",
+    "arm64"
+  ],
+  "minRamMb": 2048,
+  "params": [
+    {
+      "type": "port",
+      "key": "WEB_PORT",
+      "label": "Web-Oberfläche und API (Port)",
+      "default": 9010,
+      "protocol": "tcp",
+      "web": true
+    },
+    {
+      "type": "select",
+      "key": "ASR_MODEL",
+      "label": "Modell",
+      "options": [
+        {
+          "value": "tiny",
+          "label": "tiny (schnell)"
+        },
+        {
+          "value": "base",
+          "label": "base"
+        },
+        {
+          "value": "small",
+          "label": "small"
+        },
+        {
+          "value": "medium",
+          "label": "medium (genau, langsam)"
+        }
+      ],
+      "default": "base"
+    }
+  ],
+  "hints": [
+    "Läuft auf der CPU; größere Modelle sind deutlich langsamer.",
+    "Ohne eigene Anmeldung: nur mit der Bind-Adresse Tailnet oder localhost betreiben."
+  ],
+  "keywords": [
+    "sprache",
+    "speech",
+    "transkription",
+    "whisper",
+    "diktat",
+    "untertitel",
+    "ki",
+    "ai"
+  ],
+  "steps": [
+    "Web-Oberfläche öffnen und eine Audiodatei testen"
+  ],
+  "related": [
+    "open-webui",
+    "ollama"
+  ],
+  "exceptions": [],
+  "added": "2026-11-30"
+}

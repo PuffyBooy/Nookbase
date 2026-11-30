@@ -32,5 +32,24 @@
     "Die Weboberfläche hat anfangs kein Passwort: unter Aktionen → Einstellungen → GUI sofort Benutzer und Passwort setzen.",
     "Synchronisierte Ordner liegen unter /opt/homelab/apps/<App>/data/syncthing (im Container /var/syncthing).",
     "Weicht der Sync-Port von 22000 ab, auf den anderen Geräten die Adresse tcp://<server>:<port> eintragen."
-  ]
+  ],
+  "keywords": [
+    "sync",
+    "dateien",
+    "files",
+    "synchronisation",
+    "backup",
+    "p2p"
+  ],
+  "steps": [
+    "Passwort für die Web-Oberfläche setzen",
+    "Gerät hinzufügen",
+    "Ordner teilen"
+  ],
+  "related": [
+    "nextcloud",
+    "filebrowser"
+  ],
+  "exceptions": [],
+  "added": "2026-11-26"
 }

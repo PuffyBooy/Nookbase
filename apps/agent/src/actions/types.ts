@@ -62,6 +62,10 @@ export interface ActionContext {
   stackGate?: WaitOptions;
   /** Game relay routes (relay.set); only set when HZ_AGENT_ALLOW_RELAY=1. */
   relay?: RelayManager;
+  /** M26: HZ_AGENT_ALLOW_SHARE=1, share.* may install the gateway node. Missing = off. */
+  allowShare?: boolean;
+  /** M26: tag of this agent's image build (HZ_AGENT_IMAGE_VERSION), pins the gateway image. */
+  imageVersion?: string;
   /** M28 HZ_AGENT_ALLOW_PUBLIC_PROXY=1: proxy.set may serve public routes. Missing = off. */
   allowPublicProxy?: boolean;
 }

@@ -1,0 +1,11 @@
+# changedetection.io (templates/apps/README.md).
+services:
+  changedetection:
+    image: ghcr.io/dgtlmoon/changedetection.io:0.70.4
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:5000'
+    volumes:
+      - ./data/datastore:/datastore

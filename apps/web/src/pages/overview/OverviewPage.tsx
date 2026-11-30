@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Alert, Button } from '@hz/ui';
 import { openCrit } from '../../lib/alerts.js';
+import { PROBLEMS_PATH, withServer } from '../../lib/comfort.js';
 import { checkMatchesServer } from '../../lib/checks.js';
 import {
   useActiveAlerts,
@@ -34,6 +35,7 @@ import { HeimnetzTile } from '../network/HeimnetzTile.js';
 import { NoServers, ServerListTile } from '../servers/ServerListTile.js';
 import { TopConsumersTile } from '../throttle/TopConsumersTile.js';
 import { ChecksTile } from '../websites/ChecksTile.js';
+import { NewDevicesTile } from '../comfort/NewDevicesTile.js';
 import { BriefingTile } from './BriefingTile.js';
 
 const MAX_ALERTS = 3;
@@ -106,6 +108,17 @@ export function OverviewPage(): ReactElement | null {
       {modules.door ? <DoorRingAlert /> : null}
       {/* M35: briefing first, for the whole hub (not filtered by the server switch). */}
       {!one ? <BriefingTile /> : null}
+      {/* M39: "Was ist kaputt?" for the hub or the chosen server, new devices for the hub. */}
+      <div className="app-actions">
+        <Link
+          className="hz-btn hz-btn-secondary hz-btn-sm"
+          to={withServer(PROBLEMS_PATH, one)}
+          data-testid="problems-button"
+        >
+          Was ist kaputt?
+        </Link>
+      </div>
+      {!one ? <NewDevicesTile /> : null}
       {shown.length ? (
         <div className="app-stack" aria-label="Offene Probleme">
           {shown.map((a) => (

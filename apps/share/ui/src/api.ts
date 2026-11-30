@@ -10,6 +10,8 @@ export interface Credentials {
   token: string;
   /** Kept in memory only; a reload asks again. */
   pin: string | null;
+  /** M26: a friend's link: the game key of the open game server (X-Share-Game). */
+  game?: string | null;
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; failure: Failure };
@@ -34,6 +36,7 @@ function checkPath(path: string): void {
 function authHeaders(cred: Credentials, accept: string): Record<string, string> {
   const headers: Record<string, string> = { Accept: accept, Authorization: `Share ${cred.token}` };
   if (cred.pin) headers['X-Share-Pin'] = cred.pin;
+  if (cred.game) headers['X-Share-Game'] = cred.game;
   return headers;
 }
 

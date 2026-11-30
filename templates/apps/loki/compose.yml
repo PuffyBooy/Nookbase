@@ -1,0 +1,12 @@
+# Loki (templates/apps/README.md).
+services:
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:3100'
+    volumes:
+      - ./data/loki:/loki

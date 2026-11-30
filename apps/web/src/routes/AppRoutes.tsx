@@ -77,6 +77,10 @@ const GameCreatePage = page(
   () => import('../pages/games/GameCreatePage.js'),
   (m) => m.GameCreatePage,
 );
+const FriendsPage = page(
+  () => import('../pages/games/FriendsPage.js'),
+  (m) => m.FriendsPage,
+);
 const GameDetailPage = page(
   () => import('../pages/games/GameDetailPage.js'),
   (m) => m.GameDetailPage,
@@ -133,6 +137,19 @@ const DoorPage = page(
   (m) => m.DoorPage,
 );
 
+// M39 Komfort: reached from the overview, the server page and the palette (no nav entry).
+const ProblemsPage = page(
+  () => import('../pages/comfort/ProblemsPage.js'),
+  (m) => m.ProblemsPage,
+);
+const CleanupPage = page(
+  () => import('../pages/comfort/CleanupPage.js'),
+  (m) => m.CleanupPage,
+);
+const UpdateAssistantPage = page(
+  () => import('../pages/comfort/UpdateAssistantPage.js'),
+  (m) => m.UpdateAssistantPage,
+);
 const ProjectsPage = page(
   () => import('../pages/projects/ProjectsPage.js'),
   (m) => m.ProjectsPage,
@@ -268,6 +285,7 @@ export function AppRoutes(): ReactElement {
         <Route path="vms" element={<G m="proxmox" c={VmsPage} />} />
         <Route path="games" element={<G m="games" c={GamesPage} />} />
         <Route path="games/new" element={<G m="games" c={GameCreatePage} />} />
+        <Route path="games/friends" element={<G m="games" c={FriendsPage} />} />
         <Route path="games/:id" element={<G m="games" c={GameDetailPage} />} />
         <Route path="github" element={<G m="github" c={GithubPage} />} />
         <Route path="github/pulls" element={<G m="github" c={PullsPage} />} />
@@ -300,6 +318,9 @@ export function AppRoutes(): ReactElement {
         <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
         <Route path="door" element={<G m="door" c={DoorPage} />} />
+        <Route path="problems" element={<L c={ProblemsPage} />} />
+        <Route path="cleanup" element={<L c={CleanupPage} />} />
+        <Route path="update-assistant" element={<L c={UpdateAssistantPage} />} />
         <Route path="projects" element={<G m="projects" c={ProjectsPage} />} />
         <Route path="projects/:id" element={<G m="projects" c={ProjectPage} />} />
         {navItems

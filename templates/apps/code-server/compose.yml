@@ -1,0 +1,14 @@
+# code-server (templates/apps/README.md).
+services:
+  code-server:
+    image: codercom/code-server:4.146.0
+    restart: unless-stopped
+    user: '${PUID}:${PGID}'
+    environment:
+      PASSWORD: ${PASSWORD}
+      DOCKER_USER: 'coder'
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/home:/home/coder

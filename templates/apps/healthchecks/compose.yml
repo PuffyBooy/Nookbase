@@ -1,0 +1,19 @@
+# Healthchecks (templates/apps/README.md).
+services:
+  healthchecks:
+    image: linuxserver/healthchecks:v5.0.3-ls373
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      SITE_ROOT: ${SITE_ROOT}
+      SITE_NAME: 'Healthchecks'
+      SUPERUSER_EMAIL: ${ADMIN_EMAIL}
+      SUPERUSER_PASSWORD: ${ADMIN_PASSWORD}
+      SECRET_KEY: ${SECRET_KEY}
+      REGISTRATION_OPEN: 'False'
+    ports:
+      - '${BIND}:${WEB_PORT}:8000'
+    volumes:
+      - ./data/config:/config

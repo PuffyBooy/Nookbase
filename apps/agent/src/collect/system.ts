@@ -256,11 +256,24 @@ export class SystemCollector {
     if (model) info.cpuModel = model.slice(0, 160);
     const cores = cpu?.cores ?? os.cpus().length;
     if (cores > 0) info.cpuCores = cores;
+    // M36: AVX2 decides whether a local model is usable on x86 (same kernel: /proc is fine).
+    if (info.arch === 'amd64') {
+      const avx2 = cpuHasAvx2(await readText('/proc/cpuinfo'));
+      if (avx2 !== null) info.cpuAvx2 = avx2;
+    }
     const ts = tailscaleIp(os.networkInterfaces());
     if (ts) info.tailscaleIp = ts;
     if (dockerVersion) info.dockerVersion = dockerVersion.slice(0, 40);
     return info;
   }
+}
+
+/** AVX2 in the first "flags" line of /proc/cpuinfo; null without such a line. */
+export function cpuHasAvx2(cpuinfo: string | null): boolean | null {
+  if (cpuinfo === null) return null;
+  const line = /^flags\s*:(.*)$/m.exec(cpuinfo);
+  if (!line) return null;
+  return (line[1] ?? '').split(/\s+/).includes('avx2');
 }
 
 /** The 100.64.0.0/10 address of tailscale0 (host network namespace). */

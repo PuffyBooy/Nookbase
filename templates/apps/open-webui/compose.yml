@@ -1,0 +1,22 @@
+# Open WebUI (templates/apps/README.md).
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.11.4
+    restart: unless-stopped
+    environment:
+      OLLAMA_BASE_URL: 'http://ollama:11434'
+      WEBUI_SECRET_KEY: ${SECRET_KEY}
+      TZ: ${TZ}
+    ports:
+      - '${BIND}:${WEB_PORT}:8080'
+    volumes:
+      - ./data/open-webui:/app/backend/data
+    depends_on:
+      - ollama
+  ollama:
+    image: ollama/ollama:0.40.19
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ./data/ollama:/root/.ollama

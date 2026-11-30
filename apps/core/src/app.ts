@@ -26,7 +26,7 @@ import { dockerRoutes } from './docker/routes.js';
 import { revisionRoutes, type StackUpdateAdvisor } from './docker/revision-routes.js';
 import { recordFromAgent, RevisionStore } from './docker/revisions.js';
 import { ContainerService } from './containers/service.js';
-import { createSecretBox } from './crypto.js';
+import { createSecretBox, deriveSubkey } from './crypto.js';
 import { openDatabase, type DbHandle } from './db/index.js';
 import { seedDemo } from './demo/seed.js';
 import { githubExtRoutes } from './github/ext-routes.js';
@@ -102,6 +102,11 @@ import { PortAuditService } from './servers/ports.js';
 import { portRoutes } from './servers/ports-routes.js';
 import { ServerService } from './servers/service.js';
 import { shareGatewayRoutes, shareTailnetRoutes } from './share/friend-routes.js';
+import { FriendService } from './share/friends.js';
+import { friendRoutes } from './share/friends-routes.js';
+import { shareNodeFence } from './share/fence.js';
+import { ShareSetupService, type ShareSetupDeps } from './share/setup.js';
+import { shareSetupRoutes } from './share/setup-routes.js';
 import { redactShareUrl } from './share/redact.js';
 import { shareRoutes } from './share/routes.js';
 import { ShareService } from './share/service.js';
@@ -120,6 +125,16 @@ import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { mapRoutes } from './map/routes.js';
+import {
+  DEVICE_ID_INFO,
+  fritzDevicesOf,
+  haEntitiesOf,
+  NewDeviceService,
+} from './comfort/devices.js';
+import { buildProblems } from './comfort/problems.js';
+import { comfortRoutes } from './comfort/routes.js';
+import { backupFailures } from './comfort/sources.js';
+import { TidyService } from './comfort/tidy.js';
 import { NasService } from './storage/nas.js';
 import { nasRoutes } from './storage/nas-routes.js';
 import { createSshClient, type SshClient } from './storage/nas-ssh.js';
@@ -141,6 +156,9 @@ import type { AdvisorService } from './advisor/service.js';
 import type { AiService } from './ai/service.js';
 import type { AiFetch, AiLookup, AiProviderClient, ProviderConfig } from './ai/providers.js';
 import type { ReleaseFetch } from './ai/stack-advice.js';
+import { defaultLocalFetch, type LocalFetch } from './ai/local/ollama.js';
+import { localAiRoutes } from './ai/local/routes.js';
+import { LocalAiService } from './ai/local/service.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -195,8 +213,14 @@ export interface AppDeps {
   aiProvider?: (cfg: ProviderConfig) => AiProviderClient;
   /** M24: public GitHub release notes for "Lohnt sich das Update?" (tests: a fake). */
   aiReleaseFetch?: ReleaseFetch;
+  /** M36: transport to the local Ollama (tests: a fake Ollama, no network). */
+  aiLocalFetch?: LocalFetch;
+  /** M36: wait between install polls (tests: no real waiting). */
+  aiLocalSleep?: (ms: number) => Promise<void>;
   /** M11b: transport to the Tailscale API (tests: a fake). */
   tailscaleFetch?: TailscaleFetch;
+  /** M26: core IP lookup, gateway probe and poll timing of the share setup (tests). */
+  shareSetupOptions?: Pick<ShareSetupDeps, 'resolveCoreIp' | 'probe' | 'sleep' | 'statusTries'>;
   /** M24: transport to the image registries (tests: a fake registry). */
   registryFetch?: FetchLike;
   /** M41: SSH to the NAS (tests: a fake). */
@@ -228,6 +252,8 @@ export interface CoreServices {
   gameMods: GameModsService;
   whitelistRequests: WhitelistRequests;
   shares: ShareService;
+  friends: FriendService;
+  shareSetup: ShareSetupService;
   ha: HaService;
   consoles: ConsoleService;
   wall: WallService;
@@ -249,6 +275,8 @@ export interface CoreServices {
   /** M24 Vorschläge (stage 1) and the AI module. */
   advisor: AdvisorService;
   ai: AiService;
+  /** M36 Lokale KI (Ollama on an own server). */
+  localAi: LocalAiService;
   integrations: Integrations;
   notify: NotifyService;
   wol: WolService;
@@ -420,6 +448,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   await app.register(fastifyCookie);
 
+  // M26 (before the auth guard): the share gateway node (own Tailscale node with Funnel) may only reach the
+  // gateway API; every other route answers 404 to it (filled in once setup exists).
+  let shareNodeIps: () => readonly string[] = () => [];
+  shareNodeFence(app, () => shareNodeIps());
   const box = createSecretBox(config.secretKey);
   // Auth first: it installs the global /api guard that every later route inherits.
   const auth = await setupAuth(app, {
@@ -773,6 +805,26 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     base: tailscaleApiBase(config),
     ...(deps.tailscaleFetch ? { fetch: deps.tailscaleFetch } : {}),
   });
+  // ---- M26: friends, share gateway setup (Weg A) ---------------------------------
+  const friends = new FriendService({
+    db: db.db,
+    now,
+    games,
+    shares,
+    whitelist: whitelistRequests,
+  });
+  const shareSetup = new ShareSetupService({
+    db: db.db,
+    now,
+    log: app.log.child({ mod: 'share-setup' }),
+    tailscale,
+    hub,
+    servers: () => servers.list().map((s) => ({ id: s.id, name: s.name })),
+    shares,
+    ...(deps.shareSetupOptions ?? {}),
+  });
+  shareNodeIps = () => shareSetup.gatewayNodeIps();
+
   const ports = new PortAuditService({
     db: db.db,
     now,
@@ -999,6 +1051,23 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   // M15 relay DNS through the domains module: immediately when it is switched on
   // (its own listener in setupDomains ran first), else every minute (relay/service.ts).
   relay.setDns(relayDnsFrom(features.domains.service));
+
+  // ---- M36: Lokale KI (Ollama through the App-Store install path) -----------------
+  const localAi = new LocalAiService({
+    db: db.db,
+    now,
+    log: app.log.child({ mod: 'ai.local' }),
+    servers,
+    throttle,
+    apps: features.apps.service,
+    fetch: deps.aiLocalFetch ?? defaultLocalFetch,
+    cloudReady: () => ai.cloudReady(),
+    cloudHost: () => ai.cloudHost(),
+    enabled: () => modules.enabled('ai'),
+    ...(deps.aiLocalSleep ? { sleep: deps.aiLocalSleep } : {}),
+  });
+  ai.setLocal(localAi);
+  await app.register(localAiRoutes, { prefix: '/api', now, local: localAi });
   // M28: a project deploy waits for green CI while the GitHub module is on (M5 CI state).
   if (!deps.features?.projects?.ci) {
     features.projects.service.setCi(async (repoUrl, sha) => {
@@ -1073,6 +1142,8 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     gameMods,
     whitelistRequests,
     shares,
+    friends,
+    shareSetup,
     ha,
     consoles,
     wall,
@@ -1088,6 +1159,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     cloud,
     advisor,
     ai,
+    localAi,
     integrations,
     notify,
     wol,
@@ -1209,6 +1281,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         integrations.idle(),
         notify.idle(),
         featuresIdle(features),
+        localAi.idle(),
       ]),
       new Promise((r) => setTimeout(r, 3_000).unref()),
     ]);
@@ -1406,6 +1479,25 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(integrationRoutes, { prefix: '/api', db: db.db, now, integrations });
   await app.register(notifyRoutes, { prefix: '/api', db: db.db, now, notify });
   await app.register(wolRoutes, { prefix: '/api', db: db.db, now, wol });
+  await app.register(friendRoutes, {
+    prefix: '/api',
+    now,
+    friends,
+    shares,
+    baseUrl: config.baseUrl,
+  });
+  await app.register(shareSetupRoutes, {
+    prefix: '/api',
+    now,
+    setup: shareSetup,
+    baseUrl: config.baseUrl,
+  });
+  await app.register(shareGatewayRoutes, {
+    prefix: '/api/share-gateway',
+    shares,
+    friends,
+    now,
+  });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
     prefix: '/api',
@@ -1430,10 +1522,51 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       };
     },
   });
-  await app.register(shareGatewayRoutes, { prefix: '/api/share-gateway', shares, now });
+  // ---- M39: Komfort ("Was ist kaputt?", neue Geräte, Aufräumen) ---------------------
+  await app.register(comfortRoutes, {
+    prefix: '/api',
+    now,
+    problems: (serverId) => {
+      const gamesOn = modules.enabled('games');
+      return buildProblems({
+        now: now(),
+        servers: servers.list(),
+        containers: containers.list(),
+        checks: checks.list(),
+        alerts: alerts.list({ state: 'active', limit: 500 }),
+        backupFailures: gamesOn ? backupFailures(db.db, now(), games.list()) : [],
+        ai: modules.enabled('ai'),
+        moduleOn: (id) => modules.enabled(id),
+        serverId,
+      });
+    },
+    devices: new NewDeviceService({
+      db: db.db,
+      now,
+      idKey: deriveSubkey(config.secretKey, DEVICE_ID_INFO),
+      // A source that never answered or is failing is unavailable (null), so the
+      // first-seen baseline is never taken from an empty list.
+      fritz: async () => {
+        if (!modules.enabled('fritzbox') || integrations.fritzbox.ready() === null) return null;
+        return fritzDevicesOf(await integrations.fritzbox.fritzStatus());
+      },
+      ha: () =>
+        modules.enabled('homeassistant') && ha.ready ? haEntitiesOf(ha.available()) : null,
+      serverNames: () => servers.list().map((s) => s.name),
+    }),
+    tidy: new TidyService({
+      db: db.db,
+      now,
+      hub,
+      servers,
+      containers,
+      gameIdOf: (row) => throttle.control(row).gameId,
+    }),
+  });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',
     shares,
+    friends,
     now,
     baseUrl: config.baseUrl,
     uiDir: resolve(config.shareUiDir ?? defaultShareUiDir),

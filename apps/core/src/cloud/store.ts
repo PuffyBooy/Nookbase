@@ -225,8 +225,15 @@ export class AzureAccountStore {
     };
   }
 
-  clear(): void {
-    for (const k of [KEY_SETTINGS, KEY_SECRET, KEY_TAILSCALE, KEY_STATUS]) this.deleteKey(k);
+  /** M33: the Tailscale key is shared by every provider; `keepTailscale` leaves it. */
+  clear(keepTailscale = false): void {
+    for (const k of [KEY_SETTINGS, KEY_SECRET, KEY_STATUS]) this.deleteKey(k);
+    if (!keepTailscale) this.deleteKey(KEY_TAILSCALE);
+  }
+
+  /** M33: set the shared Tailscale key without touching the Azure account. */
+  setTailscaleKey(key: string): void {
+    writeSetting(this.db, KEY_TAILSCALE, this.box.encrypt(key, AAD_TAILSCALE), this.now());
   }
 
   private deleteKey(key: string): void {
