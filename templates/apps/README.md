@@ -35,5 +35,6 @@ Der Core liefert die Vorlagen im Image unter `/app/templates/apps` aus (`HZ_APP_
 | `mealie`         | `ghcr.io/mealie-recipes/mealie:v3.31.0`                         | 512 MB  | 9925                   |
 | `firefly-iii`    | `fireflyiii/core:version-6.7.14`, `fireflyiii/data-importer:version-2.3.7`, `mariadb:11.8.9`, `redis:7.4.12-alpine` (Cron) | 1024 MB | 8380, Importer 8381 (braucht HTTPS für Enable Banking) |
 | `ghostfolio`     | `ghostfolio/ghostfolio:3.100.0`, `postgres:17.12-alpine`, `redis:7.4.12-alpine` | 768 MB | 3333 |
+| `ollama`         | `ollama/ollama:0.40.17` (M36, nur CPU, nur Bind `tailnet`, `binds` in `template.json`; eingerichtet unter Einstellungen → KI) | 2048 MB | API 11434 (kein Web) |
 
 Alle Images gibt es für amd64 und arm64. Beim Aktualisieren den Tag in `compose.yml` und `version` in `template.json` gemeinsam ändern. Große Sprünge (Nextcloud-Hauptversionen, PostgreSQL-Hauptversionen) nie überspringen: Nextcloud nur eine Hauptversion pro Update, PostgreSQL braucht eine Datenmigration.
