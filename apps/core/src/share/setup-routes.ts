@@ -1,5 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import {
+  shareAllowRequestSchema,
+  shareAllowResponseSchema,
   shareSetupAclSchema,
   shareSetupEmptyRequestSchema,
   shareSetupStartRequestSchema,
@@ -25,7 +27,8 @@ function coreOrigin(request: FastifyRequest, baseUrl: string | undefined): strin
 
 /**
  * M26 /api/share-setup (admin session, module games). Reading is free; starting,
- * continuing and removing need step-up (they hand out a key, a token and open Funnel).
+ * continuing, removing and allowing a server need step-up (they hand out a key, a token,
+ * open Funnel or widen what an agent may do).
  */
 export const shareSetupRoutes: FastifyPluginAsync<ShareSetupRoutesOptions> = async (app, o) => {
   const stepUp = requireStepUp(o.now);
@@ -46,6 +49,12 @@ export const shareSetupRoutes: FastifyPluginAsync<ShareSetupRoutesOptions> = asy
   app.post('/share-setup/continue', { preHandler: stepUp }, async (request, reply) => {
     shareSetupEmptyRequestSchema.parse(request.body ?? {});
     return reply.code(202).send(shareSetupViewSchema.parse(o.setup.resume()));
+  });
+
+  // 2026-11-30: switch the share capability of a server without a command on it.
+  app.post('/share-setup/allow', { preHandler: stepUp }, async (request) => {
+    const body = shareAllowRequestSchema.parse(request.body);
+    return shareAllowResponseSchema.parse(await o.setup.allowServer(body.serverId, body.allow));
   });
 
   app.post('/share-setup/remove', { preHandler: stepUp }, async (request) => {
