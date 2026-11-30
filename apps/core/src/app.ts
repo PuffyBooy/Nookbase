@@ -912,6 +912,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       throttle,
       ports,
       modules,
+      integrations,
     },
     deps.features,
   );
