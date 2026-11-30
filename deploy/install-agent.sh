@@ -117,7 +117,8 @@ fi
 token="${HZ_AGENT_TOKEN:-}"
 if [[ -z "$token" && $token_stdin -eq 1 ]]; then
   IFS= read -r token || true
-elif [[ -z "$token" && -t 0 ]]; then
+elif [[ -z "$token" && -t 0 && ! -f "$CONF_DIR/agent.env" ]]; then
+  # Only a new agent needs the token; an installed one keeps its own.
   IFS= read -r -s -p "Enrollment-Token: " token || true
   echo
 fi
