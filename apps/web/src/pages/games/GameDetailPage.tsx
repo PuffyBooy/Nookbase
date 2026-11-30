@@ -45,7 +45,9 @@ import { WhitelistRequestsTile } from './WhitelistRequestsTile.js';
 import { ShareAuditTile, ShareLinksTile } from './ShareLinksTile.js';
 import { SetupTile } from './SetupTile.js';
 import { GameSettingsTab } from './GameSettingsTab.js';
+import { GameModpackTab } from './GameModpackTab.js';
 import { GameSuggestionsTab } from './GameSuggestionsTab.js';
+import { GameWishesTab } from './GameWishesTab.js';
 
 const SETUP_PARAM = 'setup';
 const TAB_PARAM = 'tab';
@@ -54,42 +56,52 @@ const TABS = [
   { id: 'overview', label: 'Übersicht' },
   { id: 'einstellungen', label: 'Einstellungen' },
   { id: 'vorschlaege', label: 'Vorschläge' },
+  { id: 'wuensche', label: 'Wünsche' },
+  { id: 'modpack', label: 'Modpack' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
+type TabDef = (typeof TABS)[number];
+
+/** The modpack tab only where mods or plugins can be installed. */
+function tabsFor(game: Pick<GameSummary, 'modsKind'>): readonly TabDef[] {
+  return TABS.filter((t) => t.id !== 'modpack' || game.modsKind != null);
+}
 
 const tabId = (id: TabId): string => `game-tab-${id}`;
 const PANEL_ID = 'game-tab-panel';
 
 /** WAI-ARIA tabs: one tab stop, arrow keys, Home and End move and select. */
 function GameTabs({
+  tabs,
   active,
   onChange,
 }: {
+  tabs: readonly TabDef[];
   active: TabId;
   onChange: (id: TabId) => void;
 }): ReactElement {
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>): void {
-    const i = TABS.findIndex((t) => t.id === active);
+    const i = tabs.findIndex((t) => t.id === active);
     const next =
       e.key === 'ArrowRight'
-        ? (i + 1) % TABS.length
+        ? (i + 1) % tabs.length
         : e.key === 'ArrowLeft'
-          ? (i - 1 + TABS.length) % TABS.length
+          ? (i - 1 + tabs.length) % tabs.length
           : e.key === 'Home'
             ? 0
             : e.key === 'End'
-              ? TABS.length - 1
+              ? tabs.length - 1
               : null;
     if (next === null) return;
     e.preventDefault();
-    const t = TABS[next];
+    const t = tabs[next];
     if (!t) return;
     onChange(t.id);
     document.getElementById(tabId(t.id))?.focus();
   }
   return (
     <div className="hz-servers app-tabs" role="tablist" aria-label="Bereiche" onKeyDown={onKeyDown}>
-      {TABS.map((t) => (
+      {tabs.map((t) => (
         <button
           key={t.id}
           id={tabId(t.id)}
@@ -165,8 +177,9 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
   const state = setupState(list);
   const showSetup = params.get(SETUP_PARAM) === '1' || state === 'running' || state === 'error';
   const tabParam = params.get(TAB_PARAM);
+  const tabs = tabsFor(game);
   const tab: TabId =
-    hash === '#konsole' ? 'overview' : (TABS.find((x) => x.id === tabParam)?.id ?? 'overview');
+    hash === '#konsole' ? 'overview' : (tabs.find((x) => x.id === tabParam)?.id ?? 'overview');
   const setTab = (id: TabId): void =>
     setParams(
       (prev) => {
@@ -211,10 +224,14 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
   if (tab !== 'overview') {
     return (
       <>
-        <GameTabs active={tab} onChange={setTab} />
+        <GameTabs tabs={tabs} active={tab} onChange={setTab} />
         <TabPanel tab={tab}>
           {tab === 'einstellungen' ? (
             <GameSettingsTab game={game} tpl={tpl} />
+          ) : tab === 'wuensche' ? (
+            <GameWishesTab game={game} />
+          ) : tab === 'modpack' ? (
+            <GameModpackTab game={game} />
           ) : (
             <GameSuggestionsTab game={game} />
           )}
@@ -226,7 +243,7 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
 
   return (
     <>
-      <GameTabs active={tab} onChange={setTab} />
+      <GameTabs tabs={tabs} active={tab} onChange={setTab} />
       <TabPanel tab={tab}>
         <div className="hz-grid app-grid">
           {showSetup ? <SetupTile game={game} events={list} onClose={closeSetup} /> : null}

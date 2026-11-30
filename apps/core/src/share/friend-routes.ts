@@ -20,6 +20,11 @@ import {
   shareStatusResponseSchema,
   shareWhitelistAskSchema,
   shareWhitelistRequestSchema,
+  shareWishCreateSchema,
+  shareWishesResponseSchema,
+  shareWishModSearchQuerySchema,
+  shareWishModSearchResponseSchema,
+  shareWishVoteSchema,
 } from '@hz/shared';
 import { originAllowed } from '../auth/guard.js';
 import { FailureLimiter, loginLimits } from '../auth/rate-limit.js';
@@ -235,6 +240,32 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       .header('content-length', String(dl.bytes))
       .header('x-content-type-options', 'nosniff')
       .send(dl.stream);
+  });
+
+  // M24 Wunschliste (right wish). The friend's text is stored as data and only
+  // ever rendered as text.
+  app.get('/wishes', async (request) => {
+    const ctx = await ctxOf(request);
+    shareEmptyQuerySchema.parse(request.query ?? {});
+    return strictOut(shareWishesResponseSchema, o.shares.wishes(ctx));
+  });
+
+  app.post('/wishes', async (request) => {
+    const ctx = await ctxOf(request);
+    const { target, note } = shareWishCreateSchema.parse(request.body);
+    return strictOut(shareWishesResponseSchema, await o.shares.wishCreate(ctx, target, note));
+  });
+
+  app.post('/wishes/vote', async (request) => {
+    const ctx = await ctxOf(request);
+    const { id } = shareWishVoteSchema.parse(request.body);
+    return strictOut(shareWishesResponseSchema, o.shares.wishVote(ctx, id));
+  });
+
+  app.get('/wishes/mods', async (request) => {
+    const ctx = await ctxOf(request);
+    const { q } = shareWishModSearchQuerySchema.parse(request.query ?? {});
+    return strictOut(shareWishModSearchResponseSchema, await o.shares.wishModSearch(ctx, q));
   });
 
   // Nothing else exists under this API.

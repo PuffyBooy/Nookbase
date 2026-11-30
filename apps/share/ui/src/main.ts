@@ -12,7 +12,9 @@ import {
   isConsoleResponse,
   isFinal,
   isOutputResponse,
+  isModHits,
   isShareStatus,
+  isShareWishes,
   isSleeping,
   mergeLines,
   messageFor,
@@ -20,6 +22,12 @@ import {
   playerError,
   progressText,
   REQUEST_STATE_TEXT,
+  settingValue,
+  votesText,
+  WISH_NOTE_MAX,
+  WISH_STATE_TEXT,
+  wishError,
+  wishNoteError,
   screenFor,
   statusLine,
   tokenFromPath,
@@ -29,6 +37,8 @@ import {
   type PowerAction,
   type Screen,
   type ShareStatus,
+  type ShareWishes,
+  type WishTarget,
 } from './logic.js';
 
 /**
@@ -203,6 +213,7 @@ class ReadyView {
   private readonly whitelistPart: HTMLElement | null;
   private readonly requestPart: RequestPart | null;
   private readonly worldPart: HTMLElement | null;
+  private readonly wishPart: WishPart | null;
 
   constructor(s: ShareStatus) {
     this.status = s;
@@ -213,6 +224,7 @@ class ReadyView {
       ? new RequestPart((next) => this.update(next))
       : null;
     this.worldPart = this.controls.worldDownload ? worldTile(() => this.status.game.name) : null;
+    this.wishPart = this.controls.wish ? new WishPart() : null;
     this.root = h(
       'main',
       { class: 'sh-page' },
@@ -223,6 +235,7 @@ class ReadyView {
       this.whitelistPart,
       this.requestPart?.root,
       this.worldPart,
+      this.wishPart?.root,
       this.foot,
     );
     this.render();
@@ -693,6 +706,302 @@ class RequestPart {
       }),
     );
   }
+}
+
+// ---- M24: wish list ------------------------------------------------------------------------
+
+/**
+ * Friends suggest a mod, a setting or a new game and vote +1. Everything a friend wrote
+ * (note, titles from the list) is set as text only, never as HTML.
+ */
+class WishPart {
+  readonly root: HTMLElement;
+  private readonly list = h('div', { class: 'sh-requests', 'aria-live': 'polite' });
+  private readonly out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  private readonly formSlot = h('div', {});
+  private data: ShareWishes | null = null;
+
+  constructor() {
+    this.root = tile({
+      title: 'Wünsche',
+      icon: 'plus',
+      body: [
+        h(
+          'p',
+          { class: 'sh-text' },
+          'Schlag eine Mod, eine Einstellung oder ein neues Spiel vor. Der Admin entscheidet.',
+        ),
+        this.formSlot,
+        this.out,
+        this.list,
+      ],
+    });
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    const myGen = gen;
+    const r = await call({ path: '/s/api/wishes', guard: isShareWishes });
+    if (myGen !== gen) return;
+    if (r.ok) this.set(r.data, true);
+    else if (!fail(r.failure)) this.out.replaceChildren(alertBox('warn', errorLine(r.failure)));
+  }
+
+  private set(d: ShareWishes, rebuildForm: boolean): void {
+    this.data = d;
+    if (rebuildForm)
+      this.formSlot.replaceChildren(wishForm(d, this.out, (next) => this.set(next, false)));
+    this.renderList();
+  }
+
+  private renderList(): void {
+    const wishes = this.data?.wishes ?? [];
+    if (!wishes.length) {
+      this.list.replaceChildren(h('p', { class: 'sh-text' }, 'Noch keine Wünsche.'));
+      return;
+    }
+    this.list.replaceChildren(
+      h('div', { class: 'hz-label' }, 'Wünsche'),
+      ...wishes.map((w) => {
+        const st = WISH_STATE_TEXT[w.state];
+        const vote =
+          w.state === 'open' && !w.own && !w.voted
+            ? button({
+                label: '+1',
+                size: 'sm',
+                attrs: { 'aria-label': `${w.label}: +1` },
+                onClick: () => this.vote(w.id),
+              })
+            : null;
+        return h(
+          'div',
+          { class: 'hz-row', 'data-testid': 'share-wish' },
+          statusDot(st.status, st.text, st.text),
+          h(
+            'div',
+            { class: 'hz-row-main' },
+            h('span', { class: 'hz-row-name' }, w.label),
+            h(
+              'span',
+              { class: 'hz-row-sub' },
+              `${votesText(w.votes)} · ${formatWhen(new Date(w.createdAt))}${w.own ? ' · von dir' : ''}`,
+            ),
+            w.note ? h('span', { class: 'sh-text', 'data-testid': 'wish-note' }, w.note) : null,
+            w.reply ? h('span', { class: 'sh-text' }, `Antwort: ${w.reply}`) : null,
+          ),
+          vote,
+        );
+      }),
+    );
+  }
+
+  private vote(id: string): void {
+    const myGen = gen;
+    void call({
+      method: 'POST',
+      path: '/s/api/wishes/vote',
+      body: { id },
+      guard: isShareWishes,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      if (r.ok) this.set(r.data, false);
+      else if (!fail(r.failure)) this.out.replaceChildren(alertBox('crit', errorLine(r.failure)));
+    });
+  }
+}
+
+type TargetReader = () => WishTarget | null;
+
+function modPicker(detail: HTMLElement): TargetReader {
+  let picked: { projectId: string; title: string } | null = null;
+  const q = field('Mod suchen', { autocomplete: 'off', maxlength: 60, placeholder: 'Karte' });
+  const hits = h('div', { class: 'sh-requests' });
+  const find = button({ label: 'Suchen', size: 'sm' });
+  find.addEventListener('click', () => {
+    const text = q.input.value.trim();
+    q.setError(text.length < 2 ? 'Mindestens 2 Zeichen.' : null);
+    if (text.length < 2) return;
+    find.disabled = true;
+    const myGen = gen;
+    void call({
+      path: `/s/api/wishes/mods?q=${encodeURIComponent(text)}`,
+      guard: isModHits,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      find.disabled = false;
+      if (!r.ok) {
+        if (!fail(r.failure)) hits.replaceChildren(alertBox('warn', errorLine(r.failure)));
+        return;
+      }
+      if (!r.data.hits.length) {
+        hits.replaceChildren(h('p', { class: 'sh-text' }, 'Nichts gefunden.'));
+        return;
+      }
+      hits.replaceChildren(
+        ...r.data.hits.map((m) => {
+          const pick = button({ label: m.title, size: 'sm', attrs: { 'aria-pressed': 'false' } });
+          pick.addEventListener('click', () => {
+            picked = { projectId: m.projectId, title: m.title };
+            for (const b of hits.querySelectorAll('button')) {
+              b.setAttribute('aria-pressed', b === pick ? 'true' : 'false');
+            }
+          });
+          return h(
+            'div',
+            { class: 'hz-row' },
+            h(
+              'div',
+              { class: 'hz-row-main' },
+              pick,
+              h('span', { class: 'hz-row-sub' }, m.description),
+            ),
+          );
+        }),
+      );
+    });
+  });
+  detail.replaceChildren(q.root, h('div', { class: 'hz-form-actions' }, find), hits);
+  return () => (picked ? { kind: 'mod', ...picked } : null);
+}
+
+function settingPicker(detail: HTMLElement, d: ShareWishes): TargetReader {
+  const keySel = select(
+    'Einstellung',
+    d.options.settings.map((o) => ({ value: o.key, label: o.label })),
+  );
+  const valueSlot = h('div', {});
+  let readValue: () => string = () => '';
+  const showValue = (): void => {
+    const opt = d.options.settings.find((o) => o.key === keySel.el.value);
+    if (!opt) return;
+    if (opt.type === 'select' || opt.type === 'boolean') {
+      const choices =
+        opt.type === 'boolean'
+          ? [
+              { value: 'true', label: 'an' },
+              { value: 'false', label: 'aus' },
+            ]
+          : opt.options;
+      const v = select('Wert', choices);
+      valueSlot.replaceChildren(v.root);
+      readValue = () => v.el.value;
+    } else {
+      const v = field('Wert', {
+        type: 'number',
+        min: opt.min ?? undefined,
+        max: opt.max ?? undefined,
+        inputmode: 'numeric',
+      });
+      valueSlot.replaceChildren(v.root);
+      readValue = () => v.input.value;
+    }
+  };
+  keySel.el.addEventListener('change', showValue);
+  showValue();
+  detail.replaceChildren(keySel.root, valueSlot);
+  return () => {
+    const opt = d.options.settings.find((o) => o.key === keySel.el.value);
+    const value = opt ? settingValue(opt, readValue()) : null;
+    return opt && value !== null ? { kind: 'setting', key: opt.key, value } : null;
+  };
+}
+
+function wishForm(
+  d: ShareWishes,
+  out: HTMLElement,
+  onWishes: (next: ShareWishes) => void,
+): HTMLElement {
+  const kinds: { value: WishTarget['kind']; label: string }[] = [
+    ...(d.options.mods ? [{ value: 'mod' as const, label: 'Mod' }] : []),
+    ...(d.options.settings.length ? [{ value: 'setting' as const, label: 'Einstellung' }] : []),
+    ...(d.options.templates.length ? [{ value: 'game' as const, label: 'Neues Spiel' }] : []),
+  ];
+  if (!kinds.length) return h('p', { class: 'sh-text' }, 'Hier gibt es nichts zu wünschen.');
+  const kindSel = select('Was wünschst du dir?', kinds);
+  const detail = h('div', { class: 'hz-form' });
+  let target: TargetReader = () => null;
+  const showKind = (): void => {
+    const kind = kindSel.el.value as WishTarget['kind'];
+    if (kind === 'mod') target = modPicker(detail);
+    else if (kind === 'setting') target = settingPicker(detail, d);
+    else {
+      const tplSel = select(
+        'Spiel',
+        d.options.templates.map((t) => ({ value: t.id, label: t.name })),
+      );
+      detail.replaceChildren(tplSel.root);
+      target = () => (tplSel.el.value ? { kind: 'game', templateId: tplSel.el.value } : null);
+    }
+  };
+  kindSel.el.addEventListener('change', showKind);
+  showKind();
+
+  const note = field(
+    'Warum? (optional)',
+    { autocomplete: 'off', maxlength: WISH_NOTE_MAX },
+    `Höchstens ${WISH_NOTE_MAX} Zeichen. Der Admin sieht deinen Namen.`,
+  );
+  const send = button({ label: 'Wunsch senden', type: 'submit', icon: 'plus' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    kindSel.root,
+    detail,
+    note.root,
+    h('div', { class: 'hz-form-actions' }, send),
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = note.input.value.trim();
+    const err = wishNoteError(text);
+    note.setError(err);
+    if (err) return;
+    const t = target();
+    if (!t) {
+      out.replaceChildren(alertBox('warn', 'Bitte zuerst auswählen, was du dir wünschst.'));
+      return;
+    }
+    send.disabled = true;
+    const myGen = gen;
+    void call({
+      method: 'POST',
+      path: '/s/api/wishes',
+      body: { target: t, note: text },
+      guard: isShareWishes,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      send.disabled = false;
+      if (r.ok) {
+        note.input.value = '';
+        out.replaceChildren(alertBox('ok', 'Wunsch gesendet.', 'Der Admin bekommt eine Meldung.'));
+        onWishes(r.data);
+        return;
+      }
+      const line = wishError(r.failure);
+      if (line) out.replaceChildren(alertBox('warn', line));
+      else if (!fail(r.failure)) out.replaceChildren(alertBox('crit', errorLine(r.failure)));
+    });
+  });
+  return form;
+}
+
+let selectN = 0;
+
+/** A labelled <select> with hz-field markup; option texts are set as text. */
+function select(
+  label: string,
+  options: { value: string; label: string }[],
+): { root: HTMLDivElement; el: HTMLSelectElement } {
+  const id = `sh-s${++selectN}`;
+  const el = h('select', { id, class: 'hz-input' });
+  for (const o of options) el.append(h('option', { value: o.value }, o.label));
+  const root = h(
+    'div',
+    { class: 'hz-field' },
+    h('label', { class: 'hz-field-label', for: id }, label),
+    el,
+  );
+  return { root, el };
 }
 
 // ---- M12: world download ------------------------------------------------------------------

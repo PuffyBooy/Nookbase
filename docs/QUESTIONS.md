@@ -328,6 +328,14 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - 2026-11-30, M31 (web): Seite „Tür“ (Nav-Taste `t`) mit Klingel-Kachel, Türöffner, Live-Bild, Verlauf (50) und Einstellungen. Die HA-Entitäten werden eingetippt (die Auswahl `/api/ha/available` kennt nur schaltbare Entitäten, keine `event`, `camera`, `input_text` oder `person`). Übersicht: Warn-Zeile „Es klingelt an der Haustür“ während des 60-s-Fensters. Wandmodus: große Kachel mit Bild, „Öffnen“ nur auf freigeschalteten Geräten, dann Code-Dialog.
 - 2026-11-30, M31: **Gast-Türlink (M39, noch nicht gebaut):** TOTP-geschützt, einmal nutzbar plus 5 Min erneutes Drücken, höchstens 24 h, Push bei jedem Öffnen, widerrufbar, über Funnel, mit Rate-Limit. Vorbereitet: Quelle `guest` ist in `DOOR_SOURCES` reserviert und der Verlauf zeigt sie an; `DoorService.open(source, …)` ist der einzige Weg zum Türöffner und bekommt dafür eine eigene Route außerhalb von `/api/door` (eigener Auth-Weg wie das Share-Gateway). Bis dahin gibt es keinen öffentlichen Weg zur Tür.
 
+
+## M24 Zusatzpakete
+- 2026-11-30, M24: **„Warum?“ nur an Meldungen.** Fehlgeschlagene Deploys und CI-Läufe (M25) gibt es auf diesem Stand noch nicht; der Knopf kommt dorthin, sobald M25 gemergt ist (eigenes Folgepaket).
+- 2026-11-30, M24: **Rezept lässt bewusst weg:** Stacks (nur als Liste „wird nicht angelegt“), Website-Checks, Check-Verknüpfungen der Selbstheilung, live gesetzte Spielregeln (nur Feldwerte der Vorlage) und App-Tokens ohne `generate` (müssen am Ziel neu eingetragen werden). Für jetzt bestätigt (30.11.2026), kommt später.
+- 2026-11-30, M24: **Speicher ohne Migration.** Wünsche unter `settings` (`wishes.<spiel>`, höchstens 60 pro Spiel), Vorschläge aus „Warum?“ unter `ai.explain.suggestions` (höchstens 30).
+- 2026-11-30, M24: **Modpack-RAM** ist eine Schätzung von 48 MB pro Mod; Bausteine stehen in `apps/core/src/games/modpacks.ts`.
+- 2026-11-30, M24: **Rezept-Export eigener App-Vorlagen** leert wörtliche Werte geheimer Schlüssel (gleicher Schwärzer wie die Stack-Versionen), `${VAR}`-Verweise bleiben.
+- 2026-11-30, M24 (Web): **Keine neue Komponente in `packages/ui`.** Listen für Rezept-Schritte, Wünsche und Modpack sind `hz-row`-Listen (`app-recipe-steps`, `app-wish-list`, `app-modpack-list`). In der Palette hat „KI fragen“ kein Icon (kein KI-Icon im Set), nur den Hinweis „KI“.
 ## M25 (GitHub-Ausbau)
 - 2026-11-29, M25: **Entschieden (Admin):** Job-Log-Weiterleitung als einzige Ausnahme von „keine Weiterleitungen“ (nur `https`, nur `*.actions.githubusercontent.com` und `*.blob.core.windows.net`, ohne Token), dokumentiert in `docs/SECURITY.md`.
 - 2026-11-29, M25: **Entschieden (Admin):** Bei Fine-grained-Tokens bleiben die Schreibrechte „unbekannt“, bis der erste schreibende Aufruf sie zeigt (403 mit `X-Accepted-GitHub-Permissions`); geprobt wird nur mit GET.

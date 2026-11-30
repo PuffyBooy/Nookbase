@@ -29,6 +29,7 @@ import { ALL_SERVERS } from '../../lib/servers.js';
 import { parseAutostopKey } from '../../lib/throttle.js';
 import { RestartAutostopButton } from '../throttle/RestartAutostopButton.js';
 import { AllowPortButton } from './AllowPortButton.js';
+import { ExplainDialog } from './ExplainDialog.js';
 
 const STATE_TEXT: Record<AlertData['state'], string> = {
   open: 'offen',
@@ -64,6 +65,7 @@ export function AlertsPage(): ReactElement {
   );
   const containers = useContainers(hasAutostop);
   const [startError, setStartError] = useState<unknown>(null);
+  const [explaining, setExplaining] = useState<AlertData | null>(null);
   const names = new Map((servers.data ?? []).map((s) => [s.id, s.name]));
   const qc = useQueryClient();
 
@@ -165,6 +167,15 @@ export function AlertsPage(): ReactElement {
                           />
                         ) : null}
                         <AllowPortButton alert={a} onError={setStartError} />
+                        {a.level === 'warn' || a.level === 'crit' ? (
+                          <Button
+                            size="sm"
+                            onClick={() => setExplaining(a)}
+                            aria-label={`Warum: ${a.title}`}
+                          >
+                            Warum?
+                          </Button>
+                        ) : null}
                         {a.state === 'open' ? (
                           <Button
                             size="sm"
@@ -206,6 +217,7 @@ export function AlertsPage(): ReactElement {
           })}
         </ul>
       </Tile>
+      {explaining ? <ExplainDialog alert={explaining} onClose={() => setExplaining(null)} /> : null}
     </div>
   );
 }

@@ -53,12 +53,19 @@ const projectSchema = z.object({
 /** M24: id or slug (slugs are resolved to the id through the project lookup). */
 const refSchema = z.union([idSchema, z.string().regex(/^[a-z0-9][a-z0-9_-]{2,63}$/)]);
 
+const dependencySchema = z.object({
+  project_id: z.string().nullable().optional(),
+  dependency_type: z.string(),
+});
+
 const versionsSchema = z
   .array(
     z.object({
       id: z.string(),
       project_id: z.string(),
       date_published: z.string(),
+      version_number: z.string().optional(),
+      dependencies: z.array(dependencySchema).max(200).optional(),
       files: z
         .array(
           z.object({
@@ -413,6 +420,89 @@ export class GameModsService {
       const parsed = versionsSchema.safeParse(data);
       if (!parsed.success) throw new HttpError(502, 'internal', undefined, MODRINTH_DOWN);
       return parsed.data.some((v) => v.project_id === projectId);
+    });
+  }
+
+  // ---- M24 Wunschliste and Modpack-Assistent ----------------------------------------------
+
+  /** Modrinth project by id or slug (id, slug, title from Modrinth). Cached 6 h. */
+  async projectInfo(ref: string): Promise<{ id: string; slug: string; title: string } | null> {
+    if (!refSchema.safeParse(ref).success) return null;
+    return this.cached(`p:${ref}`, async () => {
+      let data: unknown;
+      try {
+        data = await this.getJson(`/project/${encodeURIComponent(ref)}`);
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 404) return null;
+        throw err;
+      }
+      const p = projectSchema.safeParse(data);
+      if (!p.success || (p.data.id !== ref && p.data.slug !== ref)) return null;
+      return {
+        id: p.data.id,
+        slug: cut(p.data.slug ?? p.data.id, 100),
+        title: cut(p.data.title.replace(/[\p{Cc}\p{Cf}]/gu, ''), 200),
+      };
+    });
+  }
+
+  /**
+   * The newest version of a project for loader + game version with its required
+   * and incompatible project ids; null when there is none. Cached 6 h.
+   */
+  async resolveFor(
+    ref: string,
+    loader: string,
+    version: string,
+  ): Promise<{
+    projectId: string;
+    slug: string;
+    title: string;
+    versionNumber: string;
+    sizeBytes: number;
+    required: string[];
+    incompatible: string[];
+  } | null> {
+    if (!VERSION_RE.test(version)) return null;
+    const info = await this.projectInfo(ref);
+    if (!info) return null;
+    return this.cached(`r:${info.id}:${loader}:${version}`, async () => {
+      const params = new URLSearchParams({
+        loaders: JSON.stringify([loader]),
+        game_versions: JSON.stringify([version]),
+      });
+      let data: unknown;
+      try {
+        data = await this.getJson(
+          `/project/${encodeURIComponent(info.id)}/version?${params.toString()}`,
+        );
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 404) return null;
+        throw err;
+      }
+      const parsed = versionsSchema.safeParse(data);
+      if (!parsed.success) throw new HttpError(502, 'internal', undefined, MODRINTH_DOWN);
+      const newest = parsed.data
+        .filter((v) => v.project_id === info.id)
+        .sort((a, b) => Date.parse(b.date_published) - Date.parse(a.date_published))[0];
+      if (!newest) return null;
+      const file = pickModFile(newest);
+      if (!file) return null;
+      const deps = (newest.dependencies ?? []).filter(
+        (d): d is { project_id: string; dependency_type: string } =>
+          typeof d.project_id === 'string' && idSchema.safeParse(d.project_id).success,
+      );
+      return {
+        projectId: info.id,
+        slug: info.slug,
+        title: info.title,
+        versionNumber: cut((newest.version_number ?? '').replace(/[^\w.+-]/g, ''), 60),
+        sizeBytes: file.sizeBytes,
+        required: deps.filter((d) => d.dependency_type === 'required').map((d) => d.project_id),
+        incompatible: deps
+          .filter((d) => d.dependency_type === 'incompatible')
+          .map((d) => d.project_id),
+      };
     });
   }
 
