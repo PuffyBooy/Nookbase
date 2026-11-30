@@ -401,6 +401,10 @@ export class GameService {
   private readonly pendingOnline = new Set<string>();
   /** Sleeping games whose listeners are re-armed at this time (wake refused by RAM). */
   private readonly rearmAt = new Map<string, number>();
+  /** M24: listeners for "the game container was (re)started" (settings pending). */
+  private readonly runStartListeners = new Set<(id: string) => void>();
+  /** M24: the next restart must recreate the container (compose env changed). */
+  private recreateCheck: ((id: string) => boolean) | null = null;
 
   constructor(private readonly deps: GameServiceDeps) {
     this.templates = deps.templates;
@@ -431,6 +435,17 @@ export class GameService {
 
   setCloudHost(h: GameCloudHost | null): void {
     this.cloudHost = h;
+  }
+
+  /** M24: called after every (re)start of a game's container by the core. */
+  onRunStart(fn: (id: string) => void): () => void {
+    this.runStartListeners.add(fn);
+    return () => this.runStartListeners.delete(fn);
+  }
+
+  /** M24: a restart of a running game recreates it (compose up) when this says so. */
+  setRecreateCheck(fn: (id: string) => boolean): void {
+    this.recreateCheck = fn;
   }
 
   setRelay(r: GameRelayHooks): void {
@@ -1544,7 +1559,10 @@ export class GameService {
       } else {
         for (const c of cIds) this.deps.setIntent(c, 'restart', INTENT_TTL_MS);
         const c = this.containerOf(row);
-        if (c && c.state === 'running') {
+        if (c && c.state === 'running' && this.recreateCheck?.(id)) {
+          // M24: changed template fields (compose env) apply only with a recreate.
+          await hub.call(row.serverId, 'compose.up', { dir }, { timeoutMs: UP_TIMEOUT_MS });
+        } else if (c && c.state === 'running') {
           await hub.call(
             row.serverId,
             'container.restart',
@@ -1813,6 +1831,15 @@ export class GameService {
       })
       .where(eq(gameServers.id, id))
       .run();
+    if (phase === 'running') {
+      for (const fn of this.runStartListeners) {
+        try {
+          fn(id);
+        } catch (err) {
+          this.logError(err, 'run start listener failed');
+        }
+      }
+    }
   }
 
   private async runBackup(row: GameServerRow, keepFiles = BACKUP_KEEP): Promise<BackupOutcome> {
@@ -1959,6 +1986,38 @@ export class GameService {
     return output;
   }
 
+  /**
+   * M24 settings: one RCON command built by the core from a template's fixed
+   * command and a checked value (never a command from a request). Not echoed
+   * into the console, not counted against the console rate limit (the settings
+   * service limits its own calls). Output scrubbed of the game's secrets.
+   */
+  async rconFixed(id: string, command: string): Promise<string> {
+    const row = this.requireRow(id);
+    if (!/^[A-Za-z][A-Za-z0-9_ .-]{0,99}$/.test(command)) throw new HttpError(400, 'invalid_input');
+    if (!this.hasRcon(id)) throw new HttpError(409, 'conflict');
+    if (!this.deps.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
+    const data = await this.deps.hub.call(
+      row.serverId,
+      'game.rcon',
+      { gameDir: gameDirOf(row.name), command },
+      { timeoutMs: RCON_TIMEOUT_MS },
+    );
+    const parsed = rconDataSchema.safeParse(data);
+    if (!parsed.success) throw new HttpError(502, 'agent_error');
+    return scrub(parsed.data.output, this.secretsOf(row));
+  }
+
+  /** Whether the agent of a server is connected. */
+  serverOnline(serverId: string): boolean {
+    return this.deps.hub.isConnected(serverId);
+  }
+
+  /** Whether the game's agent is connected. */
+  agentOnline(row: GameServerRow): boolean {
+    return this.deps.hub.isConnected(row.serverId);
+  }
+
   // ---- share links (M7) -------------------------------------------------------------
 
   /** Id of the game's container in the core (for its log topic), or null. */
@@ -2071,6 +2130,63 @@ export class GameService {
       this.unlock(id);
     }
     return this.summary(id) as GameSummary;
+  }
+
+  /**
+   * M24 settings: stores template field values and rewrites compose.yml/.env
+   * WITHOUT compose up (the running game keeps its container until the next
+   * restart, which recreates it). Returns whether compose.yml changed.
+   * 409 busy while an action runs, agent_offline when the agent is gone.
+   */
+  async writeFieldValues(id: string, partial: Record<string, FieldValue>): Promise<boolean> {
+    const row = this.requireRow(id);
+    if (this.busy.has(id)) throw new HttpError(409, 'busy');
+    if (!this.deps.hub.isConnected(row.serverId)) throw new HttpError(409, 'agent_offline');
+    const l = this.templates.get(row.templateId);
+    if (!l) throw new HttpError(409, 'conflict');
+    const stored = storedOf(row);
+    const prev = { values: stored.values, secrets: this.secretValues(row) };
+    const before = this.validate(l.template, {}, prev);
+    const values = this.validate(l.template, partial, prev);
+    const rconPassword = this.rconPassword(row);
+    const base = { name: row.name, ports: stored.ports, rconPort: row.rconPort, rconPassword };
+    const oldFiles = this.render(l, { ...base, values: before });
+    const files = this.render(l, { ...base, values });
+    this.lock(row, 'Einstellungen werden gespeichert');
+    try {
+      await this.deps.hub.call(
+        row.serverId,
+        'compose.write',
+        { dir: gameDirOf(row.name), files: { 'compose.yml': files.compose, '.env': files.env } },
+        { timeoutMs: WRITE_TIMEOUT_MS },
+      );
+      this.deps.db
+        .update(gameServers)
+        .set({ settingsJson: JSON.stringify(values.values), updatedAt: this.deps.now() })
+        .where(eq(gameServers.id, id))
+        .run();
+    } finally {
+      this.unlock(id);
+    }
+    return oldFiles.compose !== files.compose;
+  }
+
+  /** Stored (non-secret) template field values of a game. */
+  fieldValuesOf(row: GameServerRow): Record<string, FieldValue> {
+    return storedOf(row).values;
+  }
+
+  /** M24 suggestions: RAM use of the game's container now (bytes) and its state. */
+  containerUsage(row: GameServerRow): { running: boolean; memBytes: number | null } {
+    const c = this.containerOf(row);
+    return { running: c?.state === 'running', memBytes: c?.memBytes ?? null };
+  }
+
+  /** M24 suggestions: RAM reserve check for `bytes` more on the game's server. */
+  ramFits(row: GameServerRow, bytes: number, serverId = row.serverId): RamCheckResult {
+    if (!this.control) return { kind: 'unknown' };
+    const own = serverId === row.serverId ? this.containerIds(row) : [];
+    return this.control.ramCheck(serverId, bytes, own);
   }
 
   // ---- ports ------------------------------------------------------------------------------

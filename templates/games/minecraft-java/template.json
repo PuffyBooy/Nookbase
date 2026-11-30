@@ -56,6 +56,296 @@
       "label": "Online-Mode (nur echte Accounts)",
       "type": "boolean",
       "default": true
+    },
+    {
+      "key": "MOTD",
+      "label": "Begrüßung (MOTD)",
+      "type": "text",
+      "default": "A Minecraft Server",
+      "pattern": "[\\p{L}\\p{N} .,:!?()_+*#§&@%/-]{1,59}"
+    }
+  ],
+  "settings": [
+    {
+      "key": "difficulty",
+      "label": "Schwierigkeit",
+      "description": "Wie gefährlich Monster sind und ob Hunger schadet. Wirkt sofort über RCON und bleibt nach dem Neustart.",
+      "group": "Welt",
+      "type": "select",
+      "default": "easy",
+      "options": [
+        "peaceful",
+        "easy",
+        "normal",
+        "hard"
+      ],
+      "optionLabels": [
+        "Friedlich",
+        "Einfach",
+        "Normal",
+        "Schwer"
+      ],
+      "target": {
+        "kind": "properties",
+        "file": "server.properties",
+        "key": "difficulty"
+      },
+      "live": {
+        "rcon": "difficulty {value}"
+      }
+    },
+    {
+      "key": "pvp",
+      "label": "PvP",
+      "description": "Spieler können sich gegenseitig Schaden zufügen.",
+      "group": "Spieler",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "properties",
+        "file": "server.properties",
+        "key": "pvp"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "view-distance",
+      "label": "Sichtweite",
+      "description": "Wie viele Chunks der Server an jeden Spieler schickt. Mehr kostet RAM und CPU.",
+      "group": "Leistung",
+      "type": "number",
+      "default": 10,
+      "min": 3,
+      "max": 32,
+      "target": {
+        "kind": "properties",
+        "file": "server.properties",
+        "key": "view-distance"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "simulation-distance",
+      "label": "Simulationsweite",
+      "description": "In wie vielen Chunks um Spieler herum Tiere, Pflanzen und Redstone laufen. Niedriger entlastet die CPU.",
+      "group": "Leistung",
+      "type": "number",
+      "default": 10,
+      "min": 3,
+      "max": 32,
+      "target": {
+        "kind": "properties",
+        "file": "server.properties",
+        "key": "simulation-distance"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "max-players",
+      "label": "Max. Spieler",
+      "description": "Wie viele Spieler gleichzeitig verbunden sein dürfen.",
+      "group": "Spieler",
+      "type": "number",
+      "default": 20,
+      "min": 1,
+      "max": 100,
+      "target": {
+        "kind": "field",
+        "field": "MAX_PLAYERS"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "motd",
+      "label": "Begrüßung (MOTD)",
+      "description": "Text in der Serverliste. Erlaubt sind Buchstaben, Ziffern, Leerzeichen und . , : ! ? ( ) _ + * # § & @ % / -",
+      "group": "Welt",
+      "type": "text",
+      "default": "A Minecraft Server",
+      "maxLength": 59,
+      "target": {
+        "kind": "field",
+        "field": "MOTD"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "white-list",
+      "label": "Whitelist",
+      "description": "Nur Spieler auf der Whitelist dürfen verbinden. Ausschalten braucht eine Bestätigung mit TOTP.",
+      "group": "Spieler",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "field",
+        "field": "ENABLE_WHITELIST"
+      },
+      "live": {
+        "rcon": "whitelist {value}",
+        "values": {
+          "true": "on",
+          "false": "off"
+        }
+      },
+      "stepUp": true
+    },
+    {
+      "key": "spawn-protection",
+      "label": "Spawn-Schutz",
+      "description": "Radius in Blöcken um den Spawn, in dem nur Operatoren bauen dürfen. 0 schaltet den Schutz aus.",
+      "group": "Welt",
+      "type": "number",
+      "default": 16,
+      "min": 0,
+      "max": 64,
+      "target": {
+        "kind": "properties",
+        "file": "server.properties",
+        "key": "spawn-protection"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "allow-flight",
+      "label": "Fliegen erlauben",
+      "description": "Spieler werden nicht gekickt, wenn sie fliegen (nötig für manche Mods).",
+      "group": "Spieler",
+      "type": "boolean",
+      "default": false,
+      "target": {
+        "kind": "properties",
+        "file": "server.properties",
+        "key": "allow-flight"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "spawn-monsters",
+      "label": "Monster",
+      "description": "Feindliche Monster erscheinen.",
+      "group": "Welt",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "properties",
+        "file": "server.properties",
+        "key": "spawn-monsters"
+      },
+      "live": "restart"
+    },
+    {
+      "key": "keepInventory",
+      "label": "Inventar behalten",
+      "description": "Spieler behalten nach dem Tod ihr Inventar und ihre Erfahrung.",
+      "group": "Spielregeln",
+      "type": "boolean",
+      "default": false,
+      "target": {
+        "kind": "gamerule",
+        "rule": "keepInventory",
+        "modernRule": "keep_inventory"
+      },
+      "live": {
+        "rcon": "gamerule keepInventory {value}"
+      }
+    },
+    {
+      "key": "doDaylightCycle",
+      "label": "Tag und Nacht",
+      "description": "Die Zeit läuft weiter. Aus heißt: Die Tageszeit bleibt stehen.",
+      "group": "Spielregeln",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "gamerule",
+        "rule": "doDaylightCycle",
+        "modernRule": "advance_time"
+      },
+      "live": {
+        "rcon": "gamerule doDaylightCycle {value}"
+      }
+    },
+    {
+      "key": "doWeatherCycle",
+      "label": "Wetterwechsel",
+      "description": "Das Wetter ändert sich von selbst.",
+      "group": "Spielregeln",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "gamerule",
+        "rule": "doWeatherCycle",
+        "modernRule": "advance_weather"
+      },
+      "live": {
+        "rcon": "gamerule doWeatherCycle {value}"
+      }
+    },
+    {
+      "key": "mobGriefing",
+      "label": "Mobs zerstören Blöcke",
+      "description": "Creeper sprengen Blöcke, Endermen nehmen Blöcke mit.",
+      "group": "Spielregeln",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "gamerule",
+        "rule": "mobGriefing",
+        "modernRule": "mob_griefing"
+      },
+      "live": {
+        "rcon": "gamerule mobGriefing {value}"
+      }
+    },
+    {
+      "key": "doFireTick",
+      "label": "Feuer breitet sich aus",
+      "description": "Feuer greift auf Blöcke in der Nähe über. Nur bis Minecraft 1.21.10, ab 1.21.11 regelt das eine andere Spielregel.",
+      "group": "Spielregeln",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "gamerule",
+        "rule": "doFireTick",
+        "modernRule": null
+      },
+      "live": {
+        "rcon": "gamerule doFireTick {value}"
+      }
+    },
+    {
+      "key": "doInsomnia",
+      "label": "Phantome",
+      "description": "Phantome erscheinen, wenn Spieler lange nicht schlafen.",
+      "group": "Spielregeln",
+      "type": "boolean",
+      "default": true,
+      "target": {
+        "kind": "gamerule",
+        "rule": "doInsomnia",
+        "modernRule": "spawn_phantoms"
+      },
+      "live": {
+        "rcon": "gamerule doInsomnia {value}"
+      }
+    },
+    {
+      "key": "playersSleepingPercentage",
+      "label": "Schlafen zum Überspringen",
+      "description": "Wie viel Prozent der Spieler schlafen müssen, damit die Nacht vorbei ist.",
+      "group": "Spielregeln",
+      "type": "number",
+      "default": 100,
+      "min": 0,
+      "max": 100,
+      "target": {
+        "kind": "gamerule",
+        "rule": "playersSleepingPercentage",
+        "modernRule": "players_sleeping_percentage"
+      },
+      "live": {
+        "rcon": "gamerule playersSleepingPercentage {value}"
+      }
     }
   ]
 }

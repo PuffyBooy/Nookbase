@@ -58,6 +58,7 @@ describe('optional modules', () => {
       domains: false,
       apps: false,
       cloud: false,
+      ai: false,
       finance: false,
       door: false,
     });
@@ -169,6 +170,7 @@ describe('optional modules', () => {
       domains: false,
       apps: false,
       cloud: false,
+      ai: false,
       finance: false,
       door: false,
     });
@@ -194,6 +196,7 @@ describe('optional modules', () => {
       domains: false,
       apps: false,
       cloud: false,
+      ai: false,
       finance: false,
       door: false,
     });

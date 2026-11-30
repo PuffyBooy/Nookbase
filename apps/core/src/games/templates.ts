@@ -1,6 +1,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { gameTemplateSchema, type GameTemplate, type TemplateField } from '@hz/shared';
+import {
+  gameTemplateSchema,
+  templateSettingsProblems,
+  type GameTemplate,
+  type TemplateField,
+} from '@hz/shared';
 import { isSafeText } from './safe-text.js';
 
 /**
@@ -190,6 +195,9 @@ export function checkTemplate(t: GameTemplate, tokens: ComposeToken[]): Map<stri
   if (t.rcon.tpsCommand !== undefined && t.rcon.tpsCommand !== 'tps') {
     throw new TemplateError('rcon.tpsCommand must be "tps"');
   }
+  // M24 settings[]: targets, live/RCON and types must fit the template.
+  const settingProblems = templateSettingsProblems(t);
+  if (settingProblems.length > 0) throw new TemplateError(`settings: ${settingProblems[0]}`);
   const ramG = (r: string): number => Number(r.slice(0, -1));
   if (ramG(t.ram.min) > ramG(t.ram.recommended)) throw new TemplateError('ram.min > recommended');
 

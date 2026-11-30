@@ -32,6 +32,7 @@ import { RebootDialog } from './RebootDialog.js';
 import { ServerSectionNav } from './ServerSectionNav.js';
 import { ServicesTile } from './ServicesTile.js';
 import { ShutdownDialog } from './ShutdownDialog.js';
+import { ServerSuggestionsTile } from '../suggestions/ServerSuggestionsTile.js';
 import { viaText } from '../../lib/wol.js';
 import { WolTile, useWake, useWol, wakeErrorOf } from './WolTile.js';
 
@@ -317,6 +318,8 @@ function Detail({ d }: { d: ServerDetail }) {
           offline={offline}
         />
         <ProcessesTile serverId={s.id} offline={offline} />
+
+        <ServerSuggestionsTile serverId={s.id} />
 
         <ServerContainers server={s} />
 

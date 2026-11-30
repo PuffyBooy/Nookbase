@@ -208,3 +208,43 @@ test('templates that do not run on arm64 grey out the arm64 server', async () =>
   await expect(page.getByText('Schlafen nach … Min ohne Spieler')).toBeVisible();
   await shot(page, 'e2e-game-create-arch-dark');
 });
+
+test('M24 tabs: Einstellungen and Vorschläge, keyboard like WAI-ARIA tabs', async () => {
+  test.skip(!gameId, 'core without the M12 demo game');
+  await page.goto(`/games/${gameId}`);
+  const tabs = page.getByRole('tablist', { name: 'Bereiche' });
+  const overview = tabs.getByRole('tab', { name: 'Übersicht' });
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: 'Übersicht' })).toBeVisible();
+  await overview.focus();
+  await page.keyboard.press('ArrowRight');
+  const settings = tabs.getByRole('tab', { name: 'Einstellungen' });
+  await expect(settings).toHaveAttribute('aria-selected', 'true');
+  await expect(settings).toBeFocused();
+  await expect(page).toHaveURL(/tab=einstellungen/);
+  await expect(page.getByRole('tabpanel', { name: 'Einstellungen' })).toBeVisible();
+  await expect(tileByTitle(page, 'Grundeinstellungen')).toBeVisible();
+  await expect(tileByTitle(page, 'Spiel-Einstellungen')).toBeVisible();
+  // Each control once: the whitelist lives under "Spiel-Einstellungen" only.
+  await expect(tileByTitle(page, 'Grundeinstellungen').getByLabel('Whitelist')).toHaveCount(0);
+
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.getByRole('tab', { name: 'Vorschläge' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const tile = tileByTitle(page, 'Vorschläge');
+  await expect(tile).toBeVisible();
+  // Suggestions from the week of demo statistics or the empty text, never an error.
+  await expect(
+    tile
+      .getByTestId('suggestion')
+      .first()
+      .or(tile.getByText(/Keine Vorschläge/)),
+  ).toBeVisible();
+  // No amber button in the list: the primary "Anwenden" is only in the preview dialog.
+  await expect(tile.locator('.hz-btn-primary')).toHaveCount(0);
+  await page.keyboard.press('Home');
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await shot(page, 'e2e-game-tabs-dark');
+});

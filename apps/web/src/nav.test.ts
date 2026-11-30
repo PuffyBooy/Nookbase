@@ -42,6 +42,7 @@ describe('navigation', () => {
       'Log-Suche',
       'Sicherheit',
       'Cloud',
+      'Vorschläge',
       'Karte',
       'Finanzen',
       'Tür',
@@ -96,6 +97,7 @@ describe('shortcuts', () => {
       'l',
       's',
       'c',
+      'v',
       'm',
       'f',
       't',
@@ -159,6 +161,7 @@ describe('shortcuts', () => {
       domains: false,
       apps: false,
       cloud: false,
+      ai: false,
       finance: false,
       door: false,
     });
@@ -170,9 +173,11 @@ describe('shortcuts', () => {
       'websites',
       'alerts',
       'console',
+      'suggestions',
       'map',
     ]);
     expect(shortcutTarget('5', items)).toBe('/websites');
+    expect(shortcutTarget('v', items)).toBe('/suggestions');
     expect(shortcutTarget('`', items)).toBe('/console');
     expect(shortcutAction(key('6'), items)).toEqual({ kind: 'navigate', to: '/alerts' });
   });
@@ -195,6 +200,7 @@ describe('shortcuts', () => {
       domains: false,
       apps: false,
       cloud: false,
+      ai: false,
       finance: false,
       door: false,
     });
