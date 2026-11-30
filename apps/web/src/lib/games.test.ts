@@ -160,6 +160,21 @@ describe('form generator: validation', () => {
     );
   });
 
+  it('compiles patterns with the unicode flag like the core (\\p{L} in the MOTD)', () => {
+    const motd = [
+      {
+        key: 'MOTD',
+        label: 'Begrüßung (MOTD)',
+        type: 'text' as const,
+        default: 'A Minecraft Server',
+        pattern: '[\\p{L}\\p{N} .,:!?()_+*#§&@%/-]{1,59}',
+      },
+    ];
+    expect(validateFields(motd, { MOTD: 'A Minecraft Server' }).errors).toEqual({});
+    expect(validateFields(motd, { MOTD: 'Grüß Gott 2' }).errors).toEqual({});
+    expect(validateFields(motd, { MOTD: 'a<b' }).errors.MOTD).toBe('Format passt nicht.');
+  });
+
   it('only sends template keys', () => {
     const r = validateFields(fields, { ...fieldDefaults(fields), EVIL: 'x' });
     expect(Object.keys(r.values)).not.toContain('EVIL');
