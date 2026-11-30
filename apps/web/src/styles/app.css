@@ -3203,3 +3203,22 @@ a.hz-btn {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* M39 Komfort: "Was ist kaputt?" rows wrap their explanation; the wizard step list. */
+.app-problem {
+  align-items: flex-start;
+}
+.app-problem .hz-row-main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.app-problem .hz-row-name,
+.app-wizard .hz-row-name {
+  white-space: normal;
+}
+.app-wizard {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}

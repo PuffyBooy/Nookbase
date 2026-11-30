@@ -26,7 +26,7 @@ import { dockerRoutes } from './docker/routes.js';
 import { revisionRoutes, type StackUpdateAdvisor } from './docker/revision-routes.js';
 import { recordFromAgent, RevisionStore } from './docker/revisions.js';
 import { ContainerService } from './containers/service.js';
-import { createSecretBox } from './crypto.js';
+import { createSecretBox, deriveSubkey } from './crypto.js';
 import { openDatabase, type DbHandle } from './db/index.js';
 import { seedDemo } from './demo/seed.js';
 import { githubExtRoutes } from './github/ext-routes.js';
@@ -122,6 +122,16 @@ import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { mapRoutes } from './map/routes.js';
+import {
+  DEVICE_ID_INFO,
+  fritzDevicesOf,
+  haEntitiesOf,
+  NewDeviceService,
+} from './comfort/devices.js';
+import { buildProblems } from './comfort/problems.js';
+import { comfortRoutes } from './comfort/routes.js';
+import { backupFailures } from './comfort/sources.js';
+import { TidyService } from './comfort/tidy.js';
 import { NasService } from './storage/nas.js';
 import { nasRoutes } from './storage/nas-routes.js';
 import { createSshClient, type SshClient } from './storage/nas-ssh.js';
@@ -1475,6 +1485,47 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         checks: checks.list(),
       };
     },
+  });
+  // ---- M39: Komfort ("Was ist kaputt?", neue Geräte, Aufräumen) ---------------------
+  await app.register(comfortRoutes, {
+    prefix: '/api',
+    now,
+    problems: (serverId) => {
+      const gamesOn = modules.enabled('games');
+      return buildProblems({
+        now: now(),
+        servers: servers.list(),
+        containers: containers.list(),
+        checks: checks.list(),
+        alerts: alerts.list({ state: 'active', limit: 500 }),
+        backupFailures: gamesOn ? backupFailures(db.db, now(), games.list()) : [],
+        ai: modules.enabled('ai'),
+        moduleOn: (id) => modules.enabled(id),
+        serverId,
+      });
+    },
+    devices: new NewDeviceService({
+      db: db.db,
+      now,
+      idKey: deriveSubkey(config.secretKey, DEVICE_ID_INFO),
+      // A source that never answered or is failing is unavailable (null), so the
+      // first-seen baseline is never taken from an empty list.
+      fritz: async () => {
+        if (!modules.enabled('fritzbox') || integrations.fritzbox.ready() === null) return null;
+        return fritzDevicesOf(await integrations.fritzbox.fritzStatus());
+      },
+      ha: () =>
+        modules.enabled('homeassistant') && ha.ready ? haEntitiesOf(ha.available()) : null,
+      serverNames: () => servers.list().map((s) => s.name),
+    }),
+    tidy: new TidyService({
+      db: db.db,
+      now,
+      hub,
+      servers,
+      containers,
+      gameIdOf: (row) => throttle.control(row).gameId,
+    }),
   });
   await app.register(shareTailnetRoutes, {
     prefix: '/s',

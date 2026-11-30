@@ -71,6 +71,16 @@ export const paletteCommands: PaletteCommand[] = pageCommands();
 /** Fixed actions that only show up while searching. */
 export const staticActions: PaletteCommand[] = [
   { id: 'wall', label: 'Wandmodus öffnen', to: '/wall', icon: 'wifi', hint: 'Seite' },
+  // M39 Komfort (pages without a nav entry).
+  { id: 'problems', label: 'Was ist kaputt?', to: '/problems', icon: 'bell', hint: 'Seite' },
+  { id: 'cleanup', label: 'Aufräumen', to: '/cleanup', icon: 'container', hint: 'Seite' },
+  {
+    id: 'update-assistant',
+    label: 'Update-Assistent',
+    to: '/update-assistant',
+    icon: 'refresh',
+    hint: 'Seite',
+  },
 ];
 
 /**

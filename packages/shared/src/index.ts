@@ -61,5 +61,6 @@ export * from './api/ai-extras.js';
 export * from './api/modpacks.js';
 export * from './api/recipes.js';
 export * from './api/door.js';
+export * from './api/comfort.js';
 export * from './agent-projects.js';
 export * from './api/projects.js';
