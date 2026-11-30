@@ -10,6 +10,7 @@ import {
   type FriendCreateQuotaInput,
 } from '@hz/shared';
 import { PUBLIC_API_ROUTES } from '../src/auth/guard.js';
+import { readSetting, writeSetting } from '../src/db/settings.js';
 import { NO_ROOM_REASON } from '../src/share/friend-create.js';
 import type { WsClient } from './agent-helpers.js';
 import { enrollAgent, stepUp, until } from './agent-helpers.js';
@@ -437,5 +438,108 @@ describe('friend side', () => {
     expect((await friend(s, 'GET', 'friend/create', { token: f.token, pin: PIN })).statusCode).toBe(
       410,
     );
+  });
+
+  it('revoke while the setup still runs: stopped as soon as the setup ends', async () => {
+    const s = await setup();
+    const f = await creator(s, { approval: 'auto' });
+    await ask(s, f, MC);
+    await s.t.app.hzCore.games.idle();
+    const gameId = s.t.app.hzCore.games.list()[0]?.id ?? '';
+    expect(s.t.app.hzCore.games.row(gameId)?.phase).toBe('setup');
+    const downs = rpcsOf(s, 'compose.down').length;
+    await stepUp(s.t, s.secret, s.cookie);
+    expect((await gameRequest(s, 'POST', `/api/friends/${f.id}/revoke`)).statusCode).toBe(200);
+    await s.t.app.hzCore.friendCreate.idle();
+    expect(rpcsOf(s, 'compose.down').length).toBe(downs);
+    expect(s.t.app.hzCore.friendCreate.pendingStops()).toEqual([gameId]);
+    // Setup ends (world ready): the stop follows at once.
+    await tick(s, 5_000);
+    await until(() => rpcsOf(s, 'compose.down').length === downs + 1);
+    await s.t.app.hzCore.friendCreate.idle();
+    expect(s.t.app.hzCore.friendCreate.pendingStops()).toEqual([]);
+    expect(s.t.app.hzCore.friendCreate.ownerOf(gameId)).toBeNull();
+    expect(s.t.app.hzCore.games.row(gameId)).toBeDefined();
+  });
+
+  it('an expired friend loses the own servers (periodic sweep)', async () => {
+    const s = await setup();
+    const f = await createFriend(s, {
+      pin: PIN,
+      expires: '1d',
+      create: quota(s, { approval: 'auto' }),
+    });
+    await ask(s, f, MC);
+    await s.t.app.hzCore.games.idle();
+    await tick(s, 5_000);
+    const gameId = s.t.app.hzCore.games.list()[0]?.id ?? '';
+    const downs = rpcsOf(s, 'compose.down').length;
+    await tick(s, 24 * 3_600_000);
+    await s.t.app.hzCore.friendCreate.idle();
+    expect(rpcsOf(s, 'compose.down').length).toBe(downs + 1);
+    expect(s.t.app.hzCore.friendCreate.ownerOf(gameId)).toBeNull();
+  });
+
+  it('deleting an expired friend clears ownership and stops the servers', async () => {
+    const s = await setup();
+    const f = await createFriend(s, {
+      pin: PIN,
+      expires: '1d',
+      create: quota(s, { approval: 'auto' }),
+    });
+    await ask(s, f, MC);
+    await s.t.app.hzCore.games.idle();
+    await tick(s, 5_000);
+    const gameId = s.t.app.hzCore.games.list()[0]?.id ?? '';
+    const downs = rpcsOf(s, 'compose.down').length;
+    // Expired, but before the sweep ran.
+    s.t.clock.advance(24 * 3_600_000);
+    await s.keepAlive();
+    expect((await gameRequest(s, 'DELETE', `/api/friends/${f.id}`)).statusCode).toBe(200);
+    await s.t.app.hzCore.friendCreate.idle();
+    expect(rpcsOf(s, 'compose.down').length).toBe(downs + 1);
+    expect(s.t.app.hzCore.friendCreate.ownerOf(gameId)).toBeNull();
+    const stored = readSetting(s.t.db.db, 'share.friendCreate') as { owners: unknown[] };
+    expect(stored.owners).toEqual([]);
+  });
+
+  it('no free grant slot: the request fails before a game is created', async () => {
+    const s = await setup();
+    const f = await creator(s);
+    const reqId = friendCreateInfoSchema.parse((await ask(s, f, MC)).json()).requests[0]?.id ?? '';
+    const friends = readSetting(s.t.db.db, 'share.friends') as { id: string; grants: string[] }[];
+    writeSetting(
+      s.t.db.db,
+      'share.friends',
+      friends.map((x) =>
+        x.id === f.id
+          ? { ...x, grants: Array.from({ length: 20 }, (_, i) => `gone-grant-${String(i)}`) }
+          : x,
+      ),
+      1,
+    );
+    const res = await approve(s, reqId);
+    const view = adminFriendCreateRequestResponseSchema.parse(res.json()).request;
+    expect(view.state).toBe('failed');
+    expect(view.reason).toBe('Zu viele Gameserver beim Freund, frag den Admin');
+    expect(s.t.app.hzCore.games.list()).toHaveLength(0);
+  });
+
+  it('fixed-RAM games: offered only when they fit, any other RAM is 400', async () => {
+    const s = await setup();
+    const f = await creator(s, { templateIds: ['minecraft-java', 'valheim'], maxRamGb: 3 });
+    const small = friendCreateInfoSchema.parse(
+      (await friend(s, 'GET', 'friend/create', { token: f.token, pin: PIN })).json(),
+    );
+    // Minecraft needs at least 4G (its options), Valheim has a fixed 4G: none fits 3 GB.
+    expect(small.templates).toEqual([]);
+    const g = await creator(s, { templateIds: ['minecraft-java', 'valheim'], maxRamGb: 4 }, 'Lena');
+    const info = friendCreateInfoSchema.parse(
+      (await friend(s, 'GET', 'friend/create', { token: g.token, pin: PIN })).json(),
+    );
+    // Valheim needs a password from the admin: not offered.
+    expect(info.templates.map((x) => [x.id, x.ramGb])).toEqual([['minecraft-java', 4]]);
+    const r = await ask(s, g, { templateId: 'valheim', name: 'wikinger', memoryGb: 2 });
+    expect(r.statusCode).toBe(400);
   });
 });

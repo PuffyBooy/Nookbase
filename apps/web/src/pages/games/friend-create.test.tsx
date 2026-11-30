@@ -10,13 +10,16 @@ import {
   emptyFriendDraft,
   emptyQuotaDraft,
   friendQuotaText,
+  ownGameIds,
   PIN_FOR_CREATE,
   sortCreateRequests,
   validateFriend,
   validateFriendUpdate,
   type FriendDraft,
 } from '../../lib/friends.js';
+import { game } from '../../test-fixtures.js';
 import { CreateQuotaFields, toggleId } from './FriendCreateParts.js';
+import { GrantsFieldset } from './FriendsPage.js';
 
 /* M26b: friends may create own game servers (invite/edit dialog and approvals). */
 
@@ -172,6 +175,44 @@ describe('edit friend', () => {
 
   it('quota text on the friend row', () => {
     expect(friendQuotaText(quota)).toBe('Darf erstellen: 1 Server, 4 GB · du bestätigst');
+  });
+});
+
+describe('own servers in the edit dialog', () => {
+  it('finds the approved requests of this friend', () => {
+    const own = ownGameIds(
+      [
+        { ...request, state: 'approved', gameId: 'game_own00001' },
+        { ...request, state: 'approved', gameId: 'game_other001', friendId: 'fr_other001' },
+        { ...request, state: 'failed', gameId: 'game_fail0001' },
+        request,
+      ],
+      'fr_abcdefgh',
+    );
+    expect([...own]).toEqual(['game_own00001']);
+  });
+
+  it('shows an own server locked, with its rights as text only', () => {
+    const html = renderToStaticMarkup(
+      <GrantsFieldset
+        games={[
+          game({ id: 'game_own00001', name: 'lenas-welt' }),
+          game({ id: 'game_abcdefgh', name: 'survival' }),
+        ]}
+        grants={{ game_own00001: ['power', 'restart'] }}
+        optional
+        own={new Set(['game_own00001'])}
+        error={undefined}
+        onGrant={() => undefined}
+      />,
+    );
+    const own = html.slice(html.indexOf('data-testid="own-grant"'), html.indexOf('survival'));
+    expect(own).toContain('eigener Server');
+    expect(own).toMatch(
+      /role="switch"[^>]*aria-checked="true"[^>]*disabled=""|disabled=""[^>]*aria-checked="true"/,
+    );
+    // Rights are not editable: no per-right switches for the own server.
+    expect(own.match(/role="switch"/g)).toHaveLength(1);
   });
 });
 

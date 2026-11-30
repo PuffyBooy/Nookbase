@@ -96,6 +96,8 @@ export interface FriendCreateHooks {
   revoked(friendId: string): void;
   /** The create right was taken away: open requests are refused. */
   cleared(friendId: string): void;
+  /** The (revoked or expired) friend was deleted: same as revoked. */
+  removed(friendId: string): void;
 }
 
 export interface FriendServiceDeps {
@@ -504,6 +506,7 @@ export class FriendService {
     if (this.stateOf(f) === 'active') return 'active';
     this.save(this.all().filter((x) => x.id !== id));
     this.audit('friend.deleted', id, { name: f.name });
+    this.createHooks?.removed(id);
     return 'ok';
   }
 

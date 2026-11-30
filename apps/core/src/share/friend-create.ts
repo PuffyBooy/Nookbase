@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   adminFriendCreateRequestSchema,
   FRIEND_CREATE_REQUESTS_MAX,
+  FRIEND_GRANTS_MAX,
   FRIEND_OWN_PERMS,
   friendCreateInfoSchema,
   friendCreateRequestIdSchema,
@@ -56,6 +57,10 @@ export const NO_ROOM_REASON = 'Kein Platz frei, frag den Admin';
 const QUOTA_REASON = 'Kontingent voll, frag den Admin';
 const REVOKED_REASON = 'Zugang widerrufen';
 const CLEARED_REASON = 'Recht zum Erstellen entzogen';
+const EXPIRED_REASON = 'Zugang abgelaufen';
+const GRANTS_REASON = 'Zu viele Gameserver beim Freund, frag den Admin';
+/** Failed stops (not busy, not offline) of one game before it is given up. */
+const STOP_TRIES = 3;
 
 const storedRequestSchema = z.object({
   id: z.string(),
@@ -83,6 +88,8 @@ type Owner = z.infer<typeof ownerSchema>;
 interface Store {
   requests: StoredRequest[];
   owners: Owner[];
+  /** Former friend servers that still have to be stopped (setup running, busy, offline). */
+  stops: string[];
 }
 
 export interface FriendCreateDeps {
@@ -113,15 +120,30 @@ function memoryField(t: GameTemplate): GameTemplate['fields'][number] | undefine
 
 export class FriendCreateService {
   private readonly pending = new Set<Promise<unknown>>();
+  private readonly stopping = new Set<string>();
+  private readonly stopFailures = new Map<string, number>();
 
   constructor(private readonly deps: FriendCreateDeps) {
+    // A server that could not be stopped yet (setup, busy, agent offline) is tried again
+    // on every change of the game, e.g. when its setup ends.
+    deps.games.onChange((id, deleted) => {
+      if (deleted) this.dropStop(id);
+      else if (!this.stopping.has(id) && this.load().stops.includes(id)) {
+        queueMicrotask(() => {
+          this.tryStop(id);
+        });
+      }
+    });
     deps.friends.setCreateHooks({
       checkQuota: (q) => {
         this.checkQuota(q);
       },
       ownGrant: (key) => this.load().owners.some((o) => o.grantKey === key),
       revoked: (id) => {
-        this.onRevoked(id);
+        this.release(id, REVOKED_REASON);
+      },
+      removed: (id) => {
+        this.release(id, REVOKED_REASON);
       },
       cleared: (id) => {
         this.closePending(id, CLEARED_REASON);
@@ -144,6 +166,7 @@ export class FriendCreateService {
     return {
       requests: list(obj.requests, storedRequestSchema),
       owners: list(obj.owners, ownerSchema),
+      stops: list(obj.stops, z.string()),
     };
   }
 
@@ -236,16 +259,21 @@ export class FriendCreateService {
     return this.deps.games.templates.get(templateId)?.template ?? null;
   }
 
-  /** Suggested RAM: a MEMORY option within the quota, else the recommendation. */
-  private suggestedGb(t: GameTemplate, maxRamGb: number): number {
+  /**
+   * Suggested RAM within maxRamGb: a MEMORY option (at most the recommendation if one
+   * fits), a free MEMORY value capped at the quota, or the template's fixed RAM. Null
+   * when the game can never fit into the quota (then it is not offered).
+   */
+  private suggestedGb(t: GameTemplate, maxRamGb: number): number | null {
     const rec = gbOf(t.ram.recommended) ?? 1;
     const field = memoryField(t);
     if (field?.type === 'select') {
       const opts = field.options.flatMap((o) => gbOf(o) ?? []).sort((a, b) => a - b);
-      const fit = opts.filter((g) => g <= Math.min(rec, maxRamGb));
-      return fit.at(-1) ?? opts.filter((g) => g <= maxRamGb).at(-1) ?? opts[0] ?? rec;
+      const fit = opts.filter((g) => g <= maxRamGb);
+      return fit.filter((g) => g <= rec).at(-1) ?? fit[0] ?? null;
     }
-    return field ? Math.min(rec, maxRamGb) : rec;
+    if (field) return Math.min(rec, maxRamGb);
+    return rec <= maxRamGb ? rec : null;
   }
 
   /**
@@ -262,9 +290,24 @@ export class FriendCreateService {
     return values;
   }
 
-  /** RAM the server gets: MEMORY when the template has it, else its recommendation. */
+  private creatable(t: GameTemplate, ramGb: number): boolean {
+    try {
+      this.values(t, ramGb);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * RAM the server gets: MEMORY when the template has it. A template without MEMORY has a
+   * fixed RAM (its recommendation): any other value is 400, never silently replaced.
+   */
   private effectiveGb(t: GameTemplate, memoryGb: number): number {
-    return memoryField(t) ? memoryGb : (gbOf(t.ram.recommended) ?? memoryGb);
+    if (memoryField(t)) return memoryGb;
+    const fixed = gbOf(t.ram.recommended);
+    if (fixed !== null && fixed !== memoryGb) throw new ShareError(400, 'invalid_input');
+    return memoryGb;
   }
 
   // ---- friend side ---------------------------------------------------------------------
@@ -285,7 +328,11 @@ export class FriendCreateService {
     const used = this.usage(s, f.id);
     const templates = q.templateIds.flatMap((id) => {
       const t = this.template(q, id);
-      return t ? [{ id, name: t.name.slice(0, 60), ramGb: this.suggestedGb(t, q.maxRamGb) }] : [];
+      const ramGb = t ? this.suggestedGb(t, q.maxRamGb) : null;
+      // Only games that can fit the quota and need no setting from the admin.
+      return t && ramGb !== null && this.creatable(t, ramGb)
+        ? [{ id, name: t.name.slice(0, 60), ramGb }]
+        : [];
     });
     const requests = s.requests
       .filter((r) => r.friendId === f.id)
@@ -332,7 +379,11 @@ export class FriendCreateService {
     const s = this.load();
     const used = this.usage(s, f.id);
     const open = s.requests.filter((r) => r.friendId === f.id && r.state === 'pending').length;
-    if (used.servers + 1 > q.maxServers || open >= FRIEND_CREATE_PENDING_MAX) {
+    if (
+      used.servers + 1 > q.maxServers ||
+      open >= FRIEND_CREATE_PENDING_MAX ||
+      f.grants.length + open >= FRIEND_GRANTS_MAX
+    ) {
       throw new ShareError(409, 'busy');
     }
     if (used.ramGb + memoryGb > q.maxRamGb) throw new ShareError(409, 'insufficient_ram');
@@ -473,6 +524,8 @@ export class FriendCreateService {
     if (used.servers + 1 > q.maxServers || used.ramGb + r.memoryGb > q.maxRamGb) {
       return fail(QUOTA_REASON);
     }
+    // The friend's grant must fit, else the game would exist without access for him.
+    if (f.grants.length >= FRIEND_GRANTS_MAX) return fail(GRANTS_REASON);
     let values: Record<string, string>;
     try {
       values = this.values(t, r.memoryGb);
@@ -565,28 +618,95 @@ export class FriendCreateService {
     }
   }
 
-  /** Revoked friend: open requests closed, own servers stopped, owned by the admin. */
-  private onRevoked(friendId: string): void {
-    this.closePending(friendId, REVOKED_REASON);
+  /**
+   * Revoked, expired or deleted friend: open requests closed, own servers stopped (also
+   * when their setup still runs: they are stopped as soon as it ends), owned by the admin.
+   */
+  private release(friendId: string, reason: string): void {
+    this.closePending(friendId, reason);
     const own = this.load().owners.filter((o) => o.friendId === friendId);
     if (own.length === 0) return;
-    this.change((s) => ({ ...s, owners: s.owners.filter((o) => o.friendId !== friendId) }));
-    for (const o of own) {
-      const row = this.deps.games.row(o.gameId);
-      if (!row) continue;
+    const ids = own.map((o) => o.gameId).filter((id) => this.deps.games.row(id) !== undefined);
+    this.change((s) => ({
+      ...s,
+      owners: s.owners.filter((o) => o.friendId !== friendId),
+      stops: [...s.stops.filter((id) => !ids.includes(id)), ...ids],
+    }));
+    for (const id of ids) {
       this.audit('admin', 'friend.create_owner_cleared', friendId, {
-        gameId: o.gameId,
-        game: row.name,
+        gameId: id,
+        game: this.deps.games.row(id)?.name ?? null,
+        reason,
       });
-      this.track(
-        this.deps.games.action(o.gameId, 'stop', 'system').catch((err: unknown) => {
-          this.deps.log.info(
-            { gameId: o.gameId, code: err instanceof HttpError ? err.code : 'error' },
-            'friend game stop after revoke failed',
-          );
-        }),
-      );
+      this.tryStop(id);
     }
+  }
+
+  private dropStop(gameId: string): void {
+    this.stopFailures.delete(gameId);
+    const s = this.load();
+    if (s.stops.includes(gameId)) {
+      this.save({ ...s, stops: s.stops.filter((id) => id !== gameId) });
+    }
+  }
+
+  /**
+   * Stops a former friend server. During setup nothing happens (the change at its end
+   * tries again); busy and agent_offline stay queued; other errors give up after
+   * STOP_TRIES.
+   */
+  private tryStop(gameId: string): void {
+    if (this.stopping.has(gameId) || !this.load().stops.includes(gameId)) return;
+    const row = this.deps.games.row(gameId);
+    if (!row || row.phase === 'failed') {
+      this.dropStop(gameId);
+      return;
+    }
+    if (row.phase === 'setup') return;
+    this.stopping.add(gameId);
+    this.track(
+      this.deps.games
+        .action(gameId, 'stop', 'system')
+        .then(() => {
+          this.dropStop(gameId);
+          this.audit('system', 'friend.create_stopped', gameId, { game: row.name });
+        })
+        .catch((err: unknown) => {
+          const code = err instanceof HttpError ? err.code : 'error';
+          if (code === 'busy' || code === 'agent_offline') return;
+          const n = (this.stopFailures.get(gameId) ?? 0) + 1;
+          this.stopFailures.set(gameId, n);
+          this.deps.log.info({ gameId, code, tries: n }, 'friend game stop failed');
+          if (n >= STOP_TRIES) this.dropStop(gameId);
+        })
+        .finally(() => {
+          this.stopping.delete(gameId);
+        }),
+    );
+  }
+
+  /**
+   * Periodic (scheduler): friends that expired or no longer exist lose their servers like
+   * a revoke; queued stops are tried again.
+   */
+  sweep(): void {
+    const s = this.load();
+    const now = this.deps.now();
+    const ids = new Set([
+      ...s.owners.map((o) => o.friendId),
+      ...s.requests.filter((r) => r.state === 'pending').map((r) => r.friendId),
+    ]);
+    for (const id of ids) {
+      const f = this.deps.friends.stored(id);
+      if (!f || f.revokedAt !== null) this.release(id, REVOKED_REASON);
+      else if (f.expiresAt !== null && f.expiresAt <= now) this.release(id, EXPIRED_REASON);
+    }
+    for (const id of this.load().stops) this.tryStop(id);
+  }
+
+  /** Former friend servers still waiting for their stop (tests). */
+  pendingStops(): string[] {
+    return this.load().stops;
   }
 
   /** A deleted game no longer counts for anyone's quota. */

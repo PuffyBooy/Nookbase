@@ -126,6 +126,21 @@ export async function decideCreateRequest(
   return res.request;
 }
 
+/**
+ * Game servers the friend created (approved requests). The core keeps these grants
+ * whatever the edit sends, so the dialog shows them locked.
+ */
+export function ownGameIds(
+  requests: readonly AdminFriendCreateRequest[],
+  friendId: string,
+): Set<string> {
+  return new Set(
+    requests.flatMap((r) =>
+      r.friendId === friendId && r.state === 'approved' && r.gameId ? [r.gameId] : [],
+    ),
+  );
+}
+
 export function sortCreateRequests(list: AdminFriendCreateRequest[]): AdminFriendCreateRequest[] {
   return [...list].sort((a, b) => {
     const pa = a.state === 'pending' ? 0 : 1;

@@ -860,6 +860,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   games.onChange((id, deleted) => {
     if (deleted) friendCreate.forgetGame(id);
   });
+  // Expired friends lose their own servers like a revoke; queued stops are retried.
+  scheduler.every('friends.createSweep', 60_000, () => {
+    friendCreate.sweep();
+  });
   const shareSetup = new ShareSetupService({
     db: db.db,
     now,

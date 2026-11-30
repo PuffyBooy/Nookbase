@@ -1,4 +1,4 @@
-import type { GameSummary, SharePerm } from '@hz/shared';
+import { FRIEND_OWN_PERMS, type GameSummary, type SharePerm } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { Link } from 'react-router';
@@ -17,6 +17,8 @@ import {
   defaultGrantPerms,
   draftOfFriend,
   emptyFriendDraft,
+  fetchCreateRequests,
+  friendCreateRequestsKey,
   friendQuotaText,
   fetchFriends,
   friendState,
@@ -24,6 +26,7 @@ import {
   friendSub,
   inviteText,
   inviteUrl,
+  ownGameIds,
   PIN_FOR_CREATE,
   removeFriend,
   renewFriendLink,
@@ -385,15 +388,18 @@ function InviteDialog({
   );
 }
 
-function GrantsFieldset({
+export function GrantsFieldset({
   games,
   grants,
   optional,
+  own,
   error,
   onGrant,
 }: {
   games: GameSummary[];
   grants: FriendDraft['grants'];
+  /** M26b: servers the friend created; the core keeps these grants, so they are locked. */
+  own?: ReadonlySet<string> | undefined;
   /** With "Darf Server erstellen" the friend may start without any shared game. */
   optional: boolean;
   error: string | undefined;
@@ -407,6 +413,16 @@ function GrantsFieldset({
       {games.length === 0 ? <p className="app-text">Noch keine Gameserver.</p> : null}
       {games.map((g) => {
         const perms = grants[g.id];
+        if (own?.has(g.id)) {
+          return (
+            <div key={g.id} className="app-stack" data-testid="own-grant">
+              <Toggle label={g.name} hint={`${g.game} · eigener Server`} checked disabled />
+              <span className="hz-field-hint">
+                {permsText(perms ?? [...FRIEND_OWN_PERMS])}. Bleibt, solange der Freund Zugang hat.
+              </span>
+            </div>
+          );
+        }
         const allowed = permsFor(g.templateId).filter(
           (p) => (p !== 'whitelist_request' || g.rcon) && p !== 'console_write',
         );
@@ -462,6 +478,11 @@ function EditDialog({
   const [errors, setErrors] = useState<FriendDraftErrors>({});
   const templates = useTemplates();
   const servers = useServers();
+  const requests = useQuery({
+    queryKey: friendCreateRequestsKey,
+    queryFn: ({ signal }) => fetchCreateRequests(signal),
+  });
+  const own = ownGameIds(requests.data ?? [], friend.id);
   const save = useMutation({
     mutationFn: (body: Parameters<typeof updateFriend>[1]) => updateFriend(friend.id, body),
     onSuccess: () => {
@@ -497,13 +518,15 @@ function EditDialog({
     <Dialog open onClose={onClose} title={`${friend.name} bearbeiten`} className="app-dialog-wide">
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
         <p className="hz-dialog-text">
-          Weggenommene Gameserver gelten sofort nicht mehr. Ausschalten von „Darf Server erstellen“
-          lässt eigene Server stehen, neue Anfragen gehen dann nicht mehr.
+          Weggenommene Gameserver gelten sofort nicht mehr. Eigene Server des Freundes bleiben immer
+          freigegeben, nur Widerrufen stoppt sie. Ausschalten von „Darf Server erstellen“ lässt
+          eigene Server stehen, neue Anfragen gehen dann nicht mehr.
         </p>
         <GrantsFieldset
           games={games}
           grants={draft.grants}
           optional={draft.canCreate}
+          own={own}
           error={errors.grants}
           onGrant={setGrant}
         />
