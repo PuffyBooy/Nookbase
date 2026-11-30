@@ -341,6 +341,17 @@ Wunsch des Admins vom 29.11.2026, Plan und Recherche in `docs/M43-FINANZEN-PLAN.
 
 ---
 
+## M33: Cloud-Ausbau
+Wunsch des Admins vom 27.11.2026, Plan in `docs/M33-CLOUD-PLAN.md`. Budget über alle Clouds, mehr Einstellungen und weitere Anbieter als Module neben Azure (M22). Keine Migration: alles in `settings`.
+
+- **WP Schema** (`packages/shared`): Anbieter, Regionen, Größen, Zugangsdaten, Preise, Budget mit harter Grenze, Ausschaltzeit, Löschschutz; Module `cloudhetzner`, `clouddigitalocean`, `cloudvultr`, `cloudoracle`.
+- **WP Core ∥** (`apps/core/src/cloud`): Treiber-Schnittstelle, Azure ohne Verhaltensänderung, Treiber für Hetzner, DigitalOcean, Vultr und Oracle (HTTP-Signatur), Budget-Durchsetzung und Ausschaltzeit im Takt.
+- **WP Web ∥** (`apps/web`): Cloud-Seite mit Budget-Kachel (Prognose, harte Grenze, pro Anbieter), Zugang pro Anbieter, Bestellung bei anderen Anbietern, Löschschutz und Ausschaltzeit pro Server. Kein neuer Menüpunkt.
+
+**Abnahme:** Gegen Attrappen aller Anbieter (kein Netz) läuft pro Anbieter Bestellen mit Minecraft, Agent über Tailscale, Firewall nur mit dem Spielport, Schlafen, Wecken und Löschen ohne Reste; bei 100 % werden laufende Server schlafen gelegt und Bestellungen abgelehnt, Überschreiben geht nur mit Step-up; die Prognose rechnet die Nutzung bis Monatsende hoch; ein geschützter Server lässt sich nicht löschen; die Ausschaltzeit legt den Server schlafen; die M22-Tests bleiben grün. Sicherheitstests: Modul aus = 404, nur Hosts aus der Liste, keine Weiterleitungen, Zugangsdaten nie in Antwort, Audit, Log oder Klartext in der DB, Step-up für Zugang, Budget-Ausnahme und Löschschutz, Port 22 nie offen, Metadaten-Dienst für Container zu, OCI-Signatur und Schlüssel geprüft. AWS und GCP sind offen (siehe Plan).
+
+---
+
 ## Definition of Done (für jeden PR)
 - Code, Tests und Doku sind aktuell (`docs/` mitpflegen, wenn sich etwas ändert)
 - Keine `any`, keine auskommentierten Blöcke, keine TODOs ohne Issue

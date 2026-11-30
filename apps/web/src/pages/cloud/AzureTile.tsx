@@ -31,8 +31,8 @@ function shownError(err: unknown): string | null {
 const GUID_PLACEHOLDER = '00000000-0000-0000-0000-000000000000';
 
 /**
- * Azure-Zugang (M22): app registration, subscription, resource group, region, Tailscale
- * auth key and budget. Secret and key are write-only: the input stays empty, "gespeichert"
+ * Azure-Zugang (M22): app registration, subscription, resource group, region and the Tailscale
+ * auth key (all providers use it; the budget is in the budget tile since M33). Secret and key are write-only: the input stays empty, "gespeichert"
  * says one is stored, an empty input leaves it unchanged. Credential changes need a code
  * (api() asks on step_up_required).
  */
@@ -182,21 +182,11 @@ export function AzureTile({
             hint={
               s.tailscaleKeySet
                 ? 'gespeichert · leer lassen = unverändert'
-                : 'Wiederverwendbar und vorab freigegeben, am besten mit tag:homelab-cloud.'
+                : 'Gilt für alle Anbieter. Wiederverwendbar und vorab freigegeben, am besten mit tag:homelab-cloud.'
             }
             error={errors.tailscaleAuthKey}
             maxLength={220}
             spellCheck={false}
-          />
-          <Field
-            label="Budget €/Monat"
-            mono
-            inputMode="decimal"
-            value={form.budgetEurPerMonth}
-            onChange={(e) => set('budgetEurPerMonth', e.target.value)}
-            hint="Warnung ab 80 %, ab 100 % keine automatischen Starts."
-            error={errors.budgetEurPerMonth}
-            autoComplete="off"
           />
         </div>
         <p className="app-text">
@@ -216,11 +206,7 @@ export function AzureTile({
           >
             {test.isPending ? 'Wird getestet …' : 'Verbindung testen'}
           </Button>
-          <Button
-            type="submit"
-            variant={s.status === 'ok' ? 'secondary' : 'primary'}
-            disabled={busy}
-          >
+          <Button type="submit" variant="secondary" disabled={busy}>
             {save.isPending ? 'Wird gespeichert …' : 'Speichern'}
           </Button>
         </div>

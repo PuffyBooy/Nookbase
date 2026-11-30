@@ -209,7 +209,7 @@ test('link the Azure account on the Cloud page, secrets are never shown again', 
   await page.getByLabel('Abo-ID (Subscription)').fill(FAKE_AZURE_SUBSCRIPTION);
   await page.getByLabel('Ressourcengruppe').fill(FAKE_AZURE_GROUP);
   await page.getByLabel('Tailscale-Auth-Key').fill(FAKE_TAILSCALE_KEY);
-  await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByTestId('azure-form').getByRole('button', { name: 'Speichern' }).click();
   await expect
     .poll(async () => (await api<{ secretSet: boolean }>('GET', '/api/cloud/azure')).data.secretSet)
     .toBe(true);

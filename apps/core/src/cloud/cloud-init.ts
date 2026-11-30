@@ -78,7 +78,33 @@ export interface CloudInitInput {
   hubOrigin: string;
   /** Onboarding code in display form XXXX-XXXX. */
   code: string;
+  /**
+   * M33: drop container traffic to the metadata service (169.254.169.254). Hetzner,
+   * DigitalOcean, Vultr and Oracle serve the user data (with the Tailscale key) there
+   * for the whole life of the VM; a game container must not read it. Azure's
+   * customData is not served by its metadata service.
+   */
+  blockMetadata?: boolean;
 }
+
+export const IMDS_UNIT_FILE = '/etc/systemd/system/hz-imds-block.service';
+const IMDS_UNIT = [
+  '[Unit]',
+  'Description=Homelab-Zentrale: no metadata service for containers',
+  'After=docker.service',
+  'Requires=docker.service',
+  '[Service]',
+  'Type=oneshot',
+  // -I inserts at the top: the DNS exceptions end up above the DROP. Oracle's VCN
+  // resolver is 169.254.169.254:53 (containers get it from the host's resolv.conf);
+  // elsewhere nothing listens on 53 there, so the exception is harmless.
+  'ExecStart=/usr/sbin/iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP',
+  'ExecStart=/usr/sbin/iptables -I DOCKER-USER -d 169.254.169.254/32 -p udp --dport 53 -j ACCEPT',
+  'ExecStart=/usr/sbin/iptables -I DOCKER-USER -d 169.254.169.254/32 -p tcp --dport 53 -j ACCEPT',
+  'RemainAfterExit=yes',
+  '[Install]',
+  'WantedBy=multi-user.target',
+];
 
 /** The #cloud-config document (plain text). Contains the auth key: never log it. */
 export function renderCloudInit(input: CloudInitInput): string {
@@ -103,6 +129,9 @@ export function renderCloudInit(input: CloudInitInput): string {
     `trap 'rm -f ${TAILSCALE_KEY_FILE} ${copies}' EXIT`,
     'export DEBIAN_FRONTEND=noninteractive',
     'systemctl enable --now docker',
+    ...(input.blockMetadata
+      ? ['systemctl daemon-reload', 'systemctl enable --now hz-imds-block.service']
+      : []),
     `curl -fsSL ${TAILSCALE_REPO}/noble.noarmor.gpg -o ${TAILSCALE_KEYRING}`,
     `curl -fsSL ${TAILSCALE_REPO}/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list`,
     'apt-get update',
@@ -129,6 +158,15 @@ export function renderCloudInit(input: CloudInitInput): string {
     '    owner: root:root',
     '    content: |',
     indent([key]),
+    ...(input.blockMetadata
+      ? [
+          `  - path: ${IMDS_UNIT_FILE}`,
+          "    permissions: '0644'",
+          '    owner: root:root',
+          '    content: |',
+          indent(IMDS_UNIT),
+        ]
+      : []),
     `  - path: ${SETUP_SCRIPT_FILE}`,
     "    permissions: '0700'",
     '    owner: root:root',
