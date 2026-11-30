@@ -30,3 +30,8 @@ Mit der HA-Demo-Instanz und simulierten Entitäten: Ein Klingel-Ereignis erzeugt
 ## Was der Admin tun muss
 - In Home Assistant die passende Integration für die Classe 100X einrichten (Anleitung kommt beim Bau, nachdem geprüft ist, welche funktioniert) und die HA-Companion-App mit Standort aufs Handy, wenn der Ankunfts-Push gewünscht ist.
 - Falls nötig später: Shelly vom Elektriker anschließen lassen.
+
+## Stand (30.11.2026)
+Gebaut nach diesem Plan mit der HA-Integration „BTicino Intercom“ als Standard (Entscheidung des Admins), Details und Annahmen in `docs/QUESTIONS.md` unter „M31“. Schemas: `packages/shared/src/api/door.ts`, Core: `apps/core/src/door/`, Web: Seite „Tür“, Wandkachel, Warn-Zeile in der Übersicht. Der Gast-Türlink (M39) ist nicht gebaut; die Quelle `guest` ist im Verlauf reserviert.
+
+**Einrichten in Home Assistant:** „BTicino Intercom“ über HACS installieren und mit dem Netatmo-/BTicino-Konto verbinden. In der Zentrale unter „Tür → Einstellungen“ die Klingel (`event.…`), den Türöffner (`lock.…`, sonst ein Skript), die Kamera (`camera.…`), für die Echo-Ansage einen Helfer `input_text.tuer_ansage` (plus HA-Automation „bei Änderung ansagen“) und für den Ankunfts-Push die Person (`person.…`, HA-Companion-App mit Standort) eintragen.
