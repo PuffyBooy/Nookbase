@@ -38,6 +38,7 @@ const off = {
   cloudvultr: false,
   cloudoracle: false,
   door: false,
+  projects: false,
 };
 
 describe('modules', () => {

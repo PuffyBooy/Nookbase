@@ -38,6 +38,7 @@ export const MODULES = [
   'cloudvultr',
   'cloudoracle',
   'door',
+  'projects',
 ] as const;
 export const moduleIdSchema = z.enum(MODULES);
 export type ModuleId = z.infer<typeof moduleIdSchema>;
@@ -82,6 +83,8 @@ export const modulesSchema = z.strictObject({
   cloudoracle: z.boolean(),
   /** M31 Tür und Gegensprechanlage (api/door.ts): needs Home Assistant. Off by default. */
   door: z.boolean(),
+  /** M28 Projekte hosten (api/projects.ts): builds and runs repos on servers. Off by default. */
+  projects: z.boolean(),
 });
 export type Modules = z.infer<typeof modulesSchema>;
 
@@ -112,6 +115,7 @@ export const MODULE_DEFAULTS: Modules = {
   cloudvultr: false,
   cloudoracle: false,
   door: false,
+  projects: false,
 };
 
 /** Enabling these needs step-up (they hold tokens with access to outside systems). */
@@ -141,6 +145,8 @@ export const MODULES_ENABLE_STEP_UP: readonly ModuleId[] = [
   'cloudoracle',
   // Opens the front door (through Home Assistant).
   'door',
+  // Builds and runs code from repositories on the servers.
+  'projects',
 ];
 
 // GET /api/settings/modules -> Modules

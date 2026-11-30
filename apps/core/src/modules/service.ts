@@ -120,6 +120,7 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
   cloudoracle: ['/api/cloud/oracle'],
   // M31: the door page API and the wall ring tile.
   door: ['/api/door', '/api/wall/door'],
+  projects: ['/api/projects'],
 };
 
 /** Module routes below another prefix (decoded path or route pattern). */

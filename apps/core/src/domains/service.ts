@@ -972,7 +972,14 @@ export class DomainService {
       .from(dnsRecords)
       .where(eq(dnsRecords.owner, 'relay'))
       .all();
-    return [...new Set(rows.map((r) => r.ownerRef).filter((r): r is string => r !== null))];
+    // M28 project records share the relay owner but are never the relay's to clean up.
+    return [
+      ...new Set(
+        rows
+          .map((r) => r.ownerRef)
+          .filter((r): r is string => r !== null && !r.startsWith('project:')),
+      ),
+    ];
   }
 
   /**

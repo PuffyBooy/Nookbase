@@ -44,6 +44,7 @@ export const ALL_MODULES_ON: Modules = {
   cloudvultr: false,
   cloudoracle: false,
   door: false,
+  projects: false,
 };
 
 export const MODULE_LABEL: Record<ModuleId, string> = {
@@ -73,6 +74,7 @@ export const MODULE_LABEL: Record<ModuleId, string> = {
   cloudvultr: 'Cloud: Vultr',
   cloudoracle: 'Cloud: Oracle (OCI)',
   door: 'Tür und Gegensprechanlage',
+  projects: 'Projekte hosten',
 };
 
 export const MODULE_HINT: Record<ModuleId, string> = {
@@ -111,6 +113,8 @@ export const MODULE_HINT: Record<ModuleId, string> = {
   cloudoracle:
     'VMs bei Oracle Cloud bestellen (braucht Cloud-Server), auch Always Free. Schlafend nur Speicherkosten.',
   door: 'Klingeln mit Bild aufs Handy und an die Wand, Öffnen mit Code. Braucht Home Assistant.',
+  projects:
+    'Eigene Repos per Link auf einem Server bauen und betreiben, mit Rollback. Standard nur im Tailnet.',
 };
 
 /** Page of the module, for the "Modul ausgeschaltet" note. */
@@ -141,6 +145,7 @@ export const MODULE_PAGE: Record<ModuleId, string> = {
   cloudvultr: 'Cloud',
   cloudoracle: 'Cloud',
   door: 'Tür',
+  projects: 'Projekte',
 };
 
 export const MODULE_ICON: Record<ModuleId, IconName> = {
@@ -170,6 +175,7 @@ export const MODULE_ICON: Record<ModuleId, IconName> = {
   cloudvultr: 'cloud',
   cloudoracle: 'cloud',
   door: 'door',
+  projects: 'git',
 };
 
 /**
@@ -190,6 +196,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   cloud: ['cloud'],
   finance: ['finance'],
   door: ['door'],
+  projects: ['projects'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */
@@ -206,6 +213,7 @@ const PATH_MODULES: Record<string, readonly ModuleId[]> = {
   cloud: ['cloud'],
   finance: ['finance'],
   door: ['door'],
+  projects: ['projects'],
 };
 
 /** First module of a nav item, if any. */
