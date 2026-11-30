@@ -19,6 +19,8 @@ import {
 } from '../../lib/appstore.js';
 import { errorText } from '../../lib/errors.js';
 import { formatBytes, formatDateTime } from '../../lib/format.js';
+import { useT } from '../../i18n/dict.js';
+import { extrasDict } from './i18n.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
 
@@ -28,6 +30,7 @@ export function BundlesTile({
 }: {
   servers: readonly ServerSummary[];
 }): ReactElement | null {
+  const t = useT(extrasDict);
   const q = useQuery({
     queryKey: appBundlesKey,
     queryFn: ({ signal }) => fetchBundles(signal),
@@ -38,15 +41,15 @@ export function BundlesTile({
   const chosen = serverId || online[0]?.id || '';
   if (!q.data || q.data.length === 0) return null;
   return (
-    <Tile title="Pakete" icon="container" count={String(q.data.length)} span={4}>
+    <Tile title={t('bundles')} icon="container" count={String(q.data.length)} span={4}>
       <div className="hz-form">
         <SelectField
-          label="Installieren auf"
+          label={t('installOn')}
           value={chosen}
           options={
             online.length
               ? online.map((s) => ({ value: s.id, label: s.name }))
-              : [{ value: '', label: 'Kein Server verbunden', disabled: true }]
+              : [{ value: '', label: t('noServer'), disabled: true }]
           }
           onChange={(e) => setServerId(e.target.value)}
         />
@@ -67,6 +70,7 @@ export function BundleCard({
   bundle: AppBundleSummary;
   serverId: string;
 }): ReactElement {
+  const t = useT(extrasDict);
   const qc = useQueryClient();
   const [accept, setAccept] = useState(false);
   const run = useMutation({
@@ -82,25 +86,22 @@ export function BundleCard({
       <span className="hz-tpl-name">{b.name}</span>
       <span className="app-tpl-desc">{b.description}</span>
       <span className="hz-tpl-meta">
-        {b.apps.map((a) => a.name).join(', ')} · ab {formatBytes(b.minRamMb * 1024 * 1024)} RAM
+        {t('fromRam', {
+          apps: b.apps.map((a) => a.name).join(', '),
+          ram: formatBytes(b.minRamMb * 1024 * 1024),
+        })}
       </span>
       {b.exceptions ? (
-        <Toggle
-          label="Ausnahmen einer App erlauben (mit Code)"
-          checked={accept}
-          onChange={setAccept}
-        />
+        <Toggle label={t('allowExceptions')} checked={accept} onChange={setAccept} />
       ) : null}
-      {run.isSuccess ? (
-        <Alert tone="ok" title={`${b.apps.length} Apps werden installiert.`} />
-      ) : null}
+      {run.isSuccess ? <Alert tone="ok" title={t('installingN', { n: b.apps.length })} /> : null}
       {err ? <FormError title={err} /> : null}
       <Button
         size="sm"
         disabled={!serverId || run.isPending || (b.exceptions && !accept)}
         onClick={() => run.mutate()}
       >
-        {run.isPending ? 'Prüft …' : 'Alle installieren'}
+        {run.isPending ? t('checking') : t('installAll')}
       </Button>
     </div>
   );
@@ -108,6 +109,7 @@ export function BundleCard({
 
 /** M29 optional foreign catalogs (off by default): switch, refresh, preview, apply. */
 export function ImportTile(): ReactElement | null {
+  const t = useT(extrasDict);
   const q = useQuery({
     queryKey: appCatalogsKey,
     queryFn: ({ signal }) => fetchCatalogs(signal),
@@ -116,15 +118,10 @@ export function ImportTile(): ReactElement | null {
   if (!q.data) return null;
   return (
     <Tile
-      title="Fremde Kataloge"
+      title={t('foreign')}
       icon="cloud"
       span={4}
-      footer={
-        <span className="app-foot-text">
-          Eingelesen mit denselben Prüfungen wie eigene Vorlagen · nie Docker-Socket, privileged
-          oder Ausnahmen
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('foreignFooter')}</span>}
     >
       <div className="hz-form">
         {q.data.map((c) => (
@@ -136,6 +133,7 @@ export function ImportTile(): ReactElement | null {
 }
 
 export function CatalogSourceRow({ c }: { c: AppCatalogState }): ReactElement {
+  const t = useT(extrasDict);
   const qc = useQueryClient();
   const done = (list: AppCatalogState[]) => {
     qc.setQueryData(appCatalogsKey, list);
@@ -164,28 +162,37 @@ export function CatalogSourceRow({ c }: { c: AppCatalogState }): ReactElement {
           {c.name} <Badge tone={c.licenseOk ? 'neutral' : 'warn'}>{c.license}</Badge>
         </span>
         <Toggle
-          label={c.enabled ? 'An' : 'Aus'}
+          label={c.enabled ? t('on') : t('off')}
           checked={c.enabled}
           disabled={!c.licenseOk || toggle.isPending}
           onChange={(v) => toggle.mutate(v)}
         />
       </div>
-      {!c.licenseOk ? (
-        <p className="app-text">Ohne Lizenz darf die Zentrale diesen Katalog nicht einlesen.</p>
-      ) : null}
+      {!c.licenseOk ? <p className="app-text">{t('noLicense')}</p> : null}
       {c.enabled ? (
         <p className="app-text">
           {c.commit
-            ? `${c.apps} Apps, ${c.blocked} gesperrt · Stand ${c.commit.slice(0, 7)}${c.importedAt ? ` vom ${formatDateTime(new Date(c.importedAt))}` : ''}`
-            : 'Noch nichts eingelesen.'}
+            ? t('catalogState', {
+                apps: c.apps,
+                blocked: c.blocked,
+                commit: c.commit.slice(0, 7),
+                date: c.importedAt
+                  ? t('catalogDate', { when: formatDateTime(new Date(c.importedAt)) })
+                  : '',
+              })
+            : t('nothingRead')}
         </p>
       ) : null}
-      {c.lastError ? <Alert tone="crit" title={`Abruf fehlgeschlagen: ${c.lastError}`} /> : null}
+      {c.lastError ? <Alert tone="crit" title={t('fetchFailed', { error: c.lastError })} /> : null}
       {p ? (
-        <Alert tone="info" title={`Neuer Stand ${p.commit.slice(0, 7)} liegt bereit.`}>
+        <Alert tone="info" title={t('newVersion', { commit: p.commit.slice(0, 7) })}>
           <span className="app-alert-line">
-            {p.added.length} neu, {p.changed.length} geändert, {p.removed.length} entfernt ({p.apps}{' '}
-            Apps).
+            {t('pendingLine', {
+              added: p.added.length,
+              changed: p.changed.length,
+              removed: p.removed.length,
+              apps: p.apps,
+            })}
           </span>
         </Alert>
       ) : null}
@@ -197,15 +204,15 @@ export function CatalogSourceRow({ c }: { c: AppCatalogState }): ReactElement {
             disabled={c.refreshing || refresh.isPending}
             onClick={() => refresh.mutate()}
           >
-            {c.refreshing ? 'Lädt …' : 'Aktualisieren'}
+            {c.refreshing ? t('loading') : t('refresh')}
           </Button>
           {p ? (
             <>
               <Button size="sm" disabled={apply.isPending} onClick={() => apply.mutate(p.commit)}>
-                Übernehmen (mit Code)
+                {t('applyCode')}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => discard.mutate()}>
-                Verwerfen
+                {t('discard')}
               </Button>
             </>
           ) : null}

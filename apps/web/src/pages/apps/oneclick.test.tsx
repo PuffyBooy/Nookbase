@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import {
   FRITZ_DNS_STEPS,
-  MANUAL_WARNING,
+  manualWarning,
   PHASE_STATUS,
   PHASE_TEXT,
   validPort,
@@ -102,7 +102,7 @@ describe('M34 one-click tile', () => {
     expect(out).toContain(
       'Wenn du das nicht selbst warst: App mit Daten entfernen und neu installieren.',
     );
-    expect(MANUAL_WARNING).toContain('App mit Daten entfernen');
+    expect(manualWarning()).toContain('App mit Daten entfernen');
     expect(out).toContain('Erneut verbinden');
   });
 

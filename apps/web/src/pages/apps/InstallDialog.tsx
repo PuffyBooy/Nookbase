@@ -35,6 +35,8 @@ import {
   type ParamValue,
 } from '../../lib/apps.js';
 import { errorText } from '../../lib/errors.js';
+import { useT } from '../../i18n/dict.js';
+import { installDict } from './i18n.js';
 
 export interface InstallDialogProps {
   templateId: string;
@@ -45,6 +47,7 @@ export interface InstallDialogProps {
 
 /** Install a template: server, name, folder, bind address, parameters, preview (M21). */
 export function InstallDialog(props: InstallDialogProps): ReactElement {
+  const t = useT(installDict);
   const q = useQuery({
     queryKey: appTemplateKey(props.templateId),
     queryFn: ({ signal }) => fetchAppTemplate(props.templateId, signal),
@@ -53,7 +56,7 @@ export function InstallDialog(props: InstallDialogProps): ReactElement {
     <Dialog
       open
       onClose={props.onClose}
-      title={q.data ? `${q.data.meta.name} installieren` : 'App installieren'}
+      title={q.data ? t('title', { name: q.data.meta.name }) : t('titleApp')}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
@@ -64,10 +67,10 @@ export function InstallDialog(props: InstallDialogProps): ReactElement {
           {q.error ? (
             <FormError title={errorText(q.error)} />
           ) : (
-            <p className="hz-dialog-text">Lade Vorlage …</p>
+            <p className="hz-dialog-text">{t('loading')}</p>
           )}
           <div className="hz-dialog-foot">
-            <Button onClick={props.onClose}>Abbrechen</Button>
+            <Button onClick={props.onClose}>{t('cancel')}</Button>
           </div>
         </div>
       )}
@@ -81,6 +84,7 @@ export function InstallForm({
   apps,
   onClose,
 }: InstallDialogProps & { tpl: AppTemplateDetail }): ReactElement {
+  const t = useT(installDict);
   const qc = useQueryClient();
   const choices = servers.map((s) => serverChoice(s, tpl.meta));
   const first = choices.find((c) => !c.disabled)?.value ?? '';
@@ -148,13 +152,13 @@ export function InstallForm({
       <p className="hz-dialog-text">{tpl.meta.description}</p>
       {tpl.origin ? (
         <p className="app-text">
-          Importiert aus {tpl.origin.name} ({tpl.origin.license}), Stand{' '}
-          <span className="hz-mono">{tpl.origin.commit.slice(0, 7)}</span>, Ordner {tpl.origin.path}
-          . Geprüft wie eine eigene Vorlage, ohne Ausnahmen.
+          {t('importedA', { name: tpl.origin.name, license: tpl.origin.license })}
+          <span className="hz-mono">{tpl.origin.commit.slice(0, 7)}</span>
+          {t('importedB', { path: tpl.origin.path })}
         </p>
       ) : null}
       {blocked.length ? (
-        <Alert tone="crit" title="Diese importierte App lässt sich nicht installieren:">
+        <Alert tone="crit" title={t('blocked')}>
           {blocked.slice(0, 6).map((p) => (
             <span key={p} className="app-alert-line">
               {p}
@@ -165,14 +169,14 @@ export function InstallForm({
       <ExceptionsNotice
         exceptions={exceptions}
         accept={accept}
-        doing="Zum Installieren"
+        doing={t('doingInstall')}
         onAccept={(v) => {
           setAccept(v);
           install.reset();
         }}
       />
       {tpl.meta.steps.length ? (
-        <Alert tone="info" title="Nach der Installation">
+        <Alert tone="info" title={t('afterInstall')}>
           {tpl.meta.steps.map((s, i) => (
             <span key={s} className="app-alert-line">
               {i + 1}. {s}
@@ -181,15 +185,15 @@ export function InstallForm({
         </Alert>
       ) : null}
       {tpl.meta.related.length ? (
-        <p className="app-text">Passt gut zu: {tpl.meta.related.join(', ')}</p>
+        <p className="app-text">{t('related', { list: tpl.meta.related.join(', ') })}</p>
       ) : null}
       {tpl.meta.changelog ? (
         <p className="app-text">
-          Neu in {tpl.meta.version}: {tpl.meta.changelog}
+          {t('newIn', { version: tpl.meta.version, text: tpl.meta.changelog })}
         </p>
       ) : null}
       {tpl.meta.hints.length ? (
-        <Alert tone="info" title="Vor dem Installieren">
+        <Alert tone="info" title={t('beforeInstall')}>
           {tpl.meta.hints.map((h) => (
             <span key={h} className="app-alert-line">
               {h}
@@ -199,20 +203,19 @@ export function InstallForm({
       ) : null}
       <div className="app-form-row">
         <SelectField
-          label="Server"
+          label={t('server')}
           value={draft.serverId}
-          options={
-            choices.length
-              ? choices
-              : [{ value: '', label: 'Kein Server verbunden', disabled: true }]
-          }
+          options={choices.length ? choices : [{ value: '', label: t('noServer'), disabled: true }]}
           onChange={(e) => change({ serverId: e.target.value })}
-          hint={`Läuft auf ${tpl.meta.arch.join(' und ')}. Braucht etwa ${tpl.meta.minRamMb} MB RAM.`}
+          hint={t('serverHint', {
+            arch: tpl.meta.arch.join(t('and')),
+            ram: tpl.meta.minRamMb,
+          })}
           error={errors.serverId}
           data-autofocus=""
         />
         <Field
-          label="Name"
+          label={t('name')}
           value={draft.name}
           onChange={(e) => change({ name: e.target.value })}
           maxLength={60}
@@ -222,7 +225,7 @@ export function InstallForm({
       </div>
       <div className="app-form-row">
         <Field
-          label="App-Ordner"
+          label={t('folder')}
           mono
           value={draft.appId}
           onChange={(e) => change({ appId: e.target.value.trim().toLowerCase() })}
@@ -230,27 +233,25 @@ export function InstallForm({
           autoCapitalize="none"
           spellCheck={false}
           maxLength={32}
-          hint={`/opt/homelab/apps/${draft.appId || '…'}/ mit compose.yml, .env und data/`}
+          hint={t('folderHint', { id: draft.appId || '…' })}
           error={errors.appId}
         />
         <SelectField
-          label="Erreichbar über"
+          label={t('reachable')}
           value={draft.bind}
           options={BIND_OPTIONS}
           onChange={(e) => change({ bind: e.target.value as AppBind })}
         />
       </div>
       {draft.bind === 'all' ? (
-        <Alert tone="warn" title="Ports offen für alle Netze.">
-          Die App lauscht auf 0.0.0.0. Mit Portweiterleitung im Router ist sie aus dem Internet
-          erreichbar. Die Ports kommen zu den erlaubten Ports des Servers. Lieber Tailnet nehmen,
-          wenn nur du sie brauchst.
+        <Alert tone="warn" title={t('allNetsTitle')}>
+          {t('allNetsText')}
         </Alert>
       ) : null}
 
       {tpl.meta.params.length ? (
         <fieldset className="app-fieldset">
-          <legend className="hz-field-label">Einstellungen</legend>
+          <legend className="hz-field-label">{t('settings')}</legend>
           <div className="app-fields">
             {tpl.meta.params.map((p) => (
               <ParamField
@@ -267,7 +268,7 @@ export function InstallForm({
 
       {preview ? (
         problems.length ? (
-          <Alert tone="crit" title="So geht die Installation nicht:">
+          <Alert tone="crit" title={t('previewProblems')}>
             {problems.map((p) => (
               <span key={p} className="app-alert-line" data-testid="preview-problem">
                 {p}
@@ -275,20 +276,20 @@ export function InstallForm({
             ))}
           </Alert>
         ) : (
-          <Alert tone="ok" title="Vorschau ohne Probleme." />
+          <Alert tone="ok" title={t('previewOk')} />
         )
       ) : null}
       {preview ? (
         <>
           <CopyBlock label="compose.yml" text={preview.compose} />
-          <CopyBlock label=".env (Passwörter verdeckt)" text={preview.env} />
+          <CopyBlock label={t('envHidden')} text={preview.env} />
         </>
       ) : null}
       {previewErr ? <FormError title={previewErr} /> : null}
       {err ? <FormError title={err} /> : null}
 
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button
           disabled={check.isPending}
           onClick={() => {
@@ -296,7 +297,7 @@ export function InstallForm({
             if (res.ok) check.mutate(res.body);
           }}
         >
-          {check.isPending ? 'Prüft …' : 'Vorschau'}
+          {check.isPending ? t('checking') : t('preview')}
         </Button>
         <Button
           variant="primary"
@@ -309,7 +310,7 @@ export function InstallForm({
             (exceptions.length > 0 && !accept)
           }
         >
-          {install.isPending ? 'Installiert …' : 'Installieren'}
+          {install.isPending ? t('installing') : t('install')}
         </Button>
       </div>
     </form>
@@ -330,6 +331,7 @@ export function ParamField({
   onChange: (v: ParamValue) => void;
   keep?: boolean;
 }): ReactElement {
+  const t = useT(installDict);
   const text = typeof value === 'string' ? value : '';
   switch (p.type) {
     case 'bool':
@@ -351,7 +353,7 @@ export function ParamField({
           className="app-fields-wide"
           value={text}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={keep ? 'unverändert' : '-----BEGIN PRIVATE KEY-----'}
+          placeholder={keep ? t('unchanged') : '-----BEGIN PRIVATE KEY-----'}
           hint={passwordHint(p, keep)}
           error={error}
           rows={5}
@@ -367,7 +369,7 @@ export function ParamField({
           value={text}
           onChange={(e) => onChange(e.target.value)}
           autoComplete="new-password"
-          placeholder={keep ? 'unverändert' : undefined}
+          placeholder={keep ? t('unchanged') : undefined}
           hint={passwordHint(p, keep)}
           error={error}
           maxLength={p.length ?? p.maxLength ?? 200}
@@ -381,7 +383,7 @@ export function ParamField({
           inputMode="numeric"
           value={text}
           onChange={(e) => onChange(e.target.value)}
-          hint={`${p.protocol.toUpperCase()}${p.web ? ' · Weboberfläche' : ''} · muss auf dem Server frei sein`}
+          hint={t('portHint', { proto: p.protocol.toUpperCase(), web: p.web ? t('webUi') : '' })}
           error={error}
         />
       );
@@ -393,7 +395,7 @@ export function ParamField({
           inputMode="numeric"
           value={text}
           onChange={(e) => onChange(e.target.value)}
-          hint={`${p.min} bis ${p.max}`}
+          hint={t('range', { min: p.min, max: p.max })}
           error={error}
         />
       );
@@ -404,7 +406,7 @@ export function ParamField({
           value={text}
           onChange={(e) => onChange(e.target.value)}
           autoComplete="off"
-          hint={p.required ? undefined : 'optional'}
+          hint={p.required ? undefined : t('optional')}
           error={error}
         />
       );
@@ -427,20 +429,19 @@ export function ExceptionsNotice({
   /** "Zum Installieren", "Zum Aktualisieren" … */
   doing: string;
 }): ReactElement | null {
+  const t = useT(installDict);
   if (exceptions.length === 0) return null;
   return (
     <>
-      <Alert tone="warn" title="Diese Vorlage braucht Ausnahmen von den Sicherheitsregeln.">
+      <Alert tone="warn" title={t('exceptionsTitle')}>
         {exceptions.map((x) => (
           <span key={appExceptionTitle(x)} className="app-alert-line">
             {appExceptionTitle(x)}: {x.reason}
           </span>
         ))}
-        <span className="app-alert-line">
-          Docker-Socket und privileged gibt es nie. {doing} fragt die Zentrale nach deinem Code.
-        </span>
+        <span className="app-alert-line">{t('exceptionsText', { doing })}</span>
       </Alert>
-      <Toggle label="Ausnahmen gelesen und erlaubt" checked={accept} onChange={onAccept} />
+      <Toggle label={t('exceptionsAccept')} checked={accept} onChange={onAccept} />
     </>
   );
 }
