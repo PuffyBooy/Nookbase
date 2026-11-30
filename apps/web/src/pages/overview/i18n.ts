@@ -76,3 +76,36 @@ export const overviewDict = defineDict({
     more: '+{n} weitere',
   },
 });
+
+/**
+ * Briefing tile (M42 part 2). The summary, the rows and the "since" label come from
+ * the core and stay German for now.
+ */
+export const briefingDict = defineDict({
+  en: {
+    title: 'Briefing',
+    show: 'Show',
+    read: 'Read',
+    collapse: 'Collapse',
+    nothingNew: '{since} nothing new.',
+    happened: 'What happened',
+    noEvents: 'No events.',
+    waiting: 'Waiting for you',
+    nothingOpen: 'Nothing open.',
+    viewRow: '{text}: view',
+    view: 'View',
+  },
+  de: {
+    title: 'Briefing',
+    show: 'Anzeigen',
+    read: 'Gelesen',
+    collapse: 'Einklappen',
+    nothingNew: '{since} nichts Neues.',
+    happened: 'Was passiert ist',
+    noEvents: 'Keine Ereignisse.',
+    waiting: 'Wartet auf dich',
+    nothingOpen: 'Nichts offen.',
+    viewRow: '{text}: ansehen',
+    view: 'Ansehen',
+  },
+});

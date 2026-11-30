@@ -27,9 +27,12 @@ import {
   type KumaMonitors,
 } from '../../lib/kuma.js';
 import { useNow } from '../../lib/useNow.js';
+import { useT } from '../../i18n/dict.js';
+import { websitesDict } from './i18n.js';
 
 /** Websites → "Uptime Kuma" (SPEC 16, module uptimekuma). */
 export function KumaSection({ servers }: { servers: ServerSummary[] }): ReactElement | null {
+  const t = useT(websitesDict);
   const qc = useQueryClient();
   const settings = useIntegrationSettings('uptimekuma');
   const monitors = useQuery({
@@ -57,7 +60,7 @@ export function KumaSection({ servers }: { servers: ServerSummary[] }): ReactEle
         title="Uptime Kuma"
         icon="globe"
         span={4}
-        text="Uptime Kuma ist noch nicht eingerichtet. Trag Adresse und API-Key ein, dann siehst du hier die Monitore und kannst sie als eigene Checks übernehmen."
+        text={t('uptimeKumaIsNot')}
       />
     );
   }
@@ -122,6 +125,7 @@ export function KumaView({
   error,
   onImport,
 }: KumaViewProps): ReactElement {
+  const t = useT(websitesDict);
   const list = useMemo(() => sortMonitors(data.monitors), [data.monitors]);
   const chosen = list.filter((m) => selected.has(m.name));
   const down = list.filter((m) => m.status === 'down').length;
@@ -133,15 +137,16 @@ export function KumaView({
     <Tile
       title="Uptime Kuma"
       icon="globe"
-      count={`${list.length}${down ? ` · ${plural(down, 'nicht erreichbar', 'nicht erreichbar')}` : ''}${
-        imported ? ` · ${imported} übernommen` : ''
+      count={`${list.length}${down ? ` · ${plural(down, t('unreachable'), t('unreachable'))}` : ''}${
+        imported ? t('takenOver', { imported }) : ''
       }`}
       span={4}
       flush
       footer={
         <span className="app-foot-text">
-          {fetched ? `gelesen ${formatAgo(fetched, now)} · ` : ''}aus /metrics · Übernehmen legt
-          eigene Checks an, danach kann Kuma aus
+          {t('fromMetricsTakingOver', {
+            v: fetched ? `gelesen ${formatAgo(fetched, now)} · ` : '',
+          })}
         </span>
       }
     >
@@ -149,20 +154,20 @@ export function KumaView({
         <div className="app-pad">
           <Alert
             tone="crit"
-            title={`Uptime Kuma nicht erreichbar: ${data.error}`}
+            title={t('uptimeKumaUnreachable', { error: data.error })}
             action={
               <Link
                 className="hz-btn hz-btn-secondary hz-btn-sm"
                 to="/settings#anbindung-uptimekuma"
               >
-                <span>Einstellungen</span>
+                <span>{t('settings')}</span>
               </Link>
             }
           />
         </div>
       ) : null}
       {list.length === 0 ? (
-        <p className="app-empty app-pad">Uptime Kuma meldet keine Monitore.</p>
+        <p className="app-empty app-pad">{t('uptimeKumaReportsNo')}</p>
       ) : (
         list.map((m) => (
           <KumaRow
@@ -177,24 +182,24 @@ export function KumaView({
       <div className="app-pad app-kuma-foot">
         {ping ? (
           <SelectField
-            label="Ping-Checks laufen auf"
+            label={t('pingChecksRunOn')}
             value={pingFrom}
             onChange={(e) => onPingFrom(e.target.value)}
             options={[
-              { value: '', label: 'keinem (Ping-Monitore überspringen)' },
+              { value: '', label: t('noneSkipPingMonitors') },
               ...servers.map((s) => ({
                 value: s.id,
                 label: s.connected ? s.name : `${s.name} (offline)`,
               })),
             ]}
-            hint="Ping braucht einen Agent. HTTP- und Port-Checks laufen von der Zentrale."
+            hint={t('pingNeedsAnAgent')}
           />
         ) : null}
         {error ? <FormError title={error} /> : null}
         {result ? (
           <Alert tone={result.created ? 'ok' : 'info'} title={importSummary(result)}>
             {result.skipped.length ? (
-              <ul className="app-kuma-skipped" aria-label="Übersprungen">
+              <ul className="app-kuma-skipped" aria-label={t('skipped')}>
                 {result.skipped.map((s) => (
                   <li key={s.name}>
                     <span className="app-kuma-skipped-name">{s.name}</span> · {s.reason}
@@ -207,8 +212,8 @@ export function KumaView({
         <div className="hz-form-actions">
           <Button icon="plus" disabled={busy || chosen.length === 0} onClick={onImport}>
             {chosen.length
-              ? `${plural(chosen.length, 'Monitor', 'Monitore')} übernehmen`
-              : 'Übernehmen'}
+              ? t('takeOver', { plural: plural(chosen.length, t('monitor'), t('monitors')) })
+              : t('takeOver2')}
           </Button>
         </div>
       </div>
@@ -227,6 +232,7 @@ function KumaRow({
   disabled: boolean;
   onToggle: (on: boolean) => void;
 }): ReactElement {
+  const t = useT(websitesDict);
   const type = m.importAs ? IMPORT_AS_LABEL[m.importAs] : m.type;
   return (
     <WebCheckRow
@@ -239,7 +245,7 @@ function KumaRow({
       actions={
         <span className="app-kuma-action">
           {m.checkId !== null ? (
-            <Badge icon="check">übernommen</Badge>
+            <Badge icon="check">{t('takenOver2')}</Badge>
           ) : canImport(m) ? (
             <label className="app-check">
               <input
@@ -248,10 +254,10 @@ function KumaRow({
                 disabled={disabled}
                 onChange={(e) => onToggle(e.target.checked)}
               />
-              <span className="hz-sr">{m.name} übernehmen</span>
+              <span className="hz-sr">{t('takeOver3', { name: m.name })}</span>
             </label>
           ) : (
-            <Badge>Typ nicht unterstützt</Badge>
+            <Badge>{t('typeNotSupported')}</Badge>
           )}
         </span>
       }

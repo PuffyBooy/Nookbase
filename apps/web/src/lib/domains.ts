@@ -29,6 +29,10 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatDateTime, formatNumber, plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { internetDict } from '../pages/internet/i18n.js';
+
+const t = tr(internetDict);
 
 /** M20 "Domains und Zertifikate" (packages/shared/src/api/domains.ts). */
 
@@ -156,7 +160,9 @@ export const PROVIDER_LABEL: Record<DnsProviderKind, string> = {
 
 export const CA_LABEL: Record<AcmeCa, string> = {
   letsencrypt: 'Let’s Encrypt',
-  'letsencrypt-staging': 'Let’s Encrypt Staging (zum Testen)',
+  get 'letsencrypt-staging'() {
+    return t('letSEncryptStaging');
+  },
 };
 
 export const RECORD_TYPES: readonly DnsRecordType[] = ['A', 'AAAA', 'CNAME'];
@@ -169,15 +175,27 @@ export const RECORD_STATUS: Record<DnsRecord['status'], Status> = {
 
 export const RECORD_STATUS_TEXT: Record<DnsRecord['status'], string> = {
   ok: 'aktuell',
-  pending: 'wird gesetzt',
-  error: 'Fehler',
+  get pending() {
+    return t('beingSet');
+  },
+  get error() {
+    return t('error');
+  },
 };
 
 export const CERT_STATUS_TEXT: Record<CertStatus, string> = {
-  pending: 'wird ausgestellt',
-  valid: 'gültig',
-  renewing: 'wird erneuert',
-  error: 'Fehler',
+  get pending() {
+    return t('beingIssued');
+  },
+  get valid() {
+    return t('valid');
+  },
+  get renewing() {
+    return t('beingRenewed');
+  },
+  get error() {
+    return t('error');
+  },
   expired: 'abgelaufen',
 };
 
@@ -201,12 +219,12 @@ export function certStatus(c: Pick<Certificate, 'status' | 'notAfter'>, now: Dat
 
 /** "läuft ab am 24.02.2027 04:00 · in 90 Tagen", "abgelaufen seit 3 Tagen". */
 export function expiryText(notAfter: number | null, now: Date): string {
-  if (notAfter == null) return 'noch nicht ausgestellt';
+  if (notAfter == null) return t('notIssuedYet');
   const d = daysLeft(notAfter, now);
   const when = formatDateTime(new Date(notAfter));
-  if (d < 0) return `abgelaufen am ${when}`;
-  if (d === 0) return `läuft heute ab (${when})`;
-  return `läuft ab am ${when} · in ${plural(d, 'Tag', 'Tagen')}`;
+  if (d < 0) return t('expiredOn', { when });
+  if (d === 0) return t('expiresToday', { when });
+  return t('expiresOnIn', { when, plural: plural(d, t('day'), t('days2')) });
 }
 
 /** "öffentliche IP von heimserver", "fest 203.0.113.7". */
@@ -217,14 +235,14 @@ export function targetText(
   if (r.target.kind === 'static') return `fest ${r.target.value}`;
   const id = r.target.serverId;
   const name = servers.find((s) => s.id === id)?.name ?? id;
-  return `öffentliche IP von ${name}`;
+  return t('publicIpOf', { name });
 }
 
 /** "TTL 5 Min", "TTL 1 Std". */
 export function ttlText(ttl: number): string {
-  if (ttl % 3600 === 0) return `TTL ${formatNumber(ttl / 3600, 0)} Std`;
-  if (ttl % 60 === 0) return `TTL ${formatNumber(ttl / 60, 0)} Min`;
-  return `TTL ${formatNumber(ttl, 0)} s`;
+  if (ttl % 3600 === 0) return t('ttlH', { number: formatNumber(ttl / 3600, 0) });
+  if (ttl % 60 === 0) return t('ttlMin', { number: formatNumber(ttl / 60, 0) });
+  return t('ttlS', { number: formatNumber(ttl, 0) });
 }
 
 /** "a.example.com, *.example.com" -> list; null entries are invalid. */
@@ -272,27 +290,37 @@ export function domainsSentence(
   d: DomainsResponse | undefined,
   now: Date,
 ): { em: string | null; rest: string } {
-  if (!d) return { em: null, rest: 'Domains' };
+  if (!d) return { em: null, rest: t('domains') };
   const badCerts = d.certificates.filter((c) => certStatus(c, now) === 'crit');
   const warnCerts = d.certificates.filter((c) => certStatus(c, now) === 'warn');
   const badRecords = d.records.filter((r) => r.status === 'error');
   const oneCert =
     badCerts.length + warnCerts.length === 1 ? (badCerts[0] ?? warnCerts[0]) : undefined;
   if (oneCert && badRecords.length === 0) {
-    const name = oneCert.names[0] ?? 'Zertifikat';
+    const name = oneCert.names[0] ?? t('certificate');
     if (oneCert.notAfter != null && oneCert.status === 'valid') {
       return {
-        em: `Zertifikat ${name} läuft in ${plural(Math.max(0, daysLeft(oneCert.notAfter, now)), 'Tag', 'Tagen')} ab`,
+        em: t('certificateExpiresIn', {
+          name,
+          plural: plural(Math.max(0, daysLeft(oneCert.notAfter, now)), t('day'), t('days2')),
+        }),
         rest: '',
       };
     }
-    return { em: `Zertifikat ${name}: ${CERT_STATUS_TEXT[oneCert.status]}`, rest: '' };
+    return {
+      em: t('certificate2', { name, CERT_STATUS_TEXT: CERT_STATUS_TEXT[oneCert.status] }),
+      rest: '',
+    };
   }
   const problems = badCerts.length + warnCerts.length + badRecords.length;
-  if (problems) return { em: plural(problems, 'Problem', 'Probleme'), rest: ' bei Domains' };
+  if (problems)
+    return { em: plural(problems, t('problem'), t('problems')), rest: t('withDomains') };
   return {
     em: null,
-    rest: `${plural(d.records.length, 'Eintrag', 'Einträge')} und ${plural(d.certificates.length, 'Zertifikat', 'Zertifikate')} aktuell.`,
+    rest: t('andUpToDate', {
+      plural: plural(d.records.length, t('record'), t('records')),
+      plural2: plural(d.certificates.length, t('certificate3'), t('certificates2')),
+    }),
   };
 }
 

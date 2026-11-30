@@ -48,11 +48,14 @@ import {
   varsText,
   type ProjectAction,
 } from '../../lib/projects.js';
+import { useT } from '../../i18n/dict.js';
+import { projectsDict } from './i18n.js';
 
 const text = (err: unknown): string => projectErrorText(err, errorText);
 
 /** /projects/:id: status, revisions with rollback, logs, variables and secrets. */
 export function ProjectPage(): ReactElement {
+  const tt = useT(projectsDict);
   const { id = '' } = useParams();
   const qc = useQueryClient();
   const project = useQuery({
@@ -67,7 +70,7 @@ export function ProjectPage(): ReactElement {
   };
   if (project.error && !project.data) return <FormError title={errorText(project.error)} />;
   const p = project.data;
-  if (!p) return <p className="app-empty app-pad">Lädt …</p>;
+  if (!p) return <p className="app-empty app-pad">{tt('loading')}</p>;
   return (
     <div className="hz-grid app-grid">
       <StatusTile project={p} onChange={set} />
@@ -85,6 +88,7 @@ function StatusTile({
   project: Project;
   onChange: (p: Project) => void;
 }): ReactElement {
+  const tt = useT(projectsDict);
   const navigate = useNavigate();
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -114,7 +118,7 @@ function StatusTile({
             disabled={busy}
             onClick={() => act.mutate('deploy')}
           >
-            Jetzt deployen
+            {tt('deployNow')}
           </Button>
           {p.liveSha ? (
             <>
@@ -124,24 +128,24 @@ function StatusTile({
                 disabled={busy}
                 onClick={() => act.mutate('restart')}
               >
-                Neu starten
+                {tt('restart')}
               </Button>
               {p.status === 'stopped' ? (
                 <Button size="sm" icon="play" disabled={busy} onClick={() => act.mutate('start')}>
-                  Starten
+                  {tt('start')}
                 </Button>
               ) : (
                 <Button size="sm" icon="stop" disabled={busy} onClick={() => act.mutate('stop')}>
-                  Stoppen
+                  {tt('stop')}
                 </Button>
               )}
             </>
           ) : null}
           <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
-            Einstellungen
+            {tt('settings')}
           </Button>
           <Button size="sm" variant="danger" disabled={busy} onClick={() => setRemoving(true)}>
-            Entfernen
+            {tt('remove')}
           </Button>
         </>
       }
@@ -149,29 +153,29 @@ function StatusTile({
       <div className="app-stack">
         {err ? <FormError title={err} /> : null}
         {p.lastError ? (
-          <Alert tone={p.liveSha ? 'warn' : 'crit'} title="Letzter Deploy fehlgeschlagen">
+          <Alert tone={p.liveSha ? 'warn' : 'crit'} title={tt('lastDeployFailed')}>
             <p className="app-alert-line">{p.lastError}</p>
             {p.liveSha ? (
               <p className="app-alert-line">
-                Die alte Revision {shortSha(p.liveSha)} läuft weiter.
+                {tt('theOldRevisionKeeps', { shortSha: shortSha(p.liveSha) })}
               </p>
             ) : null}
           </Alert>
         ) : null}
         <dl className="app-kv">
-          <dt>Status</dt>
+          <dt>{tt('status')}</dt>
           <dd>{projectStatusText(p)}</dd>
-          <dt>Repo</dt>
+          <dt>{tt('repo')}</dt>
           <dd>
             {p.repoUrl} · {p.branch}
           </dd>
-          <dt>Server</dt>
+          <dt>{tt('server')}</dt>
           <dd>{p.serverName}</dd>
-          <dt>Art</dt>
+          <dt>{tt('kind')}</dt>
           <dd>{kindText(p.config)}</dd>
-          <dt>Live</dt>
-          <dd>{p.liveSha ? shortSha(p.liveSha) : 'noch keine Revision'}</dd>
-          <dt>Tailnet</dt>
+          <dt>{tt('live')}</dt>
+          <dd>{p.liveSha ? shortSha(p.liveSha) : tt('noRevisionYet')}</dd>
+          <dt>{tt('tailnet')}</dt>
           <dd>
             {p.tailnetUrl ? (
               <a href={p.tailnetUrl} target="_blank" rel="noopener noreferrer">
@@ -181,23 +185,23 @@ function StatusTile({
               '—'
             )}
           </dd>
-          <dt>Domain</dt>
+          <dt>{tt('domain')}</dt>
           <dd>
             {p.domain ? (
               <>
                 <a href={p.domain.url} target="_blank" rel="noopener noreferrer">
                   {p.domain.url}
                 </a>
-                {` · ${p.domain.public ? 'öffentlich' : 'nur Tailnet'}`}
+                {` · ${p.domain.public ? tt('public') : tt('tailnetOnly')}`}
               </>
             ) : (
-              'keine (nur Tailnet-Port)'
+              tt('noneTailnetPortOnly')
             )}
           </dd>
-          <dt>Ressourcen</dt>
+          <dt>{tt('resources')}</dt>
           <dd>{resourcesText(p.containers)}</dd>
-          <dt>Auto-Deploy</dt>
-          <dd>{p.config.autoDeploy ? 'neue Commits automatisch' : 'nur per Knopf'}</dd>
+          <dt>{tt('autoDeploy')}</dt>
+          <dd>{p.config.autoDeploy ? tt('newCommitsAutomatically') : tt('byButtonOnly')}</dd>
         </dl>
         {p.domain ? (
           <ServiceRow
@@ -208,7 +212,7 @@ function StatusTile({
           />
         ) : null}
         <p className="app-foot-text">
-          <Link to="/projects">Alle Projekte</Link>
+          <Link to="/projects">{tt('allProjects')}</Link>
         </p>
       </div>
       {editing ? (
@@ -218,16 +222,15 @@ function StatusTile({
         <NameConfirmDialog
           title={`${p.name} entfernen`}
           name={p.name}
-          label="Projektname"
-          action="Entfernen"
+          label={tt('projectName')}
+          action={tt('remove')}
           busy={remove.isPending}
           error={remove.error}
           errorTextOf={text}
           onConfirm={() => remove.mutate()}
           onClose={() => setRemoving(false)}
         >
-          Container, Images, Quellcode und Daten unter /opt/homelab/projects/{p.name}/ werden
-          gelöscht. DNS-Eintrag und Zertifikat des Projekts werden entfernt.
+          {tt('containersImagesSourceCode', { name: p.name })}
         </NameConfirmDialog>
       ) : null}
     </Tile>
@@ -243,6 +246,7 @@ function ConfigDialog({
   onChange: (p: Project) => void;
   onClose: () => void;
 }): ReactElement {
+  const tt = useT(projectsDict);
   const [port, setPort] = useState(p.config.containerPort ? String(p.config.containerPort) : '');
   const [healthPath, setHealthPath] = useState(p.config.healthPath);
   const [domain, setDomain] = useState(p.config.domain?.name ?? '');
@@ -272,7 +276,7 @@ function ConfigDialog({
       <form className="hz-dialog-body hz-form" onSubmit={onSubmit}>
         <div className="app-fields">
           <Field
-            label="Port im Container"
+            label={tt('portInTheContainer')}
             mono
             inputMode="numeric"
             value={port}
@@ -280,14 +284,14 @@ function ConfigDialog({
             onChange={(e) => setPort(e.target.value)}
           />
           <Field
-            label="Prüfpfad"
+            label={tt('checkPath')}
             mono
             value={healthPath}
             disabled={p.config.worker}
             onChange={(e) => setHealthPath(e.target.value)}
           />
           <Field
-            label="Domain"
+            label={tt('domain')}
             mono
             value={domain}
             disabled={p.config.worker}
@@ -296,13 +300,13 @@ function ConfigDialog({
           />
         </div>
         <Toggle
-          label="Neue Commits automatisch deployen"
+          label={tt('deployNewCommitsAutomatically')}
           checked={autoDeploy}
           onChange={setAutoDeploy}
         />
         <Toggle
-          label="Öffentlich im Internet"
-          hint="Verlangt den Code. Der Agent braucht HZ_AGENT_ALLOW_PUBLIC_PROXY=1."
+          label={tt('publicOnTheInternet')}
+          hint={tt('asksForTheCode')}
           checked={pub}
           disabled={p.config.worker || domain.trim() === ''}
           onChange={setPub}
@@ -310,10 +314,10 @@ function ConfigDialog({
         {err ? <FormError title={err} /> : null}
         <div className="hz-dialog-foot">
           <Button type="button" onClick={onClose}>
-            Abbrechen
+            {tt('cancel')}
           </Button>
           <Button type="submit" variant="primary" disabled={save.isPending}>
-            {save.isPending ? 'Speichert …' : 'Speichern'}
+            {save.isPending ? tt('saving') : tt('save')}
           </Button>
         </div>
       </form>
@@ -328,6 +332,7 @@ function RevisionsTile({
   project: Project;
   onChange: (p: Project) => void;
 }): ReactElement {
+  const tt = useT(projectsDict);
   const rollback = useMutation({
     mutationFn: (sha: string) => rollbackProject(p.id, sha),
     onSuccess: onChange,
@@ -335,10 +340,10 @@ function RevisionsTile({
   const busy = rollback.isPending || p.status === 'deploying';
   const err = shownError(rollback.error, text);
   return (
-    <Tile title="Revisionen" icon="git" count={String(p.revisions.length)} span={2} flush>
+    <Tile title={tt('revisions')} icon="git" count={String(p.revisions.length)} span={2} flush>
       {err ? <FormError title={err} /> : null}
       {p.revisions.length === 0 ? (
-        <p className="app-empty app-pad">Noch keine Revision.</p>
+        <p className="app-empty app-pad">{tt('noRevisionYet2')}</p>
       ) : (
         p.revisions.map((r) => (
           <CommitRow
@@ -359,7 +364,7 @@ function RevisionsTile({
                   disabled={busy}
                   onClick={() => rollback.mutate(r.sha)}
                 >
-                  Zurück auf {shortSha(r.sha)}
+                  {tt('backTo', { shortSha: shortSha(r.sha) })}
                 </Button>
               ) : undefined
             }
@@ -371,6 +376,7 @@ function RevisionsTile({
 }
 
 function LogTile({ project: p }: { project: Project }): ReactElement {
+  const tt = useT(projectsDict);
   const [runtime, setRuntime] = useState<string | null>(null);
   const log = useQuery({
     queryKey: projectLogKey(p.id),
@@ -401,13 +407,13 @@ function LogTile({ project: p }: { project: Project }): ReactElement {
   const err = shownError(rt.error, text);
   return (
     <Tile
-      title={runtime !== null ? 'Laufzeit-Logs' : 'Build und Deploy'}
+      title={runtime !== null ? tt('runtimeLogs') : tt('buildAndDeploy')}
       icon="terminal"
       span={2}
       actions={
         runtime !== null ? (
           <Button size="sm" variant="ghost" onClick={() => setRuntime(null)}>
-            Build-Log
+            {tt('buildLog')}
           </Button>
         ) : (
           <Button
@@ -416,17 +422,17 @@ function LogTile({ project: p }: { project: Project }): ReactElement {
             disabled={rt.isPending || !p.liveSha}
             onClick={() => rt.mutate()}
           >
-            Laufzeit-Logs
+            {tt('runtimeLogs')}
           </Button>
         )
       }
-      footer={<span className="app-foot-text">Secrets sind geschwärzt (***)</span>}
+      footer={<span className="app-foot-text">{tt('secretsAreRedacted')}</span>}
     >
       {err ? <FormError title={err} /> : null}
       <Terminal
         title={p.name}
         host={p.serverName}
-        lines={lines.length > 0 ? lines : [{ text: 'Noch kein Log.', kind: 'dim' }]}
+        lines={lines.length > 0 ? lines : [{ text: tt('noLogYet'), kind: 'dim' }]}
         height={320}
       />
     </Tile>
@@ -440,6 +446,7 @@ function EnvTile({
   project: Project;
   onChange: (p: Project) => void;
 }): ReactElement {
+  const tt = useT(projectsDict);
   const [vars, setVars] = useState(varsText(p.vars));
   const [secretKey, setSecretKey] = useState('');
   const [secretValue, setSecretValue] = useState('');
@@ -456,7 +463,7 @@ function EnvTile({
   const submit = (secrets: Record<string, string | null>) => {
     const parsed = parseVars(vars);
     if (!parsed) {
-      setProblem('Eine Zeile pro Variable: NAME=wert (Großbuchstaben, Ziffern, _)');
+      setProblem(tt('oneLinePerVariable'));
       return;
     }
     setProblem(null);
@@ -469,31 +476,31 @@ function EnvTile({
   };
   const err = shownError(save.error, text);
   return (
-    <Tile title="Variablen und Secrets" icon="lock" span={4}>
+    <Tile title={tt('variablesAndSecrets')} icon="lock" span={4}>
       <form className="hz-form app-stack" onSubmit={onSubmit}>
         <TextareaField
-          label="Variablen (sichtbar)"
+          label={tt('variablesVisible')}
           value={vars}
           rows={5}
           spellCheck={false}
           onChange={(e) => setVars(e.target.value)}
-          hint="NAME=wert, eine pro Zeile. Kein $, kein ' und kein Backslash."
+          hint={tt('nameValueOnePer')}
         />
         <div className="app-fields">
           <Field
-            label="Secret-Name"
+            label={tt('secretName')}
             mono
             value={secretKey}
             placeholder="API_TOKEN"
             onChange={(e) => setSecretKey(e.target.value)}
           />
           <Field
-            label="Secret-Wert"
+            label={tt('secretValue')}
             type="password"
             autoComplete="off"
             value={secretValue}
             onChange={(e) => setSecretValue(e.target.value)}
-            hint="Nur schreibbar. Verschlüsselt gespeichert, in Logs geschwärzt."
+            hint={tt('writeOnlyStoredEncrypted')}
           />
         </div>
         {p.secretKeys.length > 0 ? (
@@ -514,7 +521,7 @@ function EnvTile({
                       save.mutate({ vars: p.vars, secrets: { [k]: null }, restart: false })
                     }
                   >
-                    Löschen
+                    {tt('delete')}
                   </Button>
                 }
               />
@@ -522,8 +529,8 @@ function EnvTile({
           </div>
         ) : null}
         <Toggle
-          label="Danach neu starten"
-          hint="Startet die Live-Revision mit den neuen Werten (mit Prüfung)."
+          label={tt('restartAfterwards')}
+          hint={tt('startsTheLiveRevision')}
           checked={restart}
           onChange={setRestart}
         />
@@ -531,7 +538,7 @@ function EnvTile({
         {err ? <FormError title={err} /> : null}
         <div>
           <Button type="submit" disabled={save.isPending}>
-            {save.isPending ? 'Speichert …' : 'Speichern (Code nötig)'}
+            {save.isPending ? tt('saving') : tt('saveCodeNeeded')}
           </Button>
         </div>
       </form>

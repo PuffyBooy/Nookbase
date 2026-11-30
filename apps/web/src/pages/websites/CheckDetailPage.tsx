@@ -35,11 +35,26 @@ import { useLiveTopic } from '../../lib/live.js';
 import { useNow } from '../../lib/useNow.js';
 import { CheckDialog } from './CheckDialog.js';
 import { useRunCheck } from './useRunCheck.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { websitesDict } from './i18n.js';
 
-const RANGE_LABEL: Record<CheckRange, string> = { '24h': '24 h', '7d': '7 T', '30d': '30 T' };
+const t = tr(websitesDict);
+
+const RANGE_LABEL: Record<CheckRange, string> = {
+  get '24h'() {
+    return t('range24h');
+  },
+  get '7d'() {
+    return t('range7d');
+  },
+  get '30d'() {
+    return t('range30d');
+  },
+};
 
 /** /websites/:id: summary, history with range switch, edit, run now, delete. */
 export function CheckDetailPage(): ReactElement | null {
+  const t = useT(websitesDict);
   useLiveTopic('checks');
   const { id = '' } = useParams();
   const checks = useChecks();
@@ -49,9 +64,9 @@ export function CheckDetailPage(): ReactElement | null {
   if (!checks.data) return null;
   if (!check) {
     return (
-      <Tile title="Check" icon="globe">
+      <Tile title={t('check')} icon="globe">
         <p className="app-empty">
-          Diesen Check gibt es nicht mehr. <Link to="/websites">Zu allen Websites</Link>
+          {t('thisCheckNoLonger')} <Link to="/websites">{t('toAllWebsites')}</Link>
         </p>
       </Tile>
     );
@@ -60,6 +75,7 @@ export function CheckDetailPage(): ReactElement | null {
 }
 
 function Detail({ check: c }: { check: CheckSummary }): ReactElement {
+  const t = useT(websitesDict);
   const servers = useServers();
   const serverList = servers.data ?? [];
   const [range, setRange] = useState<CheckRange>('24h');
@@ -94,10 +110,10 @@ function Detail({ check: c }: { check: CheckSummary }): ReactElement {
         <div className="hz-span-4">
           <Alert
             tone="crit"
-            title={`${checkTarget(c.def)} ist nicht erreichbar`}
+            title={t('isUnreachable', { checkTarget: checkTarget(c.def) })}
             time={c.lastCheckedAt ? formatWhen(new Date(c.lastCheckedAt), now) : undefined}
           >
-            {c.reason} · {plural2(c.consecutiveFailures)} hintereinander fehlgeschlagen.
+            {t('failedInARow', { reason: c.reason, plural2: plural2(c.consecutiveFailures) })}
           </Alert>
         </div>
       ) : null}
@@ -116,37 +132,40 @@ function Detail({ check: c }: { check: CheckSummary }): ReactElement {
             disabled={run.isPending}
             onClick={() => run.mutate(c.id)}
           >
-            Jetzt prüfen
+            {t('checkNow')}
           </Button>
         }
       >
         <dl className="app-kv">
-          <dt>Art</dt>
+          <dt>{t('kind')}</dt>
           <dd>{KIND_LABEL[c.def.kind]}</dd>
-          <dt>Ziel</dt>
+          <dt>{t('target')}</dt>
           <dd className="app-break">{c.def.kind === 'http' ? c.def.url : checkTarget(c.def)}</dd>
-          <dt>Prüft von</dt>
+          <dt>{t('checkedFrom')}</dt>
           <dd>{runFromName(c.def.runFrom, serverList)}</dd>
-          <dt>Intervall</dt>
-          <dd>{formatNumber(c.def.intervalS, 0)} s</dd>
+          <dt>{t('interval')}</dt>
+          <dd>{t('s', { number: formatNumber(c.def.intervalS, 0) })}</dd>
           {c.def.kind === 'http' ? (
             <>
-              <dt>Erwartet</dt>
+              <dt>{t('expected')}</dt>
               <dd>
-                HTTP {c.def.expectStatusMin}–{c.def.expectStatusMax}
-                {c.def.contains ? ` · enthält „${c.def.contains}“` : ''}
+                {t('http', {
+                  expectStatusMin: c.def.expectStatusMin,
+                  expectStatusMax: c.def.expectStatusMax,
+                  v: c.def.contains ? t('contains', { contains: c.def.contains }) : '',
+                })}
               </dd>
             </>
           ) : null}
-          <dt>Gehört zu</dt>
+          <dt>{t('belongsTo')}</dt>
           <dd>{linked ? <Link to={`/servers/${linked.id}`}>{linked.name}</Link> : '—'}</dd>
-          <dt>Zuletzt</dt>
+          <dt>{t('last')}</dt>
           <dd>
             {c.lastCheckedAt
               ? `${formatWhen(new Date(c.lastCheckedAt), now)} · ${formatAgo(new Date(c.lastCheckedAt), now)}`
-              : 'noch nicht geprüft'}
+              : t('notCheckedYet')}
           </dd>
-          <dt>Ergebnis</dt>
+          <dt>{t('result')}</dt>
           <dd>{resultText(c)}</dd>
           {c.def.kind === 'http' && c.def.certCheck ? (
             <>
@@ -167,19 +186,19 @@ function Detail({ check: c }: { check: CheckSummary }): ReactElement {
         </dl>
         {run.error ? <FormError title={errorText(run.error)} /> : null}
         <div className="hz-form-actions">
-          <Button onClick={() => setEditing(true)}>Bearbeiten</Button>
+          <Button onClick={() => setEditing(true)}>{t('edit')}</Button>
           <Button variant="danger" onClick={() => setDeleting(true)}>
-            Löschen
+            {t('delete')}
           </Button>
         </div>
       </Tile>
 
       <Tile
-        title={`Verlauf ${RANGE_LABEL[range]}`}
+        title={t('history', { RANGE_LABEL: RANGE_LABEL[range] })}
         icon="cpu"
         span={2}
         actions={
-          <div className="app-range" role="group" aria-label="Zeitraum">
+          <div className="app-range" role="group" aria-label={t('period')}>
             {CHECK_RANGES.map((r) => (
               <Button
                 key={r}
@@ -195,19 +214,19 @@ function Detail({ check: c }: { check: CheckSummary }): ReactElement {
         }
       >
         <div className="app-metrics">
-          <MetricSplit label="Uptime" text={formatUptime(stats.uptime ?? summaryUptime)} />
-          <MetricSplit label="Ø Antwort" text={formatMs(stats.avgMs)} />
-          <MetricSplit label="Max" text={formatMs(stats.maxMs)} />
-          <Metric label="Fehlschläge" value={formatNumber(stats.failures, 0)} />
+          <MetricSplit label={t('uptime')} text={formatUptime(stats.uptime ?? summaryUptime)} />
+          <MetricSplit label={t('response')} text={formatMs(stats.avgMs)} />
+          <MetricSplit label={t('max')} text={formatMs(stats.maxMs)} />
+          <Metric label={t('failures')} value={formatNumber(stats.failures, 0)} />
         </div>
         <div className="app-bars">
           <div className="app-spark-row">
-            <span className="hz-usage-label">Antwort</span>
+            <span className="hz-usage-label">{t('response2')}</span>
             {stats.spark.length >= 2 ? (
               <Sparkline data={stats.spark} width={192} height={24} tone="muted" />
             ) : (
               <span className="app-spark-empty">
-                {history.isPending ? 'lädt …' : 'zu wenig Daten'}
+                {history.isPending ? t('loading') : t('tooLittleData')}
               </span>
             )}
             <span className="hz-usage-val">{formatMs(c.lastMs)}</span>
@@ -215,7 +234,7 @@ function Detail({ check: c }: { check: CheckSummary }): ReactElement {
         </div>
         {history.error ? <FormError title={errorText(history.error)} /> : null}
         <div>
-          <div className="hz-label">Ausfälle</div>
+          <div className="hz-label">{t('outages')}</div>
           {downs.length ? (
             <ul className="app-outages">
               {downs.map((o) => (
@@ -233,7 +252,7 @@ function Detail({ check: c }: { check: CheckSummary }): ReactElement {
               ))}
             </ul>
           ) : (
-            <p className="app-empty">Keine Ausfälle in {RANGE_LABEL[range]}.</p>
+            <p className="app-empty">{t('noOutagesIn', { RANGE_LABEL: RANGE_LABEL[range] })}</p>
           )}
         </div>
       </Tile>
@@ -270,7 +289,7 @@ function MetricSplit({ label, text }: { label: string; text: string }): ReactEle
 }
 
 function plural2(n: number): string {
-  return n === 1 ? '1 Prüfung' : `${formatNumber(n, 0)} Prüfungen`;
+  return n === 1 ? t('n1Check') : t('checks', { number: formatNumber(n, 0) });
 }
 
 function sslClass(days: number | undefined, warn: number, crit: number | null): string | undefined {
@@ -289,6 +308,7 @@ function DeleteDialog({
   open: boolean;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(websitesDict);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const del = useMutation({
@@ -300,16 +320,16 @@ function DeleteDialog({
     },
   });
   return (
-    <Dialog open={open} onClose={onClose} title={`${check.def.name} löschen`}>
+    <Dialog open={open} onClose={onClose} title={t('delete2', { name: check.def.name })}>
       <div className="hz-dialog-body">
-        <p className="hz-dialog-text">Der Check und sein Verlauf werden gelöscht.</p>
+        <p className="hz-dialog-text">{t('theCheckAndIts')}</p>
         {del.error ? <FormError title={errorText(del.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={del.isPending} onClick={() => del.mutate()}>
-            Löschen
+            {t('delete')}
           </Button>
         </div>
       </div>

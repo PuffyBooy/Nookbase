@@ -12,6 +12,10 @@ import { api } from './api.js';
 import { bucket } from './history.js';
 import { formatNumber, plural } from './format.js';
 import type { StatusSentence } from './servers.js';
+import { tr } from '../i18n/dict.js';
+import { websitesDict } from '../pages/websites/i18n.js';
+
+const tt = tr(websitesDict);
 
 export const checksKey = ['checks'] as const;
 export type CheckRange = '24h' | '7d' | '30d';
@@ -139,9 +143,9 @@ export function formatMs(v: number | null | undefined): string {
 /** "in 61 T", "heute", "seit 3 T abgelaufen". */
 export function formatDays(days: number | undefined): string {
   if (days === undefined) return '—';
-  if (days < 0) return `seit ${formatNumber(-days, 0)} T abgelaufen`;
-  if (days === 0) return 'heute';
-  return `in ${formatNumber(days, 0)} T`;
+  if (days < 0) return tt('expiredDAgo', { number: formatNumber(-days, 0) });
+  if (days === 0) return tt('today');
+  return tt('inD', { number: formatNumber(days, 0) });
 }
 
 export const KIND_LABEL: Record<CheckKind, string> = {
@@ -155,8 +159,8 @@ export function runFromName(
   runFrom: string,
   servers: readonly { id: string; name: string }[],
 ): string {
-  if (runFrom === 'core') return 'Zentrale';
-  return servers.find((s) => s.id === runFrom)?.name ?? 'unbekannter Server';
+  if (runFrom === 'core') return tt('hub');
+  return servers.find((s) => s.id === runFrom)?.name ?? tt('unknownServer');
 }
 
 /** Sub line of a row: reason first (status first), then where it runs and the uptime. */
@@ -166,13 +170,13 @@ export function checkSubline(
   now: Date = new Date(),
 ): string {
   const parts: string[] = [];
-  if (!c.def.enabled) parts.push('pausiert');
+  if (!c.def.enabled) parts.push(tt('paused'));
   else if (c.status !== 'ok' && c.reason) parts.push(c.reason);
   if (c.def.name !== checkTarget(c.def)) parts.push(c.def.name);
   parts.push(`von ${runFromName(c.def.runFrom, servers)}`);
   parts.push(`24 h ${formatUptime(c.uptime24h)}`);
   const domain = daysUntil(c.domainExpiresAt, now);
-  if (domain !== undefined && domain < 30) parts.push(`Domain ${formatDays(domain)}`);
+  if (domain !== undefined && domain < 30) parts.push(tt('domain', { days: formatDays(domain) }));
   return parts.join(' · ');
 }
 
@@ -185,30 +189,35 @@ export function rowSpark(c: Pick<CheckSummary, 'spark'>): number[] {
 
 /** Statussatz for the websites page. Problems first. */
 export function checksSentence(list: readonly CheckSummary[]): StatusSentence {
-  if (list.length === 0) return { em: null, rest: 'Noch keine Checks.' };
+  if (list.length === 0) return { em: null, rest: tt('none') };
   const active = list.filter((c) => c.def.enabled && c.status !== 'off');
   const crit = active.filter((c) => c.status === 'crit');
   const warn = active.filter((c) => c.status === 'warn');
   const okCount = active.filter((c) => c.status !== 'crit').length;
-  const rest = `${okCount} von ${plural(active.length, 'Check', 'Checks')} erreichbar`;
+  const rest = tt('ofReachable', {
+    okCount,
+    plural: plural(active.length, tt('check2'), tt('checks2')),
+  });
   const only = crit.length === 1 && warn.length === 0 ? crit[0] : undefined;
-  if (only) return { em: `${checkTarget(only.def)} ist nicht erreichbar`, rest: ` · ${rest}` };
+  if (only)
+    return { em: tt('isUnreachable', { checkTarget: checkTarget(only.def) }), rest: ` · ${rest}` };
   const problems = crit.length + warn.length;
   if (problems === 0) {
-    return active.length ? { em: null, rest: 'Alles erreichbar.' } : { em: null, rest };
+    return active.length ? { em: null, rest: tt('everythingReachable') } : { em: null, rest };
   }
-  return { em: plural(problems, 'Problem', 'Probleme'), rest: ` · ${rest}` };
+  return { em: plural(problems, tt('problemOne'), tt('problemMany')), rest: ` · ${rest}` };
 }
 
 /** Statussatz for one check (detail page). */
 export function checkSentence(c: CheckSummary): StatusSentence {
   const t = checkTarget(c.def);
-  if (!c.def.enabled || c.status === 'off') return { em: null, rest: `${t} ist pausiert.` };
+  if (!c.def.enabled || c.status === 'off') return { em: null, rest: tt('isPaused', { t }) };
   if (c.status === 'crit')
-    return { em: `${t} ist nicht erreichbar`, rest: c.reason ? ` · ${c.reason}` : '' };
-  if (c.status === 'warn') return { em: `${t}: ${c.reason ?? 'Warnung'}`, rest: '' };
-  if (c.status === 'busy' || !c.lastCheckedAt) return { em: null, rest: `${t} wird geprüft.` };
-  return { em: null, rest: `${t} ist erreichbar.` };
+    return { em: tt('isUnreachable2', { t }), rest: c.reason ? ` · ${c.reason}` : '' };
+  if (c.status === 'warn') return { em: `${t}: ${c.reason ?? tt('warning')}`, rest: '' };
+  if (c.status === 'busy' || !c.lastCheckedAt)
+    return { em: null, rest: tt('isBeingChecked', { t }) };
+  return { em: null, rest: tt('isReachable', { t }) };
 }
 
 export interface HistoryStats {
@@ -342,16 +351,36 @@ function num(s: string): number | string {
 }
 
 const FIELD_TEXT: Partial<Record<CheckFormField, string>> = {
-  name: 'Name fehlt oder ist länger als 80 Zeichen.',
-  url: 'Gültige URL mit http:// oder https:// eintragen.',
-  host: 'Hostname oder IP eintragen, ohne Leerzeichen und Schema.',
-  port: 'Port zwischen 1 und 65535.',
-  intervalS: 'Intervall zwischen 30 und 3600 s.',
-  expectStatusMin: 'Statuscode zwischen 100 und 599.',
-  expectStatusMax: 'Statuscode zwischen 100 und 599.',
-  contains: 'Höchstens 200 Zeichen.',
-  runFrom: 'Ping läuft über einen Agent. Server wählen.',
-  serverId: 'Server ungültig.',
+  get name() {
+    return tt('nameMissingOrLonger');
+  },
+  get url() {
+    return tt('validUrl');
+  },
+  get host() {
+    return tt('enterAHostName');
+  },
+  get port() {
+    return tt('portBetween1And');
+  },
+  get intervalS() {
+    return tt('intervalBetween30And');
+  },
+  get expectStatusMin() {
+    return tt('statusCodeBetween100');
+  },
+  get expectStatusMax() {
+    return tt('statusCodeBetween100');
+  },
+  get contains() {
+    return tt('atMost200Characters');
+  },
+  get runFrom() {
+    return tt('pingRunsThroughAn');
+  },
+  get serverId() {
+    return tt('invalidServer');
+  },
 };
 
 export type FormResult = { ok: true; def: CheckDef } | { ok: false; errors: CheckFormErrors };
@@ -392,7 +421,7 @@ export function formToDef(f: CheckForm): FormResult {
   }
   if (f.kind === 'http' && hasUserinfo(f.url.trim())) {
     // Credentials in the URL would end up in the DB and in logs; the core rejects them.
-    return { ok: false, errors: { url: 'URL ohne Benutzer und Passwort eintragen.' } };
+    return { ok: false, errors: { url: tt('enterTheUrlWithout') } };
   }
   const parsed = checkDefSchema.safeParse(raw);
   const errors: CheckFormErrors = {};
@@ -403,12 +432,12 @@ export function formToDef(f: CheckForm): FormResult {
       const text = FIELD_TEXT[key as CheckFormField];
       if (text && !errors[key as CheckFormField]) errors[key as CheckFormField] = text;
     }
-    if (!Object.keys(errors).length) errors.name = 'Eingabe ungültig. Felder prüfen.';
+    if (!Object.keys(errors).length) errors.name = tt('invalidInputCheckThe');
     return { ok: false, errors };
   }
   const def = parsed.data;
   if (def.kind === 'http' && def.expectStatusMin > def.expectStatusMax) {
-    return { ok: false, errors: { expectStatusMax: 'Bis-Wert muss mindestens Von-Wert sein.' } };
+    return { ok: false, errors: { expectStatusMax: tt('theToValueMust') } };
   }
   return { ok: true, def };
 }

@@ -21,6 +21,8 @@ import {
 } from '../../lib/cloud.js';
 import { errorText } from '../../lib/errors.js';
 import { formatAgo } from '../../lib/format.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 /** The user closed the step-up dialog: no error line for that. */
 function shownError(err: unknown): string | null {
@@ -43,6 +45,7 @@ export function AzureTile({
   settings: AzureSettings;
   now: Date;
 }): ReactElement {
+  const t = useT(cloudDict);
   const qc = useQueryClient();
   const [form, setForm] = useState<AzureForm>(() => azureToForm(s));
   const [errors, setErrors] = useState<AzureFormErrors>({});
@@ -57,14 +60,14 @@ export function AzureTile({
     onSuccess: (next) => {
       apply(next);
       setForm(azureToForm(next));
-      setNotice('Gespeichert.');
+      setNotice(t('saved'));
     },
   });
   const test = useMutation({
     mutationFn: testAzure,
     onSuccess: (next) => {
       apply(next);
-      setNotice(next.status === 'ok' ? 'Verbindung steht.' : null);
+      setNotice(next.status === 'ok' ? t('connectionWorks') : null);
     },
   });
 
@@ -83,7 +86,7 @@ export function AzureTile({
     setErrors(res.errors);
     if (Object.keys(res.errors).length) return;
     if (Object.keys(res.patch).length === 0) {
-      setNotice('Nichts geändert.');
+      setNotice(t('nothingChanged'));
       return;
     }
     save.mutate(res.patch);
@@ -96,12 +99,12 @@ export function AzureTile({
     !!s.tenantId && !!s.clientId && !!s.subscriptionId && !!s.resourceGroup && s.secretSet;
 
   return (
-    <Tile title="Azure-Zugang" icon="lock" status={st.status} statusLabel={st.label} span={2}>
+    <Tile title={t('azureAccess')} icon="lock" status={st.status} statusLabel={st.label} span={2}>
       <AzureStatusLine settings={s} now={now} />
       <form className="hz-form" onSubmit={submit} noValidate data-testid="azure-form">
         <div className="app-fields">
           <Field
-            label="Tenant-ID"
+            label={t('tenantId')}
             mono
             value={form.tenantId}
             onChange={(e) => set('tenantId', e.target.value)}
@@ -112,7 +115,7 @@ export function AzureTile({
             maxLength={36}
           />
           <Field
-            label="App-ID (Client-ID)"
+            label={t('appIdClientId')}
             mono
             value={form.clientId}
             onChange={(e) => set('clientId', e.target.value)}
@@ -123,26 +126,26 @@ export function AzureTile({
             maxLength={36}
           />
           <Field
-            label="Client-Secret"
+            label={t('clientSecret')}
             mono
             type="password"
             autoComplete="new-password"
             value={form.clientSecret}
             onChange={(e) => set('clientSecret', e.target.value)}
-            placeholder={s.secretSet ? 'gespeichert' : ''}
+            placeholder={s.secretSet ? t('stored') : ''}
             hint={
               willDropSecret
-                ? 'Tenant, App oder Abo geändert: das gespeicherte Secret wird verworfen, bitte neu eintragen.'
+                ? t('tenantAppOrSubscription')
                 : s.secretSet
-                  ? 'gespeichert · leer lassen = unverändert'
-                  : 'noch keins gespeichert'
+                  ? t('storedLeaveEmptyUnchanged')
+                  : t('noneStoredYet')
             }
             error={errors.clientSecret}
             maxLength={200}
             spellCheck={false}
           />
           <Field
-            label="Abo-ID (Subscription)"
+            label={t('subscriptionId')}
             mono
             value={form.subscriptionId}
             onChange={(e) => set('subscriptionId', e.target.value)}
@@ -153,46 +156,39 @@ export function AzureTile({
             maxLength={36}
           />
           <Field
-            label="Ressourcengruppe"
+            label={t('resourceGroup')}
             mono
             value={form.resourceGroup}
             onChange={(e) => set('resourceGroup', e.target.value)}
             placeholder="homelab-zentrale"
-            hint="Die App braucht dort die Rolle Mitwirkender, sonst nichts."
+            hint={t('theAppNeedsThe')}
             error={errors.resourceGroup}
             autoComplete="off"
             spellCheck={false}
             maxLength={90}
           />
           <SelectField
-            label="Region"
+            label={t('region')}
             value={form.region}
             onChange={(e) => set('region', e.target.value as AzureRegion)}
             options={regionOptions}
-            hint="Standard für neue Server"
+            hint={t('defaultForNewServers')}
           />
           <Field
-            label="Tailscale-Auth-Key"
+            label={t('tailscaleAuthKey')}
             mono
             type="password"
             autoComplete="new-password"
             value={form.tailscaleAuthKey}
             onChange={(e) => set('tailscaleAuthKey', e.target.value)}
-            placeholder={s.tailscaleKeySet ? 'gespeichert' : 'tskey-auth-…'}
-            hint={
-              s.tailscaleKeySet
-                ? 'gespeichert · leer lassen = unverändert'
-                : 'Gilt für alle Anbieter. Wiederverwendbar und vorab freigegeben, am besten mit tag:homelab-cloud.'
-            }
+            placeholder={s.tailscaleKeySet ? t('stored') : 'tskey-auth-…'}
+            hint={s.tailscaleKeySet ? t('storedLeaveEmptyUnchanged') : t('appliesToAllProviders')}
             error={errors.tailscaleAuthKey}
             maxLength={220}
             spellCheck={false}
           />
         </div>
-        <p className="app-text">
-          Anleitung: docs/OFFENE-FRAGEN-UND-IDEEN.md, Abschnitt Azure (Punkt 27). Zugangsdaten
-          ändern braucht einen Code.
-        </p>
+        <p className="app-text">{t('guideDocsOffeneFragen')}</p>
         {err ? <FormError title={err} /> : null}
         {notice ? <Alert tone="ok" title={notice} /> : null}
         <div className="hz-form-actions">
@@ -204,10 +200,10 @@ export function AzureTile({
               test.mutate();
             }}
           >
-            {test.isPending ? 'Wird getestet …' : 'Verbindung testen'}
+            {test.isPending ? t('testing') : t('testConnection')}
           </Button>
           <Button type="submit" variant="secondary" disabled={busy}>
-            {save.isPending ? 'Wird gespeichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
@@ -223,14 +219,18 @@ export function AzureStatusLine({
   settings: AzureSettings;
   now: Date;
 }): ReactElement {
+  const t = useT(cloudDict);
   const st = azureStatus(s);
   const last = s.lastOkAt ? new Date(s.lastOkAt) : null;
   let text: string;
   if (s.status === 'ok')
-    text = `Azure verbunden${last ? `, zuletzt geprüft ${formatAgo(last, now)}` : ''}.`;
+    text = t('azureConnected', { v: last ? t('lastChecked', { ago: formatAgo(last, now) }) : '' });
   else if (s.status === 'error')
-    text = `Azure-Fehler: ${s.error ?? 'Unerwartete Antwort von Azure'}${last ? `. Zuletzt ok ${formatAgo(last, now)}` : ''}.`;
-  else text = 'Azure ist noch nicht eingerichtet. Alle Felder ausfüllen, speichern und testen.';
+    text = t('azureError', {
+      v: s.error ?? t('unexpectedAnswerFromAzure'),
+      v2: last ? t('lastOk', { ago: formatAgo(last, now) }) : '',
+    });
+  else text = t('azureIsNotSet');
   return (
     <p className="app-cost-budget" data-testid="azure-status">
       <StatusDot status={st.status} label={st.label} className="app-status-auto" />

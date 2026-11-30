@@ -32,6 +32,8 @@ import { useLiveTopic } from '../../lib/live.js';
 import { useNow } from '../../lib/useNow.js';
 import { GithubNav } from './GithubNav.js';
 import { RepoPicker, useRepoParam } from './RepoPicker.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 /**
  * /github/automation (M25): per repo what the core writes back to GitHub
@@ -39,6 +41,7 @@ import { RepoPicker, useRepoParam } from './RepoPicker.js';
  * previews, and "Push aus dem CI".
  */
 export function GithubAutomationPage(): ReactElement {
+  const t = useT(githubDict);
   useLiveTopic('github');
   const repos = useRepos();
   const { repo, setRepo } = useRepoParam(repos.data);
@@ -51,7 +54,7 @@ export function GithubAutomationPage(): ReactElement {
         </div>
       ) : null}
       {repos.data && repos.data.length === 0 ? (
-        <p className="app-empty hz-span-4">Noch keine Repos verfolgt.</p>
+        <p className="app-empty hz-span-4">{t('noReposTrackedYet')}</p>
       ) : null}
       {repo && repos.data ? (
         <>
@@ -69,6 +72,7 @@ export function GithubAutomationPage(): ReactElement {
 }
 
 function OptionsTile({ repo }: { repo: RepoSummary }): ReactElement {
+  const t = useT(githubDict);
   const qc = useQueryClient();
   const servers = useServers();
   const opts = useQuery({
@@ -86,40 +90,35 @@ function OptionsTile({ repo }: { repo: RepoSummary }): ReactElement {
   const err = save.error && !isApiError(save.error, 'step_up_required') ? save.error : null;
   const ro = !repo.writeEnabled;
   return (
-    <Tile title="Rückmeldung an GitHub" icon="git" span={2}>
-      {ro ? (
-        <Alert
-          tone="info"
-          title="Schreibzugriff ist für dieses Repo aus. Einschalten unter Einstellungen → GitHub-Rechte."
-        />
-      ) : null}
+    <Tile title={t('feedbackToGithub')} icon="git" span={2}>
+      {ro ? <Alert tone="info" title={t('writeAccessIsOff')} /> : null}
       {opts.isError ? <FormError title={errorText(opts.error)} /> : null}
       {err ? <FormError title={errorText(err)} /> : null}
       {o ? (
         <>
           <Toggle
-            label="Deploy-Status"
-            hint="Commit-Status homelab/<server> und Deployment pro Deploy"
+            label={t('deployStatus')}
+            hint={t('commitStatusHomelabServer')}
             checked={o.deployStatus}
             disabled={save.isPending}
             onChange={(v) => set({ deployStatus: v })}
           />
           <Toggle
-            label="Meldung als Issue"
-            hint="Fehlgeschlagener Deploy oder CRIT eines deployten Containers; schließt sich wieder"
+            label={t('alertAsIssue')}
+            hint={t('failedDeployOrCrit')}
             checked={o.issues}
             disabled={save.isPending}
             onChange={(v) => set({ issues: v })}
           />
           <Toggle
-            label="Servernamen verbergen"
-            hint="In Issues steht „Ziel 1“ statt des Servernamens"
+            label={t('hideServerNames')}
+            hint={t('issuesSayTarget1')}
             checked={o.pseudonymize}
             disabled={save.isPending}
             onChange={(v) => set({ pseudonymize: v })}
           />
           <SelectField
-            label="Update-PRs für Images"
+            label={t('updatePrsForImages')}
             value={o.updates}
             disabled={save.isPending}
             options={(Object.keys(UPDATE_LEVEL_TEXT) as UpdateLevel[]).map((k) => ({
@@ -129,31 +128,32 @@ function OptionsTile({ repo }: { repo: RepoSummary }): ReactElement {
             onChange={(e) => set({ updates: e.target.value as UpdateLevel })}
           />
           <SelectField
-            label="Preview-Server"
-            hint="Previews laufen nur im Tailnet, höchstens 7 Tage"
+            label={t('previewServer')}
+            hint={t('previewsRunOnlyIn')}
             value={o.previewServerId ?? ''}
             disabled={save.isPending}
             options={[
-              { value: '', label: 'keine Previews' },
+              { value: '', label: t('noPreviews') },
               ...(servers.data ?? []).map((s) => ({ value: s.id, label: s.name })),
             ]}
             onChange={(e) => set({ previewServerId: e.target.value || null })}
           />
           <Toggle
-            label="Preview-Link als PR-Kommentar"
+            label={t('previewLinkAsPr')}
             checked={o.previewComment}
             disabled={save.isPending || o.previewServerId === null}
             onChange={(v) => set({ previewComment: v })}
           />
         </>
       ) : opts.isPending ? (
-        <p className="app-empty">Lade Einstellungen …</p>
+        <p className="app-empty">{t('loadingSettings')}</p>
       ) : null}
     </Tile>
   );
 }
 
 function UpdatesTile({ repo }: { repo: RepoSummary }): ReactElement {
+  const t = useT(githubDict);
   const qc = useQueryClient();
   const now = useNow(60_000);
   const scan = useQuery({
@@ -167,14 +167,14 @@ function UpdatesTile({ repo }: { repo: RepoSummary }): ReactElement {
   const s = scan.data;
   return (
     <Tile
-      title="Image-Updates"
+      title={t('imageUpdates')}
       icon="refresh"
       span={2}
       flush
       count={s ? String(s.updates.length) : undefined}
       actions={
         <Button size="sm" icon="refresh" disabled={run.isPending} onClick={() => run.mutate()}>
-          Jetzt prüfen
+          {t('checkNow')}
         </Button>
       }
     >
@@ -192,8 +192,11 @@ function UpdatesTile({ repo }: { repo: RepoSummary }): ReactElement {
         <>
           <p className="app-text app-pad">
             {s.scannedAt
-              ? `Geprüft ${formatAgo(new Date(s.scannedAt), now)}${s.file ? ` (${s.file})` : ''}.`
-              : 'Noch nicht geprüft.'}
+              ? t('checked', {
+                  ago: formatAgo(new Date(s.scannedAt), now),
+                  v: s.file ? ` (${s.file})` : '',
+                })
+              : t('notCheckedYet')}
             {s.note ? ` ${s.note}.` : ''}
           </p>
           {s.updates.map((u) => (
@@ -205,7 +208,7 @@ function UpdatesTile({ repo }: { repo: RepoSummary }): ReactElement {
                 </span>
               </div>
               <span className="hz-row-meta">
-                {u.pull ? `PR #${u.pull}` : u.branch ? 'kein PR (Limit 5)' : 'nur angezeigt'}
+                {u.pull ? `PR #${u.pull}` : u.branch ? t('noPrLimit5') : t('shownOnly')}
               </span>
             </div>
           ))}
@@ -216,15 +219,16 @@ function UpdatesTile({ repo }: { repo: RepoSummary }): ReactElement {
 }
 
 function PreviewsTile({ repos }: { repos: readonly RepoSummary[] }): ReactElement {
+  const t = useT(githubDict);
   const qc = useQueryClient();
   const list = useQuery({ queryKey: previewsKey, queryFn: ({ signal }) => fetchPreviews(signal) });
   const remove = useMutation({
     mutationFn: removePreview,
     onSettled: () => void qc.invalidateQueries({ queryKey: previewsKey }),
   });
-  const name = (id: string): string => repos.find((r) => r.id === id)?.fullName ?? 'Repo';
+  const name = (id: string): string => repos.find((r) => r.id === id)?.fullName ?? t('repo');
   return (
-    <Tile title="Previews" icon="globe" span={4} flush count={String(list.data?.length ?? 0)}>
+    <Tile title={t('previews')} icon="globe" span={4} flush count={String(list.data?.length ?? 0)}>
       {list.isError ? (
         <div className="app-pad">
           <FormError title={errorText(list.error)} />
@@ -236,9 +240,7 @@ function PreviewsTile({ repos }: { repos: readonly RepoSummary[] }): ReactElemen
         </div>
       ) : null}
       {list.data && list.data.length === 0 ? (
-        <p className="app-empty app-pad">
-          Keine Previews. Starten unter Pull Requests, sobald ein Preview-Server gewählt ist.
-        </p>
+        <p className="app-empty app-pad">{t('noPreviewsStartThem')}</p>
       ) : null}
       {list.data?.map((p) => (
         <div className="hz-row" key={p.id} data-testid="preview-row">
@@ -251,15 +253,18 @@ function PreviewsTile({ repos }: { repos: readonly RepoSummary[] }): ReactElemen
               {name(p.repoId)} #{p.pull}
             </span>
             <span className="hz-row-sub">
-              <span className="hz-hash">{shortSha(p.sha)}</span> · {p.serverName} · bis{' '}
-              {formatWhen(new Date(p.expiresAt))}
-              {p.summary ? ` · ${p.summary}` : ''}
+              <span className="hz-hash">{shortSha(p.sha)}</span>{' '}
+              {t('until', {
+                serverName: p.serverName,
+                when: formatWhen(new Date(p.expiresAt)),
+                v: p.summary ? ` · ${p.summary}` : '',
+              })}
             </span>
           </div>
           <div className="hz-row-actions">
             {p.url && p.status === 'running' ? (
               <a className="hz-row-meta" href={p.url} target="_blank" rel="noreferrer noopener">
-                Öffnen
+                {t('open')}
               </a>
             ) : null}
             <Button
@@ -267,7 +272,7 @@ function PreviewsTile({ repos }: { repos: readonly RepoSummary[] }): ReactElemen
               disabled={remove.isPending || p.status === 'deploying'}
               onClick={() => remove.mutate(p.id)}
             >
-              Entfernen
+              {t('remove')}
             </Button>
           </div>
         </div>
@@ -277,6 +282,7 @@ function PreviewsTile({ repos }: { repos: readonly RepoSummary[] }): ReactElemen
 }
 
 function NotifyTile({ repo }: { repo: RepoSummary | null }): ReactElement {
+  const t = useT(githubDict);
   const qc = useQueryClient();
   const settings = useQuery({
     queryKey: notifyKey,
@@ -297,11 +303,8 @@ function NotifyTile({ repo }: { repo: RepoSummary | null }): ReactElement {
   const errs = [toggle.error, rotate.error].filter((e) => e && !isApiError(e, 'step_up_required'));
   const s = settings.data;
   return (
-    <Tile title="Push aus dem CI" icon="bell" span={4}>
-      <p className="app-text">
-        Ein Workflow-Schritt auf einem Runner im Tailnet sagt der Zentrale „jetzt abfragen“. Die
-        Nachricht ist mit HMAC signiert; die Zentrale vertraut keinem Inhalt und bleibt privat.
-      </p>
+    <Tile title={t('pushFromCi')} icon="bell" span={4}>
+      <p className="app-text">{t('aWorkflowStepOn')}</p>
       {settings.isError ? <FormError title={errorText(settings.error)} /> : null}
       {errs.map((e, i) => (
         <FormError key={i} title={errorText(e)} />
@@ -309,31 +312,28 @@ function NotifyTile({ repo }: { repo: RepoSummary | null }): ReactElement {
       {s ? (
         <>
           <Toggle
-            label="Push aus dem CI"
-            hint={s.secretSet ? 'Secret ist gesetzt' : 'Noch kein Secret'}
+            label={t('pushFromCi')}
+            hint={s.secretSet ? t('secretIsSet') : t('noSecretYet')}
             checked={s.enabled}
             disabled={toggle.isPending}
             onChange={(v) => toggle.mutate(v)}
           />
           <div className="app-actions">
             <Button size="sm" disabled={rotate.isPending} onClick={() => rotate.mutate()}>
-              {s.secretSet ? 'Neues Secret erzeugen' : 'Secret erzeugen'}
+              {s.secretSet ? t('createNewSecret') : t('createSecret')}
             </Button>
           </div>
         </>
       ) : null}
       {secret ? (
         <>
-          <Alert
-            tone="warn"
-            title="Das Secret wird nur jetzt angezeigt. Als HZ_NOTIFY_SECRET im Repo unter Settings → Secrets eintragen."
-          />
-          <CopyBlock label="Secret" text={secret} inline />
+          <Alert tone="warn" title={t('theSecretIsShown')} />
+          <CopyBlock label={t('secret')} text={secret} inline />
         </>
       ) : null}
       {repo ? (
         <CopyBlock
-          label={`Workflow-Schritt für ${repo.fullName}`}
+          label={t('workflowStepFor', { fullName: repo.fullName })}
           text={notifySnippet(window.location.origin, repo.fullName)}
         />
       ) : null}

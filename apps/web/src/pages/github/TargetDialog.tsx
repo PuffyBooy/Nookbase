@@ -20,6 +20,8 @@ import {
   type TargetRequest,
 } from '../../lib/github.js';
 import { mergeById } from '../../lib/live.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 export interface TargetDialogProps {
   open: boolean;
@@ -32,12 +34,15 @@ export interface TargetDialogProps {
 
 /** Create or edit a deploy target (SPEC 7): server, path, branch, method, auto-deploy. */
 export function TargetDialog(props: TargetDialogProps): ReactElement {
+  const t = useT(githubDict);
   return (
     <Dialog
       open={props.open}
       onClose={props.onClose}
       title={
-        props.target ? `Ziel auf ${props.target.serverName} bearbeiten` : 'Deploy-Ziel anlegen'
+        props.target
+          ? t('editTargetOn', { serverName: props.target.serverName })
+          : t('addDeployTarget')
       }
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
@@ -48,6 +53,7 @@ export function TargetDialog(props: TargetDialogProps): ReactElement {
 }
 
 function TargetFormBody({ onClose, repo, servers, target }: TargetDialogProps): ReactElement {
+  const t = useT(githubDict);
   const qc = useQueryClient();
   const [form, setForm] = useState<TargetForm>(() => {
     if (target) return targetToForm(target);
@@ -83,28 +89,26 @@ function TargetFormBody({ onClose, repo, servers, target }: TargetDialogProps): 
   }
 
   const serverOptions = [
-    ...(form.serverId ? [] : [{ value: '', label: 'Server auswählen' }]),
+    ...(form.serverId ? [] : [{ value: '', label: t('chooseServer') }]),
     ...servers.map((s) => ({ value: s.id, label: s.connected ? s.name : `${s.name} (offline)` })),
   ];
 
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
-      <p className="hz-dialog-text">
-        {repo.fullName} wird auf dem Server in den Ordner geklont und dort gestartet.
-      </p>
+      <p className="hz-dialog-text">{t('isClonedIntoThe', { fullName: repo.fullName })}</p>
       <div className="app-form-row">
         <SelectField
-          label="Server"
+          label={t('server')}
           value={form.serverId}
           onChange={(e) => set('serverId', e.target.value)}
           options={serverOptions}
           error={errors.serverId}
           disabled={!!target}
-          hint={target ? 'Der Server lässt sich nachträglich nicht ändern.' : undefined}
+          hint={target ? t('theServerCannotBe') : undefined}
           data-autofocus=""
         />
         <Field
-          label="Branch"
+          label={t('branch')}
           mono
           value={form.branch}
           onChange={(e) => set('branch', e.target.value)}
@@ -112,12 +116,12 @@ function TargetFormBody({ onClose, repo, servers, target }: TargetDialogProps): 
           autoCapitalize="none"
           spellCheck={false}
           maxLength={200}
-          hint={`Standard: ${repo.defaultBranch}`}
+          hint={t('default', { defaultBranch: repo.defaultBranch })}
           error={errors.branch}
         />
       </div>
       <Field
-        label="Pfad"
+        label={t('path')}
         mono
         value={form.path}
         onChange={(e) => set('path', e.target.value)}
@@ -125,37 +129,35 @@ function TargetFormBody({ onClose, repo, servers, target }: TargetDialogProps): 
         autoCapitalize="none"
         spellCheck={false}
         maxLength={512}
-        hint="Unter /opt/homelab/. Der Agent legt den Ordner beim ersten Deploy an."
+        hint={t('underOptHomelabThe')}
         error={errors.path}
       />
       <SelectField
-        label="Methode"
+        label={t('method')}
         value={form.method}
         onChange={(e) => set('method', e.target.value === 'script' ? 'script' : 'compose')}
         options={[
           { value: 'compose', label: 'compose: git checkout, docker compose up -d --build' },
-          { value: 'script', label: 'script: deploy.sh aus dem Repo' },
+          { value: 'script', label: t('scriptDeployShFrom') },
         ]}
       />
       <Toggle
-        label="Automatisch deployen"
-        hint="Neuer Commit auf dem Branch und CI grün"
+        label={t('deployAutomatically')}
+        hint={t('newCommitOnThe')}
         checked={form.autoDeploy}
         onChange={(v) => set('autoDeploy', v)}
       />
       {save.error ? (
         <FormError
           title={
-            isApiError(save.error, 'conflict')
-              ? 'Ein anderes Ziel auf diesem Server nutzt den Ordner schon oder einen Ordner darüber oder darin.'
-              : errorText(save.error)
+            isApiError(save.error, 'conflict') ? t('anotherTargetOnThis') : errorText(save.error)
           }
         />
       ) : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" disabled={save.isPending}>
-          {target ? 'Speichern' : 'Anlegen'}
+          {target ? t('save') : t('add')}
         </Button>
       </div>
     </form>

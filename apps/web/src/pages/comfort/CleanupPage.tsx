@@ -23,6 +23,8 @@ import {
 import { useServers } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
 import { formatBytes, formatWhen } from '../../lib/format.js';
+import { useT } from '../../i18n/dict.js';
+import { comfortDict } from './i18n.js';
 
 /**
  * M39 Aufräumen (docs/M39-KOMFORT-PLAN.md): one server at a time. The preview lists only
@@ -31,6 +33,7 @@ import { formatBytes, formatWhen } from '../../lib/format.js';
  * once more with the list and needs step-up; the core checks again right before.
  */
 export function CleanupPage(): ReactElement {
+  const t = useT(comfortDict);
   const servers = useServers();
   const [params, setParams] = useSearchParams();
   const list = servers.data ?? [];
@@ -38,9 +41,9 @@ export function CleanupPage(): ReactElement {
   return (
     <div className="app-stack">
       <div className="hz-grid app-grid">
-        <Tile title="Aufräumen" icon="container" span={4}>
+        <Tile title={t('cleanUp')} icon="container" span={4}>
           <SelectField
-            label="Server"
+            label={t('server')}
             value={serverId}
             options={list.map((s) => ({
               value: s.id,
@@ -48,10 +51,7 @@ export function CleanupPage(): ReactElement {
             }))}
             onChange={(e) => setParams({ server: e.target.value })}
           />
-          <p className="app-text">
-            Nichts ist vorausgewählt. Benutzte Volumes und Images, geschützte Container und
-            Gameserver werden nie entfernt.
-          </p>
+          <p className="app-text">{t('nothingIsPreselectedVolumes')}</p>
         </Tile>
       </div>
       {serverId ? <CleanupBody key={serverId} serverId={serverId} /> : null}
@@ -61,6 +61,7 @@ export function CleanupPage(): ReactElement {
 
 /** Preview, selection and removal of one server (keyed by the server: a switch starts fresh). */
 function CleanupBody({ serverId }: { serverId: string }): ReactElement {
+  const t = useT(comfortDict);
   const [sel, setSel] = useState<TidySelection>(EMPTY_SELECTION);
   const [confirming, setConfirming] = useState(false);
   const preview = useMutation({ mutationFn: (id: string) => fetchTidyPreview(id) });
@@ -85,7 +86,7 @@ function CleanupBody({ serverId }: { serverId: string }): ReactElement {
     <>
       {preview.isPending ? (
         <p className="app-empty" role="status">
-          Vorschau läuft …
+          {t('previewRunning')}
         </p>
       ) : null}
       {preview.error ? <FormError title={errorText(preview.error)} /> : null}
@@ -100,26 +101,34 @@ function CleanupBody({ serverId }: { serverId: string }): ReactElement {
       {data ? (
         <div className="app-actions">
           <Button onClick={() => load(serverId)} disabled={preview.isPending}>
-            Neu prüfen
+            {t('checkAgain')}
           </Button>
           <Button variant="primary" disabled={count === 0} onClick={() => setConfirming(true)}>
             {count === 0
-              ? 'Auswahl entfernen'
-              : `${count} ${count === 1 ? 'Eintrag' : 'Einträge'} entfernen (${formatBytes(selectionBytes(data, sel))})`}
+              ? t('removeSelection')
+              : `${count} ${count === 1 ? t('entry') : t('entries')} entfernen (${formatBytes(selectionBytes(data, sel))})`}
           </Button>
         </div>
       ) : null}
       {data && confirming ? (
-        <Dialog open onClose={() => setConfirming(false)} title={`${data.serverName} aufräumen?`}>
+        <Dialog
+          open
+          onClose={() => setConfirming(false)}
+          title={t('cleanUp2', { serverName: data.serverName })}
+        >
           <div className="hz-dialog-body" data-testid="tidy-confirm">
             <p className="hz-dialog-text">
-              Was passiert: Die Zentrale prüft die Listen auf {data.serverName} noch einmal und
-              entfernt dann nur die {count} ausgewählten Einträge (etwa{' '}
-              {formatBytes(selectionBytes(data, sel))}). Was inzwischen benutzt wird, bleibt.
-              Entfernte Images werden beim nächsten Start neu geladen; Volumes und ihre Daten sind
-              danach weg.
+              {t('whatHappensTheHub', {
+                serverName: data.serverName,
+                count,
+                bytes: formatBytes(selectionBytes(data, sel)),
+              })}
             </p>
-            <ul className="app-stack" aria-label="Wird entfernt" data-testid="tidy-confirm-list">
+            <ul
+              className="app-stack"
+              aria-label={t('beingRemoved')}
+              data-testid="tidy-confirm-list"
+            >
               {selectionEntries(data, sel).map((line) => (
                 <li key={line} className="app-text">
                   {line}
@@ -129,14 +138,14 @@ function CleanupBody({ serverId }: { serverId: string }): ReactElement {
             {run.error ? <FormError title={errorText(run.error)} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setConfirming(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button
                 variant="primary"
                 disabled={run.isPending}
                 onClick={() => run.mutate({ id: serverId, p: data, s: sel })}
               >
-                {run.isPending ? 'Läuft …' : 'Entfernen'}
+                {run.isPending ? t('running') : t('remove')}
               </Button>
             </div>
           </div>
@@ -156,22 +165,23 @@ export function TidyChoice({
   sel: TidySelection;
   onToggle: (group: TidyGroup, ref: string, on: boolean) => void;
 }): ReactElement {
+  const t = useT(comfortDict);
   const empty =
     data.images.length + data.volumes.length + data.containers.length + data.system.length === 0;
   return (
     <div className="hz-grid app-grid" data-testid="tidy-preview">
       <Tile
-        title={`Was frei werden kann auf ${data.serverName}`}
+        title={t('whatCanBeFreed', { serverName: data.serverName })}
         span={4}
         count={formatBytes(data.totalBytes)}
       >
-        {empty ? <p className="app-empty">Nichts zum Aufräumen.</p> : null}
-        <table className="app-table app-cleanup" aria-label="Was frei werden kann">
+        {empty ? <p className="app-empty">{t('nothingToCleanUp')}</p> : null}
+        <table className="app-table app-cleanup" aria-label={t('whatCanBeFreed2')}>
           <tbody>
             {data.images.map((i) => (
               <Row
                 key={i.id}
-                label={`Image ${i.label}`}
+                label={t('image', { label: i.label })}
                 hint={`ungenutzt, erstellt ${formatWhen(new Date(i.createdAt))}`}
                 bytes={i.sizeBytes}
                 checked={sel.images.has(i.id)}
@@ -181,11 +191,11 @@ export function TidyChoice({
             {data.volumes.map((v) => (
               <Row
                 key={v.name}
-                label={`Volume ${v.name}`}
+                label={t('volume', { name: v.name })}
                 hint={
                   v.composeProject
-                    ? `kein Container, Projekt ${v.composeProject}`
-                    : 'kein Container'
+                    ? t('noContainerProject', { composeProject: v.composeProject })
+                    : t('noContainer')
                 }
                 bytes={v.sizeBytes}
                 checked={sel.volumes.has(v.name)}
@@ -195,7 +205,7 @@ export function TidyChoice({
             {data.containers.map((c) => (
               <Row
                 key={c.id}
-                label={`Container ${c.name}`}
+                label={t('container', { name: c.name })}
                 hint={`gestoppt, ${c.image}`}
                 bytes={null}
                 checked={sel.containers.has(c.id)}
@@ -206,7 +216,7 @@ export function TidyChoice({
               <Row
                 key={s.kind}
                 label={s.label}
-                hint="System"
+                hint={t('system')}
                 bytes={s.bytes}
                 checked={sel.system.has(s.kind)}
                 onChange={(on) => onToggle('system', s.kind, on)}
@@ -248,15 +258,16 @@ function Row({
 }
 
 function TidyResult({ r }: { r: TidyRunResponse }): ReactElement {
+  const t = useT(comfortDict);
   const done = r.results.filter((x) => x.outcome === 'done').length;
   const kept = r.results.filter((x) => x.outcome !== 'done');
   return (
     <Alert
       tone={kept.some((x) => x.outcome === 'failed') ? 'warn' : 'ok'}
-      title={`${done} entfernt, etwa ${formatBytes(r.freedBytes)} frei.`}
+      title={t('removedAboutFreed', { done, bytes: formatBytes(r.freedBytes) })}
     >
       {kept.length ? (
-        <ul className="app-stack" aria-label="Nicht entfernt">
+        <ul className="app-stack" aria-label={t('notRemoved')}>
           {kept.map((x) => (
             <li key={`${x.kind}:${x.ref}`} className="hz-row">
               <StatusDot

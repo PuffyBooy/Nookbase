@@ -32,6 +32,11 @@ import { api } from './api.js';
 import { formatEurHour, idleMinutesError, sizeSpec, type MachineErrors } from './cloud.js';
 import { formatNumber } from './format.js';
 import { parseNumber } from './games.js';
+import { tr } from '../i18n/dict.js';
+import { getLang, localeOf } from '../i18n/lang.js';
+import { cloudDict } from '../pages/cloud/i18n.js';
+
+const t = tr(cloudDict);
 
 /** M33: Hetzner, DigitalOcean, Vultr and Oracle next to Azure (one module each). */
 
@@ -105,23 +110,72 @@ export function providerStatus(s: Pick<CloudProviderSettings, 'status'>): {
   status: Status;
   label: string;
 } {
-  if (s.status === 'ok') return { status: 'ok', label: 'verbunden' };
-  if (s.status === 'error') return { status: 'crit', label: 'Fehler' };
-  return { status: 'off', label: 'nicht eingerichtet' };
+  if (s.status === 'ok') return { status: 'ok', label: t('connected') };
+  if (s.status === 'error') return { status: 'crit', label: t('error') };
+  return { status: 'off', label: t('notSetUp') };
 }
 
-export const BILLED_WHILE_OFF_TEXT =
-  'Dieser Anbieter verrechnet den Server auch im Schlaf voll. Schlafen spart hier nichts, nur Löschen.';
+export function billedWhileOffText(): string {
+  return t('billedWhileOff');
+}
+
+/** "2026-11-01" as a date in the UI language (01.11.2026 or 01/11/2026). */
+export function formatPriceDate(isoDay: string): string {
+  const d = new Date(`${isoDay}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDay;
+  return new Intl.DateTimeFormat(localeOf(getLang()), {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(d);
+}
 
 /** DigitalOcean and Vultr answer in USD; the rate is fixed with the price table. */
-export const USD_NOTE = `Preise in USD vom Anbieter, umgerechnet mit 1 USD = ${formatNumber(USD_TO_EUR, 2)} € (Stand ${CLOUD_PRICE_TABLE_DATE.split('-').reverse().join('.')}), ohne USt.`;
+export function usdNote(): string {
+  return t('usdNote', {
+    rate: formatNumber(USD_TO_EUR, 2),
+    date: formatPriceDate(CLOUD_PRICE_TABLE_DATE),
+  });
+}
+
+/** Short weekday in the UI language, 1 = Monday. */
+export function weekdayShort(day: number): string {
+  const key = WEEKDAY_SHORT_KEYS[day - 1];
+  return key ? t(key) : (CLOUD_WEEKDAY_SHORT[day - 1] ?? String(day));
+}
+
+/** Long weekday in the UI language, 1 = Monday. */
+export function weekdayLong(day: number): string {
+  const key = WEEKDAY_LONG_KEYS[day - 1];
+  return key ? t(key) : String(day);
+}
+
+const WEEKDAY_SHORT_KEYS = [
+  'monShort',
+  'tueShort',
+  'wedShort',
+  'thuShort',
+  'friShort',
+  'satShort',
+  'sunShort',
+] as const;
+const WEEKDAY_LONG_KEYS = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const;
 
 /** "aus", "täglich um 23:00", "Mo, Di, Fr um 23:00". */
 export function autoOffText(a: CloudAutoOff): string {
-  if (!a.offAt) return 'aus';
-  if (a.offDays.length === 0 || a.offDays.length === 7) return `täglich um ${a.offAt}`;
-  const days = a.offDays.map((d) => CLOUD_WEEKDAY_SHORT[d - 1] ?? String(d)).join(', ');
-  return `${days} um ${a.offAt}`;
+  if (!a.offAt) return t('autoOffOff');
+  if (a.offDays.length === 0 || a.offDays.length === 7) return t('dailyAt', { offAt: a.offAt });
+  const days = a.offDays.map(weekdayShort).join(', ');
+  return t('daysAt', { days, offAt: a.offAt });
 }
 
 // ---------------------------------------------------------------------------
@@ -155,15 +209,25 @@ const TOKEN_CHECK: Record<
   Exclude<CloudExtraProvider, 'oracle'>,
   { schema: { safeParse: (v: unknown) => { success: boolean } }; error: string }
 > = {
-  hetzner: { schema: hetznerTokenSchema, error: 'Hetzner-API-Token: 64 Buchstaben und Ziffern.' },
+  hetzner: {
+    schema: hetznerTokenSchema,
+    get error() {
+      return t('hetznerApiToken64');
+    },
+  },
   digitalocean: {
     schema: digitaloceanTokenSchema,
-    error: 'DigitalOcean-Token erwartet (dop_v1_…).',
+    get error() {
+      return t('digitaloceanTokenExpectedDop');
+    },
   },
-  vultr: { schema: vultrApiKeySchema, error: 'Vultr-API-Key: 36 Großbuchstaben und Ziffern.' },
+  vultr: {
+    schema: vultrApiKeySchema,
+    get error() {
+      return t('vultrApiKey36');
+    },
+  },
 };
-
-const OCID_ERROR = 'OCID erwartet (ocid1.…).';
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
@@ -186,12 +250,12 @@ export function buildProviderPatch(
       const v = f[k].trim();
       if (v === (s[k] ?? '')) continue;
       const r = schema.safeParse(v);
-      if (!r.success) errors[k] = OCID_ERROR;
+      if (!r.success) errors[k] = t('ocidExpected');
       else patch[k] = r.data;
     }
     if (f.privateKey.trim()) {
       const r = ociPrivateKeySchema.safeParse(f.privateKey);
-      if (!r.success) errors.privateKey = 'Privater RSA-Schlüssel im PEM-Format, ohne Passwort.';
+      if (!r.success) errors.privateKey = t('privateRsaKeyIn');
       else patch.privateKey = r.data;
     }
   } else if (f.apiToken.trim()) {
@@ -230,14 +294,14 @@ export function providerSizeOptions(
     .sort((a, b) => a.cost.runningEurPerHour - b.cost.runningEurPerHour || a.ramGb - b.ramGb)
     .map((s) => {
       const reason = !s.allowed
-        ? 'in den Einstellungen nicht freigegeben'
+        ? t('notAllowedInThe')
         : gameRamGb > 0 && s.ramGb < need
-          ? `zu wenig RAM, braucht ${formatNumber(need)} GB`
+          ? t('notEnoughRamNeeds', { number: formatNumber(need) })
           : null;
       const label = [
         `${s.size} · ${sizeSpec(s)} · ${formatEurHour(s.cost.runningEurPerHour)}`,
-        ...(s.freeTier ? ['Free-Tier'] : []),
-        ...(s.shared ? ['geteilte CPU'] : []),
+        ...(s.freeTier ? [t('freeTier')] : []),
+        ...(s.shared ? [t('sharedCpu')] : []),
         ...(reason ? [reason] : []),
       ].join(' · ');
       return {
@@ -270,7 +334,7 @@ export type ProviderDraftErrors = MachineErrors & Partial<Record<'offAt', string
 
 export function offAtError(raw: string): string | null {
   if (!raw.trim()) return null;
-  return cloudOffAtSchema.safeParse(raw.trim()).success ? null : 'Uhrzeit als HH:MM, z. B. 23:30.';
+  return cloudOffAtSchema.safeParse(raw.trim()).success ? null : t('timeAsHhMm');
 }
 
 export function validateProviderDraft(
@@ -280,10 +344,9 @@ export function validateProviderDraft(
   const errors: ProviderDraftErrors = {};
   const name = d.name.trim();
   if (!cloudMachineNameSchema.safeParse(name).success) {
-    errors.name =
-      'Kleinbuchstaben, Ziffern und Bindestrich, 3 bis 32 Zeichen, Anfang ein Buchstabe.';
-  } else if (taken.includes(name)) errors.name = 'Diesen Namen gibt es schon.';
-  if (!d.size) errors.size = 'Größe auswählen.';
+    errors.name = t('lowercaseLettersDigitsAnd');
+  } else if (taken.includes(name)) errors.name = t('thisNameAlreadyExists');
+  if (!d.size) errors.size = t('chooseASize');
   const idle = idleMinutesError(d.idleMinutes);
   if (idle) errors.idleMinutes = idle;
   const off = offAtError(d.offAt);

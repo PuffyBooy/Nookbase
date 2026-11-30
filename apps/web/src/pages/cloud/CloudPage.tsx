@@ -39,6 +39,8 @@ import { OrderFields } from './OrderFields.js';
 import { ProviderOrderTile } from './ProviderOrderTile.js';
 import { ProviderTile } from './ProviderTile.js';
 import { useMachineOrder } from './useMachineOrder.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 export { BudgetTile } from './BudgetTile.js';
 
@@ -47,6 +49,7 @@ export { BudgetTile } from './BudgetTile.js';
  * with state, costs and actions, then the Azure account and the order form.
  */
 export function CloudPage(): ReactElement | null {
+  const t = useT(cloudDict);
   const qc = useQueryClient();
   const overview = useCloudOverview();
   const modules = useModules();
@@ -137,10 +140,8 @@ export function CloudPage(): ReactElement | null {
         {data.azure.status === 'ok' ? (
           <OrderTile overview={data} gamesOn={isModuleOn(modules, 'games')} />
         ) : (
-          <Tile title="Server bestellen" icon="plus" span={4}>
-            <p className="app-empty">
-              Bestellen geht, sobald der Azure-Zugang eingetragen und getestet ist.
-            </p>
+          <Tile title={t('orderAServer')} icon="plus" span={4}>
+            <p className="app-empty">{t('orderingWorksOnceThe')}</p>
           </Tile>
         )}
         <ProviderOrderTile overview={data} />
@@ -174,15 +175,18 @@ function OverBudgetDialog({
   onConfirm: () => void;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(cloudDict);
   return (
-    <Dialog open onClose={onClose} title={`${machine.name} trotz Budget starten?`}>
+    <Dialog open onClose={onClose} title={t('startDespiteTheBudget', { name: machine.name })}>
       <div className="hz-dialog-body">
         <p className="hz-dialog-text">
-          {budgetText(budget)} Läuft der Server, kostet er ca.{' '}
-          {formatEurHour(machine.cost.runningEurPerHour)}.
+          {t('whileTheServerRuns', {
+            budgetText: budgetText(budget),
+            eurHour: formatEurHour(machine.cost.runningEurPerHour),
+          })}
         </p>
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button
             variant="danger"
             icon="play"
@@ -190,7 +194,7 @@ function OverBudgetDialog({
             onClick={onConfirm}
             data-autofocus=""
           >
-            Trotzdem starten
+            {t('startAnyway')}
           </Button>
         </div>
       </div>
@@ -206,6 +210,7 @@ function OrderTile({
   overview: CloudOverview;
   gamesOn: boolean;
 }): ReactElement {
+  const t = useT(cloudDict);
   const [, setParams] = useSearchParams();
   const [open, setOpen] = useState(false);
   const [errors, setErrors] = useState<MachineErrors>({});
@@ -237,13 +242,13 @@ function OrderTile({
 
   return (
     <Tile
-      title="Server bestellen"
+      title={t('orderAServer')}
       icon="plus"
       span={4}
       actions={
         open ? null : (
           <Button size="sm" icon="plus" onClick={() => setOpen(true)}>
-            Server ohne Gameserver bestellen
+            {t('orderAServerWithout')}
           </Button>
         )
       }
@@ -257,30 +262,29 @@ function OrderTile({
             onNameTyped={() => setErrors(({ name: _drop, ...rest }) => rest)}
           />
           <div className="hz-form-actions">
-            <Button onClick={() => setOpen(false)}>Abbrechen</Button>
+            <Button onClick={() => setOpen(false)}>{t('cancel')}</Button>
             <Button
               variant="primary"
               type="submit"
               icon="cloud"
               disabled={!order.ready || order.pending}
             >
-              {order.pending ? 'Wird bestellt …' : 'Bestellen'}
+              {order.pending ? t('ordering') : t('order')}
             </Button>
           </div>
         </form>
       ) : (
         <p className="app-text">
-          Meist bestellst du einen Server direkt beim Anlegen eines Gameservers (Ziel „Neuer
-          Azure-Server“
+          {t('usuallyYouOrderA')}
           {gamesOn ? (
             <>
               {', '}
               <Link to={`/games/new?server=${encodeURIComponent(CLOUD_TARGET)}`}>
-                Gameserver auf neuem Azure-Server
+                {t('gameServerOnA')}
               </Link>
             </>
           ) : null}
-          ). Hier geht es auch ohne Spiel.
+          {t('hereItAlsoWorks')}
         </p>
       )}
     </Tile>

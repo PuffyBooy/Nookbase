@@ -29,6 +29,8 @@ import {
   type TaskDraftErrors,
   type TasksResponse,
 } from '../../lib/tasks.js';
+import { useT } from '../../i18n/dict.js';
+import { automationDict } from './i18n.js';
 
 export interface TaskDialogProps {
   servers: readonly ServerSummary[];
@@ -41,6 +43,7 @@ export interface TaskDialogProps {
 
 /** Create or edit a scheduled task (M20). Command tasks need step-up (api() asks). */
 export function TaskDialog(props: TaskDialogProps): ReactElement {
+  const tt = useT(automationDict);
   const { task, onClose } = props;
   const qc = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -58,7 +61,7 @@ export function TaskDialog(props: TaskDialogProps): ReactElement {
       <Dialog
         open
         onClose={onClose}
-        title={task ? `${task.name} bearbeiten` : 'Aufgabe anlegen'}
+        title={task ? `${task.name} bearbeiten` : tt('addTask')}
         className="app-dialog-wide hz-dialog-sheet"
         dismissable={false}
       >
@@ -66,14 +69,14 @@ export function TaskDialog(props: TaskDialogProps): ReactElement {
       </Dialog>
       {confirmDelete && task ? (
         <ConfirmDialog
-          title={`${task.name} löschen?`}
-          action="Löschen"
+          title={tt('delete', { name: task.name })}
+          action={tt('delete2')}
           busy={del.isPending}
           error={del.error}
           onConfirm={() => del.mutate()}
           onClose={() => setConfirmDelete(false)}
         >
-          Die Aufgabe und ihre letzten Läufe verschwinden. Der Container bleibt, wie er ist.
+          {tt('theTaskAndIts')}
         </ConfirmDialog>
       ) : null}
     </>
@@ -87,6 +90,7 @@ export function TaskForm({
   onClose,
   onDelete,
 }: TaskDialogProps & { onDelete?: (() => void) | undefined }): ReactElement {
+  const tt = useT(automationDict);
   const qc = useQueryClient();
   const containers = useContainers();
   const daysId = useId();
@@ -156,17 +160,17 @@ export function TaskForm({
     value: k,
     label:
       k === 'command' && !canCommand
-        ? `${TASK_KIND_LABELS[k]} · nur mit Agent --tasks`
+        ? tt('onlyWithAgentTasks', { TASK_KIND_LABELS: TASK_KIND_LABELS[k] })
         : TASK_KIND_LABELS[k],
     disabled: k === 'command' && !canCommand && draft.kind !== 'command',
   }));
   const ctrList = taskContainers(containers.data ?? [], draft.serverId);
   const ctrOptions: SelectOption[] = [
-    { value: '', label: ctrList.length ? 'Container wählen' : 'Keine Container auf dem Server' },
+    { value: '', label: ctrList.length ? tt('chooseContainer') : tt('noContainersOnThe') },
     ...ctrList.map((c) => ({ value: c.name, label: `${c.name} · ${c.image}` })),
     // Keep a saved container that is gone right now (recreated, server offline).
     ...(draft.container && !ctrList.some((c) => c.name === draft.container)
-      ? [{ value: draft.container, label: `${draft.container} · gerade nicht gefunden` }]
+      ? [{ value: draft.container, label: tt('notFoundRightNow', { container: draft.container }) }]
       : []),
   ];
   const isContainer = draft.kind.startsWith('container.');
@@ -178,7 +182,7 @@ export function TaskForm({
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <div className="app-form-row">
         <SelectField
-          label="Server"
+          label={tt('server')}
           value={draft.serverId}
           options={serverOptions}
           onChange={(e) => {
@@ -186,12 +190,12 @@ export function TaskForm({
             set('container', '');
           }}
           disabled={!!task}
-          hint={task ? 'Der Server lässt sich nachträglich nicht ändern.' : undefined}
+          hint={task ? tt('theServerCannotBe') : undefined}
           error={errors.serverId}
           data-autofocus=""
         />
         <SelectField
-          label="Art"
+          label={tt('kind')}
           value={draft.kind}
           options={kindOptions}
           onChange={(e) => set('kind', e.target.value as TaskDraft['kind'])}
@@ -200,18 +204,18 @@ export function TaskForm({
 
       {isContainer ? (
         <SelectField
-          label="Container"
+          label={tt('container')}
           value={draft.container}
           options={ctrOptions}
           onChange={(e) => set('container', e.target.value)}
           error={errors.container}
-          hint="Zentrale und Agent (hz.role) stehen nicht zur Wahl."
+          hint={tt('hubAndAgentHz')}
         />
       ) : null}
 
       {draft.kind === 'compose.update' ? (
         <Field
-          label="Ordner des Stacks"
+          label={tt('stackFolder')}
           mono
           value={draft.dir}
           onChange={(e) => set('dir', e.target.value)}
@@ -219,41 +223,37 @@ export function TaskForm({
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          hint="Ordner mit compose.yml unter /opt/homelab/. Erst pull, dann up -d."
+          hint={tt('folderWithComposeYml')}
           error={errors.dir}
         />
       ) : null}
 
       {draft.kind === 'system.cleanup' ? (
-        <p className="app-text">
-          Entfernt gestoppte Container, ungenutzte Images und den Build-Cache, wie „Aufräumen“ im
-          Serverdetail. Volumes bleiben.
-        </p>
+        <p className="app-text">{tt('removesStoppedContainersUnused')}</p>
       ) : null}
 
       {draft.kind === 'command' ? (
         <>
-          <Alert tone="warn" title="Befehl läuft als Shell auf dem Host.">
-            Mit den Rechten des Agents, ohne Rückfrage, zur eingestellten Zeit. Nur auf Servern,
-            deren Agent mit --tasks läuft. Speichern und „Jetzt ausführen“ brauchen einen Code.
+          <Alert tone="warn" title={tt('theCommandRunsAs')}>
+            {tt('withTheAgentS')}
           </Alert>
-          {!canCommand ? (
-            <FormError title="Der Agent dieses Servers erlaubt keine Befehle (HZ_AGENT_ALLOW_TASKS)." />
-          ) : null}
+          {!canCommand ? <FormError title={tt('theAgentOfThis')} /> : null}
           <Field
-            label="Befehl"
+            label={tt('command')}
             mono
             value={draft.command}
             onChange={(e) => set('command', e.target.value)}
-            placeholder={editingCommand ? 'leer lassen: gespeicherter Befehl bleibt' : 'df -h /'}
+            placeholder={editingCommand ? tt('leaveEmptyTheStored') : 'df -h /'}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
             maxLength={2000}
             hint={
               editingCommand
-                ? `Gespeichert als #${task.action.kind === 'command' ? task.action.commandHash : ''}. Ein neuer Timeout gilt nur mit neuem Befehl.`
-                : 'Eine Zeile. Wird verschlüsselt gespeichert und nie ins Log geschrieben.'
+                ? tt('storedAsANew', {
+                    v: task.action.kind === 'command' ? task.action.commandHash : '',
+                  })
+                : tt('oneLineStoredEncrypted')
             }
             error={errors.command}
           />
@@ -265,7 +265,7 @@ export function TaskForm({
                 disabled={loadCommand.isPending}
                 onClick={() => loadCommand.mutate()}
               >
-                Befehl anzeigen
+                {tt('showCommand')}
               </Button>
             </div>
           ) : null}
@@ -273,27 +273,27 @@ export function TaskForm({
             <FormError title={shownError(loadCommand.error) ?? ''} />
           ) : null}
           <Field
-            label="Zeitlimit in s"
+            label={tt('timeLimitInS')}
             mono
             inputMode="numeric"
             value={draft.timeoutSec}
             onChange={(e) => set('timeoutSec', e.target.value)}
-            hint="5 bis 1800, danach wird der Befehl beendet."
+            hint={tt('n5To1800Then')}
             error={errors.timeoutSec}
           />
         </>
       ) : null}
 
       <fieldset className="app-fieldset">
-        <legend className="hz-field-label">Zeitplan</legend>
-        <div className="app-range" role="group" aria-label="Art des Zeitplans">
+        <legend className="hz-field-label">{tt('schedule')}</legend>
+        <div className="app-range" role="group" aria-label={tt('kindOfSchedule')}>
           <Button
             size="sm"
             variant={draft.scheduleType === 'weekly' ? 'secondary' : 'ghost'}
             aria-pressed={draft.scheduleType === 'weekly'}
             onClick={() => set('scheduleType', 'weekly')}
           >
-            Wochentage und Uhrzeiten
+            {tt('weekdaysAndTimes')}
           </Button>
           <Button
             size="sm"
@@ -301,14 +301,14 @@ export function TaskForm({
             aria-pressed={draft.scheduleType === 'interval'}
             onClick={() => set('scheduleType', 'interval')}
           >
-            Alle N Minuten
+            {tt('everyNMinutes')}
           </Button>
         </div>
         {draft.scheduleType === 'weekly' ? (
           <>
             <div className="hz-field">
               <span className="hz-field-label" id={daysId}>
-                Wochentage
+                {tt('weekdays')}
               </span>
               <div className="app-days" role="group" aria-labelledby={daysId}>
                 {DAY_SHORT.map((label, i) => {
@@ -331,43 +331,43 @@ export function TaskForm({
               {errors.days ? <span className="hz-field-error">{errors.days}</span> : null}
             </div>
             <Field
-              label="Uhrzeiten"
+              label={tt('times')}
               mono
               value={draft.times}
               onChange={(e) => set('times', e.target.value)}
               placeholder="04:00, 16:00"
               autoComplete="off"
-              hint="24-h-Format, bis zu 6, mit Komma getrennt. Zeitzone der Zentrale."
+              hint={tt('n24HourFormatUp')}
               error={errors.times}
             />
           </>
         ) : (
           <Field
-            label="Alle … Minuten"
+            label={tt('everyMinutes')}
             mono
             inputMode="numeric"
             value={draft.minutes}
             onChange={(e) => set('minutes', e.target.value)}
-            hint={`Ab ${TASK_MIN_INTERVAL_MINUTES} Min. Gezählt ab dem letzten Start, der erste Lauf kommt nach dem Speichern.`}
+            hint={tt('fromMinCountedFrom', { TASK_MIN_INTERVAL_MINUTES })}
             error={errors.minutes}
           />
         )}
       </fieldset>
 
       <Field
-        label="Name"
+        label={tt('name')}
         value={draft.name}
         onChange={(e) => set('name', e.target.value)}
         placeholder={defaultTaskName(draft, serverName)}
         maxLength={60}
         autoComplete="off"
-        hint="Leer lassen, dann gilt der Vorschlag. Steht in Meldungen und Push."
+        hint={tt('leaveEmptyToUse')}
         error={errors.name}
       />
-      <Toggle label="Aktiv" checked={draft.enabled} onChange={(on) => set('enabled', on)} />
+      <Toggle label={tt('active')} checked={draft.enabled} onChange={(on) => set('enabled', on)} />
       <Toggle
-        label="Meldung bei Fehler"
-        hint="WARN-Meldung mit Push, der nächste erfolgreiche Lauf schließt sie."
+        label={tt('alertOnFailure')}
+        hint={tt('warnAlertWithPush')}
         checked={draft.notifyOnFailure}
         onChange={(on) => set('notifyOnFailure', on)}
       />
@@ -376,17 +376,17 @@ export function TaskForm({
       <div className="hz-dialog-foot">
         {onDelete ? (
           <Button variant="danger" onClick={onDelete}>
-            Löschen
+            {tt('delete2')}
           </Button>
         ) : null}
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{tt('cancel')}</Button>
         <Button
           variant="primary"
           type="submit"
           icon={stepUp ? 'lock' : undefined}
           disabled={save.isPending || (draft.kind === 'command' && !canCommand)}
         >
-          {save.isPending ? 'Speichert …' : stepUp ? 'Mit Code speichern' : 'Speichern'}
+          {save.isPending ? tt('saving') : stepUp ? tt('saveWithCode') : tt('save')}
         </Button>
       </div>
     </form>
