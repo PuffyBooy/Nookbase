@@ -12,6 +12,9 @@ import {
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatBytes } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { trLabels } from './labels.js';
+import { settingsNasDict } from '../pages/settings/i18n-nas.js';
 
 /** M41 NAS-Integration: /api/storage/nas (api/nas.ts). */
 export const nasKey = ['storage', 'nas'] as const;
@@ -60,27 +63,29 @@ export function trustNasHostKey(fingerprint: string): Promise<NasResponse> {
   });
 }
 
-export const NAS_MOUNT_ERROR_TEXT: Record<NonNullable<NasMountStatus['error']>, string> = {
-  cifs_missing: 'cifs-utils fehlt auf dem Server (sudo apt install cifs-utils)',
-  auth: 'Benutzer oder Passwort abgelehnt',
-  unreachable: 'NAS nicht erreichbar',
-  busy: 'Freigabe wird noch benutzt',
-  no_credentials: 'Zugangsdaten fehlen, bitte neu speichern',
-  host_exec: 'Agent darf keine Host-Befehle ausführen',
-  failed: 'Einbinden fehlgeschlagen',
-};
+export const NAS_MOUNT_ERROR_TEXT: Record<NonNullable<NasMountStatus['error']>, string> = trLabels(
+  settingsNasDict,
+  {
+    cifs_missing: 'mErrCifs',
+    auth: 'mErrAuth',
+    unreachable: 'errUnreachable',
+    busy: 'mErrBusy',
+    no_credentials: 'mErrNoCredentials',
+    host_exec: 'mErrHostExec',
+    failed: 'mErrFailed',
+  },
+);
 
-export const NAS_SSH_ERROR_TEXT: Record<NasSshError, string> = {
-  not_configured: 'SSH ist noch nicht eingerichtet',
-  host_key_unknown: 'Host-Schlüssel noch nicht bestätigt',
-  host_key_mismatch: 'Host-Schlüssel hat sich geändert, Verbindung abgebrochen',
-  host_key_type:
-    'NAS bietet keinen ed25519-Host-Schlüssel (in der SSH-Konfiguration des NAS einschalten)',
-  auth: 'Schlüssel vom NAS nicht angenommen (authorized_keys prüfen)',
-  unreachable: 'NAS nicht erreichbar',
-  timeout: 'Zeitüberschreitung',
-  failed: 'Abfrage fehlgeschlagen',
-};
+export const NAS_SSH_ERROR_TEXT: Record<NasSshError, string> = trLabels(settingsNasDict, {
+  not_configured: 'sErrNotConfigured',
+  host_key_unknown: 'sErrHostKeyUnknown',
+  host_key_mismatch: 'sErrHostKeyMismatch',
+  host_key_type: 'sErrHostKeyType',
+  auth: 'sErrAuth',
+  unreachable: 'errUnreachable',
+  timeout: 'sErrTimeout',
+  failed: 'sErrFailed',
+});
 
 export function mountStatus(m: NasMountView): Status {
   if (!m.online) return 'off';
@@ -94,17 +99,18 @@ export function mountStatus(m: NasMountView): Status {
 /** "Eingebunden · 412 GB frei" / "Nicht eingebunden · NAS nicht erreichbar". */
 export function mountLine(m: NasMountView): string {
   const s = m.status;
-  if (!s) return m.online ? 'Noch nicht geprüft' : 'Server offline';
+  const t = tr(settingsNasDict);
+  if (!s) return m.online ? t('notChecked') : t('serverOffline');
   const state: Record<NasMountStatus['state'], string> = {
-    missing: 'Nicht eingebunden',
-    not_mounted: 'Nicht eingebunden',
-    mounted: 'Eingebunden',
-    read_only: 'Nur lesend eingebunden',
-    stale: 'Antwortet nicht',
-    foreign: 'Anderer Mount an dieser Stelle',
+    missing: t('notMounted'),
+    not_mounted: t('notMounted'),
+    mounted: t('mounted'),
+    read_only: t('mountedRo'),
+    stale: t('stale'),
+    foreign: t('foreign'),
   };
   const parts = [state[s.state]];
-  if (s.freeBytes !== null) parts.push(`${formatBytes(s.freeBytes)} frei`);
+  if (s.freeBytes !== null) parts.push(t('free', { size: formatBytes(s.freeBytes) }));
   if (s.error) parts.push(NAS_MOUNT_ERROR_TEXT[s.error]);
   return parts.join(' · ');
 }

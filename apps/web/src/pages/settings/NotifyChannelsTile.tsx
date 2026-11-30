@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsNotifyDict } from './i18n-notify.js';
 import type { NotifyChannel, NotifyChannelId, NotifyChannelUpdateRequest } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
@@ -37,16 +39,14 @@ function shownError(err: unknown): string | null {
  * (quiet hours, warn bundle) as the phone. Secrets never come back ("gesetzt").
  */
 export function NotifyChannelsTile(): ReactElement {
+  const t = useT(settingsNotifyDict);
   const channels = useQuery({
     queryKey: notifyChannelsKey,
     queryFn: ({ signal }) => fetchNotifyChannels(signal),
   });
   return (
-    <Tile title="Meldungskanäle" icon="bell">
-      <p className="app-text">
-        Meldungen zusätzlich an Discord, Telegram oder ntfy. Es gelten dieselben Regeln wie für Push
-        (Ruhezeit, Bündeln). IP-Adressen werden maskiert, die Nachricht verlässt das Tailnet.
-      </p>
+    <Tile title={t('channels')} icon="bell">
+      <p className="app-text">{t('channelsText')}</p>
       {channels.isError && !channels.data ? <FormError title={errorText(channels.error)} /> : null}
       {channels.data ? (
         <div className="app-channels">
@@ -55,13 +55,14 @@ export function NotifyChannelsTile(): ReactElement {
           ))}
         </div>
       ) : channels.isPending ? (
-        <p className="app-empty">Lade Meldungskanäle …</p>
+        <p className="app-empty">{t('loadingChannels')}</p>
       ) : null}
     </Tile>
   );
 }
 
 export function ChannelSection({ channel: c }: { channel: NotifyChannel }): ReactElement {
+  const t = useT(settingsNotifyDict);
   const qc = useQueryClient();
   const [form, setForm] = useState<ChannelForm>(() => channelToForm(c));
   const [errors, setErrors] = useState<ChannelErrors>({});
@@ -118,7 +119,7 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
       ? channelTestErrorText(test.error)
       : null);
   const label = CHANNEL_LABEL[c.id];
-  const secretHint = 'Gesetzt. Leer lassen, um es zu behalten.';
+  const secretHint = t('secretKeep');
 
   return (
     <section className="app-channel" aria-label={label} data-testid={`channel-${c.id}`}>
@@ -132,35 +133,35 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
         />
       </div>
       <dl className="app-kv">
-        <dt>Status</dt>
+        <dt>{t('status')}</dt>
         <dd>
           <StatusDot status={channelStatus(c)} label={channelStatusText(c)} />
         </dd>
-        <dt>Zuletzt gesendet</dt>
+        <dt>{t('lastSent')}</dt>
         <dd>
           {c.lastSentAt
             ? `${formatWhen(new Date(c.lastSentAt))} · ${formatAgo(new Date(c.lastSentAt))}`
-            : 'noch nie'}
+            : t('never')}
         </dd>
         {c.lastError ? (
           <>
-            <dt>Letzter Fehler</dt>
+            <dt>{t('lastError')}</dt>
             <dd>{c.lastError}</dd>
           </>
         ) : null}
       </dl>
       <form className="hz-form" onSubmit={submit} noValidate>
         <SelectField
-          label="Mindest-Level"
+          label={t('minLevel')}
           value={c.minLevel}
           disabled={busy}
           onChange={(e) => save.mutate({ minLevel: e.target.value as NotifyChannel['minLevel'] })}
           options={MIN_LEVEL_OPTIONS}
-          hint="Meldungen ab diesem Level gehen an den Kanal."
+          hint={t('minLevelHint')}
         />
         {c.id === 'discord' ? (
           <Field
-            label="Webhook-URL"
+            label={t('webhookUrl')}
             mono
             type="password"
             autoComplete="off"
@@ -169,18 +170,14 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
             value={form.discordWebhook}
             placeholder={c.configured ? 'gesetzt' : 'https://discord.com/api/webhooks/…'}
             onChange={(e) => set('discordWebhook', e.target.value)}
-            hint={
-              c.configured
-                ? secretHint
-                : 'Kanal-Einstellungen → Integrationen → Webhooks. Die URL ist das Geheimnis.'
-            }
+            hint={c.configured ? secretHint : t('webhookHint')}
             error={errors.discordWebhook}
           />
         ) : null}
         {c.id === 'telegram' ? (
           <div className="app-fields">
             <Field
-              label="Bot-Token"
+              label={t('botToken')}
               mono
               type="password"
               autoComplete="off"
@@ -189,11 +186,11 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
               value={form.telegramBotToken}
               placeholder={c.configured ? 'gesetzt' : '123456:ABC…'}
               onChange={(e) => set('telegramBotToken', e.target.value)}
-              hint={c.configured ? secretHint : 'Von @BotFather. Geht nur an api.telegram.org.'}
+              hint={c.configured ? secretHint : t('botTokenHint')}
               error={errors.telegramBotToken}
             />
             <Field
-              label="Chat-ID"
+              label={t('chatId')}
               mono
               autoComplete="off"
               spellCheck={false}
@@ -201,7 +198,7 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
               value={form.telegramChatId}
               placeholder={c.configured ? 'gesetzt' : '-1001234567890'}
               onChange={(e) => set('telegramChatId', e.target.value)}
-              hint={c.configured ? secretHint : 'Zahl (Gruppen negativ) oder @kanalname.'}
+              hint={c.configured ? secretHint : t('chatIdHint')}
               error={errors.telegramChatId}
             />
           </div>
@@ -209,7 +206,7 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
         {c.id === 'ntfy' ? (
           <>
             <Field
-              label="Server"
+              label={t('server')}
               mono
               inputMode="url"
               autoComplete="off"
@@ -218,12 +215,12 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
               value={form.ntfyServer}
               placeholder={NTFY_DEFAULT_SERVER}
               onChange={(e) => set('ntfyServer', e.target.value)}
-              hint="Neuer Server: Thema und Token neu eintragen."
+              hint={t('newServerHint')}
               error={errors.ntfyServer}
             />
             <div className="app-fields">
               <Field
-                label="Thema"
+                label={t('topic')}
                 mono
                 type="password"
                 autoComplete="off"
@@ -232,11 +229,11 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
                 value={form.ntfyTopic}
                 placeholder={c.configured ? 'gesetzt' : 'homelab-a8f3k2'}
                 onChange={(e) => set('ntfyTopic', e.target.value)}
-                hint={c.configured ? secretHint : 'Lang und zufällig, das Thema ist der Zugang.'}
+                hint={c.configured ? secretHint : t('topicHint')}
                 error={errors.ntfyTopic}
               />
               <Field
-                label="Token (optional)"
+                label={t('tokenOptional')}
                 mono
                 type="password"
                 autoComplete="off"
@@ -245,7 +242,7 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
                 value={form.ntfyToken}
                 placeholder={c.tokenSet ? 'gesetzt' : 'tk_…'}
                 onChange={(e) => set('ntfyToken', e.target.value)}
-                hint={c.tokenSet ? secretHint : 'Nur bei geschütztem Thema.'}
+                hint={c.tokenSet ? secretHint : t('tokenHint')}
                 error={errors.ntfyToken}
               />
             </div>
@@ -256,24 +253,24 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
                   checked={form.removeNtfyToken}
                   onChange={(e) => set('removeNtfyToken', e.target.checked)}
                 />
-                <span>Token beim Speichern entfernen</span>
+                <span>{t('removeToken')}</span>
               </label>
             ) : null}
           </>
         ) : null}
         {err ? <FormError title={err} /> : null}
         {notice === 'saved' && !save.isPending ? (
-          <Alert tone="ok" title={`${label} gespeichert.`}>
-            Mit „Testnachricht“ prüfst du den Kanal sofort.
+          <Alert tone="ok" title={t('channelSaved', { label })}>
+            {t('testHint')}
           </Alert>
         ) : null}
         {notice === 'sent' && !test.isPending ? (
-          <Alert tone="ok" title={`Testnachricht an ${label} gesendet.`} />
+          <Alert tone="ok" title={t('testSentChannel', { label })} />
         ) : null}
         <div className="hz-form-actions">
           {c.configured ? (
             <Button variant="danger" disabled={busy} onClick={() => setRemoving(true)}>
-              Entfernen
+              {t('remove')}
             </Button>
           ) : null}
           <Button
@@ -284,10 +281,10 @@ export function ChannelSection({ channel: c }: { channel: NotifyChannel }): Reac
               test.mutate();
             }}
           >
-            Testnachricht
+            {t('testMessage')}
           </Button>
           <Button type="submit" disabled={busy}>
-            Speichern
+            {t('save')}
           </Button>
         </div>
       </form>
@@ -317,19 +314,18 @@ function RemoveChannelDialog({
   onConfirm: () => void;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsNotifyDict);
   return (
-    <Dialog open onClose={onClose} title={`${CHANNEL_LABEL[id]} entfernen`}>
+    <Dialog open onClose={onClose} title={t('removeLabel', { name: CHANNEL_LABEL[id] })}>
       <div className="hz-dialog-body">
-        <p className="hz-dialog-text">
-          Alle Zugangsdaten des Kanals werden gelöscht und der Kanal ausgeschaltet.
-        </p>
+        <p className="hz-dialog-text">{t('removeText')}</p>
         {error ? <FormError title={error} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={busy} onClick={onConfirm}>
-            Entfernen
+            {t('remove')}
           </Button>
         </div>
       </div>

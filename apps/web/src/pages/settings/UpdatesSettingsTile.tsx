@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsMiscDict } from './i18n-misc.js';
 import type { UpdatesResponse } from '@hz/shared';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
@@ -20,16 +22,17 @@ import { useUpdates } from '../servers/AutoUpdateTile.js';
 
 /** Settings → Updates (ROADMAP M17): every server with versions and policy, the last 50 runs. */
 export function UpdatesSettingsTile(): ReactElement {
+  const t = useT(settingsMiscDict);
   const q = useUpdates();
   const now = useNow(30_000);
   if (!q.data) {
     return (
-      <Tile title="Updates" icon="refresh">
+      <Tile title={t('updates')} icon="refresh">
         {q.error ? (
           <FormError title={errorText(q.error)} />
         ) : (
           <p className="app-empty" role="status">
-            Lade Updates …
+            {t('loadingUpdates')}
           </p>
         )}
       </Tile>
@@ -45,26 +48,23 @@ export function UpdatesSettingsView({
   data: UpdatesResponse;
   now: Date;
 }): ReactElement {
+  const t = useT(settingsMiscDict);
   const servers = [...data.servers].sort((a, b) => a.name.localeCompare(b.name, 'de-AT'));
   return (
     <Tile
-      title="Updates"
+      title={t('updates')}
       icon="refresh"
-      count={plural(servers.length, 'Server', 'Server')}
-      footer={
-        <span className="app-foot-text">
-          Richtlinie und Fenster stellst du im Serverdetail unter Auto-Update ein.
-        </span>
-      }
+      count={plural(servers.length, t('serverOne'), t('serverMany'))}
+      footer={<span className="app-foot-text">{t('policyHint')}</span>}
     >
       {!data.coreHostKnown ? <Alert tone="info" title={CORE_HOST_UNKNOWN_HINT} /> : null}
       {servers.length ? (
-        <div className="app-rows" role="group" aria-label="Server und Versionen">
+        <div className="app-rows" role="group" aria-label={t('serversVersions')}>
           {servers.map((s) => {
             const st = updateStatus(s, lastRunOf(data.runs, s.serverId));
             const versions = [
-              `Agent ${versionText(s.agent.current)}`,
-              s.core ? `Zentrale ${versionText(s.core.current)}` : null,
+              t('agentVersion', { v: versionText(s.agent.current) }),
+              s.core ? t('coreVersion', { v: versionText(s.core.current) }) : null,
             ]
               .filter(Boolean)
               .join(' · ');
@@ -83,9 +83,9 @@ export function UpdatesSettingsView({
                   <Link
                     className="hz-btn hz-btn-ghost hz-btn-sm"
                     to={`/servers/${encodeURIComponent(s.serverId)}#updates`}
-                    aria-label={`Auto-Update von ${s.name} öffnen`}
+                    aria-label={t('openAutoUpdate', { name: s.name })}
                   >
-                    Öffnen
+                    {t('open')}
                   </Link>
                 }
               />
@@ -93,21 +93,21 @@ export function UpdatesSettingsView({
           })}
         </div>
       ) : (
-        <p className="app-empty">Noch kein Server verbunden.</p>
+        <p className="app-empty">{t('noServer')}</p>
       )}
 
-      <h3 className="hz-label app-storage-head">Verlauf · letzte {data.runs.length}</h3>
+      <h3 className="hz-label app-storage-head">{t('historyLast', { n: data.runs.length })}</h3>
       {data.runs.length ? (
-        <div className="app-scroll-x" tabIndex={0} role="region" aria-label="Update-Verlauf">
-          <table className="app-table app-runs" aria-label="Update-Verlauf">
+        <div className="app-scroll-x" tabIndex={0} role="region" aria-label={t('history')}>
+          <table className="app-table app-runs" aria-label={t('history')}>
             <thead>
               <tr>
-                <th scope="col">Zeit</th>
-                <th scope="col">Server</th>
-                <th scope="col">Ziel</th>
-                <th scope="col">Von → Nach</th>
-                <th scope="col">Status</th>
-                <th scope="col">Meldung</th>
+                <th scope="col">{t('colTime')}</th>
+                <th scope="col">{t('colServer')}</th>
+                <th scope="col">{t('colTarget')}</th>
+                <th scope="col">{t('colFromTo')}</th>
+                <th scope="col">{t('colStatus')}</th>
+                <th scope="col">{t('colMessage')}</th>
               </tr>
             </thead>
             <tbody>
@@ -122,7 +122,7 @@ export function UpdatesSettingsView({
                     <td>
                       <StatusDot status={st.status} label={st.label} />
                     </td>
-                    <td>{r.message ?? (r.trigger === 'manual' ? 'von Hand' : 'im Fenster')}</td>
+                    <td>{r.message ?? (r.trigger === 'manual' ? t('manual') : t('inWindow'))}</td>
                   </tr>
                 );
               })}
@@ -130,7 +130,7 @@ export function UpdatesSettingsView({
           </table>
         </div>
       ) : (
-        <p className="app-empty">Noch kein Update-Lauf.</p>
+        <p className="app-empty">{t('noRun')}</p>
       )}
     </Tile>
   );

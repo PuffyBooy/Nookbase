@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsHaDict } from './i18n-ha.js';
 import { haUrlSchema, type HaConfig, type HaSettings } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
@@ -71,6 +73,7 @@ function useAvailable(enabled: boolean) {
  * state, price per kWh and the energy/power sensors. Changing URL or token needs step-up.
  */
 export function HaSettingsTile(): ReactElement {
+  const t = useT(settingsHaDict);
   const qc = useQueryClient();
   const settings = useHaSettings();
   const s = settings.data;
@@ -130,24 +133,21 @@ export function HaSettingsTile(): ReactElement {
     const patch: HaSettingsPatch = {};
     const u = url.trim();
     if (u !== (s.url ?? '')) {
-      if (!u) next.url = 'Adresse fehlt, z. B. http://192.168.1.20:8123.';
-      else if (!haUrlSchema.safeParse(u).success)
-        next.url = 'Adresse mit http:// oder https://, ohne Benutzer, Query oder Anker.';
+      if (!u) next.url = t('urlMissing');
+      else if (!haUrlSchema.safeParse(u).success) next.url = t('urlInvalid');
       else patch.url = u;
     } else if (!u && !s.url && token.trim()) {
-      next.url = 'Adresse fehlt, z. B. http://192.168.1.20:8123.';
+      next.url = t('urlMissing');
     }
-    const t = token.trim();
-    if (t) {
-      if (!TOKEN_RE.test(t))
-        next.token =
-          'Das ist kein Long-Lived Access Token (Profil → Sicherheit in Home Assistant).';
-      else patch.token = t;
+    const tok = token.trim();
+    if (tok) {
+      if (!TOKEN_RE.test(tok)) next.token = t('notToken');
+      else patch.token = tok;
     } else if (!s.tokenSet && u) {
-      next.token = 'Token fehlt.';
+      next.token = t('tokenMissing');
     }
     const p = parsePrice(price);
-    if (p === null) next.price = 'Preis wie 0,25 eintragen (Euro pro kWh, höchstens 5).';
+    if (p === null) next.price = t('priceErr');
     else if (p !== s.pricePerKwh) patch.pricePerKwh = p;
     if ((energy || null) !== s.energyEntityId) patch.energyEntityId = energy || null;
     if ((power || null) !== s.powerEntityId) patch.powerEntityId = power || null;
@@ -177,7 +177,7 @@ export function HaSettingsTile(): ReactElement {
   return (
     <div id="ha" ref={anchor} className="app-anchor">
       <Tile
-        title="Home Assistant"
+        title={t('ha')}
         icon="home"
         status={status}
         statusLabel={s ? STATUS_TEXT[s.status] : undefined}
@@ -186,26 +186,26 @@ export function HaSettingsTile(): ReactElement {
         {s ? (
           <>
             <dl className="app-kv">
-              <dt>Version</dt>
+              <dt>{t('version')}</dt>
               <dd>{s.haVersion ?? '—'}</dd>
-              <dt>Token</dt>
-              <dd>{s.tokenSet ? 'Token gesetzt' : 'kein Token'}</dd>
-              <dt>Zuletzt verbunden</dt>
+              <dt>{t('token')}</dt>
+              <dd>{s.tokenSet ? t('tokenSet') : t('noToken')}</dd>
+              <dt>{t('lastConnected')}</dt>
               <dd>
                 {s.lastConnectedAt
                   ? `${formatWhen(new Date(s.lastConnectedAt))} · ${formatAgo(new Date(s.lastConnectedAt))}`
-                  : 'noch nie'}
+                  : t('never')}
               </dd>
             </dl>
             {s.status === 'unreachable' || (s.status !== 'connected' && s.error) ? (
-              <Alert tone="crit" title="Home Assistant nicht erreichbar">
-                {s.error ? `${s.error}. ` : ''}Adresse und Token prüfen. Die Zentrale versucht es
-                weiter.
+              <Alert tone="crit" title={t('unreachable')}>
+                {s.error ? `${s.error}. ` : ''}
+                {t('unreachableText')}
               </Alert>
             ) : null}
             <form className="hz-form" onSubmit={submit} noValidate>
               <Field
-                label="Adresse"
+                label={t('address')}
                 mono
                 value={url}
                 inputMode="url"
@@ -214,29 +214,25 @@ export function HaSettingsTile(): ReactElement {
                 maxLength={200}
                 placeholder="http://192.168.1.20:8123"
                 onChange={(e) => setUrl(e.target.value)}
-                hint="Im LAN oder im Tailnet. http reicht dort."
+                hint={t('addressHint')}
                 error={errors.url}
               />
               <Field
-                label={s.tokenSet ? 'Neuer Token' : 'Token'}
+                label={s.tokenSet ? t('newToken') : t('token')}
                 mono
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={1000}
                 value={token}
-                placeholder={s.tokenSet ? 'Token gesetzt' : 'eyJhbGciOi…'}
+                placeholder={s.tokenSet ? t('tokenSet') : 'eyJhbGciOi…'}
                 onChange={(e) => setToken(e.target.value)}
-                hint={
-                  s.tokenSet
-                    ? 'Token gesetzt. Leer lassen, um ihn zu behalten. Er wird nie wieder angezeigt.'
-                    : 'Long-Lived Access Token aus Home Assistant (Profil → Sicherheit). Er wird verschlüsselt gespeichert.'
-                }
+                hint={s.tokenSet ? t('tokenKeep') : t('tokenNew')}
                 error={errors.token}
               />
               <div className="app-fields">
                 <Field
-                  label="Strompreis (€/kWh)"
+                  label={t('price')}
                   mono
                   value={price}
                   inputMode="decimal"
@@ -248,60 +244,59 @@ export function HaSettingsTile(): ReactElement {
                 />
                 <span />
                 <SelectField
-                  label="Energie-Sensor (kWh)"
+                  label={t('energySensor')}
                   value={energy}
                   onChange={(e) => setEnergy(e.target.value)}
                   options={sensorOptions(isEnergySensor, energy)}
                   disabled={!available.data && !energy}
-                  hint="Zählerstand für „kWh im Monat“"
+                  hint={t('energyHint')}
                 />
                 <SelectField
-                  label="Leistungs-Sensor (W)"
+                  label={t('powerSensor')}
                   value={power}
                   onChange={(e) => setPower(e.target.value)}
                   options={sensorOptions(isPowerSensor, power)}
                   disabled={!available.data && !power}
-                  hint="Für „Strom jetzt“"
+                  hint={t('powerHint')}
                 />
               </div>
               {saveError ? <FormError title={saveError} /> : null}
               {save.isSuccess && !save.isPending ? (
-                <Alert tone="ok" title="Gespeichert.">
+                <Alert tone="ok" title={t('saved')}>
                   {save.data.status === 'connected'
-                    ? `Verbunden mit Home Assistant${save.data.haVersion ? ` ${save.data.haVersion}` : ''}.`
-                    : 'Die Zentrale verbindet sich.'}
+                    ? t('connectedWith', {
+                        version: save.data.haVersion ? ` ${save.data.haVersion}` : '',
+                      })
+                    : t('connecting')}
                 </Alert>
               ) : null}
               <div className="hz-form-actions">
                 {s.tokenSet ? (
                   <Button variant="danger" onClick={() => setRemoving(true)}>
-                    Token entfernen
+                    {t('removeToken')}
                   </Button>
                 ) : null}
                 <Button type="submit" variant="primary" disabled={save.isPending}>
-                  Speichern
+                  {t('save')}
                 </Button>
               </div>
             </form>
           </>
         ) : settings.isPending ? (
-          <p className="app-empty">Lade Home Assistant …</p>
+          <p className="app-empty">{t('loadingHa')}</p>
         ) : null}
       </Tile>
       {removing ? (
-        <Dialog open onClose={() => setRemoving(false)} title="Home-Assistant-Token entfernen">
+        <Dialog open onClose={() => setRemoving(false)} title={t('removeTokenTitle')}>
           <div className="hz-dialog-body">
-            <p className="hz-dialog-text">
-              Die Zentrale trennt die Verbindung. Räume und gewählte Geräte bleiben gespeichert und
-              erscheinen wieder mit einem neuen Token.
-            </p>
+            <p className="hz-dialog-text">{t('removeTokenText')}</p>
             {shownError(remove.error) ? <FormError title={shownError(remove.error) ?? ''} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setRemoving(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                Entfernen
+                {t('remove')}
               </Button>
             </div>
           </div>
@@ -316,6 +311,7 @@ export function HaSettingsTile(): ReactElement {
  * and saved as a whole (PUT /api/ha/config replaces the config).
  */
 export function HaEntitiesTile(): ReactElement | null {
+  const t = useT(settingsHaDict);
   const qc = useQueryClient();
   const settings = useHaSettings();
   const configured = !!settings.data?.tokenSet;
@@ -370,11 +366,11 @@ export function HaEntitiesTile(): ReactElement | null {
     e.preventDefault();
     if (!d) return;
     const name = roomName.trim();
-    if (!name) return setRoomError('Name fehlt, z. B. Wohnzimmer.');
-    if (name.length > 40) return setRoomError('Höchstens 40 Zeichen.');
+    if (!name) return setRoomError(t('nameMissing'));
+    if (name.length > 40) return setRoomError(t('max40'));
     if (d.rooms.some((r) => r.name.toLowerCase() === name.toLowerCase()))
-      return setRoomError(`Den Raum „${name}“ gibt es schon.`);
-    if (d.rooms.length >= 30) return setRoomError('Höchstens 30 Räume.');
+      return setRoomError(t('roomExists', { name }));
+    if (d.rooms.length >= 30) return setRoomError(t('max30Rooms'));
     setRoomError(null);
     setRoomName('');
     update({
@@ -408,32 +404,30 @@ export function HaEntitiesTile(): ReactElement | null {
   return (
     <div id="ha-geraete" className="app-anchor app-settings-wide">
       <Tile
-        title="Wohnung: Räume und Geräte"
+        title={t('homeTitle')}
         icon="home"
         count={
           d
-            ? `${plural(d.rooms.length, 'Raum', 'Räume')} · ${plural(d.entities.length, 'Gerät', 'Geräte')}`
+            ? `${plural(d.rooms.length, t('roomOne'), t('roomMany'))} · ${plural(d.entities.length, t('deviceOne'), t('deviceMany'))}`
             : undefined
         }
         actions={
           <Button size="sm" icon="plus" onClick={() => setPicking(true)} disabled={!d}>
-            Gerät hinzufügen
+            {t('addDevice')}
           </Button>
         }
       >
         {config.isError && !d ? <FormError title={errorText(config.error)} /> : null}
         {!d ? (
           config.isPending ? (
-            <p className="app-empty">Lade Auswahl …</p>
+            <p className="app-empty">{t('loadingSelection')}</p>
           ) : null
         ) : (
           <>
-            <section className="app-ha-section" aria-label="Räume">
-              <h3 className="hz-label">Räume</h3>
+            <section className="app-ha-section" aria-label={t('rooms')}>
+              <h3 className="hz-label">{t('rooms')}</h3>
               {d.rooms.length === 0 ? (
-                <p className="app-empty">
-                  Noch keine Räume. Geräte ohne Raum stehen unter „Ohne Raum“.
-                </p>
+                <p className="app-empty">{t('noRooms')}</p>
               ) : (
                 <div className="app-ha-rooms">
                   {d.rooms.map((r) => (
@@ -441,11 +435,11 @@ export function HaEntitiesTile(): ReactElement | null {
                       className="app-ha-room-row"
                       key={r.id}
                       role="group"
-                      aria-label={`Raum ${r.name}`}
+                      aria-label={t('roomName', { name: r.name })}
                       data-testid="ha-room"
                     >
                       <Field
-                        label="Raum"
+                        label={t('room')}
                         className="app-ha-room-name"
                         value={r.name}
                         maxLength={40}
@@ -461,17 +455,17 @@ export function HaEntitiesTile(): ReactElement | null {
                       <span className="app-ha-room-count">
                         {plural(
                           d.entities.filter((e) => e.roomId === r.id).length,
-                          'Gerät',
-                          'Geräte',
+                          t('deviceOne'),
+                          t('deviceMany'),
                         )}
                       </span>
                       <Button
                         size="sm"
                         variant="ghost"
-                        aria-label={`Raum ${r.name} löschen`}
+                        aria-label={t('deleteRoom', { name: r.name })}
                         onClick={() => update(removeRoom(d, r.id))}
                       >
-                        Löschen
+                        {t('delete')}
                       </Button>
                     </div>
                   ))}
@@ -479,10 +473,10 @@ export function HaEntitiesTile(): ReactElement | null {
               )}
               <form className="app-ha-room-add" onSubmit={addRoom} noValidate>
                 <Field
-                  label="Neuer Raum"
+                  label={t('newRoom')}
                   value={roomName}
                   maxLength={40}
-                  placeholder="Wohnzimmer"
+                  placeholder={t('roomPh')}
                   onChange={(e) => {
                     setRoomName(e.target.value);
                     setRoomError(null);
@@ -490,17 +484,15 @@ export function HaEntitiesTile(): ReactElement | null {
                   error={roomError}
                 />
                 <Button type="submit" icon="plus">
-                  Raum anlegen
+                  {t('addRoom')}
                 </Button>
               </form>
             </section>
 
-            <section className="app-ha-section" aria-label="Geräte">
-              <h3 className="hz-label">Geräte</h3>
+            <section className="app-ha-section" aria-label={t('devices')}>
+              <h3 className="hz-label">{t('devices')}</h3>
               {d.entities.length === 0 ? (
-                <p className="app-empty">
-                  Noch keine Geräte. „Gerät hinzufügen“ zeigt alle Entitäten aus Home Assistant.
-                </p>
+                <p className="app-empty">{t('noDevices')}</p>
               ) : (
                 <div className="app-ha-entities">
                   {d.entities.map((e) => {
@@ -522,14 +514,14 @@ export function HaEntitiesTile(): ReactElement | null {
                           </span>
                         </div>
                         <Field
-                          label="Bezeichnung"
+                          label={t('label')}
                           value={e.label ?? ''}
                           maxLength={60}
                           placeholder={info?.name ?? e.entityId}
                           onChange={(ev) => patchEntity(e.entityId, { label: ev.target.value })}
                         />
                         <SelectField
-                          label="Art"
+                          label={t('kind')}
                           value={e.kind}
                           options={allowedKinds(e.entityId).map((k) => ({
                             value: k,
@@ -542,7 +534,7 @@ export function HaEntitiesTile(): ReactElement | null {
                           }
                         />
                         <SelectField
-                          label="Raum"
+                          label={t('room')}
                           value={e.roomId ?? ''}
                           options={roomOptions}
                           onChange={(ev) =>
@@ -551,7 +543,7 @@ export function HaEntitiesTile(): ReactElement | null {
                         />
                         <div className="app-ha-entity-overview">
                           <Toggle
-                            label="in Übersicht"
+                            label={t('inOverview')}
                             checked={e.overview}
                             onChange={(on) => patchEntity(e.entityId, { overview: on })}
                           />
@@ -559,7 +551,7 @@ export function HaEntitiesTile(): ReactElement | null {
                         <Button
                           size="sm"
                           variant="ghost"
-                          aria-label={`${e.entityId} entfernen`}
+                          aria-label={t('removeName', { name: e.entityId })}
                           onClick={() =>
                             update({
                               ...d,
@@ -567,7 +559,7 @@ export function HaEntitiesTile(): ReactElement | null {
                             })
                           }
                         >
-                          Entfernen
+                          {t('remove')}
                         </Button>
                       </div>
                     );
@@ -577,11 +569,11 @@ export function HaEntitiesTile(): ReactElement | null {
             </section>
             {problem ? <FormError title={problem} /> : null}
             {shownError(save.error) ? <FormError title={shownError(save.error) ?? ''} /> : null}
-            {save.isSuccess && !dirty ? <Alert tone="ok" title="Auswahl gespeichert." /> : null}
+            {save.isSuccess && !dirty ? <Alert tone="ok" title={t('selectionSaved')} /> : null}
             <div className="hz-form-actions">
-              {dirty ? <Button onClick={() => setDraft(null)}>Verwerfen</Button> : null}
+              {dirty ? <Button onClick={() => setDraft(null)}>{t('discard')}</Button> : null}
               <Button variant="primary" onClick={submit} disabled={!dirty || save.isPending}>
-                Auswahl speichern
+                {t('saveSelection')}
               </Button>
             </div>
           </>
@@ -616,6 +608,7 @@ function PickEntityDialog({
   onClose: () => void;
   onAdd: (e: HaAvailableEntity) => void;
 }): ReactElement {
+  const t = useT(settingsHaDict);
   const [query, setQuery] = useState('');
   const list = useMemo(
     () =>
@@ -634,34 +627,28 @@ function PickEntityDialog({
     <Dialog
       open
       onClose={onClose}
-      title="Gerät hinzufügen"
+      title={t('addDevice')}
       className="app-dialog-wide hz-dialog-sheet"
     >
       <div className="hz-dialog-body">
         <Field
-          label="Suchen"
+          label={t('search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="wohnzimmer, light., Temperatur"
+          placeholder={t('searchPh')}
           autoComplete="off"
           spellCheck={false}
           data-autofocus=""
         />
         {available.isError ? <FormError title={errorText(available.error)} /> : null}
         {!available.data && !available.isPending && !available.isError ? (
-          <p className="app-empty">
-            Home Assistant ist nicht verbunden. Erst Adresse und Token speichern.
-          </p>
+          <p className="app-empty">{t('haNotConnected')}</p>
         ) : null}
         <div className="app-pick-list" aria-live="polite">
           {available.isPending && available.fetchStatus !== 'idle' ? (
-            <p className="app-empty">Lade Entitäten aus Home Assistant …</p>
+            <p className="app-empty">{t('loadingEntities')}</p>
           ) : available.data && shown.length === 0 ? (
-            <p className="app-empty">
-              {query
-                ? `Keine Entität passt zu „${query}“.`
-                : 'Home Assistant meldet keine passenden Entitäten.'}
-            </p>
+            <p className="app-empty">{query ? t('noEntityMatch', { query }) : t('noEntities')}</p>
           ) : (
             shown.map((e) => (
               <div
@@ -680,15 +667,15 @@ function PickEntityDialog({
                 </div>
                 <div className="hz-row-actions">
                   {chosen.has(e.entityId) ? (
-                    <Badge tone="ok">gewählt</Badge>
+                    <Badge tone="ok">{t('chosen')}</Badge>
                   ) : (
                     <Button
                       size="sm"
                       icon="plus"
-                      aria-label={`${e.entityId} hinzufügen`}
+                      aria-label={t('addName', { name: e.entityId })}
                       onClick={() => onAdd(e)}
                     >
-                      Hinzufügen
+                      {t('add')}
                     </Button>
                   )}
                 </div>
@@ -696,12 +683,12 @@ function PickEntityDialog({
             ))
           )}
           {list.length > shown.length ? (
-            <p className="app-empty">+{list.length - shown.length} weitere, Suche eingrenzen.</p>
+            <p className="app-empty">{t('more', { n: list.length - shown.length })}</p>
           ) : null}
         </div>
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose}>
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>

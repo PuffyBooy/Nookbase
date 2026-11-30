@@ -30,12 +30,15 @@ import { parseAutostopKey } from '../../lib/throttle.js';
 import { RestartAutostopButton } from '../throttle/RestartAutostopButton.js';
 import { AllowPortButton } from './AllowPortButton.js';
 import { ExplainDialog } from './ExplainDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { trLabels } from '../../lib/labels.js';
+import { alertsDict } from './i18n.js';
 
-const STATE_TEXT: Record<AlertData['state'], string> = {
-  open: 'offen',
-  acked: 'bestätigt',
-  resolved: 'erledigt',
-};
+const STATE_TEXT: Record<AlertData['state'], string> = trLabels(alertsDict, {
+  open: 'stateOpen',
+  acked: 'stateAcked',
+  resolved: 'stateResolved',
+});
 
 /** Links from an alert to where it can be fixed. */
 function alertTarget(a: AlertData): string | null {
@@ -50,6 +53,7 @@ function alertTarget(a: AlertData): string | null {
  * and server (the ServerSwitch in the header, `?server=`). The filter lives in the URL.
  */
 export function AlertsPage(): ReactElement {
+  const t = useT(alertsDict);
   const [params, setParams] = useSearchParams();
   const [serverFilter] = useServerFilter();
   const filter = filterFromParams(params, serverFilter !== ALL_SERVERS ? serverFilter : undefined);
@@ -99,51 +103,52 @@ export function AlertsPage(): ReactElement {
 
   return (
     <div className="app-stack">
-      <div className="app-filters" role="group" aria-label="Meldungen filtern">
+      <div className="app-filters" role="group" aria-label={t('filterGroup')}>
         <SelectField
-          label="Zustand"
+          label={t('state')}
           value={filter.state}
           onChange={(e) => setParam('state', e.target.value, 'active')}
           options={ALERT_STATES.map((s) => ({ value: s, label: STATE_FILTER_LABEL[s] }))}
         />
         <SelectField
-          label="Level"
+          label={t('level')}
           value={filter.level ?? ''}
           onChange={(e) => setParam('level', e.target.value)}
           options={[
-            { value: '', label: 'alle' },
+            { value: '', label: t('all') },
             ...[...ALERT_LEVELS].reverse().map((l) => ({ value: l, label: LEVEL_LABEL[l] })),
           ]}
         />
         <SelectField
-          label="Quelle"
+          label={t('source')}
           value={filter.source ?? ''}
           onChange={(e) => setParam('source', e.target.value)}
           options={[
-            { value: '', label: 'alle' },
+            { value: '', label: t('all') },
             ...ALERT_SOURCES.map((s) => ({ value: s, label: SOURCE_LABEL[s] })),
           ]}
         />
       </div>
-      <Tile title="Meldungen" icon="bell" count={list.data ? String(rows.length) : undefined} flush>
+      <Tile
+        title={t('alerts')}
+        icon="bell"
+        count={list.data ? String(rows.length) : undefined}
+        flush
+      >
         {error ? (
           <div className="app-pad">
             <FormError title={errorText(error)} />
           </div>
         ) : null}
         {rows.length === 0 && list.data ? (
-          <p className="app-empty app-pad">
-            {filtered
-              ? 'Keine Meldungen für diesen Filter.'
-              : 'Keine aktiven Meldungen. Alles ruhig.'}
-          </p>
+          <p className="app-empty app-pad">{filtered ? t('noneFiltered') : t('noneActive')}</p>
         ) : null}
         {startError ? (
           <div className="app-pad">
             <FormError title={errorText(startError)} />
           </div>
         ) : null}
-        {list.isPending ? <p className="app-empty app-pad">Lade Meldungen …</p> : null}
+        {list.isPending ? <p className="app-empty app-pad">{t('loading')}</p> : null}
         <ul className="app-alert-list app-pad">
           {rows.map((a) => {
             const server = a.serverId ? names.get(a.serverId) : undefined;
@@ -171,9 +176,9 @@ export function AlertsPage(): ReactElement {
                           <Button
                             size="sm"
                             onClick={() => setExplaining(a)}
-                            aria-label={`Warum: ${a.title}`}
+                            aria-label={t('whyLabel', { title: a.title })}
                           >
-                            Warum?
+                            {t('why')}
                           </Button>
                         ) : null}
                         {a.state === 'open' ? (
@@ -181,18 +186,18 @@ export function AlertsPage(): ReactElement {
                             size="sm"
                             disabled={ackBusy}
                             onClick={() => ack.mutate(a.id)}
-                            aria-label={`${a.title} bestätigen`}
+                            aria-label={t('ackLabel', { title: a.title })}
                           >
-                            Bestätigen
+                            {t('ack')}
                           </Button>
                         ) : null}
                         <Button
                           size="sm"
                           disabled={resolveBusy}
                           onClick={() => resolve.mutate(a.id)}
-                          aria-label={`${a.title} erledigen`}
+                          aria-label={t('resolveLabel', { title: a.title })}
                         >
-                          Erledigen
+                          {t('resolve')}
                         </Button>
                       </span>
                     )

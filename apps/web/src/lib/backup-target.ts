@@ -10,6 +10,9 @@ import {
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatBytes, formatDateTime, plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { trLabels } from './labels.js';
+import { settingsBackupDict } from '../pages/settings/i18n-backup.js';
 
 /** M13b NAS als Backup-Ziel: GET/PUT /api/storage/backup-target, POST .../run. */
 export const backupTargetKey = ['storage', 'backup-target'] as const;
@@ -33,13 +36,16 @@ export function runBackupTarget(): Promise<{ started: true }> {
   });
 }
 
-export const BACKUP_TARGET_ERROR_TEXT: Record<BackupTargetError, string> = {
-  not_mounted: 'Freigabe nicht eingebunden',
-  read_only: 'Freigabe schreibgeschützt',
-  offline: 'Server offline',
-  no_space: 'NAS voll',
-  failed: 'Kopieren fehlgeschlagen',
-};
+export const BACKUP_TARGET_ERROR_TEXT: Record<BackupTargetError, string> = trLabels(
+  settingsBackupDict,
+  {
+    not_mounted: 'errNotMounted',
+    read_only: 'errReadOnly',
+    offline: 'errOffline',
+    no_space: 'errNoSpace',
+    failed: 'errFailed',
+  },
+);
 
 /** Status of one target server from the last answer and run (StatusDot adds the text). */
 export function targetStatus(s: BackupTargetServer): Status {
@@ -54,16 +60,17 @@ export function targetStatus(s: BackupTargetServer): Status {
 /** "Eingebunden (cifs) · 412 GB frei" / "Nicht eingebunden". */
 export function targetLine(s: BackupTargetServer): string {
   const st = s.status;
-  if (!s.online && !st) return 'Server offline';
-  if (!st) return 'Noch nicht geprüft';
-  if (st.state === 'missing') return 'Ordner /opt/homelab/backup-target fehlt';
-  if (st.state === 'not_mounted') return 'Freigabe nicht eingebunden';
-  if (st.state === 'read_only') return 'Freigabe nur lesbar eingebunden';
+  const t = tr(settingsBackupDict);
+  if (!s.online && !st) return t('errOffline');
+  if (!st) return t('notChecked');
+  if (st.state === 'missing') return t('folderMissing');
+  if (st.state === 'not_mounted') return t('errNotMounted');
+  if (st.state === 'read_only') return t('mountedReadOnly');
   const copies = st.games.reduce((n, g) => n + g.files, 0) + st.core.files;
   return [
-    `Eingebunden${st.fs ? ` (${st.fs})` : ''}`,
-    st.freeBytes !== null ? `${formatBytes(st.freeBytes)} frei` : null,
-    plural(copies, 'Kopie', 'Kopien'),
+    st.fs ? t('mountedFs', { fs: st.fs }) : t('mounted'),
+    st.freeBytes !== null ? t('free', { size: formatBytes(st.freeBytes) }) : null,
+    plural(copies, t('copyOne'), t('copyMany')),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -71,9 +78,13 @@ export function targetLine(s: BackupTargetServer): string {
 
 /** "Zuletzt 27.11.2026 05:00: 3 Kopien, 2,1 GB" or the error. */
 export function runLine(run: BackupTargetRun | null): string {
-  if (!run) return 'Noch kein Lauf';
+  const t = tr(settingsBackupDict);
+  if (!run) return t('noRun');
   const when = formatDateTime(new Date(run.at));
-  if (!run.ok) return `Zuletzt ${when}: ${BACKUP_TARGET_ERROR_TEXT[run.error ?? 'failed']}`;
-  if (run.copied === 0) return `Zuletzt ${when}: alles schon kopiert`;
-  return `Zuletzt ${when}: ${plural(run.copied, 'neue Kopie', 'neue Kopien')}, ${formatBytes(run.bytes)}`;
+  if (!run.ok) return t('lastRun', { when, what: BACKUP_TARGET_ERROR_TEXT[run.error ?? 'failed'] });
+  if (run.copied === 0) return t('lastRun', { when, what: t('allCopied') });
+  return t('lastRun', {
+    when,
+    what: `${plural(run.copied, t('newCopyOne'), t('newCopyMany'))}, ${formatBytes(run.bytes)}`,
+  });
 }

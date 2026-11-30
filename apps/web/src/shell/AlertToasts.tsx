@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { Alert, Button } from '@hz/ui';
 import { formatTime } from '../lib/format.js';
 import { useLiveAlerts } from '../lib/live.js';
+import { useT } from '../i18n/dict.js';
+import { toastsDict } from './i18n.js';
 
 const MAX = 3;
 /** OK messages go away on their own, CRIT stays until it is looked at or closed. */
@@ -43,6 +45,7 @@ export function onErrorToast(fn: (t: LocalToast) => void): () => void {
 export function AlertToasts({ onOpen }: { onOpen: (to: string) => void }): ReactElement | null {
   const [list, setList] = useState<AlertData[]>([]);
   const [local, setLocal] = useState<LocalToast[]>([]);
+  const t = useT(toastsDict);
 
   useEffect(() => onErrorToast((t) => setLocal((l) => [t, ...l].slice(0, MAX))), []);
 
@@ -72,25 +75,25 @@ export function AlertToasts({ onOpen }: { onOpen: (to: string) => void }): React
 
   if (!list.length && !local.length) return null;
   return (
-    <div className="app-toasts" aria-label="Neue Meldungen">
-      {local.map((t) => (
+    <div className="app-toasts" aria-label={t('newAlerts')}>
+      {local.map((lt) => (
         <Alert
-          key={`local-${t.id}`}
+          key={`local-${lt.id}`}
           floating
           tone="warn"
-          time={formatTime(new Date(t.at))}
-          title={t.title}
+          time={formatTime(new Date(lt.at))}
+          title={lt.title}
           action={
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setLocal((l) => l.filter((x) => x.id !== t.id))}
+              onClick={() => setLocal((l) => l.filter((x) => x.id !== lt.id))}
             >
-              Schließen
+              {t('close')}
             </Button>
           }
         >
-          {t.body}
+          {lt.body}
         </Alert>
       ))}
       {list.map((a) => (
@@ -109,10 +112,10 @@ export function AlertToasts({ onOpen }: { onOpen: (to: string) => void }): React
                   onOpen(target(a));
                 }}
               >
-                Ansehen
+                {t('view')}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => dismiss(a.id)}>
-                Schließen
+                {t('close')}
               </Button>
             </span>
           }

@@ -53,35 +53,33 @@ type SectionKey = `sec_${string}` & keyof typeof settingsDict.en;
 /** Sections of SPEC 13, in that order. Ids are the anchors (`/settings#server`). */
 export const SETTINGS_SECTIONS: readonly {
   id: string;
-  label: string;
   module?: ModuleId;
   /** Shown while at least one of these modules is on. */
   anyModule?: readonly ModuleId[];
 }[] = [
-  { id: 'konto', label: 'Konto' },
-  { id: 'darstellung', label: 'Darstellung' },
-  { id: 'module', label: 'Module' },
-  { id: 'server', label: 'Server' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'tailscale', label: 'Tailscale' },
-  { id: 'updates', label: 'Updates' },
-  { id: 'github', label: 'GitHub', module: 'github' },
-  { id: 'checks', label: 'Checks' },
-  { id: 'push', label: 'Push' },
-  { id: 'meldungskanaele', label: 'Meldungskanäle' },
-  { id: 'ha', label: 'Home Assistant', module: 'homeassistant' },
-  { id: 'sprachsteuerung', label: 'Sprachsteuerung', module: 'voice' },
+  { id: 'konto' },
+  { id: 'darstellung' },
+  { id: 'module' },
+  { id: 'server' },
+  { id: 'agents' },
+  { id: 'tailscale' },
+  { id: 'updates' },
+  { id: 'github', module: 'github' },
+  { id: 'checks' },
+  { id: 'push' },
+  { id: 'meldungskanaele' },
+  { id: 'ha', module: 'homeassistant' },
+  { id: 'sprachsteuerung', module: 'voice' },
   {
     id: 'anbindungen',
-    label: 'Anbindungen',
     anyModule: ['proxmox', 'dnsfilter', 'fritzbox', 'uptimekuma'],
   },
-  { id: 'wandmodus', label: 'Wandmodus' },
-  { id: 'share-gateway', label: 'Share-Gateway', module: 'games' },
-  { id: 'eingaenge', label: 'Eingänge', module: 'games' },
-  { id: 'discord-bot', label: 'Discord-Bot', module: 'discordbot' },
-  { id: 'ki', label: 'KI', module: 'ai' },
-  { id: 'backup', label: 'Backup' },
+  { id: 'wandmodus' },
+  { id: 'share-gateway', module: 'games' },
+  { id: 'eingaenge', module: 'games' },
+  { id: 'discord-bot', module: 'discordbot' },
+  { id: 'ki', module: 'ai' },
+  { id: 'backup' },
 ];
 
 function Anchor({

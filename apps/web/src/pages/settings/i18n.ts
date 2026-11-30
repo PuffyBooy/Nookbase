@@ -142,3 +142,18 @@ export const settingsDict = defineDict({
     loadingModules: 'Lade Module …',
   },
 });
+
+// M42 part 2: one file per tile group, re-exported here so the dictionary test (glob over
+// pages/*/i18n.ts) checks them too.
+export { settingsAccessDict } from './i18n-access.js';
+export { settingsAiDict } from './i18n-ai.js';
+export { settingsBackupDict } from './i18n-backup.js';
+export { settingsFriendsDict } from './i18n-friends.js';
+export { settingsGithubDict } from './i18n-github.js';
+export { settingsHaDict } from './i18n-ha.js';
+export { settingsIntegrationsDict } from './i18n-integrations.js';
+export { settingsMiscDict } from './i18n-misc.js';
+export { settingsNasDict } from './i18n-nas.js';
+export { settingsNotifyDict } from './i18n-notify.js';
+export { settingsOpsDict } from './i18n-ops.js';
+export { settingsServersDict } from './i18n-servers.js';
