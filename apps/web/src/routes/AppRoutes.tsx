@@ -133,6 +133,20 @@ const DoorPage = page(
   (m) => m.DoorPage,
 );
 
+// M39 Komfort: reached from the overview, the server page and the palette (no nav entry).
+const ProblemsPage = page(
+  () => import('../pages/comfort/ProblemsPage.js'),
+  (m) => m.ProblemsPage,
+);
+const CleanupPage = page(
+  () => import('../pages/comfort/CleanupPage.js'),
+  (m) => m.CleanupPage,
+);
+const UpdateAssistantPage = page(
+  () => import('../pages/comfort/UpdateAssistantPage.js'),
+  (m) => m.UpdateAssistantPage,
+);
+
 const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
   (m) => m.VmsPage,
@@ -289,6 +303,9 @@ export function AppRoutes(): ReactElement {
         <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
         <Route path="door" element={<G m="door" c={DoorPage} />} />
+        <Route path="problems" element={<L c={ProblemsPage} />} />
+        <Route path="cleanup" element={<L c={CleanupPage} />} />
+        <Route path="update-assistant" element={<L c={UpdateAssistantPage} />} />
         {navItems
           .filter((it) => it.href && !BUILT.has(it.href))
           .map((it) => (
