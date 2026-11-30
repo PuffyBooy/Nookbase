@@ -116,6 +116,11 @@ import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { mapRoutes } from './map/routes.js';
+import { NewDeviceService } from './comfort/devices.js';
+import { buildProblems } from './comfort/problems.js';
+import { comfortRoutes } from './comfort/routes.js';
+import { backupFailures } from './comfort/sources.js';
+import { TidyService } from './comfort/tidy.js';
 import { NasService } from './storage/nas.js';
 import { nasRoutes } from './storage/nas-routes.js';
 import { createSshClient, type SshClient } from './storage/nas-ssh.js';
@@ -1384,6 +1389,42 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
         checks: checks.list(),
       };
     },
+  });
+  // ---- M39: Komfort ("Was ist kaputt?", neue Geräte, Aufräumen) ---------------------
+  await app.register(comfortRoutes, {
+    prefix: '/api',
+    now,
+    problems: (serverId) => {
+      const gamesOn = modules.enabled('games');
+      return buildProblems({
+        now: now(),
+        servers: servers.list(),
+        containers: containers.list(),
+        checks: checks.list(),
+        alerts: alerts.list({ state: 'active', limit: 500 }),
+        backupFailures: gamesOn ? backupFailures(db.db, now(), games.list()) : [],
+        ai: modules.enabled('ai'),
+        serverId,
+      });
+    },
+    devices: new NewDeviceService({
+      db: db.db,
+      now,
+      fritz: async () =>
+        modules.enabled('fritzbox') && integrations.fritzbox.ready() !== null
+          ? (await integrations.fritzbox.fritzStatus()).devices
+          : null,
+      ha: () => (modules.enabled('homeassistant') && ha.ready ? ha.available() : null),
+      serverNames: () => servers.list().map((s) => s.name),
+    }),
+    tidy: new TidyService({
+      db: db.db,
+      now,
+      hub,
+      servers,
+      containers,
+      gameIdOf: (row) => throttle.control(row).gameId,
+    }),
   });
   await app.register(shareGatewayRoutes, { prefix: '/api/share-gateway', shares, now });
   await app.register(shareTailnetRoutes, {
