@@ -23,6 +23,52 @@ import { clockTime } from '../format.js';
 export type DeployTrigger = z.infer<typeof deployTriggerSchema>;
 export type DeployLogChunk = z.infer<typeof deployLogChunkSchema>;
 
+const FILE_EXT = new Set([
+  'yml',
+  'yaml',
+  'sh',
+  'json',
+  'js',
+  'ts',
+  'txt',
+  'env',
+  'lock',
+  'md',
+  'toml',
+  'conf',
+]);
+
+/**
+ * M25: IP addresses and host names out of a short text (agent reasons end up in GitHub
+ * commit statuses and issues). File names like compose.yml stay.
+ */
+/** Public GitHub hosts say nothing about the homelab and stay readable. */
+const PUBLIC_HOSTS: ReadonlySet<string> = new Set([
+  'github.com',
+  'api.github.com',
+  'ghcr.io',
+  'objects.githubusercontent.com',
+  'raw.githubusercontent.com',
+]);
+
+export function scrubAddresses(text: string): string {
+  return (
+    text
+      // IPv6 (at least two colons; a time like 23:04:05 has no hex letter and no "::").
+      .replace(/\[?\b(?:[0-9a-f]{1,4}:){1,7}:?(?:[0-9a-f]{1,4})?(?:%[\w.-]+)?\]?/gi, (m) =>
+        (m.match(/:/g)?.length ?? 0) >= 2 && (m.includes('::') || /[a-f]/i.test(m))
+          ? '[Adresse]'
+          : m,
+      )
+      .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b/g, '[Adresse]')
+      .replace(
+        /\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63})\b(?::\d{1,5})?/gi,
+        (m, tld: string) =>
+          FILE_EXT.has(tld.toLowerCase()) || PUBLIC_HOSTS.has(m.toLowerCase()) ? m : '[Host]',
+      )
+  );
+}
+
 /** A deploy that runs longer is cancelled and marked failed. */
 export const DEPLOY_TIMEOUT_MS = 20 * 60_000;
 /** Stored log tail per deploy. */
@@ -103,7 +149,7 @@ export function failureSummary(
     case 'failed':
       break;
     default: {
-      const reason = sanitizeReason(end.error);
+      const reason = scrubAddresses(sanitizeReason(end.error));
       if (reason !== '') return end.code > 0 ? `${reason} (Exit ${end.code})` : reason;
     }
   }
@@ -134,6 +180,17 @@ export interface DeployStart {
   message?: string;
 }
 
+export interface DeployFinished {
+  deployId: string;
+  targetId: string;
+  repoId: string;
+  sha: string;
+  status: 'ok' | 'failed';
+  trigger: DeployTrigger;
+  /** LIVE commit of the target when the deploy started. */
+  previousLive: string | null;
+}
+
 /** What the deployer needs from the live hub. */
 export interface DeployPublisher {
   append(topic: string, items: DeployLogChunk[]): void;
@@ -160,6 +217,8 @@ export class Deployer {
   private readonly runs = new Map<string, Running>();
   private readonly background = new Set<Promise<void>>();
   private publisher: DeployPublisher | null = null;
+  /** M25: called after a deploy ended (lock already released). */
+  readonly finishListeners = new Set<(f: DeployFinished) => void>();
 
   constructor(private readonly deps: DeployerDeps) {}
 
@@ -232,6 +291,38 @@ export class Deployer {
       const s = run.stream;
       run.stream = null;
       s?.removeAllListeners();
+    }
+  }
+
+  /**
+   * M25 health gate: a deploy ended ok, but its containers did not become
+   * healthy. The deploy counts as failed and LIVE goes back to the previous
+   * commit (the caller deploys that one again).
+   */
+  failAfterGate(deployId: string, summary: string, previousLive: string | null): void {
+    const row = this.row(deployId);
+    if (!row) return;
+    const now = this.deps.now();
+    this.deps.db
+      .update(deploys)
+      .set({ status: 'failed', summary })
+      .where(eq(deploys.id, deployId))
+      .run();
+    this.deps.db
+      .update(deployTargets)
+      .set({ liveSha: previousLive, updatedAt: now })
+      .where(eq(deployTargets.id, row.targetId))
+      .run();
+    writeAudit(this.deps.db, now, {
+      actor: 'system',
+      action: 'deploy.health_gate_failed',
+      target: deployId,
+      details: { targetId: row.targetId, sha: row.sha, summary },
+    });
+    const ctx = this.context(row.targetId);
+    if (ctx) {
+      this.failureAlert(ctx.target, ctx.repo, ctx.serverName, row.sha, summary);
+      this.deps.onTargetChange(ctx.repo.id);
     }
   }
 
@@ -517,6 +608,25 @@ export class Deployer {
     this.runs.delete(run.targetId);
     this.locked.delete(run.targetId);
     this.deps.onTargetChange(repo.id);
+    const info: DeployFinished = {
+      deployId: run.deployId,
+      targetId: target.id,
+      repoId: repo.id,
+      sha,
+      status,
+      trigger: s.trigger,
+      previousLive: target.liveSha,
+    };
+    for (const fn of this.finishListeners) {
+      try {
+        fn(info);
+      } catch (err) {
+        this.deps.log.error(
+          { err: err instanceof Error ? { name: err.name, stack: err.stack } : 'error' },
+          'deploy finish listener failed',
+        );
+      }
+    }
   }
 
   private okAlert(
