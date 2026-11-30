@@ -108,6 +108,9 @@ describe('agent protocol allowlist', () => {
         'cert.write',
         'cert.remove',
         'app.remove',
+        // M27 (Gameserver Plus)
+        'game.mods.install_cf',
+        'game.world.remove',
       ].sort(),
     );
   });

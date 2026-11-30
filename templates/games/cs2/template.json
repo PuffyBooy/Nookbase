@@ -10,6 +10,7 @@
   "wake": "raw",
   "arch": ["amd64"],
   "dataDir": "./data",
+  "catalog": { "players": 10, "summary": "Counter-Strike 2: Runden gegen Freunde oder Bots." },
   "fields": [
     {
       "key": "CS2_SERVERNAME",

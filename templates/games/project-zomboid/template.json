@@ -38,6 +38,7 @@
   ],
   "dataDir": "./data",
   "worldPaths": ["Saves"],
+  "catalog": { "players": 8, "summary": "Zombie-Survival mit viel Tiefe." },
   "fields": [
     {
       "key": "DISPLAYNAME",

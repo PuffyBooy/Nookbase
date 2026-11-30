@@ -811,6 +811,14 @@ export const modrinthCdnUrlSchema = z
     /^https:\/\/cdn\.modrinth\.com\/data\/[A-Za-z0-9]{8}\/versions\/[A-Za-z0-9]{8}\/[A-Za-z0-9._+%-]{1,200}\.jar$/,
   )
   .refine((u) => !u.includes('..') && !/%2f|%5c|%00/i.test(u), { message: 'invalid url' });
+/** M27: CurseForge CDN files: https://edge.forgecdn.net/files/<n>/<n>/<file>.jar (or mediafilez). */
+export const curseforgeCdnUrlSchema = z
+  .string()
+  .max(400)
+  .regex(
+    /^https:\/\/(?:edge|mediafilez)\.forgecdn\.net\/files\/\d{1,5}\/\d{1,5}\/[A-Za-z0-9._+%()[\] -]{1,200}\.jar$/,
+  )
+  .refine((u) => !u.includes('..') && !/%2f|%5c|%00/i.test(u), { message: 'invalid url' });
 /** Backup archive name as written by game.backup: <gameId>-YYYYMMDD-HHMMSS.tar.zst. */
 export const backupFileNameSchema = z
   .string()
@@ -1145,6 +1153,30 @@ export const rpcParamsByAction = {
     gameId: gameFolderNameSchema,
     kind: modKindSchema,
     fileName: modFileNameSchema,
+  }),
+  /**
+   * M27 CurseForge modpacks: like game.mods.install, but the url must be
+   * https on edge.forgecdn.net or mediafilez.forgecdn.net (redirects only
+   * between those two) and the file is checked with sha1 (what CurseForge
+   * publishes) and its exact size. Result: gameModFileSchema.
+   */
+  'game.mods.install_cf': z.strictObject({
+    gameId: gameFolderNameSchema,
+    kind: modKindSchema,
+    url: curseforgeCdnUrlSchema,
+    fileName: modFileNameSchema,
+    sha1: z.string().regex(/^[0-9a-f]{40}$/),
+    sizeBytes: z.number().int().min(1).max(MOD_MAX_BYTES),
+  }),
+  /**
+   * M27 worlds: deletes /opt/homelab/games/<gameId>/data/worlds/<world>
+   * recursively. The folder must be a real directory (no symlink); symlinks
+   * inside are removed, never followed. A missing folder is success.
+   * Result: { removed: boolean }.
+   */
+  'game.world.remove': z.strictObject({
+    gameId: gameFolderNameSchema,
+    world: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
   }),
   /**
    * M24 settings. Reads only the given keys of a config file below

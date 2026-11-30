@@ -29,6 +29,7 @@
   ],
   "dataDir": "./data",
   "worldPaths": ["saves"],
+  "catalog": { "players": 8, "summary": "Fabriken planen und automatisieren. Läuft auch auf dem Pi." },
   "fields": [
     {
       "key": "DLC_SPACE_AGE",

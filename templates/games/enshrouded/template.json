@@ -29,6 +29,7 @@
     "amd64"
   ],
   "dataDir": "./data",
+  "catalog": { "players": 16, "summary": "Survival-Abenteuer mit Bauen in einer verhüllten Welt." },
   "fields": [
     {
       "key": "SERVER_NAME",
