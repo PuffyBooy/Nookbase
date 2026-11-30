@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { backupTargetRpcParams } from './agent-backup-target.js';
+import { nasRpcParams } from './agent-nas.js';
 import { opsRpcParams } from './agent-ops.js';
 import { dockerRpcParams } from './agent-docker.js';
 import { automationRpcParams } from './agent-automation.js';
@@ -919,6 +920,11 @@ export const tailnetIpSchema = z
     { message: 'not a tailnet address' },
   );
 
+/** M25 preview deploys: compose project `pr-<number>-<repo slug>` and a port from a fixed range. */
+export const previewProjectSchema = z.string().regex(/^pr-[1-9][0-9]{0,8}-[a-z0-9]{1,24}$/);
+export const PREVIEW_PORT_MIN = 20000;
+export const PREVIEW_PORT_MAX = 20999;
+
 export const relayRouteSchema = z.strictObject({
   /** Core id of the route (game id + port name). */
   id: z.string().regex(/^[A-Za-z0-9_:-]{3,100}$/),
@@ -966,6 +972,8 @@ export const rpcParamsByAction = {
   ...opsRpcParams,
   /** M13b: second copy of backups on a mounted NAS share (agent-backup-target.ts). */
   ...backupTargetRpcParams,
+  /** M41: SMB share of a NAS mounted by the agent at /opt/homelab/nas/<name> (agent-nas.ts). */
+  ...nasRpcParams,
   /** M23 Docker komplett: details, remove, images, volumes, networks, stacks (agent-docker.ts). */
   ...dockerRpcParams,
   'container.start': containerIdParams,
@@ -1179,7 +1187,24 @@ export const rpcParamsByAction = {
     method: z.enum(['compose', 'script']),
     /** Deploy key on the agent (from deploy.key); required for and only allowed with git@github.com URLs. */
     keyName: fileNameSchema.optional(),
+    /**
+     * M25 preview: dir must be exactly <homelab>/previews/<project>, method compose.
+     * compose runs with `-p <project>` and the env HZ_PREVIEW_HOST/HZ_PREVIEW_PORT
+     * (the compose file binds its port to them, e.g. "${HZ_PREVIEW_HOST}:${HZ_PREVIEW_PORT}:80").
+     */
+    preview: z
+      .strictObject({
+        project: previewProjectSchema,
+        port: z.number().int().min(PREVIEW_PORT_MIN).max(PREVIEW_PORT_MAX),
+        bindIp: tailnetIpSchema,
+      })
+      .optional(),
   }),
+  /**
+   * M25: removes a preview: `docker compose -p <project> down --remove-orphans --volumes`
+   * and the folder <homelab>/previews/<project>. Only pr-* projects, never another dir.
+   */
+  'deploy.remove': z.strictObject({ dir: homelabPathSchema, project: previewProjectSchema }),
   /**
    * Creates (or returns the existing) ed25519 deploy key `name` in the agent's data
    * dir. Result: { publicKey }. The private key never leaves the server.

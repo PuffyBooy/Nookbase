@@ -14,6 +14,8 @@ import type { StreamSink } from '../streams.js';
 import { composeArgs, composeEnv, COMPOSE_TIMEOUTS, composeTarget, tail } from './compose.js';
 import { existingKeyPath, SAFE_PATH } from './deploy-key.js';
 import { acquireDirLock } from './dir-lock.js';
+import { assertProjectNameFree } from './compose-guard.js';
+import { assertPreviewDir, checkPreviewCompose } from './preview.js';
 import { LineBuffer, LogChunker, type LogChannel } from './logs.js';
 import { assertProjectNotProtected, type ProtectDocker } from './protected.js';
 import { ActionError, type ActionContext } from './types.js';
@@ -223,6 +225,8 @@ export interface DeployJob {
   /** Transports git may use. Production: https + ssh. Tests: file. */
   protocols: readonly GitProtocol[];
   knownHosts?: string;
+  /** M25 preview: own project name and the port/bind address for the compose file. */
+  preview?: { project: string; port: number; bindIp: string };
 }
 
 /** Runs the git, compose or script steps into the sink and ends it. Never throws. */
@@ -305,9 +309,29 @@ export async function runDeploy(
       const docker = ctx.host.docker as unknown as ProtectDocker | null;
       const target = await composeTarget(job.dir, ctx.homelabRoot, docker);
       if (docker) await assertProjectNotProtected(docker, job.dir);
-      const args = composeArgs('deploy', job.dir, target.files, target.project);
+      if (job.preview) {
+        // The pr-* project itself must be free (no other stack, never agent/core) and
+        // every published port must be <tailnet ip>:<assigned port>; checked before up.
+        if (docker) await assertProjectNameFree(docker, job.preview.project, job.dir, true);
+        out.progress('check preview ports');
+        await checkPreviewCompose(job.dir, target.files, job.preview, ctx);
+      }
+      const args = composeArgs(
+        'deploy',
+        job.dir,
+        target.files,
+        job.preview ? job.preview.project : target.project,
+      );
       await step('docker', args, args, {
-        env: composeEnv(ctx.dockerSocket),
+        env: {
+          ...composeEnv(ctx.dockerSocket),
+          ...(job.preview
+            ? {
+                HZ_PREVIEW_HOST: job.preview.bindIp,
+                HZ_PREVIEW_PORT: String(job.preview.port),
+              }
+            : {}),
+        },
         timeoutMs: COMPOSE_DEPLOY_TIMEOUT_MS,
       });
     } else {
@@ -428,6 +452,11 @@ export async function deployRun(
   if (!ssh && params.keyName) {
     throw new ActionError('invalid_params', 'keyName needs a git@github.com URL');
   }
+  if (params.preview) {
+    if (params.method !== 'compose')
+      throw new ActionError('invalid_params', 'previews only with method compose');
+    assertPreviewDir(params.dir, ctx.homelabRoot, params.preview.project);
+  }
   const keyFile = params.keyName ? await existingKeyPath(ctx.dataDir, params.keyName) : undefined;
 
   const docker = ctx.host.docker as unknown as ProtectDocker | null;
@@ -447,6 +476,7 @@ export async function deployRun(
       init,
       protocols: ['https', 'ssh'],
       ...(keyFile ? { keyFile } : {}),
+      ...(params.preview ? { preview: params.preview } : {}),
     };
     started = true;
     void runDeploy(job, ctx, sink).finally(release);

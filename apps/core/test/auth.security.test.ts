@@ -73,6 +73,8 @@ describe('every /api route needs a session', () => {
       [
         '/api/auth/login',
         '/api/auth/state',
+        // M25: CI hint, HMAC-signed and tailnet only (github-m25*.test.ts).
+        '/api/github/notify',
         '/api/health',
         '/api/onboarding/exchange',
         '/api/setup/confirm',

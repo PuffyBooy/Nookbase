@@ -113,7 +113,7 @@ describe('backup target settings', () => {
     const res = await put(s.cookie, body);
     expect(res.statusCode).toBe(200);
     const after = backupTargetResponseSchema.parse(res.json());
-    expect(after.settings).toEqual(body);
+    expect(after.settings).toEqual({ ...body, nasMount: null });
     expect(after.nextRunAt).not.toBeNull();
     expect(after.servers.map((x) => x.serverId)).toEqual([s.serverId]);
   });

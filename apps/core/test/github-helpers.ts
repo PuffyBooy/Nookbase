@@ -50,7 +50,16 @@ export interface FakeRequest {
   path: string;
   headers: Record<string, string>;
   status: number;
+  method: string;
+  body: unknown;
 }
+
+/** M25: extra routes (writes, PRs, Actions, releases); null falls through to the GET routes. */
+export type FakeHandler = (
+  method: string,
+  u: URL,
+  body: unknown,
+) => { status: number; body?: unknown; headers?: Record<string, string> } | null;
 
 let shaCounter = 0;
 export function nextSha(label = ''): string {
@@ -75,6 +84,14 @@ export class FakeGithub {
   /** Fail every request at the network level. */
   down = false;
   private runId = 0;
+  /** M25 routes (see github-m25-helpers.ts). */
+  handler: FakeHandler | null = null;
+  /** Extra headers on GET /user (x-oauth-scopes, token expiration). */
+  userHeaders: Record<string, string> = {};
+  /** Answer of the log download host (signed URL, no token). */
+  logHost: ((u: URL, headers: Record<string, string>) => Response) | null = null;
+  /** M25: container registries (auth.docker.io, registry-1.docker.io, ghcr.io). */
+  registryHost: ((u: URL, headers: Record<string, string>) => Response) | null = null;
 
   constructor(private readonly now: () => number) {
     this.resetAt = Math.floor(now() / 1000) + 3600;
@@ -133,12 +150,41 @@ export class FakeGithub {
     const u = new URL(url);
     const headers: Record<string, string> = {};
     new Headers(init.headers).forEach((v, k) => (headers[k] = v));
+    const method = init.method ?? 'GET';
+    let reqBody: unknown = undefined;
+    if (typeof init.body === 'string') {
+      try {
+        reqBody = JSON.parse(init.body);
+      } catch {
+        reqBody = init.body;
+      }
+    }
     const record = (status: number): void => {
-      this.requests.push({ url, path: `${u.pathname}${u.search}`, headers, status });
+      this.requests.push({
+        url,
+        path: `${u.pathname}${u.search}`,
+        headers,
+        status,
+        method,
+        body: reqBody,
+      });
     };
     if (this.down) {
       record(0);
       throw new TypeError(`fetch failed for ${url} with ${headers.authorization ?? ''}`);
+    }
+    if (this.logHost && u.hostname.endsWith('.actions.githubusercontent.com')) {
+      const res = this.logHost(u, headers);
+      record(res.status);
+      return res;
+    }
+    if (
+      this.registryHost &&
+      ['auth.docker.io', 'registry-1.docker.io', 'ghcr.io'].includes(u.hostname)
+    ) {
+      const res = this.registryHost(u, headers);
+      record(res.status);
+      return res;
     }
     if (u.origin !== GH_BASE) throw new Error('unexpected host');
     const rateHeaders = (): Record<string, string> => ({
@@ -157,6 +203,24 @@ export class FakeGithub {
       record(403);
       return json(403, { message: 'API rate limit exceeded' }, rateHeaders());
     }
+    const special = this.handler?.(method, u, reqBody) ?? null;
+    if (special) {
+      this.remaining = Math.max(0, this.remaining - 1);
+      record(special.status);
+      if (special.status === 304 || special.status === 204 || special.status === 302)
+        return new Response(null, {
+          status: special.status,
+          headers: { ...rateHeaders(), ...(special.headers ?? {}) },
+        });
+      return json(special.status, special.body ?? {}, {
+        ...rateHeaders(),
+        ...(special.headers ?? {}),
+      });
+    }
+    if (method !== 'GET') {
+      record(404);
+      return json(404, { message: 'Not Found' }, rateHeaders());
+    }
     const body = this.route(u);
     if (body === null) {
       this.remaining = Math.max(0, this.remaining - 1);
@@ -172,7 +236,11 @@ export class FakeGithub {
     }
     this.remaining = Math.max(0, this.remaining - 1);
     record(200);
-    return json(200, body, { etag, ...rateHeaders() });
+    return json(200, body, {
+      etag,
+      ...rateHeaders(),
+      ...(u.pathname === '/user' ? this.userHeaders : {}),
+    });
   };
 
   private route(u: URL): unknown {

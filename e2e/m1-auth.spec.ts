@@ -105,7 +105,8 @@ test('first setup: account, TOTP with QR, recovery codes, overview', async () =>
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Noch nichts verbunden.');
   const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
   // Fresh install: GitHub and Home Assistant are optional modules and start off.
-  await expect(nav.getByRole('link')).toHaveCount(7);
+  // The live map (M37) is always on.
+  await expect(nav.getByRole('link')).toHaveCount(8);
   await expect(nav.getByRole('link', { name: /GitHub/ })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Übersicht/ })).toHaveAttribute(
     'aria-current',

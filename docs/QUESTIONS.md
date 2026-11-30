@@ -296,6 +296,7 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Annahme: Die in Enable Banking erstellte Import-Konfiguration (JSON in `data/import`) reicht für `/autoimport` ohne weitere Eingaben. Beim ersten echten Einrichten prüfen.
 - Annahme: busybox `crond` im Image `redis:7.4.12-alpine` kennt `-c`, `-l 9`, `-L` und `wget --post-file`. Nach dem ersten Start `docker logs <app>-cron` ansehen: es dürfen keine Geheimnisse darin stehen.
 - Offen: Ein einmal gesetztes optionales Geheimnis lässt sich über „Werte ändern“ nicht wieder leeren (leer heißt „unverändert“). Vorerst durch Ersetzen lösen.
+
 ## Anbindungen: Zertifikat bestätigen (Trust on first use)
 - Bisher galt „selbst signiert nur mit eingefügter CA“. Neu ist ein zweiter Weg: Zertifikat anzeigen, Fingerabdruck vergleichen, mit Step-up bestätigen. Annahme: sicher genug, weil der Pin genau ein Blatt-Zertifikat festlegt, die Kettenprüfung bleibt und vor der Bestätigung nichts gesendet wird. Bereits gültige (öffentliche) Zertifikate lassen sich nicht pinnen, damit eine Verlängerung nichts bricht.
 
@@ -305,3 +306,20 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Gemeinsame Medienordner zwischen Apps (z. B. Jellyfin und Sonarr auf denselben Filmen) gibt es nicht: jede App sieht nur ihr eigenes `./data/`. Offen, ob ein freigegebener Ordner pro Server kommen soll.
 - App-Backups liegen auf dem Server unter `/opt/homelab/app-backups/<app>/`; ein Abgleich auf das NAS (wie bei Gameservern) fehlt noch. Wiederherstellen kennt nur Ordner und Dateien, Symlinks im Archiv werden abgelehnt.
 - Apps, die vor M29 installiert wurden, haben keine gespeicherte Vorversion; die erste Aktualisierung legt den Verlauf an.
+
+## M25 (GitHub-Ausbau)
+- 2026-11-29, M25: **Entschieden (Admin):** Job-Log-Weiterleitung als einzige Ausnahme von „keine Weiterleitungen“ (nur `https`, nur `*.actions.githubusercontent.com` und `*.blob.core.windows.net`, ohne Token), dokumentiert in `docs/SECURITY.md`.
+- 2026-11-29, M25: **Entschieden (Admin):** Bei Fine-grained-Tokens bleiben die Schreibrechte „unbekannt“, bis der erste schreibende Aufruf sie zeigt (403 mit `X-Accepted-GitHub-Permissions`); geprobt wird nur mit GET.
+- 2026-11-29, M25: **Entschieden (Admin):** Release-Deploys laufen durch das Health-Gate (3 Min wie M17), bei Fehler automatisch zurück auf den vorigen LIVE-Stand.
+- 2026-11-29, M25: **Entschieden (Admin):** Repos ohne Workflows/Checks dürfen gemergt werden; der Bestätigungsdialog sagt deutlich „keine CI“.
+- 2026-11-29, M25: **Entschieden (Admin):** „Servernamen verbergen“ gilt auch für Commit-Status und Deployments („Ziel N“). Der optionale PR-Kommentar zur Preview sagt nur „läuft auf Ziel N, Link in der Zentrale“, ohne Adresse. Previews privater Repos nutzen den Deploy-Key eines Ziels auf demselben Server. „Push aus dem CI“ ausschalten braucht keinen Code.
+- 2026-11-29, M25: **Verschoben auf M24:** „Warum?“ am roten Run und Sicherheitsfunde (Dependabot, Code-Scanning) als Vorschläge beim Repo und Server. Die Aufrufe stehen schon (lesend) in `GITHUB_CALLS`.
+- 2026-11-29, M25: **Annahme:** Eine Preview braucht mindestens 512 MB frei (nach Abzug der M10-Reserve). Die Compose-Datei eines PRs muss Ports als `${HZ_PREVIEW_HOST}:${HZ_PREVIEW_PORT}:<port>` veröffentlichen; alles andere lehnt der Agent nach `docker compose config` ab.
+- 2026-11-29, M25: **Offen:** „Repo aus Vorlage“ (nur Anleitung mit Link) und Previews/Release-Verlauf direkt im Repo-Detail sind noch nicht gebaut; Previews stehen unter GitHub → Automatik, Releases unter GitHub → Releases.
+
+## M37: Live-Karte
+- Neue Komponente „Karte“ (SVG-Knoten mit Statusform und Mono-Tag, Kanten, Detail-Panel) als Vorschlag in `apps/web/src/styles/app.css` (`.app-map-*`), nur aus Tokens; nicht in `design/`. Bitte bei Gelegenheit in das Designsystem übernehmen oder anpassen.
+- Container → Netzwerk/Volume fehlt auf der Karte: das Inventar enthält keine Netzwerke und Mounts. Annahme: kein `container.inspect` für jeden Container bei jedem Laden (Last auf den Agents); die Details verlinken auf die Container-Seite.
+- Ein getrennter Agent macht nur die Verbindung „getrennt“; der Server-Status selbst folgt den bestehenden Offline-Regeln (wie auf der Server-Seite).
+- Wandansicht: `/map?wand=1` mit Admin-Sitzung. Wandgeräte (Gerätecookie) sehen die Karte nicht, weil `/api/map` nur die Admin-Sitzung annimmt.
+- Navigation „Karte“ nutzt das Icon `link` (Verbindungen); das Icon-Set in `design/assets/Icons` hat kein Karten-Icon. Bitte bei Bedarf ein eigenes ergänzen.
