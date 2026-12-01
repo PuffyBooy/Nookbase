@@ -394,3 +394,9 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - 2026-11-30, M42: **Entscheidung (Login-Seite):** Name und Logo der Installation erscheinen erst nach dem Login; der öffentliche Auth-State trägt nur Sprache, Akzent und Theme.
 - 2026-11-30, M42: **Annahme (Theme):** Das Theme der Installation folgt standardmäßig dem Gerät (`null`), damit sich bestehende Installationen nicht ändern. Jedes Gerät kann weiter umschalten.
 - 2026-11-30, M42: **Entscheidung (Akzente):** nur Amber (Standard) und Violett. Rosé entfällt, weil es zu nah an `crit` liegt.
+
+## SwitchBot (2026-11-30)
+
+- Der Gast-Türlink darf zusätzlich ein SwitchBot-Schloss aufsperren (Wunsch über den Koordinator, „Freunde nie, außer über den Gast-Türlink“). Angenommen, sicherste Variante: nur ein vom Admin mit Step-up gewähltes Gast-Schloss, fest pro Link beim Erstellen gespeichert, nie nachträglich erweitert.
+- Kein Webhook der SwitchBot-Cloud (bräuchte eine öffentliche Adresse); stattdessen Abfrage. Bei mehr als etwa 6 Cloud-Schlössern reicht das Tageslimit der API nicht mehr; dann lokal über Home Assistant.
+

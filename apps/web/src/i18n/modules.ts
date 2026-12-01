@@ -35,6 +35,7 @@ export const MODULE_LABEL_EN: Record<ModuleId, string> = {
   door: 'Door and intercom',
   projects: 'Project hosting',
   filerequest: 'File request links',
+  switchbot: 'SwitchBot',
 };
 
 export const MODULE_HINT_EN: Record<ModuleId, string> = {
@@ -76,6 +77,8 @@ export const MODULE_HINT_EN: Record<ModuleId, string> = {
     'Build and run your own repos from a link on a server, with rollback. Tailnet only by default.',
   filerequest:
     'A public link others use to send you files (e.g. 3MF/STL). Upload only, with virus scan and quarantine. Needs the share gateway.',
+  switchbot:
+    'Smart Lock, Bot, curtain, plugs and sensors through the SwitchBot cloud or Home Assistant. Unlocking only with a code, a push on every unlock.',
 };
 
 export const MODULE_PAGE_EN: Record<ModuleId, string> = {
@@ -108,4 +111,5 @@ export const MODULE_PAGE_EN: Record<ModuleId, string> = {
   door: 'Door',
   projects: 'Projects',
   filerequest: 'File requests',
+  switchbot: 'SwitchBot',
 };
