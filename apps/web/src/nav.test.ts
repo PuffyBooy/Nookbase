@@ -52,6 +52,7 @@ describe('navigation', () => {
       'Tür',
       'Projekte',
       'Sammel-Links',
+      'SwitchBot',
       'Freunde',
     ]);
   });
@@ -113,6 +114,7 @@ describe('shortcuts', () => {
       't',
       'p',
       'u',
+      'b',
       'g',
     ]);
     expect(shortcutLabel({ id: 'x', label: 'X', icon: 'bell' }, 9)).toBe('');
@@ -186,6 +188,7 @@ describe('shortcuts', () => {
       door: false,
       projects: false,
       filerequest: false,
+      switchbot: false,
     });
     expect(items.map((i) => i.id)).toEqual([
       'overview',
@@ -233,6 +236,7 @@ describe('shortcuts', () => {
       door: false,
       projects: false,
       filerequest: false,
+      switchbot: false,
     });
     expect(shortcutTarget('9', items)).toBe('/console');
   });

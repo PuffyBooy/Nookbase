@@ -551,6 +551,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/switchbot') {
+    return {
+      title: plain(nav('switchbot')),
+      sub: t('switchbotSub'),
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/security') {
     return {
       title: plain(nav('security')),

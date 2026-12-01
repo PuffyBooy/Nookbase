@@ -150,6 +150,11 @@ const DoorPage = page(
   (m) => m.DoorPage,
 );
 
+const SwitchbotPage = page(
+  () => import('../pages/switchbot/SwitchbotPage.js'),
+  (m) => m.SwitchbotPage,
+);
+
 // M39 Komfort: reached from the overview, the server page and the palette (no nav entry).
 const ProblemsPage = page(
   () => import('../pages/comfort/ProblemsPage.js'),
@@ -247,6 +252,7 @@ const BUILT = new Set([
   '/suggestions',
   '/finance',
   '/door',
+  '/switchbot',
   '/projects',
   '/files',
 ]);
@@ -350,6 +356,7 @@ export function AppRoutes(): ReactElement {
         <Route path="map" element={<L c={MapPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
         <Route path="door" element={<G m="door" c={DoorPage} />} />
+        <Route path="switchbot" element={<G m="switchbot" c={SwitchbotPage} />} />
         <Route path="problems" element={<L c={ProblemsPage} />} />
         <Route path="cleanup" element={<L c={CleanupPage} />} />
         <Route path="update-assistant" element={<L c={UpdateAssistantPage} />} />

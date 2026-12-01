@@ -57,6 +57,8 @@ export const navItems: NavItem[] = [
   item('projects', 'git', '/projects', 'p'),
   // M40, module filerequest (off by default).
   item('files', 'link', '/files', 'u'),
+  // Module switchbot (off by default).
+  item('switchbot', 'lock', '/switchbot', 'b'),
   // Friends of the game servers (module games), own entry since the six-group rail.
   item('friends', 'users', '/games/friends', 'g'),
 ];
@@ -101,7 +103,7 @@ export const navGroups: readonly NavGroup[] = [
   group('servers', ['servers', 'containers', 'vms', 'cloud']),
   group('games', ['games', 'friends']),
   group('apps', ['apps', 'projects', 'github', 'websites']),
-  group('home', ['home', 'door', 'printer', 'finance']),
+  group('home', ['home', 'door', 'switchbot', 'printer', 'finance']),
   group(
     'tools',
     ['console', 'logs', 'network', 'internet', 'automation', 'security', 'files', 'suggestions'],

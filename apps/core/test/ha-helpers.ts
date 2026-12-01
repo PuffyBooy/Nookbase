@@ -284,6 +284,7 @@ export class FakeHa {
         turn_off: 'off',
         open: 'open',
         unlock: 'unlocked',
+        lock: 'locked',
       };
       const next = effects[call.service];
       if (call.service === 'press') this.put(entityId, new Date().toISOString());

@@ -29,6 +29,8 @@ import { setupTasks, type TasksDeps, type TasksHandle } from './tasks/index.js';
 import { setupPrinter, type PrinterHandle } from './printer/index.js';
 import { setupProjects, type ProjectsFeatureDeps, type ProjectsHandle } from './projects/index.js';
 import { setupOneClick, type OneClickFeatureDeps, type OneClickHandle } from './oneclick/index.js';
+import { setupSwitchbot, type SwitchbotDeps, type SwitchbotHandle } from './switchbot/index.js';
+import type { PushPayload } from '@hz/shared';
 
 /**
  * M20/M21/M43 optional modules (tasks, selfheal, speedtest, domains, apps, finance). Each lives in
@@ -57,6 +59,8 @@ export interface FeatureContext {
   integrations: Integrations;
   /** M8 Home Assistant (M34 connects a one-click install to it). */
   ha?: HaService;
+  /** Urgent phone push (PushService.sendUrgent), e.g. every SwitchBot unlock. */
+  push?: { sendUrgent(payload: PushPayload): Promise<number> };
 }
 
 /** Common part of every handle. */
@@ -80,6 +84,7 @@ export interface FeatureDeps {
   finance?: FinanceDeps;
   projects?: ProjectsFeatureDeps;
   oneclick?: OneClickFeatureDeps;
+  switchbot?: SwitchbotDeps;
 }
 
 export interface Features {
@@ -94,6 +99,7 @@ export interface Features {
   finance: FinanceHandle;
   projects: ProjectsHandle;
   oneclick: OneClickHandle;
+  switchbot: SwitchbotHandle;
 }
 
 export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Features {
@@ -114,6 +120,7 @@ export function setupFeatures(ctx: FeatureContext, deps: FeatureDeps = {}): Feat
     projects: setupProjects(child('projects'), domains.service, deps.projects),
     // M34: one-click installs through the App-Store, connected to their integration.
     oneclick: setupOneClick(child('oneclick'), apps.service, deps.oneclick),
+    switchbot: setupSwitchbot(child('switchbot'), deps.switchbot),
   };
 }
 
@@ -129,6 +136,7 @@ function handles(f: Features): FeatureHandle[] {
     f.projects,
     f.oneclick,
     f.printer,
+    f.switchbot,
   ];
 }
 

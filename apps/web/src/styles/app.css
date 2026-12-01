@@ -3531,3 +3531,14 @@ a.hz-btn {
   display: grid;
   gap: var(--space-4);
 }
+
+/* ---------- SwitchBot ---------- */
+@media (max-width: 699px) {
+  /* Buttons wrap below the name on phones instead of squeezing it. */
+  .app-sb-device {
+    flex-wrap: wrap;
+  }
+  .app-sb-device .hz-row-main {
+    flex-basis: calc(100% - var(--space-5));
+  }
+}

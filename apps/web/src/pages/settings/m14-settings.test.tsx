@@ -63,6 +63,7 @@ describe('Einstellungen → Anbindungen', () => {
         door: false,
         projects: false,
         filerequest: false,
+        switchbot: false,
       }),
     ).toEqual(['proxmox', 'fritzbox']);
   });
