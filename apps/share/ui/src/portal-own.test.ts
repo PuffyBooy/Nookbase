@@ -32,7 +32,7 @@ const own: PortalGame = {
 
 const portal: FriendPortal = {
   person: 'Lena',
-  account: { username: null, roleId: null, role: null },
+  account: { username: null, roleId: null, role: null, servers: 0 },
   expiresAt: null,
   minecraftName: null,
   games: [own],

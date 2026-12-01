@@ -3,25 +3,33 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Friend, Role } from '@hz/shared';
+import type { Friend, FriendServerOverview, Role } from '@hz/shared';
 import { configureApi } from '../../lib/api.js';
 import {
   accountLine,
   accountState,
   accountSub,
+  createRole,
   deleteAccount,
   disableFriend,
   draftOfRole,
   emptyRoleDraft,
   enableFriend,
+  fetchFriendServers,
+  friendServerState,
+  friendServersKey,
   logoutFriend,
   printChoiceOf,
   printOf,
+  removeFriendServer,
   resetFriendLogin,
+  roleOwnServersLine,
   rolesKey,
+  setFriendServerAcl,
   setFriendAccess,
   validateRole,
 } from '../../lib/accounts.js';
+import { errorText } from '../../lib/errors.js';
 import { friendsKey } from '../../lib/friends.js';
 import { resetLanguageForTests } from '../../i18n/lang.js';
 import { bodyOf, json, mockFetch } from '../../test-m14.js';
@@ -29,6 +37,7 @@ import {
   AccountConfirm,
   AccountRow,
   AccountsPage,
+  FriendServersTile,
   needsConfirm,
   RoleDialog,
 } from './AccountsPage.js';
@@ -83,6 +92,7 @@ const roles: Role[] = [
     gamePerms: [],
     print: false,
     create: null,
+    ownServers: 0,
     members: 0,
   },
   {
@@ -99,6 +109,7 @@ const roles: Role[] = [
       approval: 'confirm',
       connect: { address: 'spiele.example.org', ingressServerId: null, portForward: false },
     },
+    ownServers: 1,
     members: 1,
   },
   {
@@ -108,6 +119,7 @@ const roles: Role[] = [
     gamePerms: ['power'],
     print: true,
     create: null,
+    ownServers: 0,
     members: 0,
   },
 ];
@@ -286,6 +298,7 @@ describe('role editor', () => {
         approval: 'confirm',
         connect: { address: 'spiele.example.org', ingressServerId: null, portForward: false },
       },
+      ownServers: 1,
     });
   });
 
@@ -300,6 +313,7 @@ describe('role editor', () => {
       gamePerms: ['power'],
       print: false,
       create: null,
+      ownServers: 0,
     });
   });
 
@@ -323,9 +337,165 @@ describe('role editor', () => {
     expect(out).toContain('Adresse spiele.example.org');
   });
 
+  it('own servers: field in the editor, range check, sent on create and in the summary', async () => {
+    const out = html(<RoleDialog role={roles[1] as Role} onClose={() => {}} />);
+    expect(out).toContain('Eigene Server');
+    expect(out).toMatch(/type="number"[^>]*min="0"[^>]*max="5"/);
+    expect(out).toContain('value="1"');
+    const d = { ...emptyRoleDraft(), name: 'Clan', ownServers: '3' };
+    expect(validateRole(d).body?.ownServers).toBe(3);
+    expect(validateRole({ ...d, ownServers: '6' }).errors).toEqual({
+      ownServers: 'Ganze Zahl von 0 bis 5.',
+    });
+    expect(validateRole({ ...d, ownServers: '-1' }).body).toBeNull();
+    const created = { ...(roles[2] as Role), id: 'clan', name: 'Clan', ownServers: 3 };
+    const fetchMock = mockFetch(json(201, { role: created }));
+    const body = validateRole(d).body;
+    if (!body) throw new Error('no body');
+    await createRole(body);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/accounts/roles');
+    expect(bodyOf(fetchMock, 0)).toMatchObject({ name: 'Clan', ownServers: 3 });
+    expect(roleOwnServersLine(roles[1] as Role)).toBe('Eigene Server: 1');
+    expect(roleOwnServersLine(roles[0] as Role)).toBe('Eigene Server: keine');
+    const page = html(<AccountsPage />, (qc) => {
+      qc.setQueryData(friendsKey, []);
+      qc.setQueryData(rolesKey, roles);
+    });
+    expect(page).toContain('Eigene Server: 1');
+  });
+
   it('speaks English', () => {
     resetLanguageForTests('en');
     expect(accountLine(friend(), roles)).toBe('login lena · role Friend');
     expect(accountState(friend({}, { disabled: true }), NOW).tag).toBe('LOCKED');
+    expect(roleOwnServersLine(roles[0] as Role)).toBe('Own servers: none');
+    expect(friendServerState({ state: 'waiting', online: false }).note).toBe(
+      'waiting for installation',
+    );
+  });
+});
+
+describe("friends' servers", () => {
+  const overview = (over: Partial<FriendServerOverview> = {}): FriendServerOverview => ({
+    servers: [
+      {
+        id: 'onb_lena0001',
+        serverId: null,
+        name: 'lena-pi',
+        friendId: 'fr_lena0001',
+        friendName: 'Lena',
+        state: 'waiting',
+        online: false,
+      },
+      {
+        id: 'fsv_max00001',
+        serverId: 'srv_maxbox01',
+        name: 'max-box',
+        friendId: 'fr_max00001',
+        friendName: 'Max',
+        state: 'connected',
+        online: true,
+      },
+      {
+        id: 'fsv_tom00001',
+        serverId: 'srv_tombox01',
+        name: 'tom-nas',
+        friendId: 'fr_tom00001',
+        friendName: 'Tom',
+        state: 'connected',
+        online: false,
+      },
+    ],
+    acl: 'missing',
+    snippet: '"grants": [{ "src": ["tag:nookbase-friend"], "dst": ["100.64.0.1"], "ip": ["443"] }]',
+    ...over,
+  });
+  const tile = (o: FriendServerOverview): string =>
+    html(<FriendServersTile onRemove={() => {}} />, (qc) => qc.setQueryData(friendServersKey, o));
+
+  it('missing rule: set button, snippet to copy and "I pasted it"; rows with state', () => {
+    const out = tile(overview());
+    expect(out).toContain('Server von Freunden');
+    expect(out).toContain('tag:nookbase-friend');
+    expect(out).toContain('darf nur Nookbase erreichen (Port 443)');
+    expect(out).toContain('Tailnet-Regel setzen');
+    expect(out).toContain('<details');
+    expect(out).toContain('Habe ich eingefügt');
+    expect(out).toContain('tag:nookbase-friend&quot;], &quot;dst&quot;');
+    expect(out.match(/data-testid="friend-server"/g)).toHaveLength(3);
+    expect(out).toContain('von Lena · wartet auf Installation');
+    expect(out).toContain('WARTET');
+    // Shape and text, never colour alone.
+    expect(out).toContain('hz-status-ok');
+    expect(out).toContain('>UP<');
+    expect(out).toContain('>OFF<');
+    expect(out).toContain('aria-label="Server max-box von Max entfernen"');
+  });
+
+  it('ready and no Tailscale', () => {
+    const ready = tile(overview({ acl: 'ready', servers: [] }));
+    expect(ready).toContain('Tailnet-Regel gesetzt');
+    expect(ready).not.toContain('Tailnet-Regel setzen');
+    expect(ready).toContain('Noch hat kein Freund einen Server verbunden.');
+    const none = tile(overview({ acl: 'no_tailscale', snippet: null }));
+    expect(none).toContain('Tailscale ist nicht verbunden');
+    expect(none).toContain('href="/settings#tailscale"');
+    expect(none).not.toContain('Tailnet-Regel setzen');
+  });
+
+  it('remove asks first', () => {
+    const s = overview().servers[1];
+    if (!s) throw new Error('no server');
+    const dialog = html(
+      <AccountConfirm
+        confirm={{ kind: 'serverRemove', server: s }}
+        onClose={() => {}}
+        onLink={() => {}}
+      />,
+    );
+    expect(dialog).toContain('Server max-box entfernen?');
+    expect(dialog).toContain('hz-btn-danger');
+  });
+
+  it('calls list, acl (step-up retried, 409 message) and remove endpoints', async () => {
+    const onStepUp = vi.fn(() => Promise.resolve(true));
+    reset = configureApi({ onStepUp });
+    const ok = overview({ acl: 'ready' });
+    const fetchMock = mockFetch(
+      json(200, overview()),
+      json(403, { ok: false, error: 'step_up_required' }),
+      json(200, ok),
+      json(200, ok),
+      json(200, ok),
+      json(200, ok),
+    );
+    expect((await fetchFriendServers()).acl).toBe('missing');
+    expect((await setFriendServerAcl('auto')).acl).toBe('ready');
+    expect(onStepUp).toHaveBeenCalledOnce();
+    await setFriendServerAcl('manual');
+    const [waiting, connected] = overview().servers;
+    if (!waiting || !connected) throw new Error('no servers');
+    await removeFriendServer(waiting);
+    await removeFriendServer(connected);
+    expect(fetchMock.mock.calls.map((c) => [c[0], c[1]?.method ?? 'GET'])).toEqual([
+      ['/api/accounts/servers', 'GET'],
+      ['/api/accounts/servers/acl', 'POST'],
+      ['/api/accounts/servers/acl', 'POST'],
+      ['/api/accounts/servers/acl', 'POST'],
+      ['/api/accounts/servers/onb_lena0001', 'DELETE'],
+      ['/api/accounts/servers/srv_maxbox01', 'DELETE'],
+    ]);
+    expect(bodyOf(fetchMock, 2)).toEqual({ mode: 'auto' });
+    expect(bodyOf(fetchMock, 3)).toEqual({ mode: 'manual' });
+    // A 409 keeps its German reason for the page.
+    mockFetch(
+      json(409, {
+        ok: false,
+        error: 'conflict',
+        message: 'Adresse der Zentrale im Tailnet unbekannt',
+      }),
+    );
+    const err: unknown = await setFriendServerAcl('auto').catch((e: unknown) => e);
+    expect(errorText(err)).toBe('Adresse der Zentrale im Tailnet unbekannt');
   });
 });

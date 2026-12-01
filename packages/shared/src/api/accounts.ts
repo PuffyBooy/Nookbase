@@ -5,6 +5,7 @@ import {
   friendConnectSchema,
   friendTemplateIdSchema,
 } from './friend-create.js';
+import { FRIEND_SERVERS_MAX } from './friend-servers.js';
 import { serverIdSchema } from './servers.js';
 import { sharePermSchema, shareTokenSchema } from './share.js';
 
@@ -92,6 +93,8 @@ export const roleRightsSchema = z.strictObject({
   print: z.boolean(),
   /** Create own game servers (null: no). */
   create: roleCreateSchema.nullable(),
+  /** M45: how many own servers the account may connect (0: none; needs a login). */
+  ownServers: z.number().int().min(0).max(FRIEND_SERVERS_MAX).default(0),
 });
 export type RoleRights = z.infer<typeof roleRightsSchema>;
 
@@ -172,4 +175,6 @@ export const friendPortalAccountSchema = z.strictObject({
   /** Built-in roles are named by the page in its language. */
   roleId: roleIdSchema.nullable(),
   role: roleNameSchema.nullable(),
+  /** M45: own servers the account may connect (0: none). */
+  servers: z.number().int().min(0).max(FRIEND_SERVERS_MAX),
 });

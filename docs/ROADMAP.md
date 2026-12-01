@@ -470,3 +470,13 @@ Wunsch des Admins vom 01.12.2026: Ein Freund über einen Einladungslink sah nur 
 
 **Abnahme:** Eine Einladung legt ein Konto mit Benutzername und Passwort an; der Freund meldet sich auf jedem Gerät unter `/s/login` an und hat mit der Rolle „Freund“ sofort „Server erstellen“ (der Admin bestätigt). Ein Freund mit Link legt im Portal sein Konto an, danach gilt der Link nicht mehr. Der Admin sieht alle Konten, ändert Rolle und Rechte (sofort wirksam), sperrt, meldet ab, schickt einen Passwort-Link und löscht. Sicherheitstests siehe `docs/SECURITY.md` (M44).
 
+## M45: Eigene Server von Freunden
+Wunsch des Admins vom 01.12.2026: Freunde mit Konto verbinden ihre eigenen Server. Entscheidung des Admins: über sein Tailnet, mit eigenem Tag. Plan: `docs/M45-FRIEND-SERVERS-PLAN.md`. Schemas: `packages/shared/src/api/friend-servers.ts`. Keine Migration (Besitz in `share.friendServers`).
+
+- **WP Schema** (`packages/shared`): Rollenrecht `ownServers`, Freundes- und Admin-Routen, neue Fehlercodes.
+- **WP Core** (`apps/core/src/share/friend-servers.ts`): Tailnet-Regel, Befehl mit Einmal-Schlüssel (Tag `tag:nookbase-friend`), Besitz, Entfernen, Abschottung von den Automatiken des Admins.
+- **WP Share** (`apps/share`): Kachel „Meine Server“ im Portal, Gateway-Routen.
+- **WP Web ∥** (`apps/web`): Rollen-Editor „Eigene Server“, Abschnitt „Server von Freunden“ auf „Konten & Rechte“.
+
+**Abnahme:** Der Admin setzt einmal die Tailnet-Regel. Ein Freund mit Rolle „Freund“ fügt im Portal einen Server hinzu, führt den Befehl aus, sieht ihn online mit Werten, seine Gameserver starten zuerst darauf, und er kann ihn entfernen. Andere Freunde sehen ihn nicht; der Admin sieht ihn mit Besitzer. Der Server erreicht im Tailnet nur die Zentrale (443). Sicherheitstests siehe `docs/SECURITY.md` (M45).
+

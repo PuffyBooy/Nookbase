@@ -16,6 +16,10 @@ import {
   accountLogoutResponseSchema,
   accountSessionSchema,
   accountSetupRequestSchema,
+  friendServerEnrollRequestSchema,
+  friendServerEnrollSchema,
+  friendServerListSchema,
+  friendServerRemoveRequestSchema,
   FRIEND_GAME_HEADER,
   friendCreateGameRequestSchema,
   friendCreateInfoSchema,
@@ -49,6 +53,7 @@ import { sendError } from '../http/errors.js';
 import type { PrintJobService } from '../printer/jobs.js';
 import type { AccountService } from './accounts.js';
 import type { FriendCreateService } from './friend-create.js';
+import type { FriendServerService } from './friend-servers.js';
 import type { FriendService } from './friends.js';
 import { WindowLimiter } from './limits.js';
 import { inviteApi } from './invite-api.js';
@@ -168,6 +173,8 @@ interface FriendApiOptions {
   friendCreate?: FriendCreateService;
   /** M44: login, password setup and logout of accounts. */
   accounts?: AccountService;
+  /** M45: own servers of an account. */
+  friendServers?: FriendServerService;
 }
 
 /** M44: login tries per IP and 15 minutes (on top of the per-account lock). */
@@ -330,6 +337,26 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
         accounts.logout(token);
       }
       return strictOut(accountLogoutResponseSchema, { ok: true });
+    });
+  }
+
+  // M45: own servers of an account (list, add with a one-time command, remove).
+  const fs = o.friendServers;
+  if (fs) {
+    app.get('/account/servers', async (request) => {
+      shareEmptyQuerySchema.parse(request.query ?? {});
+      const { friend } = await friendOf(request);
+      return strictOut(friendServerListSchema, fs.list(friend));
+    });
+    app.post('/account/servers', async (request) => {
+      const { friend, ip } = await friendOf(request);
+      const { name } = friendServerEnrollRequestSchema.parse(request.body);
+      return strictOut(friendServerEnrollSchema, await fs.enroll(friend, name, ip, o.via));
+    });
+    app.post('/account/servers/remove', async (request) => {
+      const { friend, ip } = await friendOf(request);
+      const { id } = friendServerRemoveRequestSchema.parse(request.body);
+      return strictOut(friendServerListSchema, fs.remove(friend, id, ip, o.via));
     });
   }
 
@@ -501,6 +528,7 @@ export interface ShareTailnetOptions {
   invites?: InviteService;
   friendCreate?: FriendCreateService;
   accounts?: AccountService;
+  friendServers?: FriendServerService;
 }
 
 function shareTokenFromAuthorization(request: FastifyRequest): string | undefined {
@@ -545,6 +573,8 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
         ...(o.invites ? { invites: o.invites } : {}),
         ...(o.friendCreate ? { friendCreate: o.friendCreate } : {}),
         ...(o.accounts ? { accounts: o.accounts } : {}),
+        ...(o.friendServers ? { friendServers: o.friendServers } : {}),
+        ...(o.friendServers ? { friendServers: o.friendServers } : {}),
       });
     },
     { prefix: '/api' },
@@ -618,6 +648,7 @@ export interface ShareGatewayOptions {
   invites?: InviteService;
   friendCreate?: FriendCreateService;
   accounts?: AccountService;
+  friendServers?: FriendServerService;
 }
 
 function bearer(request: FastifyRequest): string | undefined {

@@ -557,6 +557,13 @@ export class FriendService {
     return next ? this.view(next) : null;
   }
 
+  private readonly endListeners: ((friendId: string) => void)[] = [];
+
+  /** M45: called when a friend is revoked or deleted (their own servers leave). */
+  onEnded(fn: (friendId: string) => void): void {
+    this.endListeners.push(fn);
+  }
+
   /** Revokes the friend and all grants at once (410 for the friend). Idempotent. */
   revoke(id: string): Friend | null {
     const f = this.stored(id);
@@ -570,6 +577,7 @@ export class FriendService {
     this.accountHooks?.ended(id);
     // M26b: own servers stop at once and belong to the admin from now on.
     this.createHooks?.revoked(id);
+    for (const fn of this.endListeners) fn(id);
     return next ? this.view(next) : null;
   }
 
@@ -598,6 +606,7 @@ export class FriendService {
     this.audit('friend.deleted', id, { name: f.name });
     this.accountHooks?.ended(id);
     this.createHooks?.removed(id);
+    for (const fn of this.endListeners) fn(id);
     return 'ok';
   }
 

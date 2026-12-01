@@ -1,4 +1,4 @@
-import type { SharePerm } from '@hz/shared';
+import { FRIEND_SERVER_TAG, FRIEND_SERVERS_MAX, PRODUCT_NAME, type SharePerm } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Link } from 'react-router';
@@ -21,6 +21,7 @@ import {
   emptyRoleDraft,
   enableFriend,
   fetchRoles,
+  friendServerState,
   loginLocked,
   logoutFriend,
   membersText,
@@ -33,10 +34,16 @@ import {
   roleOptions,
   rolesKey,
   roleExtrasLine,
+  roleOwnServersLine,
   rolePermsLine,
   setFriendAccess,
+  TAILSCALE_SETTINGS_HREF,
   updateRole,
+  useFriendServerAcl,
+  useFriendServers,
+  useRemoveFriendServer,
   validateRole,
+  type FriendServerAdmin,
   type PrintChoice,
   type Role,
   type RoleDraft,
@@ -69,7 +76,10 @@ type ConfirmAction = 'reset' | 'delete';
 export function needsConfirm(kind: RowAction): kind is ConfirmAction {
   return kind === 'reset' || kind === 'delete';
 }
-type Confirm = { kind: ConfirmAction; friend: Friend } | { kind: 'roleDelete'; role: Role };
+type Confirm =
+  | { kind: ConfirmAction; friend: Friend }
+  | { kind: 'roleDelete'; role: Role }
+  | { kind: 'serverRemove'; server: FriendServerAdmin };
 
 /** Where accounts sign in, with the origin of this hub (empty while rendering on the server). */
 export function loginUrl(): string {
@@ -144,6 +154,7 @@ export function AccountsPage(): ReactElement {
             </div>
           ) : null}
         </Tile>
+        <FriendServersTile onRemove={(server) => setConfirm({ kind: 'serverRemove', server })} />
       </div>
       {editing ? (
         <RoleDialog role={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
@@ -347,6 +358,7 @@ function RoleRow({
         </span>
         <span className="hz-row-sub">{rolePermsLine(r, permsText)}</span>
         {roleExtrasLine(r) ? <span className="hz-row-sub">{roleExtrasLine(r)}</span> : null}
+        <span className="hz-row-sub">{roleOwnServersLine(r)}</span>
       </div>
       <span className="hz-row-meta">{membersText(r.members)}</span>
       <div className="hz-row-actions">
@@ -379,6 +391,19 @@ export function AccountConfirm({
   onLink,
 }: {
   confirm: Confirm;
+  onClose: () => void;
+  onLink: (created: FriendCreated) => void;
+}): ReactElement {
+  if (c.kind === 'serverRemove') return <FriendServerConfirm server={c.server} onClose={onClose} />;
+  return <AccountConfirmFor confirm={c} onClose={onClose} onLink={onLink} />;
+}
+
+function AccountConfirmFor({
+  confirm: c,
+  onClose,
+  onLink,
+}: {
+  confirm: Exclude<Confirm, { kind: 'serverRemove' }>;
   onClose: () => void;
   onLink: (created: FriendCreated) => void;
 }): ReactElement {
@@ -544,6 +569,20 @@ export function RoleDialog({
           checked={draft.print}
           onChange={(v) => set('print', v)}
         />
+        <Field
+          label={t('ownServers')}
+          type="number"
+          mono
+          min={0}
+          max={FRIEND_SERVERS_MAX}
+          step={1}
+          inputMode="numeric"
+          autoComplete="off"
+          value={draft.ownServers}
+          onChange={(e) => set('ownServers', e.target.value.replace(/\s/g, ''))}
+          hint={t('ownServersHint', { max: FRIEND_SERVERS_MAX })}
+          error={errors.ownServers}
+        />
         <Toggle
           label={t('createToggle')}
           hint={t('createHint')}
@@ -638,5 +677,137 @@ export function RoleDialog({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/**
+ * M45 "Server von Freunden": the tailnet rule friends' servers need first, then every
+ * server a friend connected, with its state and a remove button (asks first).
+ */
+export function FriendServersTile({
+  onRemove,
+}: {
+  onRemove: (server: FriendServerAdmin) => void;
+}): ReactElement {
+  const t = useT(gameAccountsDict);
+  const overview = useFriendServers();
+  const acl = useFriendServerAcl();
+  const data = overview.data;
+  const list = data?.servers ?? [];
+  const aclErr = shownError(acl.error);
+  return (
+    <Tile title={t('fsTitle')} icon="server" span={4} count={list.length || undefined}>
+      <p className="app-text">{t('fsIntro', { tag: FRIEND_SERVER_TAG, product: PRODUCT_NAME })}</p>
+      {overview.isError && !data ? <FormError title={errorText(overview.error)} /> : null}
+      {overview.isPending ? <p className="app-empty">{t('fsLoading')}</p> : null}
+      {data?.acl === 'no_tailscale' ? (
+        <Alert tone="warn" title={t('fsNoTailscale')}>
+          {t('fsNoTailscaleText')} <Link to={TAILSCALE_SETTINGS_HREF}>{t('fsSettings')}</Link>.
+        </Alert>
+      ) : null}
+      {data?.acl === 'missing' ? (
+        <div className="app-stack" data-testid="friend-servers-acl">
+          <Alert tone="warn" title={t('fsMissing')}>
+            {t('fsMissingText')}
+          </Alert>
+          <div className="app-toolbar">
+            <Button
+              variant="secondary"
+              icon="check"
+              disabled={acl.isPending}
+              onClick={() => acl.mutate('auto')}
+            >
+              {acl.isPending && acl.variables === 'auto' ? t('fsSetting') : t('fsAuto')}
+            </Button>
+          </div>
+          <details className="app-wizard-more">
+            <summary>{t('fsSnippet')}</summary>
+            <div className="app-stack">
+              {data.snippet !== null ? (
+                <CopyBlock label={t('fsSnippetLabel')} text={data.snippet} />
+              ) : (
+                <p className="app-text">{t('fsNoSnippet')}</p>
+              )}
+              <div className="app-toolbar">
+                <Button disabled={acl.isPending} onClick={() => acl.mutate('manual')}>
+                  {acl.isPending && acl.variables === 'manual' ? t('fsSetting') : t('fsManual')}
+                </Button>
+              </div>
+            </div>
+          </details>
+          {aclErr ? <FormError title={aclErr} /> : null}
+        </div>
+      ) : null}
+      {data?.acl === 'ready' ? (
+        <p className="app-text" data-testid="friend-servers-ready">
+          <StatusDot status="ok" label={t('fsReady')} />
+        </p>
+      ) : null}
+      {data && list.length === 0 ? <p className="app-empty">{t('fsEmpty')}</p> : null}
+      {list.length ? (
+        <div className="app-rows">
+          {list.map((s) => (
+            <FriendServerRow key={s.id} server={s} onRemove={() => onRemove(s)} />
+          ))}
+        </div>
+      ) : null}
+    </Tile>
+  );
+}
+
+function FriendServerRow({
+  server: s,
+  onRemove,
+}: {
+  server: FriendServerAdmin;
+  onRemove: () => void;
+}): ReactElement {
+  const t = useT(gameAccountsDict);
+  const st = friendServerState(s);
+  return (
+    <div className="hz-row app-wrap-row" data-testid="friend-server">
+      <div className="hz-row-main">
+        <span className="hz-row-name">{s.name}</span>
+        <span className="hz-row-sub">
+          {[t('fsOf', { friend: s.friendName }), st.note].filter(Boolean).join(' · ')}
+        </span>
+      </div>
+      <div className="hz-row-meta">
+        <StatusDot status={st.status} label={st.tag} />
+      </div>
+      <div className="hz-row-actions">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t('fsRemoveOf', { name: s.name, friend: s.friendName })}
+          onClick={onRemove}
+        >
+          {t('fsRemove')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function FriendServerConfirm({
+  server: s,
+  onClose,
+}: {
+  server: FriendServerAdmin;
+  onClose: () => void;
+}): ReactElement {
+  const t = useT(gameAccountsDict);
+  const m = useRemoveFriendServer();
+  return (
+    <ConfirmDialog
+      title={t('fsRemoveQ', { name: s.name })}
+      action={t('fsRemove')}
+      busy={m.isPending}
+      error={m.error}
+      onConfirm={() => m.mutate(s, { onSuccess: onClose })}
+      onClose={onClose}
+    >
+      {t('fsRemoveBody', { product: PRODUCT_NAME, friend: s.friendName })}
+    </ConfirmDialog>
   );
 }

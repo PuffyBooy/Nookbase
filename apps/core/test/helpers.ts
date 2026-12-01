@@ -53,6 +53,8 @@ export async function makeApp(
     discordFetch?: AppDeps['discordFetch'];
     cloudFetch?: AppDeps['cloudFetch'];
     tailscaleFetch?: AppDeps['tailscaleFetch'];
+    /** M26/M45: core address lookup without DNS. */
+    shareSetupOptions?: AppDeps['shareSetupOptions'];
     aiFetch?: AppDeps['aiFetch'];
     aiLookup?: AppDeps['aiLookup'];
     aiProvider?: AppDeps['aiProvider'];
@@ -120,6 +122,7 @@ export async function makeApp(
     aiLocalFetch: opts.aiLocalFetch ?? (() => Promise.reject(new Error('no network in tests'))),
     ...(opts.aiLocalSleep ? { aiLocalSleep: opts.aiLocalSleep } : {}),
     ...(opts.nasSsh ? { nasSsh: opts.nasSsh } : {}),
+    ...(opts.shareSetupOptions ? { shareSetupOptions: opts.shareSetupOptions } : {}),
     ...(opts.gameSleep ? { gameSleep: opts.gameSleep } : {}),
     pushTransport: opts.pushTransport ?? {
       send: () => Promise.reject(new Error('no network in tests')),

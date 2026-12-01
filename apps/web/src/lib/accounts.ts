@@ -1,17 +1,28 @@
 import {
   FRIEND_CREATE_RAM_GB_MAX,
   FRIEND_CREATE_SERVERS_MAX,
+  FRIEND_SERVERS_MAX,
   friendCreateResponseSchema,
+  friendServerOverviewSchema,
   friendResponseSchema,
   okResponseSchema,
   roleListResponseSchema,
   roleResponseSchema,
   type Friend,
+  type FriendServerAdmin,
+  type FriendServerOverview,
   type Role,
   type RoleCreate,
   type RoleCreateRequest,
   type SharePerm,
 } from '@hz/shared';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatAgo, formatWhen } from './format.js';
@@ -220,6 +231,8 @@ export interface RoleDraft {
   /** Empty: every server; else in the order of preference. */
   serverIds: string[];
   approval: RoleCreate['approval'];
+  /** M45: how many own servers an account may connect (0..FRIEND_SERVERS_MAX). */
+  ownServers: string;
   /** Kept from the loaded role (the page does not edit it). */
   connect: RoleCreate['connect'];
 }
@@ -241,6 +254,7 @@ export function emptyRoleDraft(): RoleDraft {
     templateIds: [],
     serverIds: [],
     approval: 'confirm',
+    ownServers: '0',
     connect: { ...DEFAULT_CONNECT },
   };
 }
@@ -257,6 +271,7 @@ export function draftOfRole(r: Role): RoleDraft {
     templateIds: [...(c?.templateIds ?? [])],
     serverIds: [...(c?.serverIds ?? [])],
     approval: c?.approval ?? 'confirm',
+    ownServers: String(r.ownServers),
     connect: c ? { ...c.connect } : { ...DEFAULT_CONNECT },
   };
 }
@@ -266,7 +281,7 @@ export function roleMustConfirm(d: RoleDraft): boolean {
   return d.connect.ingressServerId !== null || d.connect.portForward;
 }
 
-export type RoleDraftErrors = Partial<Record<'name' | 'maxRamGb', string>>;
+export type RoleDraftErrors = Partial<Record<'name' | 'maxRamGb' | 'ownServers', string>>;
 
 export function validateRole(d: RoleDraft): {
   errors: RoleDraftErrors;
@@ -280,6 +295,11 @@ export function validateRole(d: RoleDraft): {
   const maxRamGb = Number(ram);
   if (d.canCreate && (!/^\d+$/.test(ram) || maxRamGb < 1 || maxRamGb > FRIEND_CREATE_RAM_GB_MAX)) {
     errors.maxRamGb = t('ramRange', { max: FRIEND_CREATE_RAM_GB_MAX });
+  }
+  const own = d.ownServers.trim();
+  const ownServers = Number(own);
+  if (!/^\d+$/.test(own) || ownServers > FRIEND_SERVERS_MAX) {
+    errors.ownServers = t('ownServersRange', { max: FRIEND_SERVERS_MAX });
   }
   if (Object.keys(errors).length) return { errors, body: null };
   const maxServers = Math.min(
@@ -302,6 +322,7 @@ export function validateRole(d: RoleDraft): {
             connect: { ...d.connect },
           }
         : null,
+      ownServers,
     },
   };
 }
@@ -325,7 +346,98 @@ export function roleExtrasLine(r: Role): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
+/** "Eigene Server: 1" (0: "Eigene Server: keine"). */
+export function roleOwnServersLine(r: Pick<Role, 'ownServers'>): string {
+  return t('ownServersLine', { n: r.ownServers === 0 ? t('ownServersNone') : r.ownServers });
+}
+
 export function membersText(n: number): string {
   if (n === 0) return t('membersNone');
   return n === 1 ? t('membersOne') : t('membersMany', { n });
+}
+
+// ---- friends' servers (M45) ------------------------------------------------------------
+
+export type { FriendServerAdmin, FriendServerOverview };
+export const friendServersKey = ['accounts', 'servers'] as const;
+export const TAILSCALE_SETTINGS_HREF = '/settings#tailscale';
+
+export function fetchFriendServers(signal?: AbortSignal): Promise<FriendServerOverview> {
+  return api('/api/accounts/servers', { schema: friendServerOverviewSchema, signal });
+}
+
+/**
+ * Step-up route. auto: the core writes the tailnet rule; manual: you pasted the snippet
+ * into the Tailscale policy yourself. A 409 carries the reason in the error body.
+ */
+export function setFriendServerAcl(mode: 'auto' | 'manual'): Promise<FriendServerOverview> {
+  return api('/api/accounts/servers/acl', {
+    method: 'POST',
+    body: { mode },
+    schema: friendServerOverviewSchema,
+  });
+}
+
+/** The id the remove route takes: the server id once connected, else the onboarding id. */
+export function friendServerRouteId(s: Pick<FriendServerAdmin, 'id' | 'serverId'>): string {
+  return s.serverId ?? s.id;
+}
+
+/** Step-up route. */
+export function removeFriendServer(
+  s: Pick<FriendServerAdmin, 'id' | 'serverId'>,
+): Promise<FriendServerOverview> {
+  return api(`/api/accounts/servers/${enc(friendServerRouteId(s))}`, {
+    method: 'DELETE',
+    schema: friendServerOverviewSchema,
+  });
+}
+
+export function useFriendServers(): UseQueryResult<FriendServerOverview> {
+  return useQuery({
+    queryKey: friendServersKey,
+    queryFn: ({ signal }) => fetchFriendServers(signal),
+  });
+}
+
+export function useFriendServerAcl(): UseMutationResult<
+  FriendServerOverview,
+  unknown,
+  'auto' | 'manual'
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: setFriendServerAcl,
+    onSuccess: (data) => qc.setQueryData(friendServersKey, data),
+  });
+}
+
+export function useRemoveFriendServer(): UseMutationResult<
+  FriendServerOverview,
+  unknown,
+  FriendServerAdmin
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (s: FriendServerAdmin) => removeFriendServer(s),
+    onSuccess: (data) => qc.setQueryData(friendServersKey, data),
+  });
+}
+
+export interface FriendServerStateView {
+  status: Status;
+  tag: string;
+  note: string | null;
+}
+
+/** waiting: OFF + "wartet auf Installation"; connected: UP or OFF. */
+export function friendServerState(
+  s: Pick<FriendServerAdmin, 'state' | 'online'>,
+): FriendServerStateView {
+  if (s.state === 'waiting') {
+    return { status: 'off', tag: t('fsTagWaiting'), note: t('fsWaiting') };
+  }
+  return s.online
+    ? { status: 'ok', tag: t('fsTagUp'), note: null }
+    : { status: 'off', tag: t('fsTagOff'), note: t('fsOffline') };
 }

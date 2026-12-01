@@ -1,3 +1,4 @@
+import type { FriendServerList } from '@hz/shared';
 import { download, request, type Credentials, type RequestSpec, type Result } from './api.js';
 import { alertBox, append, button, field, h, icon, qrSvg, statusDot, tile } from './dom.js';
 import {
@@ -98,10 +99,18 @@ import {
   type StoredSession,
 } from './account-logic.js';
 import { loadShareLang, tr } from './i18n.js';
-import { accountDict, friendOwnDict, mainDict, portalDict } from './texts.js';
+import { accountDict, friendOwnDict, mainDict, portalDict, serversDict } from './texts.js';
+import {
+  isFriendServerEnroll,
+  isFriendServerList,
+  serverFailure,
+  serverName,
+  valuesLine,
+} from './servers-logic.js';
 
 const tm = tr(mainDict);
 const ta = tr(accountDict);
+const tsv = tr(serversDict);
 const tf = tr(friendOwnDict);
 const tp = tr(portalDict);
 // M42: installation language first, else the browser language (i18n.ts).
@@ -1021,6 +1030,8 @@ function friendScreen(o: FriendPortal): HTMLElement {
     o.projects.length ? portalProjectsTile(o.projects) : null,
     portalInvitesTile(o),
     wantsMinecraftName(o) ? minecraftTile(o) : null,
+    // M45: only accounts whose role allows own servers ask for them.
+    o.account.username !== null && o.account.servers > 0 ? portalServersSlot() : null,
     o.account.username === null ? makeAccountTile() : null,
     h(
       'div',
@@ -2280,6 +2291,167 @@ function makeAccountTile(): HTMLElement {
     icon: 'users',
     body: [h('p', { class: 'sh-text' }, ta('makeText')), setupForm(true, ta('make'))],
   });
+}
+
+// ---- M45: own servers ---------------------------------------------------------------
+
+/** "Meine Server": loaded after the portal, like "Server erstellen". */
+function portalServersSlot(): HTMLElement {
+  const slot = h('div', { class: 'sh-slot' });
+  const myGen = gen;
+  void call({ path: '/s/api/account/servers', guard: isFriendServerList }).then((r) => {
+    if (myGen !== gen) return;
+    if (r.ok) slot.replaceChildren(serversTile(r.data, slot));
+    else if (!failHard(r.failure)) {
+      slot.replaceChildren(
+        tile({ title: tsv('title'), icon: 'plus', body: [alertBox('warn', errorLine(r.failure))] }),
+      );
+    }
+  });
+  return slot;
+}
+
+function serverRow(s: FriendServerList['servers'][number], slot: HTMLElement): HTMLElement {
+  const status = s.state === 'waiting' ? 'busy' : s.online ? 'ok' : 'off';
+  const text = s.state === 'waiting' ? tsv('waiting') : s.online ? tsv('online') : tsv('offline');
+  const sub =
+    s.state === 'waiting'
+      ? tsv('waiting')
+      : [valuesLine(s), tsv('games', { n: s.games })].join(' · ');
+  const actions = h('div', { class: 'hz-row-actions' });
+  const ask = (): void => {
+    actions.replaceChildren(
+      h('span', { class: 'hz-row-sub' }, tsv('removeConfirm', { name: s.name })),
+      button({ label: tsv('removeYes'), variant: 'danger', size: 'sm', onClick: () => remove() }),
+      button({ label: tsv('cancel'), size: 'sm', onClick: () => reset() }),
+    );
+  };
+  const reset = (): void => {
+    actions.replaceChildren(button({ label: tsv('remove'), size: 'sm', onClick: ask }));
+  };
+  const remove = (): void => {
+    for (const b of actions.querySelectorAll('button')) b.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/account/servers/remove',
+      body: { id: s.id },
+      guard: isFriendServerList,
+    }).then((r) => {
+      if (r.ok) {
+        slot.replaceChildren(serversTile(r.data, slot));
+        say(tsv('removed', { name: s.name }));
+      } else if (!failHard(r.failure)) {
+        reset();
+        say(errorLine(r.failure));
+      }
+    });
+  };
+  reset();
+  return h(
+    'div',
+    { class: 'hz-row' },
+    statusDot(status, text),
+    h(
+      'div',
+      { class: 'hz-row-main' },
+      h('span', { class: 'hz-row-name' }, s.name),
+      h('span', { class: 'hz-row-sub' }, sub),
+    ),
+    actions,
+  );
+}
+
+function serversTile(list: FriendServerList, slot: HTMLElement): HTMLElement {
+  const used = list.servers.length;
+  const body: (HTMLElement | null)[] = [
+    h('p', { class: 'sh-text' }, tsv('intro')),
+    used === 0
+      ? h('p', { class: 'sh-text' }, tsv('none'))
+      : h('div', { class: 'hz-rows' }, ...list.servers.map((s) => serverRow(s, slot))),
+  ];
+  if (!list.ready) body.push(alertBox('info', tsv('notReady')));
+  else if (used < list.max) body.push(serverAddForm(slot));
+  return tile({
+    title: tsv('title'),
+    icon: 'plus',
+    meta: [h('span', {}, tsv('count', { used, max: list.max }))],
+    body,
+  });
+}
+
+function serverAddForm(slot: HTMLElement): HTMLElement {
+  const name = field(
+    tsv('name'),
+    { autocomplete: 'off', spellcheck: 'false', maxlength: 24, required: true },
+    tsv('nameHint'),
+  );
+  const submit = button({ label: tsv('add'), type: 'submit', variant: 'primary', icon: 'plus' });
+  const out = h('div', {});
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    name.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = serverName(name.input.value);
+    name.setError(v === null ? tsv('nameRule') : null);
+    if (v === null) {
+      name.input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/account/servers',
+      body: { name: v },
+      guard: isFriendServerEnroll,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        form.replaceChildren(commandBox(r.data.command, r.data.expiresAt, slot));
+        return;
+      }
+      const line = serverFailure(r.failure);
+      if (line !== null) name.setError(line);
+      else if (!failHard(r.failure)) name.setError(errorLine(r.failure));
+    });
+  });
+  return form;
+}
+
+/** The one-time command: shown once, never stored on the page. */
+function commandBox(command: string, expiresAt: string, slot: HTMLElement): HTMLElement {
+  const pre = h('pre', { class: 'hz-term-body sh-term-body', tabindex: '0' }, command);
+  return h(
+    'div',
+    {},
+    alertBox(
+      'info',
+      tsv('commandTitle'),
+      tsv('commandText', { time: formatWhen(new Date(expiresAt)) }),
+    ),
+    pre,
+    h(
+      'div',
+      { class: 'hz-form-actions' },
+      button({
+        label: tsv('copy'),
+        variant: 'primary',
+        icon: 'copy',
+        onClick: () => void copy(command).then((ok) => say(ok ? tsv('copied') : tsv('copyFailed'))),
+      }),
+      button({
+        label: tm('refresh'),
+        icon: 'refresh',
+        onClick: () => {
+          slot.replaceChildren(portalServersSlot());
+        },
+      }),
+    ),
+  );
 }
 
 /** M39 Teil 2: "Einladungslink einlösen" on the portal of an existing friend. */
