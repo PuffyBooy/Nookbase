@@ -6,12 +6,15 @@ import { FormError } from '../../components/FormError.js';
 import { formatNumber } from '../../lib/format.js';
 import { STATUS_TEXT, formatEur, formatKwh, haTileStatus, overviewItems } from '../../lib/ha.js';
 import { HaControl, useHaToggle } from './HaControls.js';
+import { useT } from '../../i18n/dict.js';
+import { homeDict } from './i18n.js';
 
 /**
  * Overview tile "Wohnung" (SPEC 4 item 6): Klima (metrics marked "in Übersicht"),
  * Strom and the most important switches. Only shown while HA is set up.
  */
 export function HomeTile({ state }: { state: HaState }): ReactElement {
+  const t = useT(homeDict);
   const { toggle, error } = useHaToggle();
   const { metrics, controls } = overviewItems(state);
   const e = state.energy;
@@ -20,29 +23,28 @@ export function HomeTile({ state }: { state: HaState }): ReactElement {
 
   return (
     <Tile
-      title="Wohnung"
+      title={t('home')}
       icon="home"
       status={haTileStatus(state)}
-      statusLabel={down ? 'Home Assistant nicht erreichbar' : STATUS_TEXT[state.status]}
+      statusLabel={down ? t('unreachable') : STATUS_TEXT[state.status]}
       span={4}
       className={cx('app-ha-overview', down && 'app-ha-down')}
       footer={
         <Link className="app-more" to="/home">
-          Alle Räume
+          {t('allRooms')}
         </Link>
       }
     >
       {down ? (
         <p className="app-text">
-          Home Assistant nicht erreichbar{state.error ? `: ${state.error}` : ''}. Werte zeigen den
-          letzten Stand.
+          {t('unreachableTile', { error: state.error ? `: ${state.error}` : '' })}
         </p>
       ) : null}
       {metrics.length || e ? (
         <div className="app-metrics">
           {e ? (
             <Metric
-              label="Strom jetzt"
+              label={t('powerNow')}
               value={e.powerW === null ? '—' : formatNumber(e.powerW, 0)}
               unit={e.powerW === null ? undefined : 'W'}
               className={cx(stale && 'app-ha-stale')}
@@ -50,7 +52,7 @@ export function HomeTile({ state }: { state: HaState }): ReactElement {
           ) : null}
           {e ? (
             <Metric
-              label="Im Monat"
+              label={t('thisMonth')}
               value={e.monthKwh === null ? '—' : formatKwh(e.monthKwh)}
               unit={e.monthKwh === null ? undefined : 'kWh'}
               hint={e.monthEur === null ? undefined : `≈ ${formatEur(e.monthEur)}`}
@@ -71,8 +73,7 @@ export function HomeTile({ state }: { state: HaState }): ReactElement {
       ) : null}
       {!metrics.length && !controls.length && !e ? (
         <p className="app-empty">
-          Noch nichts für die Übersicht gewählt.{' '}
-          <Link to="/settings#ha">In den Einstellungen „in Übersicht“ setzen</Link>
+          {t('nothingForOverview')} <Link to="/settings#ha">{t('setOverview')}</Link>
         </p>
       ) : null}
       {error ? <FormError title={error} /> : null}

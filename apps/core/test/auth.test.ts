@@ -43,6 +43,7 @@ describe('setup', () => {
     expect(authStateSchema.parse(res.json())).toEqual({
       setupRequired: true,
       authenticated: false,
+      ui: { language: 'en', accent: 'amber', theme: null },
     });
   });
 
@@ -56,7 +57,7 @@ describe('setup', () => {
     });
     expect(start.statusCode).toBe(200);
     const s = setupStartResponseSchema.parse(start.json());
-    expect(s.otpauthUri).toContain('issuer=Homelab-Zentrale');
+    expect(s.otpauthUri).toContain('issuer=Nookbase');
     expect(s.otpauthUri).toContain('algorithm=SHA1');
     expect(s.otpauthUri).toContain('digits=6');
     expect(s.otpauthUri).toContain('period=30');
@@ -106,6 +107,16 @@ describe('setup', () => {
         storage: true,
       },
       timeZone: 'Europe/Vienna',
+      ui: { language: 'en', accent: 'amber', theme: null },
+      appearance: {
+        instanceName: null,
+        accent: 'amber',
+        theme: null,
+        language: 'en',
+        startLayout: 'standard',
+        wizard: 'pending',
+        logoVersion: null,
+      },
     });
     expect(actions(t)).toContain('setup.complete');
   });
@@ -175,6 +186,16 @@ describe('login', () => {
         storage: true,
       },
       timeZone: 'Europe/Vienna',
+      ui: { language: 'en', accent: 'amber', theme: null },
+      appearance: {
+        instanceName: null,
+        accent: 'amber',
+        theme: null,
+        language: 'en',
+        startLayout: 'standard',
+        wizard: 'pending',
+        logoVersion: null,
+      },
     });
     const cookie = sessionCookie(res);
     const state = await t.app.inject({

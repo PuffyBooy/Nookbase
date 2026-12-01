@@ -208,6 +208,16 @@ Die Ookla Speedtest CLI ist ein fremdes, geschlossenes Programm. Sie wird deshal
 - Audit für Erstellen, Widerruf, jeden Upload und jede Ablehnung (mit Grund und IP), Scan, Freigabe, Löschen und Ablauf. Push an den Admin bei jedem Upload.
 - Druckwarteschlange: nur mit Modul `printer`. Eine freigegebene `.3mf`/`.gcode` wird einmal mit `O_NOFOLLOW` geöffnet und über diesen Handle gelesen, mit denselben Prüfungen wie ein Upload (Name, Magic Bytes, Größe) in die M30-Warteschlange gelegt und startet nie ohne Freigabe des Admins (Step-up).
 
+## Darstellung und Sprache (M42)
+- **Logo:** nur PNG oder WebP, erkannt an den Magic Bytes (nicht am Dateinamen oder `Content-Type` allein), höchstens 256 KB und 1024 px Kantenlänge. SVG und HTML werden mit 415 abgewiesen, ein Typ, der nicht zum Inhalt passt, mit 400, zu große Dateien mit 413.
+- **Speicherort:** das Logo liegt base64-kodiert in `settings` (`appearance.logo`), nie als Datei; es gibt keinen Dateipfad aus einer Eingabe.
+- **Auslieferung:** `GET /api/settings/appearance/logo` nur mit Admin-Session, mit `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`, `Content-Disposition: inline` und `Cache-Control: no-store`.
+- **Instanzname:** 1–40 Zeichen aus einer Whitelist (Buchstaben, Ziffern, Leerzeichen und `._'&()+-`, beginnt mit Buchstabe oder Ziffer). Kein `<`, `>`, keine doppelten Anführungszeichen, keine Steuerzeichen. Fehler nennen nur die Regel, nie die Eingabe.
+- **Nur bekannte Werte:** Akzent, Theme, Sprache und Startseite nur aus festen Listen; Farben kommen nur aus Presets in `design/tokens.css`, nie CSS aus einer Eingabe.
+- **Öffentlicher Auth-State:** vor dem Login nur Sprache, Akzent und Theme. Name, Logo, Startseite und Assistentenstatus erst mit Session.
+- **Audit:** `settings.appearance` speichert nur die Namen der geänderten Felder, nie die Werte; `settings.appearance.logo` nur Typ und Größe, `settings.appearance.logo_removed` nichts.
+- Tests: `apps/core/test/appearance.security.test.ts`.
+
 ## Container-Härtung auf eingeschränkten Hosts
 - Core und Share-Gateway laufen als `node`, read-only, mit `cap_drop: ALL`, `no-new-privileges` und nur auf `127.0.0.1`. Auf Hosts, deren dockerd selbst unter AppArmor eingesperrt ist (Docker-Snap, LXC), lässt der Kernel `no-new-privileges` nicht zu. `deploy/install.sh` erkennt das vor dem Start (nur am Fehler „operation not permitted“) und lässt dann ausschließlich `no-new-privileges` weg, und nur nach ausdrücklichem „j“ oder mit `--allow-no-nnp`, nie mit `--yes` allein. Alles andere bleibt. Den Docker-Snap entfernt das Skript nie ohne ausdrückliches „j“.
 

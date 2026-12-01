@@ -33,6 +33,8 @@ import {
   zoneOf,
   type CertDeployTarget,
 } from '../../lib/domains.js';
+import { useT } from '../../i18n/dict.js';
+import { internetDict } from './i18n.js';
 
 type Qc = ReturnType<typeof useQueryClient>;
 
@@ -59,6 +61,7 @@ export function CertificatesTile({
   servers: readonly ServerSummary[];
   now: Date;
 }): ReactElement {
+  const t = useT(internetDict);
   const [creating, setCreating] = useState(false);
   const [deploying, setDeploying] = useState<Certificate | null>(null);
   const rank = (c: Certificate): number => {
@@ -70,7 +73,7 @@ export function CertificatesTile({
   );
   return (
     <Tile
-      title="Zertifikate"
+      title={t('certificates')}
       className="app-wrap-tile"
       icon="lock"
       count={String(certs.length)}
@@ -83,21 +86,16 @@ export function CertificatesTile({
           disabled={data.providers.length === 0}
           onClick={() => setCreating(true)}
         >
-          Zertifikat anlegen
+          {t('addCertificate')}
         </Button>
       }
       footer={
-        <span className="app-foot-text">
-          Erneuerung {CERT_RENEW_DAYS} Tage vor Ablauf · verteilt nach /opt/homelab/certs/
-          &lt;name&gt;/ · private Schlüssel verlassen die Zentrale nur zum Server
-        </span>
+        <span className="app-foot-text">{t('renewalDaysBeforeExpiry', { CERT_RENEW_DAYS })}</span>
       }
     >
       {certs.length === 0 ? (
         <p className="app-empty app-pad">
-          {data.providers.length
-            ? 'Noch kein Zertifikat. Wildcards wie *.example.com gehen auch.'
-            : 'Zuerst einen DNS-Anbieter anlegen.'}
+          {data.providers.length ? t('noCertificateYetWildcards') : t('addADnsProvider')}
         </p>
       ) : (
         certs.map((c) => (
@@ -135,6 +133,7 @@ export function CertRow({
   now: Date;
   onDeploy: () => void;
 }): ReactElement {
+  const t = useT(internetDict);
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const renew = useMutation({
@@ -152,24 +151,24 @@ export function CertRow({
     },
   });
   const provider = data.providers.find((p) => p.id === c.providerId);
-  const name = c.names[0] ?? 'Zertifikat';
+  const name = c.names[0] ?? t('certificate');
   const serverName = (id: string): string => servers.find((s) => s.id === id)?.name ?? id;
   const deployText = c.deploy.length
     ? `auf ${c.deploy.map((d) => `${serverName(d.serverId)}${d.lastError ? ' (Fehler)' : ''}`).join(', ')}`
-    : 'nicht verteilt';
+    : t('notDeployed');
   const status = certStatus(c, now);
   const busy = c.status === 'pending' || c.status === 'renewing' || renew.isPending;
   const meta =
     c.status === 'valid' || c.status === 'expired'
       ? expiryText(c.notAfter, now)
-      : `${CERT_STATUS_TEXT[c.status]}${c.nextAttemptAt ? ` · neuer Versuch ${formatWhen(new Date(c.nextAttemptAt), now)}` : ''}`;
+      : `${CERT_STATUS_TEXT[c.status]}${c.nextAttemptAt ? t('nextTry', { when: formatWhen(new Date(c.nextAttemptAt), now) }) : ''}`;
   const err = shownError(renew.error);
   const deployErrors = c.deploy.filter((d) => d.lastError);
   return (
     <>
       <ServiceRow
         name={c.names.join(', ')}
-        host={`${CA_LABEL[c.ca]} · ${provider?.label ?? 'Anbieter gelöscht'} · ${deployText}${c.autoRenew ? '' : ' · ohne Auto-Erneuerung'}`}
+        host={`${CA_LABEL[c.ca]} · ${provider?.label ?? t('providerDeleted')} · ${deployText}${c.autoRenew ? '' : t('noAutoRenewal')}`}
         status={renew.isPending ? 'busy' : status}
         meta={<span data-testid="cert-meta">{meta}</span>}
         actions={
@@ -178,8 +177,8 @@ export function CertRow({
               size="sm"
               variant="ghost"
               icon="refresh"
-              aria-label={`${name} jetzt erneuern`}
-              title="Erneuern"
+              aria-label={t('renewNow', { name })}
+              title={t('renew')}
               disabled={busy}
               onClick={() => renew.mutate()}
             />
@@ -187,8 +186,8 @@ export function CertRow({
               size="sm"
               variant="ghost"
               icon="server"
-              aria-label={`${name} auf Server verteilen`}
-              title="Verteilen"
+              aria-label={t('deployToServers', { name })}
+              title={t('deploy')}
               onClick={onDeploy}
             />
             <Button
@@ -197,7 +196,7 @@ export function CertRow({
               aria-label={`${name} entfernen`}
               onClick={() => setConfirm(true)}
             >
-              Entfernen
+              {t('remove')}
             </Button>
           </>
         }
@@ -211,7 +210,11 @@ export function CertRow({
         <div className="app-ctr-error" key={d.serverId}>
           <Alert
             tone="warn"
-            title={`${name} auf ${serverName(d.serverId)}: ${d.lastError ?? ''}`}
+            title={t('certOnServerError', {
+              name,
+              server: serverName(d.serverId),
+              error: d.lastError ?? '',
+            })}
           />
         </div>
       ))}
@@ -223,16 +226,15 @@ export function CertRow({
       {confirm ? (
         <ConfirmDialog
           title={`${name} entfernen?`}
-          action="Mit Code entfernen"
+          action={t('removeWithCode')}
           busy={del.isPending}
           error={del.error}
           onConfirm={() => del.mutate()}
           onClose={() => setConfirm(false)}
         >
-          Löscht das Zertifikat und den Schlüssel in der Zentrale und die Dateien unter
-          /opt/homelab/certs/ auf{' '}
-          {c.deploy.length ? deployText.replace(/^auf /, '') : 'keinem Server'}. Dienste, die es
-          nutzen, starten danach nicht mehr mit HTTPS.
+          {t('deletesTheCertificateAnd', {
+            v: c.deploy.length ? deployText.replace(/^auf /, '') : t('noServer'),
+          })}
         </ConfirmDialog>
       ) : null}
     </>
@@ -240,6 +242,7 @@ export function CertRow({
 }
 
 function AcmeEmailForm({ settings }: { settings: DomainSettings }): ReactElement {
+  const t = useT(internetDict);
   const qc = useQueryClient();
   const [edited, setEdited] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -255,7 +258,7 @@ function AcmeEmailForm({ settings }: { settings: DomainSettings }): ReactElement
     e.preventDefault();
     const v = value.trim();
     if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
-      setError('E-Mail-Adresse prüfen.');
+      setError(t('checkTheEmailAddress'));
       return;
     }
     setError(null);
@@ -265,7 +268,7 @@ function AcmeEmailForm({ settings }: { settings: DomainSettings }): ReactElement
   return (
     <form className="app-pad hz-form" onSubmit={submit} noValidate>
       <Field
-        label="E-Mail für Let’s Encrypt (optional)"
+        label={t('emailForLetS')}
         type="email"
         value={value}
         onChange={(e) => {
@@ -273,13 +276,13 @@ function AcmeEmailForm({ settings }: { settings: DomainSettings }): ReactElement
           save.reset();
         }}
         autoComplete="email"
-        hint="Let’s Encrypt schreibt hierhin, bevor ein Zertifikat abläuft."
+        hint={t('letSEncryptWrites')}
         error={error}
       />
       {err ? <FormError title={err} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" disabled={save.isPending || edited === null}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>
@@ -294,11 +297,12 @@ export function CertDialog(props: {
   servers: readonly ServerSummary[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(internetDict);
   return (
     <Dialog
       open
       onClose={props.onClose}
-      title="Zertifikat anlegen"
+      title={t('addCertificate')}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
@@ -316,6 +320,7 @@ export function CertForm({
   servers: readonly ServerSummary[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(internetDict);
   const qc = useQueryClient();
   const [providerId, setProviderId] = useState(data.providers[0]?.id ?? '');
   const [names, setNames] = useState('');
@@ -336,15 +341,15 @@ export function CertForm({
   function submit(e: FormEvent): void {
     e.preventDefault();
     const errs: typeof errors = {};
-    if (parsed.bad.length) errs.names = `Kein gültiger Name: ${parsed.bad.join(', ')}`;
+    if (parsed.bad.length) errs.names = t('notAValidName', { join: parsed.bad.join(', ') });
     else if (parsed.names.length === 0 || parsed.names.length > 10) errs.names = '1 bis 10 Namen.';
     else if (provider) {
       const outside = parsed.names.filter((n) => !zoneOf(n, provider));
       if (outside.length)
-        errs.names = `Nicht in einer Zone von ${provider.label}: ${outside.join(', ')}`;
+        errs.names = t('notInAZone', { label: provider.label, join: outside.join(', ') });
     }
     if (deploy.some((d) => !isCertName(d.name))) {
-      errs.deploy = 'Ordnernamen: Kleinbuchstaben, Ziffern und -';
+      errs.deploy = t('folderNameLowercaseLetters');
     }
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -355,14 +360,14 @@ export function CertForm({
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <SelectField
-        label="DNS-Anbieter (für DNS-01)"
+        label={t('dnsProviderForDns')}
         value={providerId}
         options={data.providers.map((p) => ({ value: p.id, label: p.label }))}
         onChange={(e) => setProviderId(e.target.value)}
         data-autofocus=""
       />
       <Field
-        label="Namen"
+        label={t('names')}
         mono
         value={names}
         onChange={(e) => setNames(e.target.value)}
@@ -374,27 +379,27 @@ export function CertForm({
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
-        hint="Mit Komma getrennt, bis zu 10. Der erste ist der Hauptname."
+        hint={t('commaSeparatedUpTo')}
         error={errors.names}
       />
       <SelectField
-        label="Zertifizierungsstelle"
+        label={t('certificateAuthority')}
         value={ca}
         options={(['letsencrypt', 'letsencrypt-staging'] as const).map((v) => ({
           value: v,
           label: CA_LABEL[v],
         }))}
         onChange={(e) => setCa(e.target.value as AcmeCa)}
-        hint="Erst mit Staging testen: kein Limit, aber Browser vertrauen dem Zertifikat nicht. Let’s Encrypt erlaubt nur 5 gleiche Zertifikate pro Woche."
+        hint={t('testWithStagingFirst')}
       />
       {ca === 'letsencrypt-staging' ? (
-        <Alert tone="info" title="Staging ist nur zum Testen.">
-          Klappt es, ein zweites Zertifikat mit Let’s Encrypt anlegen.
+        <Alert tone="info" title={t('stagingIsForTesting')}>
+          {t('ifItWorksAdd')}
         </Alert>
       ) : null}
       <Toggle
-        label="Automatisch erneuern"
-        hint={`${CERT_RENEW_DAYS} Tage vor Ablauf, danach neu verteilen.`}
+        label={t('renewAutomatically')}
+        hint={t('daysBeforeExpiryThen', { CERT_RENEW_DAYS })}
         checked={autoRenew}
         onChange={setAutoRenew}
       />
@@ -407,9 +412,9 @@ export function CertForm({
       />
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" icon="lock" disabled={save.isPending}>
-          {save.isPending ? 'Legt an …' : 'Mit Code anlegen'}
+          {save.isPending ? t('adding') : t('addWithCode')}
         </Button>
       </div>
     </form>
@@ -430,11 +435,12 @@ function DeployFields({
   onChange: (next: CertDeployTarget[]) => void;
   error?: string | undefined;
 }): ReactElement {
+  const t = useT(internetDict);
   const fallback = defaultCertName(names);
   return (
     <fieldset className="app-fieldset">
-      <legend className="hz-field-label">Verteilen auf</legend>
-      {servers.length === 0 ? <p className="app-text">Noch kein Server verbunden.</p> : null}
+      <legend className="hz-field-label">{t('deployTo')}</legend>
+      {servers.length === 0 ? <p className="app-text">{t('noServerConnectedYet')}</p> : null}
       {servers.map((s) => {
         const target = value.find((d) => d.serverId === s.id);
         return (
@@ -452,7 +458,7 @@ function DeployFields({
             />
             {target ? (
               <Field
-                label={`Ordner auf ${s.name}`}
+                label={t('folderOn', { name: s.name })}
                 mono
                 value={target.name}
                 onChange={(e) =>
@@ -485,11 +491,12 @@ export function DeployDialog({
   servers: readonly ServerSummary[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(internetDict);
   return (
     <Dialog
       open
       onClose={onClose}
-      title={`${cert.names[0] ?? 'Zertifikat'} verteilen`}
+      title={`${cert.names[0] ?? t('certificate')} verteilen`}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
@@ -507,6 +514,7 @@ function DeployForm({
   servers: readonly ServerSummary[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(internetDict);
   const qc = useQueryClient();
   const [deploy, setDeploy] = useState<CertDeployTarget[]>(() =>
     cert.deploy.map((d) => ({ serverId: d.serverId, name: d.name })),
@@ -523,7 +531,7 @@ function DeployForm({
   function submit(e: FormEvent): void {
     e.preventDefault();
     if (deploy.some((d) => !isCertName(d.name))) {
-      setError('Ordnernamen: Kleinbuchstaben, Ziffern und -');
+      setError(t('folderNameLowercaseLetters'));
       return;
     }
     setError(undefined);
@@ -532,10 +540,7 @@ function DeployForm({
   const err = shownError(save.error);
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
-      <p className="hz-dialog-text">
-        Nicht mehr gewählte Server: die Dateien dort werden gelöscht. Neue bekommen das Zertifikat
-        gleich.
-      </p>
+      <p className="hz-dialog-text">{t('serversNoLongerSelected')}</p>
       <DeployFields
         servers={servers}
         value={deploy}
@@ -543,16 +548,16 @@ function DeployForm({
         onChange={setDeploy}
         error={error}
       />
-      <Toggle label="Automatisch erneuern" checked={autoRenew} onChange={setAutoRenew} />
+      <Toggle label={t('renewAutomatically')} checked={autoRenew} onChange={setAutoRenew} />
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" disabled={save.isPending}>
           {save.isPending
-            ? 'Speichert …'
+            ? t('saving')
             : deployAddsTarget(cert, deploy)
-              ? 'Mit Code speichern'
-              : 'Speichern'}
+              ? t('saveWithCode')
+              : t('save')}
         </Button>
       </div>
     </form>

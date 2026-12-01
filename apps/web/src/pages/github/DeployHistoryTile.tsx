@@ -14,6 +14,8 @@ import {
   isDeployRunning,
   shortSha,
 } from '../../lib/github.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 const MAX_ROWS = 20;
 
@@ -53,11 +55,12 @@ export function DeployHistoryTile({
   now: Date;
   onSelect: (id: string) => void;
 }): ReactElement {
+  const tt = useT(githubDict);
   const server = (targetId: string): string =>
-    repo.targets.find((t) => t.id === targetId)?.serverName ?? 'Ziel gelöscht';
+    repo.targets.find((t) => t.id === targetId)?.serverName ?? tt('targetDeleted');
   return (
     <Tile
-      title="Deploys"
+      title={tt('deploys')}
       icon="refresh"
       count={deploys ? deploys.length : undefined}
       span={2}
@@ -69,10 +72,10 @@ export function DeployHistoryTile({
         </div>
       ) : !deploys ? (
         <p className="app-empty app-pad">
-          {repo.targets.length ? 'Lade Deploys …' : 'Noch kein Ziel, also noch keine Deploys.'}
+          {repo.targets.length ? tt('loadingDeploys') : tt('noTargetYetSo')}
         </p>
       ) : deploys.length === 0 ? (
-        <p className="app-empty app-pad">Noch nie deployt.</p>
+        <p className="app-empty app-pad">{tt('neverDeployed')}</p>
       ) : (
         deploys.map((d) => {
           const st = DEPLOY_STATUS[d.status];
@@ -80,7 +83,7 @@ export function DeployHistoryTile({
           const sub = [
             formatWhen(new Date(d.startedAt), now),
             TRIGGER_LABEL[d.trigger],
-            dur ? `nach ${dur}` : isDeployRunning(d) ? 'läuft' : null,
+            dur ? `nach ${dur}` : isDeployRunning(d) ? tt('running') : null,
             d.summary,
           ]
             .filter(Boolean)
@@ -98,10 +101,13 @@ export function DeployHistoryTile({
                   size="sm"
                   variant={selected === d.id ? 'secondary' : 'ghost'}
                   aria-pressed={selected === d.id}
-                  aria-label={`Log von ${shortSha(d.sha)} auf ${server(d.targetId)}`}
+                  aria-label={tt('logOfOn', {
+                    shortSha: shortSha(d.sha),
+                    server: server(d.targetId),
+                  })}
                   onClick={() => onSelect(d.id)}
                 >
-                  Log
+                  {tt('log')}
                 </Button>
               </div>
             </div>

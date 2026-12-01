@@ -17,6 +17,10 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatNumber, plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { automationDict } from '../pages/automation/i18n.js';
+
+const t = tr(automationDict);
 
 /** M20 "Selbstheilung" (packages/shared/src/api/selfheal.ts). */
 
@@ -77,23 +81,43 @@ export const PHASE_STATUS: Record<SelfhealPhase, Status> = {
 };
 
 export const PHASE_TEXT: Record<SelfhealPhase, string> = {
-  watching: 'beobachtet',
-  restarting: 'startet neu',
-  gave_up: 'aufgegeben',
+  get watching() {
+    return t('watching');
+  },
+  get restarting() {
+    return t('restarting');
+  },
+  get gave_up() {
+    return t('givenUp');
+  },
 };
 
 export const REASON_TEXT: Record<SelfhealReason, string> = {
   unhealthy: 'unhealthy',
-  exited: 'abgestürzt',
-  check_down: 'Website DOWN',
+  get exited() {
+    return t('crashed');
+  },
+  get check_down() {
+    return t('websiteDown');
+  },
 };
 
 export const EVENT_TEXT: Record<SelfhealEvent['action'], string> = {
-  restart: 'neu gestartet',
-  restart_failed: 'Neustart fehlgeschlagen',
-  gave_up: 'aufgegeben',
-  recovered: 'wieder gesund',
-  reset: 'zurückgesetzt',
+  get restart() {
+    return t('restarted');
+  },
+  get restart_failed() {
+    return t('restartFailed');
+  },
+  get gave_up() {
+    return t('givenUp');
+  },
+  get recovered() {
+    return t('healthyAgain');
+  },
+  get reset() {
+    return t('reset2');
+  },
 };
 
 export const EVENT_STATUS: Record<SelfhealEvent['action'], Status> = {
@@ -109,7 +133,11 @@ export function attemptsText(
   attempts: number,
   s: Pick<SelfhealSettings, 'maxRestarts' | 'windowMinutes'>,
 ): string {
-  return `${formatNumber(attempts, 0)} von ${plural(s.maxRestarts, 'Neustart', 'Neustarts')} in ${formatNumber(s.windowMinutes, 0)} Min`;
+  return t('ofInMin', {
+    number: formatNumber(attempts, 0),
+    plural: plural(s.maxRestarts, t('restart2'), t('restarts2')),
+    number2: formatNumber(s.windowMinutes, 0),
+  });
 }
 
 /** "heimserver · nextcloud: neu gestartet (unhealthy) · Versuch 2". */
@@ -138,13 +166,25 @@ export function selfhealSentence(r: Pick<SelfhealResponse, 'state'>): {
 } {
   const gaveUp = r.state.filter((s) => s.phase === 'gave_up');
   const one = gaveUp.length === 1 ? gaveUp[0] : undefined;
-  if (one) return { em: `${one.container} auf ${one.serverName} aufgegeben`, rest: '' };
+  if (one)
+    return {
+      em: t('onGivenUp', { container: one.container, serverName: one.serverName }),
+      rest: '',
+    };
   if (gaveUp.length)
-    return { em: `${plural(gaveUp.length, 'Container', 'Container')} aufgegeben`, rest: '' };
+    return {
+      em: `${plural(gaveUp.length, t('container2'), t('containers'))} aufgegeben`,
+      rest: '',
+    };
   const busy = r.state.filter((s) => s.phase === 'restarting').length;
   if (busy)
-    return { em: null, rest: `${plural(busy, 'Container startet', 'Container starten')} neu.` };
-  return { em: null, rest: 'Selbstheilung wacht.' };
+    return {
+      em: null,
+      rest: t('restartingSentence', {
+        list: plural(busy, t('containerIsStarting'), t('containersAreStarting')),
+      }),
+    };
+  return { em: null, rest: t('selfHealingIsWatching') };
 }
 
 // ---------------------------------------------------------------------------
@@ -161,17 +201,51 @@ export const SETTINGS_FIELDS: readonly {
   max: number;
   unit: string;
 }[] = [
-  { key: 'maxRestarts', label: 'Höchstens Neustarts', min: 1, max: 10, unit: '' },
-  { key: 'windowMinutes', label: 'in Min', min: 10, max: 1440, unit: 'Min' },
-  { key: 'minGapSeconds', label: 'Abstand mindestens in s', min: 30, max: 3600, unit: 's' },
+  {
+    key: 'maxRestarts',
+    get label() {
+      return t('restartsAtMost');
+    },
+    min: 1,
+    max: 10,
+    unit: '',
+  },
+  {
+    key: 'windowMinutes',
+    get label() {
+      return t('inMin');
+    },
+    min: 10,
+    max: 1440,
+    unit: 'Min',
+  },
+  {
+    key: 'minGapSeconds',
+    get label() {
+      return t('gapAtLeastIn');
+    },
+    min: 30,
+    max: 3600,
+    unit: 's',
+  },
   {
     key: 'unhealthyGraceSeconds',
-    label: 'Schonfrist „unhealthy“ in s',
+    get label() {
+      return t('gracePeriodUnhealthyIn');
+    },
     min: 30,
     max: 1800,
     unit: 's',
   },
-  { key: 'checkDownMinutes', label: 'Website DOWN seit Min', min: 1, max: 60, unit: 'Min' },
+  {
+    key: 'checkDownMinutes',
+    get label() {
+      return t('websiteDownForMin');
+    },
+    min: 1,
+    max: 60,
+    unit: 'Min',
+  },
 ];
 
 export function settingsToDraft(s: SelfhealSettings): SettingsDraft {
@@ -193,7 +267,7 @@ export function draftToSettings(
   for (const f of SETTINGS_FIELDS) {
     const n = Number(d[f.key].trim());
     if (!d[f.key].trim() || !Number.isInteger(n) || n < f.min || n > f.max) {
-      errors[f.key] = `${formatNumber(f.min, 0)} bis ${formatNumber(f.max, 0)}`;
+      errors[f.key] = t('rangeTo', { min: formatNumber(f.min, 0), max: formatNumber(f.max, 0) });
     } else out[f.key] = n;
   }
   if (Object.keys(errors).length) return { ok: false, errors };

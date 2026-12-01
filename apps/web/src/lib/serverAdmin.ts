@@ -18,6 +18,11 @@ import {
 import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { errorText } from './errors.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { serverAdminDict } from '../pages/servers/i18n.js';
+
+const ta = tr(serverAdminDict);
 
 /**
  * M16 "Server im Detail" (ROADMAP M16, SPEC 5.5): API calls for größte Ordner,
@@ -91,12 +96,10 @@ export function shutdownServer(id: string, confirmName: string): Promise<unknown
 
 export type HistoryRange = HistoryResponse['range'];
 export const HISTORY_RANGES: readonly HistoryRange[] = ['1h', '24h', '7d', '30d'];
-export const HISTORY_RANGE_LABEL: Record<HistoryRange, string> = {
-  '1h': '1 h',
-  '24h': '24 h',
-  '7d': '7 Tage',
-  '30d': '30 Tage',
-};
+export const HISTORY_RANGE_LABEL: Readonly<Record<HistoryRange, string>> = trRecord(
+  serverAdminDict,
+  { '1h': 'range1h', '24h': 'range24h', '7d': 'range7d', '30d': 'range30d' },
+);
 
 export interface SeriesStats {
   min: number;
@@ -122,8 +125,8 @@ export function seriesStats(values: readonly (number | null | undefined)[]): Ser
 
 /** "Min 3 % · Ø 12 % · Max 88 %" with the formatter of the row. */
 export function statsText(s: SeriesStats | null, fmt: (v: number) => string): string {
-  if (!s) return 'keine Werte';
-  return `Min ${fmt(s.min)} · Ø ${fmt(s.avg)} · Max ${fmt(s.max)}`;
+  if (!s) return ta('noValues');
+  return ta('stats', { min: fmt(s.min), avg: fmt(s.avg), max: fmt(s.max) });
 }
 
 /** Known values only (a Sparkline needs numbers; gaps simply drop out). */
@@ -177,14 +180,11 @@ export function pctOfTotal(bytes: number, total: number): number {
 
 /** German text for a failed du measurement. */
 export function duErrorText(err: unknown): string {
-  if (isApiError(err, 'rate_limited'))
-    return 'Nur eine Messung alle 5 s. Gleich nochmal versuchen.';
-  if (isApiError(err, 'invalid_input')) return 'Diesen Ordner misst die Zentrale nicht.';
-  if (isApiError(err, 'agent_timeout')) {
-    return 'Messung hat zu lange gedauert. Einen kleineren Unterordner wählen.';
-  }
-  if (isApiError(err, 'not_found')) return 'Ordner gibt es nicht (mehr).';
-  if (isApiError(err, 'agent_error')) return 'Ordner nicht lesbar. Log des Agents prüfen.';
+  if (isApiError(err, 'rate_limited')) return ta('duRate');
+  if (isApiError(err, 'invalid_input')) return ta('duInvalid');
+  if (isApiError(err, 'agent_timeout')) return ta('duTimeout');
+  if (isApiError(err, 'not_found')) return ta('duNotFound');
+  if (isApiError(err, 'agent_error')) return ta('duError');
   return errorText(err);
 }
 
@@ -253,24 +253,22 @@ export function unitOps(u: Pick<ServiceUnitInfo, 'active' | 'manageable'>): Serv
   return u.active === 'active' ? ['restart', 'stop'] : ['start'];
 }
 
-export const SERVICE_OP_LABEL: Record<ServiceOp, string> = {
-  start: 'Starten',
-  stop: 'Stoppen',
-  restart: 'Neu starten',
-};
+export const SERVICE_OP_LABEL: Readonly<Record<ServiceOp, string>> = trRecord(serverAdminDict, {
+  start: 'opStart',
+  stop: 'opStop',
+  restart: 'opRestart',
+});
 
 /** Accessible names: "nginx.service neu starten". */
-export const SERVICE_OP_ARIA: Record<ServiceOp, string> = {
-  start: 'starten',
-  stop: 'stoppen',
-  restart: 'neu starten',
-};
+export function serviceOpAria(unit: string, op: ServiceOp): string {
+  return ta(op === 'start' ? 'ariaStart' : op === 'stop' ? 'ariaStop' : 'ariaRestart', { unit });
+}
 
 /** "nginx.service neu gestartet." */
 export function serviceDoneText(unit: string, op: ServiceOp): string {
-  const verb = op === 'start' ? 'gestartet' : op === 'stop' ? 'gestoppt' : 'neu gestartet';
-  return `${unit} ${verb}.`;
+  return ta(op === 'start' ? 'doneStart' : op === 'stop' ? 'doneStop' : 'doneRestart', { unit });
 }
 
-export const SERVICES_HINT =
-  'Starten, Stoppen und Neustarten geht nur für Dienste, die am Server in HZ_AGENT_SERVICES stehen (z. B. HZ_AGENT_SERVICES=nginx.service,smbd.service). tailscaled, docker, ssh und systemd-* nie.';
+export function servicesHint(): string {
+  return ta('servicesHint');
+}

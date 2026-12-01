@@ -11,6 +11,10 @@ import {
 } from '@hz/shared';
 import { api } from './api.js';
 import { plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { serverExtrasDict } from '../pages/servers/i18n.js';
+
+const tx = tr(serverExtrasDict);
 
 export { MAX_ALLOWED_PORTS, PORT_NOTE_MAX, parsePortAlertKey };
 
@@ -60,9 +64,12 @@ export function portAuditSummary(r: Pick<PortAuditResponse, 'open'>): {
   label: string;
 } {
   const bad = r.open.filter((p) => !p.allowed).length;
-  if (bad) return { status: 'warn', label: `${plural(bad, 'Port', 'Ports')} nicht erlaubt` };
-  if (!r.open.length) return { status: 'ok', label: 'keine offen' };
-  return { status: 'ok', label: r.open.length === 1 ? 'erlaubt' : `alle ${r.open.length} erlaubt` };
+  if (bad) return { status: 'warn', label: tx('notAllowedN', { n: plural(bad, 'Port', 'Ports') }) };
+  if (!r.open.length) return { status: 'ok', label: tx('noneOpen') };
+  return {
+    status: 'ok',
+    label: r.open.length === 1 ? tx('allowed') : tx('allAllowed', { n: r.open.length }),
+  };
 }
 
 export interface AllowedRowDraft {
@@ -103,25 +110,26 @@ export function validateAllowed(rows: readonly AllowedRowDraft[]): {
   const ports: AllowedPort[] = [];
   const seen = new Set<string>();
   if (rows.length > MAX_ALLOWED_PORTS) {
-    errors.list = `Höchstens ${MAX_ALLOWED_PORTS} Ports.`;
+    errors.list = tx('maxPorts', { max: MAX_ALLOWED_PORTS });
   }
   for (const r of rows) {
     const raw = r.port.trim();
     const n = /^\d{1,5}$/.test(raw) ? Number(raw) : NaN;
     if (!Number.isInteger(n) || n < 1 || n > 65535) {
-      errors[`${r.key}:port`] = 'Port 1 bis 65535.';
+      errors[`${r.key}:port`] = tx('portRange');
       continue;
     }
     const id = `${r.proto}/${n}`;
     if (seen.has(id)) {
-      errors[`${r.key}:port`] =
-        `${portText({ port: n, proto: r.proto })} steht schon in der Liste.`;
+      errors[`${r.key}:port`] = tx('alreadyListed', {
+        port: portText({ port: n, proto: r.proto }),
+      });
       continue;
     }
     seen.add(id);
     const note = r.note.trim();
     if (note.length > PORT_NOTE_MAX) {
-      errors[`${r.key}:note`] = `Höchstens ${PORT_NOTE_MAX} Zeichen.`;
+      errors[`${r.key}:note`] = tx('maxChars', { max: PORT_NOTE_MAX });
       continue;
     }
     ports.push(note ? { port: n, proto: r.proto, note } : { port: n, proto: r.proto });

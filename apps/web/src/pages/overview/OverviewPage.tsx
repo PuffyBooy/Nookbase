@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ReactElement } from 'react';
+import { Fragment, type ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Alert, Button } from '@hz/ui';
 import { openCrit } from '../../lib/alerts.js';
@@ -37,6 +37,10 @@ import { TopConsumersTile } from '../throttle/TopConsumersTile.js';
 import { ChecksTile } from '../websites/ChecksTile.js';
 import { NewDevicesTile } from '../comfort/NewDevicesTile.js';
 import { BriefingTile } from './BriefingTile.js';
+import { useT } from '../../i18n/dict.js';
+import { useStartLayout } from '../../lib/appearance.js';
+import { overviewDict } from './i18n.js';
+import { layoutOrder, type OverviewSection } from './layout.js';
 
 const MAX_ALERTS = 3;
 
@@ -70,6 +74,8 @@ export function OverviewPage(): ReactElement | null {
   const net = useNetworkView(modules, isNetworkOn(modules));
   const [filter] = useServerFilter();
   const navigate = useNavigate();
+  const t = useT(overviewDict);
+  const layout = useStartLayout();
   const one = filter !== ALL_SERVERS ? filter : undefined;
   // No live topic: polled while the overview is open.
   const top = useQuery({
@@ -103,58 +109,60 @@ export function OverviewPage(): ReactElement | null {
     ) : null;
   const internetDown = !!net.fritzData && internetState(net.fritzData) === 'down';
 
-  return (
-    <>
-      {modules.door ? <DoorRingAlert /> : null}
-      {/* M35: briefing first, for the whole hub (not filtered by the server switch). */}
-      {!one ? <BriefingTile /> : null}
-      {/* M39: "Was ist kaputt?" for the hub or the chosen server, new devices for the hub. */}
+  const blocks: Record<OverviewSection, ReactElement | null> = {
+    // M35: briefing first, for the whole hub (not filtered by the server switch).
+    briefing: !one ? <BriefingTile /> : null,
+    // M39: "Was ist kaputt?" for the hub or the chosen server, new devices for the hub.
+    problems: (
       <div className="app-actions">
         <Link
           className="hz-btn hz-btn-secondary hz-btn-sm"
           to={withServer(PROBLEMS_PATH, one)}
           data-testid="problems-button"
         >
-          Was ist kaputt?
+          {t('whatsBroken')}
         </Link>
       </div>
-      {!one ? <NewDevicesTile /> : null}
-      {shown.length ? (
-        <div className="app-stack" aria-label="Offene Probleme">
-          {shown.map((a) => (
-            <Alert
-              key={a.id}
-              tone="crit"
-              time={formatWhen(new Date(a.openedAt))}
-              title={a.title}
-              action={
-                <Button
-                  size="sm"
-                  onClick={() => void navigate(a.serverId ? `/servers/${a.serverId}` : '/alerts')}
-                >
-                  Ansehen
-                </Button>
-              }
-            >
-              {a.body}
-            </Alert>
-          ))}
-          {more > 0 ? (
-            <Link className="app-more" to="/alerts">
-              +{more} weitere
-            </Link>
-          ) : null}
-        </div>
-      ) : null}
-      {heimnetz && internetDown ? <div className="hz-grid app-grid">{heimnetz}</div> : null}
-      <ServerListTile servers={list} active={one} />
-      {top.data ? (
-        <div className="hz-grid app-grid">
-          <TopConsumersTile data={consumersOf(top.data, one)} error={top.error} />
-        </div>
-      ) : null}
-      {modules.storage ? <StorageOverviewTile serverId={one} /> : null}
-      {games.data || checks.data ? (
+    ),
+    newDevices: !one ? <NewDevicesTile /> : null,
+    alerts: shown.length ? (
+      <div className="app-stack" aria-label={t('openProblems')}>
+        {shown.map((a) => (
+          <Alert
+            key={a.id}
+            tone="crit"
+            time={formatWhen(new Date(a.openedAt))}
+            title={a.title}
+            action={
+              <Button
+                size="sm"
+                onClick={() => void navigate(a.serverId ? `/servers/${a.serverId}` : '/alerts')}
+              >
+                {t('view')}
+              </Button>
+            }
+          >
+            {a.body}
+          </Alert>
+        ))}
+        {more > 0 ? (
+          <Link className="app-more" to="/alerts">
+            {t('more', { n: more })}
+          </Link>
+        ) : null}
+      </div>
+    ) : null,
+    internetDown:
+      heimnetz && internetDown ? <div className="hz-grid app-grid">{heimnetz}</div> : null,
+    servers: <ServerListTile servers={list} active={one} />,
+    top: top.data ? (
+      <div className="hz-grid app-grid">
+        <TopConsumersTile data={consumersOf(top.data, one)} error={top.error} />
+      </div>
+    ) : null,
+    storage: modules.storage ? <StorageOverviewTile serverId={one} /> : null,
+    gamesChecks:
+      games.data || checks.data ? (
         <div className="hz-grid app-grid">
           {games.data ? (
             <GamesTile
@@ -170,8 +178,9 @@ export function OverviewPage(): ReactElement | null {
             />
           ) : null}
         </div>
-      ) : null}
-      {repos.data || containers.data ? (
+      ) : null,
+    githubContainers:
+      repos.data || containers.data ? (
         <div className="hz-grid app-grid">
           {repos.data ? (
             <GithubTile
@@ -186,13 +195,23 @@ export function OverviewPage(): ReactElement | null {
             />
           ) : null}
         </div>
-      ) : null}
-      {heimnetz && !internetDown ? <div className="hz-grid app-grid">{heimnetz}</div> : null}
-      {!one && ha.view && isHaConfigured(ha.view) ? (
+      ) : null,
+    network: heimnetz && !internetDown ? <div className="hz-grid app-grid">{heimnetz}</div> : null,
+    home:
+      !one && ha.view && isHaConfigured(ha.view) ? (
         <div className="hz-grid app-grid">
           <HomeTile state={ha.view} />
         </div>
-      ) : null}
+      ) : null,
+  };
+
+  return (
+    <>
+      {modules.door ? <DoorRingAlert /> : null}
+      {/* M42: the start page preset of the wizard decides the order. */}
+      {layoutOrder(layout).map((id) =>
+        blocks[id] ? <Fragment key={id}>{blocks[id]}</Fragment> : null,
+      )}
     </>
   );
 }

@@ -28,6 +28,8 @@ import { useLiveState, useLiveTopic } from '../../lib/live.js';
 import { containerLogsKey, type LogBuffer } from '../../lib/logs.js';
 import { gameErrorText } from './useGameAction.js';
 import { useTerminalFollow } from './useTerminalFollow.js';
+import { useT } from '../../i18n/dict.js';
+import { gameWorldDict } from './i18n.js';
 
 let seq = 0;
 
@@ -41,6 +43,7 @@ export const ConsoleTile = forwardRef<
   HTMLInputElement,
   { game: GameSummary; events: readonly GameEvent[] }
 >(function ConsoleTile({ game, events }, inputRef) {
+  const t = useT(gameWorldDict);
   const id = useId();
   const qc = useQueryClient();
   const live = useLiveState();
@@ -70,7 +73,7 @@ export const ConsoleTile = forwardRef<
 
   const logLines = useMemo(() => stampedLogLines(logs.data), [logs.data]);
   const lines = useMemo(() => consoleLines(events, entries, logLines), [events, entries, logLines]);
-  const wrap = useTerminalFollow(lines, `Konsole ${game.name}`);
+  const wrap = useTerminalFollow(lines, t('consoleOf', { name: game.name }));
 
   const send = useMutation({
     mutationFn: ({ command }: { entryId: string; command: string }) => sendRcon(game.id, command),
@@ -91,21 +94,21 @@ export const ConsoleTile = forwardRef<
   const logState = !containers.data
     ? null
     : !container
-      ? `Container ${containerName} ist auf ${game.serverName} nicht zu sehen. Keine Log-Ausgabe.`
+      ? t('ctrHidden', { name: containerName, server: game.serverName })
       : !logs.data
         ? live === 'open'
-          ? 'Log verbindet …'
-          : 'Live-Verbindung getrennt · neuer Versuch läuft'
+          ? t('logConnecting')
+          : t('liveLost')
         : logs.data.ended
-          ? `Log von ${containerName} beendet (Container läuft nicht).`
+          ? t('logEnded', { name: containerName })
           : null;
 
   const blocked = !game.rcon
-    ? `Keine RCON-Konsole: Oben steht das Log von ${containerName}, nur zum Lesen.`
+    ? t('noRcon', { name: containerName })
     : game.status === 'off'
-      ? 'Server ist gestoppt. Befehle gehen nach dem Start.'
+      ? t('stopped')
       : game.status === 'busy'
-        ? `${game.statusText}. Befehle gehen, sobald der Server läuft.`
+        ? t('busy', { status: game.statusText })
         : null;
 
   function submit(e: FormEvent): void {
@@ -139,7 +142,12 @@ export const ConsoleTile = forwardRef<
   }
 
   return (
-    <Tile title="Konsole" icon="terminal" span={4} count={game.rcon ? 'RCON + Log' : 'nur Log'}>
+    <Tile
+      title={t('console')}
+      icon="terminal"
+      span={4}
+      count={game.rcon ? t('rconLog') : t('logOnly')}
+    >
       <div className="app-term" ref={wrap}>
         <div className="app-term-scope" data-theme="dark">
           <Terminal
@@ -151,9 +159,7 @@ export const ConsoleTile = forwardRef<
                 ? lines
                 : [
                     {
-                      text: game.rcon
-                        ? 'Noch keine Ausgabe. Befehl eingeben, z. B. list oder say Hallo.'
-                        : 'Noch keine Ausgabe.',
+                      text: game.rcon ? t('noOutputRcon') : t('noOutput'),
                       kind: 'dim',
                     },
                   ]
@@ -171,7 +177,7 @@ export const ConsoleTile = forwardRef<
       {game.rcon ? (
         <form className="app-console-line" onSubmit={submit}>
           <label className="hz-sr" htmlFor={id}>
-            Befehl an {game.name}
+            {t('commandTo', { name: game.name })}
           </label>
           <span className="app-console-prompt" aria-hidden={true}>
             &gt;
@@ -186,7 +192,7 @@ export const ConsoleTile = forwardRef<
               setIndex(history.length);
             }}
             onKeyDown={onKey}
-            placeholder={blocked ? '' : 'Befehl, Pfeil hoch für den letzten'}
+            placeholder={blocked ? '' : t('commandPlaceholder')}
             maxLength={1000}
             autoComplete="off"
             autoCapitalize="none"
@@ -195,7 +201,7 @@ export const ConsoleTile = forwardRef<
             aria-describedby={blocked ? `${id}-hint` : undefined}
           />
           <Button type="submit" size="sm" disabled={!!blocked || !line.trim()}>
-            Senden
+            {t('send')}
           </Button>
         </form>
       ) : null}

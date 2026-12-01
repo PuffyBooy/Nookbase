@@ -32,6 +32,10 @@ import {
   updateNow,
 } from '../../lib/updates.js';
 import { useModules } from '../../lib/useModules.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { comfortDict } from './i18n.js';
+
+const tt = tr(comfortDict);
 
 /**
  * M39 Update-Assistent (docs/M39-KOMFORT-PLAN.md): a guided flow over the existing
@@ -47,56 +51,131 @@ export interface StepDef {
 }
 
 export const STACK_STEPS: readonly StepDef[] = [
-  { title: 'Stack wählen', what: 'Nur Auswahl. Es ändert sich nichts.' },
   {
-    title: 'Version wählen',
-    what: 'Die Zentrale fragt die Registry nach den Tags der Images. Es ändert sich nichts.',
+    get title() {
+      return tt('chooseStack');
+    },
+    get what() {
+      return tt('selectionOnlyNothingChanges');
+    },
   },
   {
-    title: 'Vorschau',
-    what: 'Die Zentrale vergleicht die laufenden Images mit der Auswahl. Es ändert sich nichts.',
+    get title() {
+      return tt('chooseVersion');
+    },
+    get what() {
+      return tt('theHubAsksThe');
+    },
   },
   {
-    title: 'Stand sichern',
-    what: 'Der aktuelle Stand (Compose-Dateien und Image-Digests) wird als Version gespeichert. Auf diese Version kann zurückgerollt werden.',
+    get title() {
+      return tt('preview');
+    },
+    get what() {
+      return tt('theHubComparesThe');
+    },
   },
   {
-    title: 'Ausrollen',
-    what: 'Die Zentrale zieht die neuen Images, startet die geänderten Container neu und wartet bis zu 3 Minuten, bis alle gesund sind (Health-Gate). Klappt das nicht, rollt sie automatisch auf den gesicherten Stand zurück.',
+    get title() {
+      return tt('saveState');
+    },
+    get what() {
+      return tt('theCurrentStateCompose');
+    },
   },
   {
-    title: 'Ergebnis',
-    what: 'Zeigt, ob die neue Version läuft. Zurückrollen auf den gesicherten Stand geht hier mit einem Klick.',
+    get title() {
+      return tt('rollOut');
+    },
+    get what() {
+      return tt('theHubPullsThe');
+    },
+  },
+  {
+    get title() {
+      return tt('result');
+    },
+    get what() {
+      return tt('showsWhetherTheNew');
+    },
   },
 ];
 
 export const SYSTEM_STEPS: readonly StepDef[] = [
-  { title: 'Server wählen', what: 'Nur Auswahl. Es ändert sich nichts.' },
   {
-    title: 'Prüfen',
-    what: 'Die Zentrale fragt nach der neuesten Version des Agents. Es ändert sich nichts.',
+    get title() {
+      return tt('chooseServer');
+    },
+    get what() {
+      return tt('selectionOnlyNothingChanges');
+    },
   },
   {
-    title: 'Einspielen',
-    what: 'Der Agent lädt das neue Image und startet sich neu; OS-Pakete werden mit dem Paketmanager aktualisiert. Meldet sich der Agent nicht gesund zurück, startet automatisch wieder die alte Version.',
+    get title() {
+      return tt('check');
+    },
+    get what() {
+      return tt('theHubAsksFor');
+    },
   },
-  { title: 'Ergebnis', what: 'Zeigt den Lauf mit alter und neuer Version.' },
+  {
+    get title() {
+      return tt('install');
+    },
+    get what() {
+      return tt('theAgentDownloadsThe');
+    },
+  },
+  {
+    get title() {
+      return tt('result');
+    },
+    get what() {
+      return tt('showsTheRunWith');
+    },
+  },
 ];
 
 export const RELEASE_STEPS: readonly StepDef[] = [
-  { title: 'Repo und Ziel wählen', what: 'Nur Auswahl. Es ändert sich nichts.' },
   {
-    title: 'Bauen und testen',
-    what: 'Zeigt die letzten CI-Läufe des Repos. Die Zentrale startet hier nichts.',
-  },
-  { title: 'Release wählen', what: 'Nur Auswahl aus den Releases auf GitHub.' },
-  {
-    title: 'Ausrollen',
-    what: 'Die Zentrale holt das Release auf den Zielserver, baut und startet es (Step-up). Werden die Container nicht gesund (Health-Gate), geht das Ziel automatisch auf den vorigen Stand zurück.',
+    get title() {
+      return tt('chooseRepoAndTarget');
+    },
+    get what() {
+      return tt('selectionOnlyNothingChanges');
+    },
   },
   {
-    title: 'Ergebnis',
-    what: 'Zeigt den Deploy. Zurückrollen: ein älteres Release wählen und ausrollen.',
+    get title() {
+      return tt('buildAndTest');
+    },
+    get what() {
+      return tt('showsTheLatestCi');
+    },
+  },
+  {
+    get title() {
+      return tt('chooseRelease');
+    },
+    get what() {
+      return tt('selectionOnlyFromThe');
+    },
+  },
+  {
+    get title() {
+      return tt('rollOut');
+    },
+    get what() {
+      return tt('theHubFetchesThe');
+    },
+  },
+  {
+    get title() {
+      return tt('result');
+    },
+    get what() {
+      return tt('showsTheDeployRolling');
+    },
   },
 ];
 
@@ -107,36 +186,60 @@ export const DEPLOY_STATUS: Record<
   Deploy['status'],
   { status: 'ok' | 'crit' | 'off' | 'busy'; label: string }
 > = {
-  queued: { status: 'busy', label: 'wartet' },
-  running: { status: 'busy', label: 'läuft' },
-  ok: { status: 'ok', label: 'ausgerollt' },
-  failed: { status: 'crit', label: 'fehlgeschlagen, vorheriger Stand läuft' },
-  cancelled: { status: 'off', label: 'abgebrochen' },
+  queued: {
+    status: 'busy',
+    get label() {
+      return tt('waiting');
+    },
+  },
+  running: {
+    status: 'busy',
+    get label() {
+      return tt('running2');
+    },
+  },
+  ok: {
+    status: 'ok',
+    get label() {
+      return tt('rolledOut');
+    },
+  },
+  failed: {
+    status: 'crit',
+    get label() {
+      return tt('failedPreviousStateRunning');
+    },
+  },
+  cancelled: {
+    status: 'off',
+    get label() {
+      return tt('cancelled');
+    },
+  },
 };
 
 export function UpdateAssistantPage(): ReactElement {
+  const tt = useT(comfortDict);
   const modules = useModules();
   const [params] = useSearchParams();
   const serverId = params.get('server') ?? undefined;
   const [track, setTrack] = useState<Track>('stack');
   const options = [
-    { value: 'stack', label: 'Stack (Images eines Compose-Projekts)' },
-    { value: 'system', label: 'Agent und Betriebssystem eines Servers' },
-    ...(modules.github ? [{ value: 'release', label: 'Release eines GitHub-Repos' }] : []),
+    { value: 'stack', label: tt('stackImagesOfA') },
+    { value: 'system', label: tt('agentAndOperatingSystem') },
+    ...(modules.github ? [{ value: 'release', label: tt('releaseOfAGithub') }] : []),
   ];
   return (
     <div className="app-stack">
       <div className="hz-grid app-grid">
-        <Tile title="Update-Assistent" icon="refresh" span={4}>
+        <Tile title={tt('updateAssistant')} icon="refresh" span={4}>
           <SelectField
-            label="Was aktualisieren?"
+            label={tt('whatToUpdate')}
             value={track}
             options={options}
             onChange={(e) => setTrack(e.target.value as Track)}
           />
-          <p className="app-text">
-            Schritt für Schritt, jeder Schritt sagt vorher, was passiert. Nichts startet von selbst.
-          </p>
+          <p className="app-text">{tt('stepByStepEvery')}</p>
         </Tile>
       </div>
       {track === 'stack' ? <StackTrack key="stack" serverId={serverId} /> : null}
@@ -156,10 +259,11 @@ export function StepList({
   current: number;
   children: ReactNode;
 }): ReactElement {
+  const tt = useT(comfortDict);
   return (
     <div className="hz-grid app-grid">
-      <Tile title={`Schritt ${current + 1} von ${steps.length}`} span={4}>
-        <ol className="app-stack app-wizard" aria-label="Schritte">
+      <Tile title={tt('stepOf', { v: current + 1, length: steps.length })} span={4}>
+        <ol className="app-stack app-wizard" aria-label={tt('steps')}>
           {steps.map((s, i) => (
             <li
               key={s.title}
@@ -170,13 +274,13 @@ export function StepList({
             >
               <StatusDot
                 status={i < current ? 'ok' : i === current ? 'busy' : 'off'}
-                label={i < current ? 'FERTIG' : i === current ? 'JETZT' : 'OFFEN'}
+                label={i < current ? tt('done') : i === current ? tt('now') : tt('open')}
               />
               <div className="hz-row-main">
                 <span className="hz-row-name">{s.title}</span>
                 {i === current ? (
                   <p className="app-text" data-testid="wizard-what">
-                    Was passiert: {s.what}
+                    {tt('whatHappens', { what: s.what })}
                   </p>
                 ) : null}
               </div>
@@ -194,7 +298,7 @@ export function StepList({
 function Nav({
   back,
   next,
-  nextLabel = 'Weiter',
+  nextLabel,
   disabled,
   primary,
 }: {
@@ -204,12 +308,13 @@ function Nav({
   disabled?: boolean;
   primary?: boolean;
 }): ReactElement {
+  const tt = useT(comfortDict);
   return (
     <div className="app-actions">
-      {back ? <Button onClick={back}>Zurück</Button> : null}
+      {back ? <Button onClick={back}>{tt('back')}</Button> : null}
       {next ? (
         <Button variant={primary ? 'primary' : 'secondary'} disabled={disabled} onClick={next}>
-          {nextLabel}
+          {nextLabel ?? tt('next')}
         </Button>
       ) : null}
     </div>
@@ -248,6 +353,7 @@ export function stacksOf(containers: readonly ContainerSummary[]): StackChoice[]
 }
 
 function StackTrack({ serverId }: { serverId: string | undefined }): ReactElement {
+  const tt = useT(comfortDict);
   const containers = useContainers();
   const stacks = stacksOf(containers.data ?? []);
   const [step, setStep] = useState(0);
@@ -285,11 +391,11 @@ function StackTrack({ serverId }: { serverId: string | undefined }): ReactElemen
         : Promise.reject(),
   });
 
-  if (!containers.data) return <p className="app-empty">Lade …</p>;
+  if (!containers.data) return <p className="app-empty">{tt('loading')}</p>;
   if (stacks.length === 0) {
     return (
-      <Alert tone="info" title="Keine Stacks der Zentrale gefunden.">
-        Der Assistent arbeitet mit Compose-Projekten unter /opt/homelab (aus Vorlagen oder Apps).
+      <Alert tone="info" title={tt('noStacksOfThe')}>
+        {tt('theAssistantWorksWith')}
       </Alert>
     );
   }
@@ -298,11 +404,11 @@ function StackTrack({ serverId }: { serverId: string | undefined }): ReactElemen
       {step === 0 ? (
         <>
           <SelectField
-            label="Stack"
+            label={tt('stack')}
             value={chosenKey}
             options={stacks.map((s) => ({
               value: s.key,
-              label: `${s.project} auf ${s.serverName}`,
+              label: tt('onServer', { name: s.project, server: s.serverName }),
             }))}
             onChange={(e) => {
               setKey(e.target.value);
@@ -346,7 +452,7 @@ function StackTrack({ serverId }: { serverId: string | undefined }): ReactElemen
           <Nav
             back={() => setStep(2)}
             next={() => save.mutate()}
-            nextLabel={save.isPending ? 'Sichert …' : 'Stand sichern'}
+            nextLabel={save.isPending ? tt('saving') : tt('saveState')}
             disabled={save.isPending}
           />
         </>
@@ -356,7 +462,7 @@ function StackTrack({ serverId }: { serverId: string | undefined }): ReactElemen
           {roll.error ? <FormError title={errorText(roll.error)} /> : null}
           <Nav
             next={() => roll.mutate()}
-            nextLabel={roll.isPending ? 'Startet …' : 'Ausrollen'}
+            nextLabel={roll.isPending ? tt('starting') : tt('rollOut')}
             disabled={roll.isPending}
             primary
           />
@@ -369,13 +475,10 @@ function StackTrack({ serverId }: { serverId: string | undefined }): ReactElemen
           {back.data ? <JobLine job={back.data} /> : null}
           {revisionId && !back.data ? (
             <>
-              <p className="app-text">
-                Was passiert beim Zurückrollen: Die Zentrale stellt den gesicherten Stand wieder her
-                und prüft ihn mit demselben Health-Gate.
-              </p>
+              <p className="app-text">{tt('whatHappensWhenRolling')}</p>
               <Nav
                 next={() => back.mutate()}
-                nextLabel="Auf gesicherten Stand zurückrollen"
+                nextLabel={tt('rollBackToThe')}
                 disabled={back.isPending}
               />
             </>
@@ -401,6 +504,7 @@ function TagPicker({
   value: string;
   onChange: (ref: string) => void;
 }): ReactElement {
+  const tt = useT(comfortDict);
   const q = useQuery({
     queryKey: ['stack', serverId, project, 'tags', service],
     queryFn: ({ signal }) => fetchTags(serverId, project, service, signal),
@@ -413,7 +517,7 @@ function TagPicker({
       label={`${service} (jetzt ${shortImage(current)})`}
       value={value}
       options={[
-        { value: current, label: `${now} (unverändert)` },
+        { value: current, label: tt('unchanged', { now }) },
         ...tags.map((t) => ({ value: withTag(current, t), label: t })),
       ]}
       error={q.error ? errorText(q.error) : null}
@@ -433,6 +537,7 @@ function StackPreview({
   onBack: () => void;
   onNext: () => void;
 }): ReactElement {
+  const tt = useT(comfortDict);
   const q = useQuery({
     queryKey: ['stack', stack.serverId, stack.project, 'preview', images],
     queryFn: () => previewImages(stack.serverId, stack.project, images),
@@ -442,7 +547,7 @@ function StackPreview({
     <>
       {q.error ? <FormError title={errorText(q.error)} /> : null}
       {q.data ? (
-        <ul className="app-stack" aria-label="Änderungen">
+        <ul className="app-stack" aria-label={tt('changes')}>
           {q.data.changes.map((c) => (
             <li key={c.service} className="app-text">
               {c.service}: {shortImage(c.from)} → {shortImage(c.to)}
@@ -471,19 +576,21 @@ function JobLine({ job }: { job: StackJob }): ReactElement {
 }
 
 function StackResult({ serverId, project }: { serverId: string; project: string }): ReactElement {
+  const tt = useT(comfortDict);
   const q = useQuery({
     queryKey: ['stack', serverId, project, 'revisions', 'assistant'],
     queryFn: ({ signal }) => fetchRevisions(serverId, project, signal),
     refetchInterval: (query) => (query.state.data?.job?.status === 'running' ? 3000 : false),
   });
   if (q.error) return <FormError title={errorText(q.error)} />;
-  if (!q.data?.job) return <p className="app-empty">Lade …</p>;
+  if (!q.data?.job) return <p className="app-empty">{tt('loading')}</p>;
   return <JobLine job={q.data.job} />;
 }
 
 // ---- Agent / OS (M17) -------------------------------------------------------------------
 
 function SystemTrack({ serverId }: { serverId: string | undefined }): ReactElement {
+  const tt = useT(comfortDict);
   const servers = useServers();
   const list = (servers.data ?? []).filter((s) => s.connected);
   const [step, setStep] = useState(0);
@@ -507,14 +614,14 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
   const state = updates.data?.servers.find((s) => s.serverId === chosen);
   const r = runId ? updates.data?.runs.find((x) => x.id === runId) : undefined;
 
-  if (!servers.data) return <p className="app-empty">Lade …</p>;
-  if (list.length === 0) return <Alert tone="info" title="Kein Server ist gerade verbunden." />;
+  if (!servers.data) return <p className="app-empty">{tt('loading')}</p>;
+  if (list.length === 0) return <Alert tone="info" title={tt('noServerIsConnected')} />;
   return (
     <StepList steps={SYSTEM_STEPS} current={step}>
       {step === 0 ? (
         <>
           <SelectField
-            label="Server"
+            label={tt('server')}
             value={chosen}
             options={list.map((s) => ({ value: s.id, label: s.name }))}
             onChange={(e) => {
@@ -523,11 +630,11 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
             }}
           />
           <SelectField
-            label="Was"
+            label={tt('what')}
             value={target}
             options={[
-              { value: 'agent', label: 'Agent' },
-              { value: 'os', label: 'OS-Pakete' },
+              { value: 'agent', label: tt('agent') },
+              { value: 'os', label: tt('osPackages') },
             ]}
             onChange={(e) => {
               setTarget(e.target.value === 'os' ? 'os' : 'agent');
@@ -543,14 +650,16 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
             <>
               {check.data ? (
                 <p className="app-text" data-testid="wizard-check">
-                  {hasUpdate(check.data) ? availableText(check.data) : 'Der Agent ist aktuell.'}
+                  {hasUpdate(check.data) ? availableText(check.data) : tt('theAgentIsUp')}
                 </p>
               ) : null}
               {check.error ? <FormError title={errorText(check.error)} /> : null}
               <Nav
                 back={() => setStep(0)}
                 next={check.data ? () => setStep(2) : () => check.mutate()}
-                nextLabel={check.data ? 'Weiter' : check.isPending ? 'Prüft …' : 'Jetzt prüfen'}
+                nextLabel={
+                  check.data ? tt('next') : check.isPending ? tt('checking') : tt('checkNow')
+                }
                 disabled={check.isPending}
               />
             </>
@@ -568,7 +677,7 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
           <Nav
             back={() => setStep(1)}
             next={() => run.mutate()}
-            nextLabel={run.isPending ? 'Startet …' : 'Einspielen'}
+            nextLabel={run.isPending ? tt('starting') : tt('install')}
             disabled={run.isPending}
             primary
           />
@@ -584,7 +693,7 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
             </span>
           </div>
         ) : (
-          <p className="app-empty">Lade …</p>
+          <p className="app-empty">{tt('loading')}</p>
         )
       ) : null}
     </StepList>
@@ -594,6 +703,7 @@ function SystemTrack({ serverId }: { serverId: string | undefined }): ReactEleme
 // ---- Release (M25) ----------------------------------------------------------------------
 
 function ReleaseTrack(): ReactElement {
+  const tt = useT(comfortDict);
   const repos = useRepos();
   const targets = (repos.data ?? []).flatMap((r) =>
     r.targets.map((t) => ({
@@ -638,9 +748,9 @@ function ReleaseTrack(): ReactElement {
   const list = (releases.data?.releases ?? []).filter((r) => !r.draft);
   const chosenTag = tag || list[0]?.tag || '';
 
-  if (!repos.data) return <p className="app-empty">Lade …</p>;
+  if (!repos.data) return <p className="app-empty">{tt('loading')}</p>;
   if (targets.length === 0) {
-    return <Alert tone="info" title="Kein Repo mit Deploy-Ziel. Ziele legst du unter GitHub an." />;
+    return <Alert tone="info" title={tt('noRepoWithA')} />;
   }
   const d = live.data?.deploy ?? deploy;
   return (
@@ -648,11 +758,11 @@ function ReleaseTrack(): ReactElement {
       {step === 0 ? (
         <>
           <SelectField
-            label="Repo und Ziel"
+            label={tt('repoAndTarget')}
             value={chosen?.targetId ?? ''}
             options={targets.map((t) => ({
               value: t.targetId,
-              label: `${t.repo} auf ${t.server}`,
+              label: tt('onServer', { name: t.repo, server: t.server }),
             }))}
             onChange={(e) => setTargetId(e.target.value)}
           />
@@ -681,13 +791,13 @@ function ReleaseTrack(): ReactElement {
           {releases.error ? <FormError title={errorText(releases.error)} /> : null}
           {list.length ? (
             <SelectField
-              label="Release"
+              label={tt('release')}
               value={chosenTag}
               options={list.map((r) => ({ value: r.tag, label: `${r.tag} ${r.name}`.trim() }))}
               onChange={(e) => setTag(e.target.value)}
             />
           ) : releases.data ? (
-            <p className="app-text">Noch kein Release. Releases legst du unter GitHub an.</p>
+            <p className="app-text">{tt('noReleaseYetYou')}</p>
           ) : null}
           <Nav
             back={() => setStep(1)}
@@ -701,14 +811,12 @@ function ReleaseTrack(): ReactElement {
       ) : null}
       {step === 3 ? (
         <>
-          <p className="app-text">
-            {tag} auf {chosen?.server}
-          </p>
+          <p className="app-text">{tt('on', { tag, server: chosen?.server ?? '' })}</p>
           {roll.error ? <FormError title={errorText(roll.error)} /> : null}
           <Nav
             back={() => setStep(2)}
             next={() => roll.mutate()}
-            nextLabel={roll.isPending ? 'Startet …' : 'Ausrollen'}
+            nextLabel={roll.isPending ? tt('starting') : tt('rollOut')}
             disabled={roll.isPending || !tag}
             primary
           />
@@ -725,7 +833,7 @@ function ReleaseTrack(): ReactElement {
           </div>
           {chosen ? (
             <Link className="app-more" to={`/github/${chosen.repoId}`}>
-              Deploy-Verlauf ansehen
+              {tt('viewDeployHistory')}
             </Link>
           ) : null}
         </>

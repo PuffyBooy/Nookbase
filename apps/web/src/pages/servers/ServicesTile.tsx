@@ -8,18 +8,20 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { plural } from '../../lib/format.js';
 import {
-  SERVICES_HINT,
-  SERVICE_OP_ARIA,
   SERVICE_OP_LABEL,
   fetchServices,
   filterUnits,
   serviceAction,
   serviceDoneText,
+  serviceOpAria,
+  servicesHint,
   servicesKey,
   unitOps,
   unitStatus,
   type UnitView,
 } from '../../lib/serverAdmin.js';
+import { useT } from '../../i18n/dict.js';
+import { serverAdminDict } from './i18n.js';
 
 /** Rows shown at once; the filter narrows the rest down. */
 const MAX_ROWS = 100;
@@ -45,6 +47,7 @@ export function ServicesTile({
   failed: readonly string[];
   offline: boolean;
 }): ReactElement {
+  const t = useT(serverAdminDict);
   const qc = useQueryClient();
   const [view, setView] = useState<UnitView>('running');
   const [query, setQuery] = useState('');
@@ -98,12 +101,11 @@ export function ServicesTile({
           setConfirm(null);
           act.reset();
         }}
-        title={confirm ? `${confirm.unit} stoppen` : 'Dienst stoppen'}
+        title={confirm ? t('stopTitle', { unit: confirm.unit }) : t('stopService')}
       >
         <div className="hz-dialog-body">
           <p className="hz-dialog-text">
-            {confirm?.unit} auf {serverName} läuft danach nicht mehr, bis du ihn wieder startest
-            oder der Server neu startet.
+            {t('stopText', { unit: confirm?.unit ?? '', server: serverName })}
           </p>
           {act.error ? <FormError title={errorText(act.error)} /> : null}
           <div className="hz-dialog-foot">
@@ -113,7 +115,7 @@ export function ServicesTile({
                 act.reset();
               }}
             >
-              Abbrechen
+              {t('cancel')}
             </Button>
             <Button
               variant="danger"
@@ -122,7 +124,7 @@ export function ServicesTile({
               onClick={() => confirm && act.mutate(confirm)}
               data-autofocus=""
             >
-              Stoppen
+              {t('stop')}
             </Button>
           </div>
         </div>
@@ -164,69 +166,68 @@ export function ServicesView({
   done: string | null;
   actionError: string | null;
 }): ReactElement {
+  const t = useT(serverAdminDict);
   const failedCount = data ? data.units.filter((u) => u.active === 'failed').length : failed.length;
   const list = data ? filterUnits(data.units, view, query) : [];
   const shown = list.slice(0, MAX_ROWS);
   return (
     <Tile
-      title="Dienste"
+      title={t('services')}
       icon="server"
       span={4}
       status={failedCount > 0 ? 'warn' : data?.systemd ? 'ok' : undefined}
-      statusLabel={failedCount > 0 ? `${failedCount} fehlgeschlagen` : undefined}
-      count={data?.systemd ? plural(data.units.length, 'Unit', 'Units') : undefined}
+      statusLabel={failedCount > 0 ? t('failedN', { n: failedCount }) : undefined}
+      count={data?.systemd ? plural(data.units.length, t('unitOne'), t('unitMany')) : undefined}
       actions={
         <Button
           size="sm"
           variant="ghost"
           icon="refresh"
-          aria-label="Dienste neu laden"
+          aria-label={t('reloadServices')}
           disabled={offline || loading}
           onClick={onRefresh}
         />
       }
-      footer={<span className="app-foot-text">{SERVICES_HINT}</span>}
+      footer={<span className="app-foot-text">{servicesHint()}</span>}
     >
       {!data && failed.length ? (
-        <div className="app-rows" role="group" aria-label="Fehlgeschlagene Dienste">
+        <div className="app-rows" role="group" aria-label={t('failedServices')}>
           {failed.map((name) => (
-            <ServiceRow key={name} name={name} host="fehlgeschlagen" status="crit" />
+            <ServiceRow key={name} name={name} host={t('failed')} status="crit" />
           ))}
         </div>
       ) : null}
 
       {offline ? (
-        <p className="app-empty">
-          Agent offline. Die Liste kommt, sobald {serverName} sich meldet.
-        </p>
+        <p className="app-empty">{t('offline', { server: serverName })}</p>
       ) : error ? (
         <FormError title={error} />
       ) : !data ? (
         <p className="app-empty" role="status">
-          Lade Dienste …
+          {t('loadingServices')}
         </p>
       ) : !data.systemd ? (
-        <p className="app-empty">{serverName} hat kein systemd. Hier gibt es keine Dienste.</p>
+        <p className="app-empty">{t('noSystemd', { server: serverName })}</p>
       ) : (
         <>
           <div className="app-svc-tools">
             <Field
-              label="Filter"
+              label={t('filter')}
               type="search"
               value={query}
-              placeholder="z. B. nginx"
+              placeholder={t('filterPlaceholder')}
               autoComplete="off"
               spellCheck={false}
               onChange={(e) => onQuery(e.target.value)}
             />
-            <div className="app-range" role="group" aria-label="Anzeigen">
+            <div className="app-range" role="group" aria-label={t('show')}>
               <Button
                 size="sm"
                 variant={view === 'running' ? 'secondary' : 'ghost'}
                 aria-pressed={view === 'running'}
                 onClick={() => onView('running')}
               >
-                Nur laufende
+                {t('onlyRunning')}
               </Button>
               <Button
                 size="sm"
@@ -234,25 +235,26 @@ export function ServicesView({
                 aria-pressed={view === 'all'}
                 onClick={() => onView('all')}
               >
-                Alle
+                {t('all')}
               </Button>
             </div>
           </div>
           {done ? <Alert tone="ok" title={done} /> : null}
           {actionError ? <FormError title={actionError} /> : null}
           {shown.length ? (
-            <div className="app-rows app-svc-rows" role="group" aria-label="Dienste">
+            <div className="app-rows app-svc-rows" role="group" aria-label={t('services')}>
               {shown.map((u) => (
                 <UnitRow key={u.name} u={u} busy={busyUnit === u.name} onAction={onAction} />
               ))}
             </div>
           ) : (
-            <p className="app-empty">Kein Dienst passt zum Filter.</p>
+            <p className="app-empty">{t('noMatch')}</p>
           )}
           {list.length > shown.length ? (
             <p className="app-text">
-              {plural(list.length - shown.length, 'weiterer Dienst', 'weitere Dienste')}. Filter
-              nutzen.
+              {t('moreLine', {
+                n: plural(list.length - shown.length, t('moreOne'), t('moreMany')),
+              })}
             </p>
           ) : null}
         </>
@@ -287,7 +289,7 @@ export function UnitRow({
                 variant="ghost"
                 icon={op === 'stop' ? 'stop' : op === 'start' ? 'play' : 'refresh'}
                 disabled={busy}
-                aria-label={`${u.name} ${SERVICE_OP_ARIA[op]}`}
+                aria-label={serviceOpAria(u.name, op)}
                 onClick={() => onAction({ unit: u.name, op })}
               >
                 {SERVICE_OP_LABEL[op]}

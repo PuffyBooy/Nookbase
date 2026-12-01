@@ -19,6 +19,8 @@ import {
   type GameNotify,
   type GameNotifyEvent,
 } from '../../lib/gameFeatures.js';
+import { useT } from '../../i18n/dict.js';
+import { gameAdminDict } from './i18n.js';
 
 /** A closed step-up dialog is not an error to show. */
 function shown(err: unknown): string | null {
@@ -31,27 +33,24 @@ function shown(err: unknown): string | null {
  * (with step-up) and never shown again, the tile only knows "gesetzt".
  */
 export function NotifyTile({ game, now }: { game: GameSummary; now: Date }): ReactElement {
+  const t = useT(gameAdminDict);
   const q = useQuery({
     queryKey: notifyKey(game.id),
     queryFn: ({ signal }) => fetchNotify(game.id, signal),
   });
   return (
     <Tile
-      title="Discord"
+      title={t('discord')}
       icon="bell"
       span={2}
       actions={
         q.data ? (
           <Badge tone={q.data.discordSet ? 'ok' : 'neutral'}>
-            {q.data.discordSet ? 'gesetzt' : 'nicht gesetzt'}
+            {q.data.discordSet ? t('set') : t('notSet')}
           </Badge>
         ) : null
       }
-      footer={
-        <span className="app-foot-text">
-          Nachricht nur mit Name, Spiel, externer Adresse und Spielerzahl
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('notifyFoot')}</span>}
     >
       {q.error && !q.data ? <FormError title={errorText(q.error)} /> : null}
       {q.data ? <NotifyForm game={game} data={q.data} now={now} /> : null}
@@ -68,6 +67,7 @@ function NotifyForm({
   data: GameNotify;
   now: Date;
 }): ReactElement {
+  const t = useT(gameAdminDict);
   const qc = useQueryClient();
   const [url, setUrl] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -105,7 +105,7 @@ function NotifyForm({
     <div className="hz-form">
       <form className="hz-form" onSubmit={submit} noValidate>
         <Field
-          label={data.discordSet ? 'Neue Webhook-URL' : 'Webhook-URL'}
+          label={data.discordSet ? t('newHook') : t('hook')}
           mono
           type="password"
           value={url}
@@ -115,7 +115,7 @@ function NotifyForm({
             setHook.reset();
           }}
           placeholder="https://discord.com/api/webhooks/…"
-          hint="Discord → Servereinstellungen → Integrationen → Webhooks. Wird verschlüsselt gespeichert und nicht mehr angezeigt."
+          hint={t('hookHint')}
           error={urlError}
           maxLength={300}
           autoComplete="off"
@@ -130,16 +130,16 @@ function NotifyForm({
               disabled={setHook.isPending}
               onClick={() => setHook.mutate(null)}
             >
-              Webhook entfernen
+              {t('removeHook')}
             </Button>
           ) : null}
           <Button type="submit" disabled={setHook.isPending || !url.trim()}>
-            {setHook.isPending ? 'Speichert …' : 'Webhook setzen'}
+            {setHook.isPending ? t('saving') : t('setHook')}
           </Button>
         </div>
       </form>
       <fieldset className="app-fieldset">
-        <legend className="hz-label">Ereignisse</legend>
+        <legend className="hz-label">{t('events')}</legend>
         {NOTIFY_EVENTS.map((ev) => (
           <Toggle
             key={ev}
@@ -152,29 +152,29 @@ function NotifyForm({
       </fieldset>
       {shown(events.error) ? <FormError title={shown(events.error) ?? ''} /> : null}
       {data.lastError ? (
-        <Alert tone="warn" title={`Letzte Nachricht ging nicht: ${data.lastError}`}>
-          URL prüfen oder den Webhook in Discord neu anlegen.
+        <Alert tone="warn" title={t('lastFailed', { error: data.lastError })}>
+          {t('lastFailedText')}
         </Alert>
       ) : null}
-      {test.data === true ? <Alert tone="ok" title="Testnachricht gesendet." /> : null}
+      {test.data === true ? <Alert tone="ok" title={t('testSent')} /> : null}
       {test.data === false ? (
-        <Alert tone="warn" title="Testnachricht ging nicht.">
-          Discord hat abgelehnt. URL prüfen.
+        <Alert tone="warn" title={t('testFailed')}>
+          {t('testFailedText')}
         </Alert>
       ) : null}
       {test.error ? <FormError title={errorText(test.error)} /> : null}
       <div className="hz-form-actions">
         <span className="app-foot-text">
           {data.lastSentAt
-            ? `Zuletzt gesendet ${formatWhen(new Date(data.lastSentAt), now)}`
-            : 'Noch nichts gesendet'}
+            ? t('lastSent', { when: formatWhen(new Date(data.lastSentAt), now) })
+            : t('nothingSent')}
         </span>
         <Button
           size="sm"
           disabled={!data.discordSet || test.isPending}
           onClick={() => test.mutate()}
         >
-          {test.isPending ? 'Sendet …' : 'Testnachricht'}
+          {test.isPending ? t('sending') : t('test')}
         </Button>
       </div>
     </div>

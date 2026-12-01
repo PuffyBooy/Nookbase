@@ -21,6 +21,10 @@ import {
   updatePrinter,
   type PrinterView,
 } from '../../lib/printer.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { printerDict } from './i18n.js';
+
+const tx = tr(printerDict);
 
 const shown = (err: unknown): string | null =>
   err && !isApiError(err, 'step_up_required') ? errorText(err) : null;
@@ -42,18 +46,19 @@ const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]
 /** Same rules as the core: private IPv4, serial, code. */
 export function formErrors(f: Form, codeRequired: boolean): Partial<Record<keyof Form, string>> {
   const e: Partial<Record<keyof Form, string>> = {};
-  if (!f.name.trim() || f.name.length > 40) e.name = '1 bis 40 Zeichen';
-  if (!f.serverId) e.serverId = 'Server wählen';
+  if (!f.name.trim() || f.name.length > 40) e.name = tx('nameRange');
+  if (!f.serverId) e.serverId = tx('chooseServer');
   const [a, b] = f.host.split('.').map(Number);
   const priv =
     IPV4.test(f.host) &&
     (a === 10 || (a === 172 && (b ?? 0) >= 16 && (b ?? 0) <= 31) || (a === 192 && b === 168));
-  if (!priv) e.host = 'IPv4-Adresse im Heimnetz, z. B. 192.168.1.50';
-  if (!/^[A-Z0-9]{8,20}$/.test(f.serial)) e.serial = '8 bis 20 Großbuchstaben oder Ziffern';
+  if (!priv) e.host = tx('hostError');
+  if (!/^[A-Z0-9]{8,20}$/.test(f.serial)) e.serial = tx('serialError');
   if ((codeRequired || f.accessCode !== '') && !/^[A-Za-z0-9]{6,16}$/.test(f.accessCode)) {
-    e.accessCode = 'Zugangscode vom Drucker (Einstellungen → Netzwerk)';
+    e.accessCode = tx('codeError');
   }
-  if (!/^\d{1,2}$/.test(f.friendJobs) || Number(f.friendJobs) > 20) e.friendJobs = '0 bis 20';
+  if (!/^\d{1,2}$/.test(f.friendJobs) || Number(f.friendJobs) > 20)
+    e.friendJobs = tx('friendRange');
   return e;
 }
 
@@ -62,6 +67,7 @@ export function formErrors(f: Form, codeRequired: boolean): Partial<Record<keyof
  * The access code is write-only: never shown, empty = unchanged.
  */
 export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElement {
+  const t = useT(printerDict);
   const qc = useQueryClient();
   const servers = useServers();
   const [form, setForm] = useState<Form>(() => ({
@@ -93,7 +99,7 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
     },
     onSuccess: () => {
       setForm((f) => ({ ...f, accessCode: '' }));
-      setNotice('Gespeichert.');
+      setNotice(tx('saved'));
       refresh();
     },
   });
@@ -110,7 +116,7 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
       }),
     onSuccess: () => {
       setProbe(null);
-      setNotice('Zertifikat bestätigt. Die Zentrale verbindet sich jetzt.');
+      setNotice(tx('trusted'));
       refresh();
     },
   });
@@ -135,78 +141,78 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
   const profile = PRINTER_MODELS[form.model];
 
   return (
-    <Tile title={p ? `${p.name}: Einstellungen` : '3D-Drucker einrichten'} icon="lock" span={2}>
+    <Tile title={p ? t('settingsTitle', { name: p.name }) : t('setupTitle')} icon="lock" span={2}>
       <form className="hz-form" onSubmit={submit} noValidate data-testid="printer-form">
         <div className="app-fields">
           <Field
-            label="Name"
+            label={t('name')}
             value={form.name}
             maxLength={40}
             onChange={(e) => set('name', e.target.value)}
             error={errors.name}
           />
           <SelectField
-            label="Modell"
+            label={t('model')}
             value={form.model}
             options={MODEL_OPTIONS}
             onChange={(e) => set('model', e.target.value as PrinterModel)}
-            hint={profile.verified ? undefined : 'Protokoll an diesem Modell noch nicht geprüft.'}
+            hint={profile.verified ? undefined : t('modelUnverified')}
           />
           <SelectField
-            label="Server im selben Netz"
+            label={t('server')}
             value={form.serverId}
             options={[
-              { value: '', label: 'Server wählen' },
+              { value: '', label: t('chooseServer') },
               ...(servers.data ?? []).map((s) => ({ value: s.id, label: s.name })),
             ]}
             onChange={(e) => set('serverId', e.target.value)}
-            hint="Sein Agent verbindet sich mit dem Drucker."
+            hint={t('serverHint')}
             error={errors.serverId}
           />
           <Field
-            label="IP-Adresse"
+            label={t('ip')}
             mono
             value={form.host}
             onChange={(e) => set('host', e.target.value.trim())}
             placeholder="192.168.1.50"
-            hint="Am besten im Router fest vergeben."
+            hint={t('ipHint')}
             error={errors.host}
             autoComplete="off"
           />
           <Field
-            label="Seriennummer"
+            label={t('serial')}
             mono
             value={form.serial}
             onChange={(e) => set('serial', e.target.value.trim().toUpperCase())}
-            hint="Am Drucker: Einstellungen → Gerät"
+            hint={t('serialHint')}
             error={errors.serial}
             autoComplete="off"
           />
           <Field
-            label="Zugangscode (LAN)"
+            label={t('accessCode')}
             mono
             type="password"
             autoComplete="new-password"
             value={form.accessCode}
             onChange={(e) => set('accessCode', e.target.value.trim())}
-            placeholder={p?.accessCodeSet ? 'gespeichert' : ''}
+            placeholder={p?.accessCodeSet ? t('stored') : ''}
             hint={
               deviceChanged
-                ? 'IP oder Seriennummer geändert: Code und Zertifikat werden verworfen, bitte neu eintragen.'
+                ? t('deviceChanged')
                 : p?.accessCodeSet
-                  ? 'gespeichert · leer lassen = unverändert'
-                  : 'Am Drucker: Einstellungen → Netzwerk → LAN-Modus'
+                  ? t('storedKeep')
+                  : t('codeHint')
             }
             error={errors.accessCode}
             maxLength={16}
           />
           <Field
-            label="Druckaufträge von Freunden pro Woche"
+            label={t('friendJobs')}
             mono
             inputMode="numeric"
             value={form.friendJobs}
             onChange={(e) => set('friendJobs', e.target.value.trim())}
-            hint="Pro Freigabe-Link mit Recht „3D-Druck anfragen“. 0 = aus. Du gibst jeden Druck frei."
+            hint={t('friendHint')}
             error={errors.friendJobs}
             maxLength={2}
           />
@@ -217,16 +223,14 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
             checked={form.controlEnabled}
             onChange={(e) => set('controlEnabled', e.target.checked)}
           />
-          <span>
-            Steuern erlauben (am Drucker sind LAN-Modus und Entwicklermodus eingeschaltet)
-          </span>
+          <span>{t('allowControl')}</span>
         </label>
         {err ? <FormError title={err} /> : null}
         {notice ? <Alert tone="ok" title={notice} /> : null}
         <div className="hz-form-actions">
           {p ? (
             <Button variant="danger" onClick={() => setRemoving(true)}>
-              Entfernen
+              {t('remove')}
             </Button>
           ) : null}
           {p ? (
@@ -235,24 +239,15 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
               disabled={check.isPending || !p.accessCodeSet}
               onClick={() => check.mutate()}
             >
-              {check.isPending
-                ? 'Wird geprüft …'
-                : p.pins.mqtt
-                  ? 'Zertifikat erneut prüfen'
-                  : 'Zertifikat abrufen'}
+              {check.isPending ? t('checking') : p.pins.mqtt ? t('recheck') : t('fetchCert')}
             </Button>
           ) : null}
           <Button type="submit" variant={p ? 'secondary' : 'primary'} disabled={save.isPending}>
-            {save.isPending ? 'Wird gespeichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
-      {p && !p.pins.mqtt && !probe ? (
-        <p className="app-text">
-          Nach dem Speichern „Zertifikat abrufen“ und den Fingerabdruck mit dem Drucker vergleichen.
-          Erst danach verbindet sich die Zentrale.
-        </p>
-      ) : null}
+      {p && !p.pins.mqtt && !probe ? <p className="app-text">{t('afterSave')}</p> : null}
       {probe ? (
         <div className="app-rows" data-testid="printer-probe">
           {(['mqtt', 'ftps', 'camera'] as const).map((k) => {
@@ -261,14 +256,16 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
               <dl className="app-kv" key={k}>
                 <dt>
                   {k === 'mqtt'
-                    ? 'Steuerung (8883)'
+                    ? t('portControl')
                     : k === 'ftps'
-                      ? 'Speicher (990)'
+                      ? t('portStorage')
                       : p?.camera === 'rtsps'
-                        ? 'Kamera (322)'
-                        : 'Kamera (6000)'}
+                        ? t('portCamera322')
+                        : t('portCamera6000')}
                 </dt>
-                <dd>{c ? `${c.subject} · ausgestellt von ${c.issuer}` : 'nicht erreichbar'}</dd>
+                <dd>
+                  {c ? t('issuedBy', { subject: c.subject, issuer: c.issuer }) : t('unreachable')}
+                </dd>
                 {c ? (
                   <>
                     <dt>SHA-256</dt>
@@ -291,24 +288,24 @@ export function PrinterSettingsTile({ p }: { p: PrinterView | null }): ReactElem
               disabled={trust.isPending || !probe.mqtt}
               onClick={() => trust.mutate()}
             >
-              Fingerabdruck stimmt, vertrauen
+              {t('trust')}
             </Button>
             <Button variant="ghost" onClick={() => setProbe(null)}>
-              Verwerfen
+              {t('discard')}
             </Button>
           </div>
         </div>
       ) : null}
       {removing && p ? (
         <ConfirmDialog
-          title={`${p.name} entfernen?`}
-          action="Entfernen"
+          title={t('removeQ', { name: p.name })}
+          action={t('remove')}
           busy={remove.isPending}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onClose={() => setRemoving(false)}
         >
-          Zugangscode, Zertifikat und Verlauf werden gelöscht. Dateien auf dem Drucker bleiben.
+          {t('removeText')}
         </ConfirmDialog>
       ) : null}
     </Tile>

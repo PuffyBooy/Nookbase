@@ -27,6 +27,8 @@ import {
 } from '../../lib/finance.js';
 import { isModuleOn } from '../../lib/modules.js';
 import { useModules } from '../../lib/useModules.js';
+import { useT } from '../../i18n/dict.js';
+import { financeDict } from './i18n.js';
 
 function shownError(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
@@ -52,20 +54,21 @@ export function FinanceSetupTile({
   now: Date;
   guideOpen: boolean;
 }): ReactElement {
+  const t = useT(financeDict);
   const ff = serviceStatus(s.firefly);
   return (
     <Tile
-      title={guideOpen ? 'Finanzen einrichten' : 'Zugänge'}
+      title={guideOpen ? t('setUpFinances') : t('access')}
       icon="link"
       span={4}
       status={ff.status}
-      statusLabel={`Firefly III ${ff.label}`}
+      statusLabel={t('fireflyIii2', { label: ff.label })}
     >
       {guideOpen ? (
         <Guide />
       ) : (
         <details className="app-finance-guide">
-          <summary>Anleitung: Banken, Firefly III und Ghostfolio</summary>
+          <summary>{t('guideBanksFireflyIii')}</summary>
           <Guide />
         </details>
       )}
@@ -78,47 +81,32 @@ export function FinanceSetupTile({
 }
 
 function Guide(): ReactElement {
+  const t = useT(financeDict);
   const appsOn = isModuleOn(useModules(), 'apps');
-  const apps = appsOn ? <Link to="/apps">Apps</Link> : 'Apps (Modul App-Store einschalten)';
+  const apps = appsOn ? <Link to="/apps">{t('apps')}</Link> : t('appsSwitchOnThe');
   return (
     <div className="app-stack" data-testid="finance-guide">
-      <p className="app-text">
-        Die Zentrale führt kein eigenes Haushaltsbuch. Die Buchungen holt Firefly III über die
-        PSD2-Schnittstelle deiner Banken (Enable Banking, gratis für eigene Konten). Die Zentrale
-        liest nur und zeigt alles hier. Kein Bank-Login landet in der Zentrale.
-      </p>
+      <p className="app-text">{t('theHubKeepsNo')}</p>
       <ol className="app-howto">
         <li>
-          Unter {apps} die Vorlage <strong>Firefly III</strong> installieren. Sie bringt den Data
-          Importer und den täglichen Auto-Import mit.
+          {t('under')} {apps} {t('theTemplate')} <strong>Firefly III</strong> {t('itBringsTheData')}
         </li>
         <li>
-          Firefly III und den Importer per <code>tailscale serve</code> freigeben (HTTPS auf
-          <code>*.ts.net</code>, nie öffentlich) und in Firefly ein Konto anlegen.
+          {t('shareFireflyIiiAnd')} <code>tailscale serve</code> {t('httpsOn')}
+          <code>*.ts.net</code>
+          {t('neverPublicAndCreate')}
         </li>
         <li>
-          Bei enablebanking.com ein kostenloses Konto anlegen, eine App (Production, restricted) mit
-          Redirect <code>https://&lt;importer&gt;/eb-callback</code> erstellen und den Schlüssel
-          herunterladen. Unter „Link accounts“ jede Bank einmal verknüpfen (z. B. Erste Bank/George,
-          Bank Austria).
+          {t('createAFreeAccount')} <code>https://&lt;importer&gt;/eb-callback</code>{' '}
+          {t('andDownloadTheKey')}
         </li>
+        <li>{t('enterTheAppId')}</li>
+        <li>{t('inFireflyIiiCreate')}</li>
         <li>
-          App-ID und Schlüssel bei der Firefly-App eintragen, im Importer einmal pro Bank
-          importieren und die Konfiguration speichern. Ab dann läuft der Import täglich.
-        </li>
-        <li>
-          In Firefly III unter Optionen → Profil → OAuth ein Personal Access Token erzeugen und
-          unten mit der Adresse eintragen. Speichern braucht einen Code.
-        </li>
-        <li>
-          Optional für das Depot (z. B. Trade Republic): Vorlage <strong>Ghostfolio</strong>{' '}
-          installieren, die Abrechnungen importieren und das Security-Token unten eintragen.
+          {t('optionalForThePortfolio')} <strong>Ghostfolio</strong> {t('importTheStatementsAnd')}
         </li>
       </ol>
-      <p className="app-foot-text">
-        Alle 90 bis 180 Tage will die Bank eine neue Freigabe. Bekommt ein Konto 10 Tage nichts
-        Neues, meldet sich die Zentrale mit „Abgleich prüfen“.
-      </p>
+      <p className="app-foot-text">{t('every90To180')}</p>
     </div>
   );
 }
@@ -132,6 +120,7 @@ function ServiceForm({
   settings: FinanceSettings;
   now: Date;
 }): ReactElement {
+  const t = useT(financeDict);
   const qc = useQueryClient();
   const s: FinanceServiceSettings = settings[service];
   const suggestion = settings.suggestions.find((x) => x.service === service)?.url;
@@ -150,14 +139,16 @@ function ServiceForm({
     onSuccess: (next) => {
       qc.setQueryData(financeSettingsKey, next);
       setForm(serviceToForm(next[service]));
-      setNotice('Gespeichert. „Verbindung testen“ prüft den Zugang sofort.');
+      setNotice(t('savedTestConnectionChecks'));
       refresh();
     },
   });
   const test = useMutation({
     mutationFn: () => testFinanceService(service),
     onSuccess: (r) => {
-      setNotice(r.ok ? `Verbindung steht${r.version ? ` · ${title} ${r.version}` : ''}.` : null);
+      setNotice(
+        r.ok ? t('connectionWorks', { v: r.version ? ` · ${title} ${r.version}` : '' }) : null,
+      );
       refresh();
     },
   });
@@ -167,7 +158,7 @@ function ServiceForm({
       qc.setQueryData(financeSettingsKey, next);
       setConfirm(false);
       setForm({ url: '', token: '', caCert: '' });
-      setNotice(`${title}-Zugang gelöscht.`);
+      setNotice(t('accessDeleted', { title }));
       refresh();
     },
   });
@@ -184,7 +175,7 @@ function ServiceForm({
     setErrors(res.errors);
     if (Object.keys(res.errors).length) return;
     if (!res.body) {
-      setNotice('Nichts geändert.');
+      setNotice(t('nothingChanged'));
       return;
     }
     save.mutate(res.body);
@@ -200,7 +191,9 @@ function ServiceForm({
     <section className="app-finance-service" aria-labelledby={`finance-${service}`}>
       <h3 className="app-subhead title" id={`finance-${service}`}>
         {title}
-        {service === 'ghostfolio' ? <span className="app-finance-opt"> · optional</span> : null}
+        {service === 'ghostfolio' ? (
+          <span className="app-finance-opt"> {t('optional')}</span>
+        ) : null}
       </h3>
       <p className="app-cost-budget" data-testid={`finance-status-${service}`}>
         <StatusDot status={st.status} label={st.label} className="app-status-auto" />
@@ -209,7 +202,7 @@ function ServiceForm({
       <form className="hz-form" onSubmit={submit} noValidate>
         <div className="app-fields">
           <Field
-            label={`Adresse ${title}`}
+            label={t('address', { title })}
             mono
             value={form.url}
             onChange={(e) => set('url', e.target.value)}
@@ -217,28 +210,28 @@ function ServiceForm({
             error={errors.url}
             hint={
               suggestion && !s.url
-                ? `Vorschlag aus Apps: ${suggestion}`
-                : 'Adresse im Tailnet, z. B. von tailscale serve'
+                ? t('suggestionFromApps', { suggestion })
+                : t('addressInTheTailnet')
             }
             autoComplete="off"
             spellCheck={false}
             maxLength={200}
           />
           <Field
-            label={service === 'firefly' ? 'Personal Access Token' : 'Security-Token'}
+            label={service === 'firefly' ? 'Personal Access Token' : t('securityToken')}
             mono
             type="password"
             autoComplete="new-password"
             value={form.token}
             onChange={(e) => set('token', e.target.value)}
-            placeholder={s.tokenSet ? 'gespeichert' : ''}
+            placeholder={s.tokenSet ? t('stored') : ''}
             error={errors.token}
             hint={
               willDrop
-                ? 'Adresse geändert: der gespeicherte Token wird verworfen, bitte neu eintragen.'
+                ? t('addressChangedTheStored')
                 : s.tokenSet
-                  ? 'gespeichert · leer lassen = unverändert'
-                  : 'noch keiner gespeichert'
+                  ? t('storedLeaveEmptyUnchanged')
+                  : t('noneStoredYet')
             }
             spellCheck={false}
             maxLength={4096}
@@ -246,15 +239,15 @@ function ServiceForm({
         </div>
         <details className="app-finance-ca">
           <summary>
-            Eigenes Zertifikat (selbst signiert){s.caCertSet ? ' · gespeichert' : ''}
+            {t('ownCertificateSelfSigned', { v: s.caCertSet ? ' · gespeichert' : '' })}
           </summary>
           <TextareaField
-            label="CA-Zertifikat (PEM)"
+            label={t('caCertificatePem')}
             value={form.caCert}
             onChange={(e) => set('caCert', e.target.value)}
             placeholder="-----BEGIN CERTIFICATE-----"
             error={errors.caCert}
-            hint="Nur nötig ohne tailscale serve. Leer lassen = unverändert."
+            hint={t('onlyNeededWithoutTailscale')}
             rows={4}
             spellCheck={false}
           />
@@ -270,7 +263,7 @@ function ServiceForm({
               disabled={busy}
               onClick={() => setConfirm(true)}
             >
-              Zugang löschen
+              {t('deleteAccess')}
             </Button>
           ) : null}
           <Button
@@ -281,24 +274,23 @@ function ServiceForm({
               test.mutate();
             }}
           >
-            {test.isPending ? 'Wird getestet …' : 'Verbindung testen'}
+            {test.isPending ? t('testing') : t('testConnection')}
           </Button>
           <Button type="submit" disabled={busy}>
-            {save.isPending ? 'Wird gespeichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
       {confirm ? (
         <ConfirmDialog
-          title={`${title}-Zugang löschen?`}
-          action="Löschen"
+          title={t('deleteAccess2', { title })}
+          action={t('delete')}
           busy={remove.isPending}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onClose={() => setConfirm(false)}
         >
-          Adresse, Token und Zertifikat werden vergessen. Deine Daten in {title} bleiben, die
-          Sparziele hier auch.
+          {t('addressTokenAndCertificate', { title })}
         </ConfirmDialog>
       ) : null}
     </section>

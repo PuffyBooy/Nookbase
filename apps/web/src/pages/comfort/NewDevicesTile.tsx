@@ -8,6 +8,8 @@ import { dismissDevice, fetchNewDevices, newDevicesKey } from '../../lib/comfort
 import { errorText } from '../../lib/errors.js';
 import { formatWhen } from '../../lib/format.js';
 import { EnrollDialog } from '../servers/EnrollDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { comfortDict } from './i18n.js';
 
 /** The FRITZ!Box host list is refreshed by the integration; a minute is enough here. */
 const REFRESH_MS = 60_000;
@@ -60,10 +62,11 @@ export function NewDevicesView({
   onEnroll: () => void;
   onDismiss: (id: string) => void;
 }): ReactElement {
+  const t = useT(comfortDict);
   return (
     <div className="hz-grid app-grid">
       <Tile
-        title="Neues Gerät erkannt"
+        title={t('newDeviceDetected')}
         icon="wifi"
         count={String(devices.length)}
         span={4}
@@ -72,22 +75,25 @@ export function NewDevicesView({
         <div data-testid="new-devices">
           {devices.map((d) => (
             <div className="hz-row" key={d.id} data-testid="new-device">
-              <StatusDot status="info" label="NEU" />
+              <StatusDot status="info" label={t('new')} />
               <div className="hz-row-main">
                 <span className="hz-row-name">{d.name}</span>
                 <span className="hz-row-sub">
-                  {d.detail}
-                  {d.ip ? ` · ${d.ip}` : ''} · seit {formatWhen(new Date(d.firstSeenAt))}
+                  {t('since', {
+                    detail: d.detail,
+                    v: d.ip ? ` · ${d.ip}` : '',
+                    when: formatWhen(new Date(d.firstSeenAt)),
+                  })}
                 </span>
               </div>
               <div className="hz-row-actions">
                 {d.enrollable ? (
                   <Button size="sm" onClick={onEnroll} aria-label={`${d.name} anbinden`}>
-                    Anbinden
+                    {t('connect')}
                   </Button>
                 ) : (
                   <Link className="hz-btn hz-btn-secondary hz-btn-sm" to="/settings#ha">
-                    In HA-Einstellungen
+                    {t('inHaSettings')}
                   </Link>
                 )}
                 <Button
@@ -97,17 +103,14 @@ export function NewDevicesView({
                   onClick={() => onDismiss(d.id)}
                   aria-label={`${d.name} ignorieren`}
                 >
-                  Ignorieren
+                  {t('ignore')}
                 </Button>
               </div>
             </div>
           ))}
         </div>
         {error ? <FormError title={error} /> : null}
-        <p className="app-alert-meta">
-          Aus der FRITZ!Box und Home Assistant. „Anbinden“ zeigt nur Code und Befehl, angebunden
-          wird erst, wenn du ihn auf dem Gerät ausführst.
-        </p>
+        <p className="app-alert-meta">{t('fromTheFritzBox')}</p>
       </Tile>
     </div>
   );

@@ -24,8 +24,9 @@ import {
   type CloudConflict,
 } from '../../lib/cloud.js';
 import {
-  BILLED_WHILE_OFF_TEXT,
-  USD_NOTE,
+  billedWhileOffText,
+  formatPriceDate,
+  usdNote,
   fetchProviderPrices,
   providerMachineBody,
   providerName,
@@ -38,6 +39,8 @@ import {
 import { errorText } from '../../lib/errors.js';
 import { AutoOffFields } from './AutoOffFields.js';
 import { CostBox } from './OrderFields.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 function emptyDraft(provider: CloudExtraProvider, region: string): ProviderDraft {
   return {
@@ -60,19 +63,20 @@ function emptyDraft(provider: CloudExtraProvider, region: string): ProviderDraft
  * second tick and a code. The agent comes with cloud-init and joins over Tailscale.
  */
 export function ProviderOrderTile({ overview }: { overview: CloudOverview }): ReactElement | null {
+  const t = useT(cloudDict);
   const ready = overview.providers.filter((p) => p.status === 'ok');
   const [open, setOpen] = useState(false);
   const first = ready[0];
   if (!first) return null;
   return (
     <Tile
-      title="Server bei anderen Anbietern"
+      title={t('serversAtOtherProviders')}
       icon="plus"
       span={4}
       actions={
         open ? null : (
           <Button size="sm" icon="plus" onClick={() => setOpen(true)}>
-            Server bestellen
+            {t('orderAServer')}
           </Button>
         )
       }
@@ -81,9 +85,9 @@ export function ProviderOrderTile({ overview }: { overview: CloudOverview }): Re
         <ProviderOrderForm overview={overview} onDone={() => setOpen(false)} />
       ) : (
         <p className="app-text">
-          Verbunden: {ready.map((p) => providerName(p.provider)).join(', ')}. Der Server holt sich
-          den Agent per cloud-init und kommt über Tailscale in die Zentrale, nichts davon ist
-          öffentlich.
+          {t('connectedTheServerFetches', {
+            join: ready.map((p) => providerName(p.provider)).join(', '),
+          })}
         </p>
       )}
     </Tile>
@@ -97,6 +101,7 @@ function ProviderOrderForm({
   overview: CloudOverview;
   onDone: () => void;
 }): ReactElement {
+  const t = useT(cloudDict);
   const qc = useQueryClient();
   const [, setParams] = useSearchParams();
   const ready = overview.providers.filter((p) => p.status === 'ok');
@@ -197,7 +202,7 @@ function ProviderOrderForm({
     <form className="hz-form" onSubmit={submit} noValidate data-testid="provider-order">
       <div className="app-fields">
         <SelectField
-          label="Anbieter"
+          label={t('provider')}
           value={draft.provider}
           onChange={(e) => {
             const p = e.target.value as CloudExtraProvider;
@@ -208,11 +213,11 @@ function ProviderOrderForm({
           options={ready.map((p) => ({ value: p.provider, label: providerName(p.provider) }))}
         />
         <Field
-          label="Name des Servers"
+          label={t('serverName')}
           mono
           value={draft.name}
           onChange={(e) => set({ name: e.target.value })}
-          hint="Name beim Anbieter und Hostname im Tailnet"
+          hint={t('nameAtTheProvider')}
           error={errors.name}
           maxLength={32}
           autoComplete="off"
@@ -220,7 +225,7 @@ function ProviderOrderForm({
           spellCheck={false}
         />
         <SelectField
-          label="Größe"
+          label={t('size')}
           value={size}
           onChange={(e) => set({ size: e.target.value })}
           options={
@@ -233,34 +238,34 @@ function ProviderOrderForm({
               : [
                   {
                     value: '',
-                    label: prices.isLoading ? 'Preise werden geladen …' : 'Keine Größen',
+                    label: prices.isLoading ? t('loadingPrices') : t('noSizes'),
                   },
                 ]
           }
           error={errors.size}
         />
         <SelectField
-          label="Region"
+          label={t('region')}
           value={draft.region}
           onChange={(e) => set({ region: e.target.value })}
           options={regions.map((r) => ({ value: r.id, label: r.label }))}
         />
         {draft.provider === 'oracle' ? (
           <SelectField
-            label="Boot-Volume"
+            label={t('bootVolume')}
             value={String(draft.diskGb)}
             onChange={(e) => set({ diskGb: Number(e.target.value) as ProviderDraft['diskGb'] })}
             options={OCI_BOOT_GB.map((n) => ({ value: String(n), label: `${n} GB` }))}
-            hint="Bis 200 GB im Free-Tier, kostet sonst auch im Schlaf."
+            hint={t('upTo200Gb')}
           />
         ) : null}
         <Field
-          label="Schlafen nach … Min ohne Spiel"
+          label={t('sleepAfterMinWithout')}
           mono
           inputMode="numeric"
           value={draft.idleMinutes}
           onChange={(e) => set({ idleMinutes: e.target.value })}
-          hint="0 = nie."
+          hint={t('n0Never')}
           error={errors.idleMinutes}
           autoComplete="off"
         />
@@ -277,10 +282,7 @@ function ProviderOrderForm({
           checked={draft.publicIp}
           onChange={(e) => set({ publicIp: e.target.checked })}
         />
-        <span>
-          Öffentliche IP für Freunde (nur die Spiel-Ports sind offen, nie SSH). Ohne nur über
-          Tailscale.
-        </span>
+        <span>{t('publicIpForFriends2')}</span>
       </label>
       <label className="app-check">
         <input
@@ -288,27 +290,27 @@ function ProviderOrderForm({
           checked={draft.protected}
           onChange={(e) => set({ protected: e.target.checked })}
         />
-        <span>Löschschutz: Löschen geht erst, nachdem der Schutz mit Code entfernt wurde</span>
+        <span>{t('deleteProtectionDeletingOnly')}</span>
       </label>
       {prices.data?.fetchedAt === null ? (
         <p className="app-foot-text">
-          Preise aus der eingebauten Tabelle vom {prices.data.priceDate} (ohne USt.).
+          {t('pricesFromTheBuilt', { priceDate: formatPriceDate(prices.data.priceDate) })}
         </p>
       ) : null}
       {draft.provider === 'digitalocean' || draft.provider === 'vultr' ? (
-        <p className="app-foot-text">{USD_NOTE}</p>
+        <p className="app-foot-text">{usdNote()}</p>
       ) : null}
-      {settings?.billedWhileOff ? <p className="app-foot-text">{BILLED_WHILE_OFF_TEXT}</p> : null}
+      {settings?.billedWhileOff ? <p className="app-foot-text">{billedWhileOffText()}</p> : null}
       {prices.error ? <FormError title={errorText(prices.error)} /> : null}
       <CostBox order={{ selected }} budget={overview.budget} />
       {conflict === 'price' && shownEur !== undefined ? (
-        <Alert tone="warn" title={`Preis hat sich geändert: jetzt ${formatEurHour(shownEur)}.`}>
-          Bitte den neuen Preis bestätigen.
+        <Alert tone="warn" title={t('thePriceHasChanged', { eurHour: formatEurHour(shownEur) })}>
+          {t('pleaseConfirmTheNew2')}
         </Alert>
       ) : null}
       {needsOverBudget ? (
-        <Alert tone="crit" title="Cloud-Budget aufgebraucht.">
-          Eine Bestellung geht nur mit ausdrücklicher Bestätigung und Code.
+        <Alert tone="crit" title={t('cloudBudgetUsedUp')}>
+          {t('anOrderOnlyWorks2')}
         </Alert>
       ) : null}
       <label className="app-check">
@@ -323,8 +325,11 @@ function ProviderOrderForm({
         />
         <span>
           {shownEur !== undefined
-            ? `Ich bestelle diesen Server für ca. ${formatEurHour(shownEur)} bei ${providerName(draft.provider)}`
-            : `Ich bestelle diesen Server bei ${providerName(draft.provider)}`}
+            ? t('iOrderThisServer3', {
+                eurHour: formatEurHour(shownEur),
+                providerName: providerName(draft.provider),
+              })
+            : t('iOrderThisServer4', { providerName: providerName(draft.provider) })}
         </span>
       </label>
       {needsOverBudget ? (
@@ -335,14 +340,14 @@ function ProviderOrderForm({
             disabled={create.isPending}
             onChange={(e) => setOverBudget(e.target.checked)}
           />
-          <span>Trotz aufgebrauchtem Budget bestellen</span>
+          <span>{t('orderDespiteTheUsed')}</span>
         </label>
       ) : null}
       {err ? <FormError title={err} /> : null}
       <div className="hz-form-actions">
-        <Button onClick={onDone}>Abbrechen</Button>
+        <Button onClick={onDone}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" icon="cloud" disabled={!canSubmit}>
-          {create.isPending ? 'Wird bestellt …' : 'Bestellen'}
+          {create.isPending ? t('ordering') : t('order')}
         </Button>
       </div>
     </form>

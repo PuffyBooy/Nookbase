@@ -109,3 +109,28 @@
 .code { font-family: var(--font-mono); font-size: 12px; line-height: 20px; font-weight: 400; }
 .wall-metric { font-family: var(--font-mono); font-size: 96px; line-height: 96px; font-weight: 500; letter-spacing: -0.03em; }
 .wall-label { font-family: var(--font-mono); font-size: 20px; line-height: 28px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+/* Accent presets (M42, setup wizard). Amber is the default and needs no block.
+   Each preset only replaces the accent tokens; status colours never change. Contrast
+   (on-accent on accent, accent-ink on bg-100/bg-200/accent-soft, at least 4.5:1) is
+   checked by apps/web/src/lib/appearance.test.tsx. */
+[data-accent="violet"][data-theme="dark"] {
+  --accent: #a78bfa;
+  --accent-ink: #b9a3fb;
+  --on-accent: #140b2b;
+  --accent-soft: #221b33;
+  --focus-ring: 0 0 0 2px #0b0d10, 0 0 0 4px #a78bfa;
+}
+[data-accent="violet"][data-theme="light"] {
+  --accent: #a78bfa;
+  --accent-ink: #5b3cc4;
+  --on-accent: #140b2b;
+  --accent-soft: #ece5fd;
+  --focus-ring: 0 0 0 2px #faf8f4, 0 0 0 4px #5b3cc4;
+}
+[data-accent="violet"][data-theme="wall"] {
+  --accent: #b49cff;
+  --accent-ink: #b49cff;
+  --on-accent: #000000;
+  --accent-soft: #1d1530;
+  --focus-ring: 0 0 0 2px #000000, 0 0 0 4px #b49cff;
+}

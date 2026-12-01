@@ -7,6 +7,8 @@ import { errorText } from '../lib/errors.js';
 import { setDisplayTimeZone } from '../lib/format.js';
 import { decideGuard, safeReturnPath, type GuardArea } from '../lib/guard.js';
 import { useAuthState } from '../lib/useAuthState.js';
+import { common } from '../i18n/common.js';
+import { useT } from '../i18n/dict.js';
 
 interface FromState {
   from?: unknown;
@@ -28,6 +30,7 @@ export function AuthGate({
   const state = useAuthState();
   const location = useLocation();
   const [stuck, setStuck] = useState(false);
+  const t = useT(common);
   const decision = decideGuard(state.data, area);
   // Before the children render, so every time on the page uses the zone of the core.
   if (state.data?.authenticated) setDisplayTimeZone(state.data.timeZone);
@@ -59,7 +62,7 @@ export function AuthGate({
           <Brand />
           <FormError title={errorText(state.error)} />
           <div className="hz-form-actions">
-            <Button onClick={() => void state.refetch()}>Erneut versuchen</Button>
+            <Button onClick={() => void state.refetch()}>{t('retry')}</Button>
           </div>
         </div>
       </div>
@@ -71,7 +74,7 @@ export function AuthGate({
       <div className="app-auth-col">
         <Brand />
         <p className="app-text" role="status">
-          Verbinde mit der Zentrale …
+          {t('connecting')}
         </p>
       </div>
     </div>

@@ -7,17 +7,20 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { shutdownServer } from '../../lib/serverAdmin.js';
 import type { ServerActionDialogProps } from './CleanupDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { serverToolsDict } from './i18n.js';
 
 /**
  * SPEC 5.5: Herunterfahren, danger like Neustart. Confirmed by typing the server name;
  * step-up comes from lib/api (the code dialog appears and the request repeats).
  */
 export function ShutdownDialog(props: ServerActionDialogProps): ReactElement {
+  const t = useT(serverToolsDict);
   return (
     <Dialog
       open={props.open}
       onClose={props.onClose}
-      title={`${props.serverName} herunterfahren`}
+      title={t('shutdownTitle', { name: props.serverName })}
       dismissable={false}
     >
       <ShutdownBody {...props} />
@@ -30,6 +33,7 @@ export function ShutdownBody({
   serverName,
   onClose,
 }: ServerActionDialogProps): ReactElement {
+  const t = useT(serverToolsDict);
   const [typed, setTyped] = useState('');
   const shutdown = useMutation({ mutationFn: () => shutdownServer(serverId, serverName) });
   const match = typed.trim() === serverName;
@@ -37,12 +41,12 @@ export function ShutdownBody({
   if (shutdown.isSuccess) {
     return (
       <div className="hz-dialog-body">
-        <Alert tone="info" title={`${serverName} fährt herunter.`}>
-          Er bleibt aus, bis ihn jemand einschaltet oder per Wake-on-LAN weckt.
+        <Alert tone="info" title={t('shutdownDone', { name: serverName })}>
+          {t('shutdownDoneText')}
         </Alert>
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>
@@ -56,12 +60,9 @@ export function ShutdownBody({
 
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
-      <p className="hz-dialog-text">
-        {serverName} bleibt danach aus, bis ihn jemand einschaltet oder per Wake-on-LAN weckt. Alle
-        Container und Gameserver darauf sind so lange weg. Zum Bestätigen den Servernamen eintippen.
-      </p>
+      <p className="hz-dialog-text">{t('shutdownText', { name: serverName })}</p>
       <Field
-        label="Servername"
+        label={t('serverName')}
         mono
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
@@ -73,9 +74,9 @@ export function ShutdownBody({
       />
       {shutdown.error ? <FormError title={errorText(shutdown.error)} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="danger" type="submit" icon="power" disabled={!match || shutdown.isPending}>
-          Herunterfahren
+          {t('shutdown')}
         </Button>
       </div>
     </form>

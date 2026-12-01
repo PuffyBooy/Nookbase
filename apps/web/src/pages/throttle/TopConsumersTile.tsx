@@ -4,7 +4,9 @@ import { Button, ServiceRow, Tile } from '@hz/ui';
 import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { formatBytes, formatNumber, formatWhen } from '../../lib/format.js';
-import { consumerActions, throttleBadge } from '../../lib/throttle.js';
+import { consumerActions, priorityLabel, throttleBadge } from '../../lib/throttle.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { throttleDict } from './i18n.js';
 import { StopConfirmDialog, ThrottleDialog, type ThrottleTarget } from './ThrottleDialogs.js';
 import { useThrottle } from './useThrottle.js';
 
@@ -47,10 +49,12 @@ export function ConsumerRow({
   onStop,
   busy,
 }: ConsumerRowProps): ReactElement {
+  // No hook here: tests call ConsumerRow as a plain function. The tile re-renders it.
+  const t = tr(throttleDict);
   const can = consumerActions(c);
   const value = by === 'cpu' ? cpuText(c) : ramText(c);
   // The priority goes into meta (not truncated); the host line keeps only the server.
-  const tier = c.protected ? 'Zentrale/Agent' : c.priority;
+  const tier = c.protected ? t('hubAgent') : priorityLabel(c.priority);
   const meta = c.throttled
     ? `${value} · ${throttleBadge(c.throttled)} · ${tier}`
     : `${value} · ${tier}`;
@@ -61,22 +65,22 @@ export function ConsumerRow({
           size="sm"
           variant="ghost"
           aria-haspopup="dialog"
-          aria-label={`${c.containerName} drosseln`}
+          aria-label={t('throttleLabel', { name: c.containerName })}
           disabled={busy}
           onClick={() => onThrottle(c)}
         >
-          Drosseln
+          {t('throttle')}
         </Button>
       ) : null}
       {can.unthrottle ? (
         <Button
           size="sm"
           variant="ghost"
-          aria-label={`Drosselung von ${c.containerName} aufheben`}
+          aria-label={t('liftLabel', { name: c.containerName })}
           disabled={busy}
           onClick={() => onUnthrottle(c)}
         >
-          Aufheben
+          {t('liftShort')}
         </Button>
       ) : null}
       {can.stop ? (
@@ -84,11 +88,11 @@ export function ConsumerRow({
           size="sm"
           variant="ghost"
           aria-haspopup="dialog"
-          aria-label={`${c.containerName} stoppen`}
+          aria-label={t('stopLabel', { name: c.containerName })}
           disabled={busy}
           onClick={() => onStop(c)}
         >
-          Stoppen
+          {t('stop')}
         </Button>
       ) : null}
     </>
@@ -114,13 +118,14 @@ function List({
   list: TopConsumer[];
   by: 'cpu' | 'ram';
 } & Omit<ConsumerRowProps, 'c' | 'by'>): ReactElement {
+  const t = useT(throttleDict);
   return (
     <section className="app-consumers-col" aria-label={title}>
       <h3 className="hz-label app-consumers-head">{title}</h3>
       {list.length ? (
         list.map((c) => <ConsumerRow key={c.containerId} c={c} by={by} {...handlers} />)
       ) : (
-        <p className="app-empty app-pad">Kein laufender Container.</p>
+        <p className="app-empty app-pad">{t('noRunning')}</p>
       )}
     </section>
   );
@@ -137,6 +142,7 @@ export function TopConsumersTile({
   data: TopConsumersResponse;
   error?: unknown;
 }): ReactElement {
+  const t = useT(throttleDict);
   const [open, setOpen] = useState<Open>(null);
   const act = useThrottle();
   const handlers = {
@@ -147,14 +153,14 @@ export function TopConsumersTile({
   };
   return (
     <Tile
-      title="Wer frisst gerade?"
+      title={t('topTitle')}
       icon="cpu"
       count="Top 3"
       span={4}
       flush
       footer={
         <span className="app-foot-text">
-          Stand {formatWhen(new Date(data.updatedAt))} · über alle Server
+          {t('asOf', { when: formatWhen(new Date(data.updatedAt)) })}
         </span>
       }
     >

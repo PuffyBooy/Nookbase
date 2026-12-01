@@ -5,6 +5,13 @@ import { defineConfig, devices } from '@playwright/test';
 /** Fixed setup token for e2e only (HZ_SETUP_TOKEN is accepted only with NODE_ENV=test). */
 export const E2E_SETUP_TOKEN = 'e2e-setup-token-0123456789abcdef';
 
+/**
+ * M42: the specs before M42 assert German texts and expect the overview right after the
+ * setup. Their cores start in German without the first-start wizard. e2e/m42-setup.spec.ts
+ * starts its own core without these, like a fresh English installation.
+ */
+export const E2E_LEGACY_UI_ENV = { HZ_DEFAULT_LANGUAGE: 'de', HZ_SETUP_WIZARD: '0' } as const;
+
 /** Ports of the e2e core and the UI gallery; override to run beside another e2e core. */
 const PORT = process.env.HZ_E2E_PORT ?? '8099';
 const UI_PORT = process.env.HZ_E2E_UI_PORT ?? '5174';
@@ -118,6 +125,7 @@ export default defineConfig({
         HZ_PORT: PORT,
         HZ_DATA_DIR: 'test-results/data',
         HZ_SETUP_TOKEN: E2E_SETUP_TOKEN,
+        ...E2E_LEGACY_UI_ENV,
         NODE_ENV: 'test',
       },
     },

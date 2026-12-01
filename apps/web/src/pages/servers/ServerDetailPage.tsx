@@ -44,6 +44,8 @@ import { ShutdownDialog } from './ShutdownDialog.js';
 import { ServerSuggestionsTile } from '../suggestions/ServerSuggestionsTile.js';
 import { viaText } from '../../lib/wol.js';
 import { WolTile, useWake, useWol, wakeErrorOf } from './WolTile.js';
+import { useT } from '../../i18n/dict.js';
+import { serverDetailDict } from './i18n.js';
 
 function pctOf(used: number, total: number): number {
   return total > 0 ? (used / total) * 100 : 0;
@@ -51,6 +53,7 @@ function pctOf(used: number, total: number): number {
 
 /** /servers/:id (SPEC 5.2). Live over the topic `server:<id>`, REST as first load. */
 export function ServerDetailPage(): ReactElement | null {
+  const t = useT(serverDetailDict);
   const { id = '' } = useParams();
   const live = useLiveState();
   useLiveTopic(id ? `server:${id}` : null);
@@ -67,14 +70,10 @@ export function ServerDetailPage(): ReactElement | null {
     return (
       <Alert
         tone={isApiError(detail.error, 'not_found') ? 'info' : 'crit'}
-        title={
-          isApiError(detail.error, 'not_found')
-            ? 'Diesen Server gibt es nicht (mehr).'
-            : errorText(detail.error)
-        }
+        title={isApiError(detail.error, 'not_found') ? t('gone') : errorText(detail.error)}
         action={
           <Link className="hz-btn hz-btn-secondary hz-btn-sm" to="/servers">
-            Zur Serverliste
+            {t('toList')}
           </Link>
         }
       />
@@ -86,7 +85,8 @@ export function ServerDetailPage(): ReactElement | null {
 
 function Detail({ d }: { d: ServerDetail }) {
   const s = d.server;
-  const t = d.thresholds;
+  const th = d.thresholds;
+  const t = useT(serverDetailDict);
   const now = useNow(30_000);
   const [dialog, setDialog] = useState<'cleanup' | 'reboot' | 'shutdown' | null>(null);
   const { hash } = useLocation();
@@ -108,7 +108,7 @@ function Detail({ d }: { d: ServerDetail }) {
   return (
     <>
       {s.reasons.length ? (
-        <div className="app-stack" aria-label="Status-Gründe">
+        <div className="app-stack" aria-label={t('reasons')}>
           {s.reasons.map((r) => (
             <Alert key={r.code} tone={r.level} title={r.text} />
           ))}
@@ -116,10 +116,10 @@ function Detail({ d }: { d: ServerDetail }) {
       ) : null}
 
       {canWake ? (
-        <div className="app-stack" aria-label="Aufwecken">
+        <div className="app-stack" aria-label={t('wake')}>
           <Alert
             tone="info"
-            title={`${s.name} ist aus.`}
+            title={t('isOff', { name: s.name })}
             action={
               <Button
                 variant="primary"
@@ -127,16 +127,19 @@ function Detail({ d }: { d: ServerDetail }) {
                 disabled={wake.isPending}
                 onClick={() => wake.mutate()}
               >
-                Aufwecken
+                {t('wake')}
               </Button>
             }
           >
             {wake.isSuccess && !wake.isPending
-              ? 'Magic Packet gesendet. Der Server braucht meist 30–90 s, bis sich der Agent wieder meldet.'
-              : `Wake-on-LAN an ${wol.data?.mac ?? ''} über ${viaText(
-                  wol.data?.via ?? 'core',
-                  new Map((servers.data ?? []).map((x) => [x.id, x.name])),
-                )}.`}
+              ? t('wakeSent')
+              : t('wakeVia', {
+                  mac: wol.data?.mac ?? '',
+                  via: viaText(
+                    wol.data?.via ?? 'core',
+                    new Map((servers.data ?? []).map((x) => [x.id, x.name])),
+                  ),
+                })}
           </Alert>
           {wakeError ? <FormError title={wakeError} /> : null}
         </div>
@@ -145,15 +148,17 @@ function Detail({ d }: { d: ServerDetail }) {
       <ServerSectionNav />
       <div className="hz-grid app-grid">
         <Tile
-          title="Auslastung"
+          title={t('load')}
           icon="cpu"
           span={2}
           status={s.status}
           footer={
             s.lastSeen ? (
-              <span className="app-foot-text">gemeldet {formatAgo(new Date(s.lastSeen), now)}</span>
+              <span className="app-foot-text">
+                {t('reported', { ago: formatAgo(new Date(s.lastSeen), now) })}
+              </span>
             ) : (
-              <span className="app-foot-text">noch keine Messwerte</span>
+              <span className="app-foot-text">{t('noReadings')}</span>
             )
           }
         >
@@ -162,8 +167,8 @@ function Detail({ d }: { d: ServerDetail }) {
               label="CPU"
               value={s.cpu ?? 0}
               detail={formatPercent(s.cpu)}
-              warnAt={t.cpuWarn}
-              critAt={Math.max(t.cpuWarn, 95)}
+              warnAt={th.cpuWarn}
+              critAt={Math.max(th.cpuWarn, 95)}
             />
             <UsageBar
               label="RAM"
@@ -173,8 +178,8 @@ function Detail({ d }: { d: ServerDetail }) {
                   ? `${formatBytesOf(d.ram.usedBytes, d.ram.totalBytes)} · ${formatPercent(s.ramPct)}`
                   : formatPercent(s.ramPct)
               }
-              warnAt={t.ramWarn}
-              critAt={t.ramCrit}
+              warnAt={th.ramWarn}
+              critAt={th.ramCrit}
             />
             {d.swap && d.swap.totalBytes > 0 ? (
               <UsageBar
@@ -188,11 +193,11 @@ function Detail({ d }: { d: ServerDetail }) {
               return (
                 <UsageBar
                   key={disk.mount}
-                  label={`Disk ${disk.mount}`}
+                  label={t('disk', { mount: disk.mount })}
                   value={p}
                   detail={`${formatBytesOf(disk.usedBytes, disk.totalBytes)} · ${formatPercent(p)}`}
-                  warnAt={t.diskWarn}
-                  critAt={t.diskCrit}
+                  warnAt={th.diskWarn}
+                  critAt={th.diskCrit}
                 />
               );
             })}
@@ -201,8 +206,8 @@ function Detail({ d }: { d: ServerDetail }) {
                 label="Temp"
                 value={s.temp}
                 detail={formatTemp(s.temp)}
-                warnAt={t.tempWarn}
-                critAt={t.tempWarn + 10}
+                warnAt={th.tempWarn}
+                critAt={th.tempWarn + 10}
               />
             ) : null}
           </div>
@@ -210,20 +215,20 @@ function Detail({ d }: { d: ServerDetail }) {
 
         <HistoryTile detail={d} />
 
-        <Tile title="System" icon="server" span={2}>
+        <Tile title={t('system')} icon="server" span={2}>
           <dl className="app-kv">
             <dt>OS</dt>
             <dd>{d.system?.os ?? s.os ?? '—'}</dd>
             <dt>Kernel</dt>
             <dd>{d.system?.kernel ?? '—'}</dd>
-            <dt>Architektur</dt>
+            <dt>{t('arch')}</dt>
             <dd>{d.system?.arch ?? s.arch ?? '—'}</dd>
             {d.system?.cpuModel ? (
               <>
                 <dt>CPU</dt>
                 <dd>
                   {d.system.cpuModel}
-                  {d.system.cpuCores ? ` · ${d.system.cpuCores} Kerne` : ''}
+                  {d.system.cpuCores ? t('cores', { n: d.system.cpuCores }) : ''}
                 </dd>
               </>
             ) : null}
@@ -233,7 +238,7 @@ function Detail({ d }: { d: ServerDetail }) {
             <dd>{s.tailscaleIp ?? d.system?.tailscaleIp ?? '—'}</dd>
             {(s.publicIp ?? d.system?.publicIp) ? (
               <>
-                <dt>Öffentliche IP</dt>
+                <dt>{t('publicIp')}</dt>
                 <dd>{s.publicIp ?? d.system?.publicIp}</dd>
               </>
             ) : null}
@@ -245,13 +250,13 @@ function Detail({ d }: { d: ServerDetail }) {
             ) : null}
             <dt>Agent</dt>
             <dd>{s.agentVersion ?? '—'}</dd>
-            <dt>Ort</dt>
+            <dt>{t('location')}</dt>
             <dd>{s.location || '—'}</dd>
           </dl>
         </Tile>
 
         <Tile
-          title="Updates"
+          title={t('updates')}
           icon="refresh"
           status={
             d.updates == null
@@ -263,41 +268,45 @@ function Detail({ d }: { d: ServerDetail }) {
         >
           {d.updates ? (
             <div className="app-metrics">
-              <Metric label="Offen" value={formatNumber(d.updates.total, 0)} unit="Pakete" />
-              <Metric label="Sicherheit" value={formatNumber(d.updates.security, 0)} />
+              <Metric
+                label={t('open')}
+                value={formatNumber(d.updates.total, 0)}
+                unit={t('packages')}
+              />
+              <Metric label={t('security')} value={formatNumber(d.updates.security, 0)} />
             </div>
           ) : (
-            <p className="app-empty">Paketstand nicht lesbar.</p>
+            <p className="app-empty">{t('noPackages')}</p>
           )}
           {d.rebootRequired != null ? (
             <div className="app-line">
               {d.rebootRequired ? (
-                <StatusDot status="warn" label="Neustart nötig" />
+                <StatusDot status="warn" label={t('rebootNeeded')} />
               ) : (
-                <StatusDot status="ok" label="Kein Neustart nötig" />
+                <StatusDot status="ok" label={t('noReboot')} />
               )}
             </div>
           ) : null}
         </Tile>
 
         <Tile
-          title="Sicherheit"
+          title={t('security')}
           icon="lock"
-          count={d.listeningPorts.length ? `${d.listeningPorts.length} Ports` : undefined}
+          count={d.listeningPorts.length ? t('portsN', { n: d.listeningPorts.length }) : undefined}
         >
           <div className="app-metrics">
             <Metric
-              label="SSH-Fehlversuche 24 h"
+              label={t('sshFailed')}
               value={d.sshFailed24h == null ? '—' : formatNumber(d.sshFailed24h, 0)}
             />
             <Metric
-              label="fail2ban gesperrt"
+              label={t('f2bBanned')}
               value={d.fail2banBanned == null ? '—' : formatNumber(d.fail2banBanned, 0)}
-              hint={d.fail2banBanned == null ? 'nicht installiert' : undefined}
+              hint={d.fail2banBanned == null ? t('notInstalled') : undefined}
             />
           </div>
           {d.listeningPorts.length ? (
-            <ul className="app-ports" aria-label="Offene Ports">
+            <ul className="app-ports" aria-label={t('openPorts')}>
               {[...d.listeningPorts]
                 .sort((a, b) => a.port - b.port || a.proto.localeCompare(b.proto))
                 .map((p) => (
@@ -311,7 +320,7 @@ function Detail({ d }: { d: ServerDetail }) {
                 ))}
             </ul>
           ) : (
-            <p className="app-empty">Keine offenen Ports gemeldet.</p>
+            <p className="app-empty">{t('noPorts')}</p>
           )}
         </Tile>
 
@@ -346,7 +355,7 @@ function Detail({ d }: { d: ServerDetail }) {
 
         {modules.games ? <ShareAllowTile serverId={s.id} /> : null}
 
-        <Tile title="Aktionen" icon="power" span={4}>
+        <Tile title={t('actions')} icon="power" span={4}>
           <div className="app-actions">
             <span id="aktionen" className="app-anchor app-anchor-in" />
             <Button
@@ -355,7 +364,7 @@ function Detail({ d }: { d: ServerDetail }) {
               disabled={offline}
               onClick={() => setDialog('cleanup')}
             >
-              Aufräumen
+              {t('cleanup')}
             </Button>
             <Button
               variant="danger"
@@ -363,7 +372,7 @@ function Detail({ d }: { d: ServerDetail }) {
               disabled={offline}
               onClick={() => setDialog('reboot')}
             >
-              Neustart
+              {t('reboot')}
             </Button>
             <Button
               variant="danger"
@@ -371,28 +380,26 @@ function Detail({ d }: { d: ServerDetail }) {
               disabled={offline}
               onClick={() => setDialog('shutdown')}
             >
-              Herunterfahren
+              {t('shutdown')}
             </Button>
             {/* M39 Komfort: pages for this server (no own nav entry). */}
             <Link
               className="hz-btn hz-btn-secondary hz-btn-md"
               to={withServer(PROBLEMS_PATH, s.id)}
             >
-              Was ist kaputt?
+              {t('whatsBroken')}
             </Link>
             <Link className="hz-btn hz-btn-secondary hz-btn-md" to={withServer(CLEANUP_PATH, s.id)}>
-              Docker aufräumen
+              {t('dockerCleanup')}
             </Link>
             <Link
               className="hz-btn hz-btn-secondary hz-btn-md"
               to={withServer(UPDATE_ASSISTANT_PATH, s.id)}
             >
-              Update-Assistent
+              {t('updateAssistant')}
             </Link>
             <span className="app-text">
-              {offline
-                ? `Agent offline. Aufräumen, Neustart und Herunterfahren gehen wieder, sobald ${s.name} sich meldet.`
-                : 'Aufräumen zeigt zuerst, wie viel Platz frei wird. Neustart und Herunterfahren brauchen den Servernamen und einen Code.'}
+              {offline ? t('actionsOffline', { name: s.name }) : t('actionsHint')}
             </span>
           </div>
         </Tile>
@@ -422,6 +429,7 @@ function Detail({ d }: { d: ServerDetail }) {
 
 /** SPEC 5.2: "Container dieses Servers", same rows and actions as /containers. */
 function ServerContainers({ server }: { server: ServerDetail['server'] }): ReactElement | null {
+  const t = useT(serverDetailDict);
   useLiveTopic('containers');
   const containers = useContainers();
   const servers = useServers();
@@ -429,11 +437,8 @@ function ServerContainers({ server }: { server: ServerDetail['server'] }): React
   const list = containers.data.filter((c) => c.serverId === server.id);
   if (!list.length) {
     return (
-      <Tile title="Container dieses Servers" icon="container" count="0" span={4}>
-        <p className="app-empty">
-          {server.name} meldet keine Container. Der Agent zeigt sie, sobald er den Docker-Socket
-          lesen darf.
-        </p>
+      <Tile title={t('containersHere')} icon="container" count="0" span={4}>
+        <p className="app-empty">{t('noContainers', { name: server.name })}</p>
       </Tile>
     );
   }
@@ -441,7 +446,7 @@ function ServerContainers({ server }: { server: ServerDetail['server'] }): React
     <ContainerGroups
       containers={list}
       servers={servers.data ?? [server]}
-      title={() => 'Container dieses Servers'}
+      title={() => t('containersHere')}
     />
   );
 }

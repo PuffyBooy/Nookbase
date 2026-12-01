@@ -8,6 +8,8 @@ import { useNow } from '../../lib/useNow.js';
 import { GITHUB_SETTINGS_HREF } from '../../lib/github.js';
 import { RepoListRow } from './RepoListRow.js';
 import { deployErrorText, useDeploy } from './useDeploy.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 const MAX_ROWS = 5;
 
@@ -22,6 +24,7 @@ export function GithubTile({
   repos: RepoSummary[];
   settings?: GithubSettings | undefined;
 }): ReactElement {
+  const tt = useT(githubDict);
   const now = useNow(30_000);
   const navigate = useNavigate();
   const rows = useMemo(() => sortRepos(repos), [repos]);
@@ -37,14 +40,14 @@ export function GithubTile({
 
   return (
     <Tile
-      title="GitHub"
+      title={tt('github')}
       icon="git"
       count={count}
       span={2}
       flush
       footer={
         <Link className="app-more" to="/github">
-          {more > 0 ? `+${more} weitere · alle Repos` : 'Alle Repos'}
+          {more > 0 ? tt('moreAllRepos', { more }) : tt('allRepos')}
         </Link>
       }
     >
@@ -61,10 +64,10 @@ export function GithubTile({
         ))
       ) : settings && !settings.tokenSet ? (
         <p className="app-empty app-pad">
-          Kein Token hinterlegt. <Link to={GITHUB_SETTINGS_HREF}>Einstellungen</Link>
+          {tt('noTokenStored')} <Link to={GITHUB_SETTINGS_HREF}>{tt('settings')}</Link>
         </p>
       ) : (
-        <p className="app-empty app-pad">Noch keine Repos.</p>
+        <p className="app-empty app-pad">{tt('noReposYet')}</p>
       )}
       {deploy.error ? (
         <div className="app-pad">

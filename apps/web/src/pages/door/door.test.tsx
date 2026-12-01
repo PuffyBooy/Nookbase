@@ -9,6 +9,7 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { resetLanguageForTests } from '../../i18n/lang.js';
 import { authStateKey } from '../../lib/auth.js';
 import {
   doorEntityError,
@@ -168,5 +169,16 @@ describe('door texts', () => {
     expect(doorEventTitle(event({ kind: 'arrival' }))).toContain('Tür öffnen?');
     expect(secondsLeft('2026-11-25T22:05:00.000Z', new Date('2026-11-25T22:04:30.200Z'))).toBe(30);
     expect(secondsLeft('2026-11-25T22:05:00.000Z', new Date('2026-11-25T22:06:00.000Z'))).toBe(0);
+  });
+});
+
+describe('English (M42)', () => {
+  it('explains a wrong opener entity in English', () => {
+    resetLanguageForTests('en');
+    try {
+      expect(doorEntityError('openerEntity', 'light.flur')).toMatch(/^Only lock/);
+    } finally {
+      resetLanguageForTests('de');
+    }
   });
 });

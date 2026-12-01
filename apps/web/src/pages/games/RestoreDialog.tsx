@@ -11,6 +11,8 @@ import { restoreBackup } from '../../lib/gameFeatures.js';
 import { deleteConfirmed, gamesKey, type GameBackup } from '../../lib/games.js';
 import { mergeById } from '../../lib/live.js';
 import { gameErrorText } from './useGameAction.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 export interface RestoreDialogProps {
   game: GameSummary;
@@ -33,6 +35,7 @@ export function RestoreDialog({
   onStarted,
   onClose,
 }: RestoreDialogProps): ReactElement {
+  const t = useT(gameUiDict);
   const qc = useQueryClient();
   const [typed, setTyped] = useState('');
   const match = deleteConfirmed(typed, game.name);
@@ -52,23 +55,20 @@ export function RestoreDialog({
 
   const when = formatWhen(new Date(backup.createdAt), now);
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={`Backup von ${when} wiederherstellen`}
-      dismissable={false}
-    >
+    <Dialog open onClose={onClose} title={t('restoreTitle', { when })} dismissable={false}>
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
         <p className="hz-dialog-text">
-          {backup.fileName} ({formatBytes(backup.sizeBytes)}) ersetzt die Welt von {game.name}.
-          Vorher sichert die Zentrale den jetzigen Stand als neues Backup, stoppt den Server und
-          startet ihn danach wieder, wenn er lief.
+          {t('restoreText', {
+            file: backup.fileName,
+            size: formatBytes(backup.sizeBytes),
+            game: game.name,
+          })}
         </p>
-        <Alert tone="warn" title="Alles seit diesem Backup ist aus der Welt weg.">
-          Es steckt dann nur noch im frischen Backup von eben.
+        <Alert tone="warn" title={t('restoreWarn')}>
+          {t('restoreWarnText')}
         </Alert>
         <Field
-          label="Name des Gameservers"
+          label={t('gameName')}
           mono
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
@@ -82,9 +82,9 @@ export function RestoreDialog({
           <FormError title={gameErrorText(run.error)} />
         ) : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button variant="danger" type="submit" disabled={!match || run.isPending}>
-            {run.isPending ? 'Startet …' : 'Wiederherstellen'}
+            {run.isPending ? t('starting') : t('restore')}
           </Button>
         </div>
       </form>

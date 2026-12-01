@@ -25,6 +25,12 @@ import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatAgo, formatWhen } from './format.js';
 import { PERM_ORDER, type ShareExpiry } from './shares.js';
+import { tr } from '../i18n/dict.js';
+import { gameFriendCreateDict, shareLibDict } from '../pages/games/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
+
+const st = tr(shareLibDict);
+const fcx = tr(gameFriendCreateDict);
 
 /** M26 Freunde (packages/shared/src/api/friends.ts) and the share gateway assistant. */
 
@@ -157,10 +163,42 @@ export const CREATE_STATE: Record<
   AdminFriendCreateRequest['state'],
   { status: Status; tag: string; text: string }
 > = {
-  pending: { status: 'warn', tag: 'WARTET', text: 'Wartet auf dich' },
-  approved: { status: 'ok', tag: 'ANGENOMMEN', text: 'Angenommen' },
-  rejected: { status: 'off', tag: 'ABGELEHNT', text: 'Abgelehnt' },
-  failed: { status: 'crit', tag: 'FEHLER', text: 'Fehlgeschlagen' },
+  pending: {
+    status: 'warn',
+    get tag() {
+      return fcx('tagPending');
+    },
+    get text() {
+      return fcx('textPending');
+    },
+  },
+  approved: {
+    status: 'ok',
+    get tag() {
+      return fcx('tagApproved');
+    },
+    get text() {
+      return fcx('textApproved');
+    },
+  },
+  rejected: {
+    status: 'off',
+    get tag() {
+      return fcx('tagRejected');
+    },
+    get text() {
+      return fcx('textRejected');
+    },
+  },
+  failed: {
+    status: 'crit',
+    get tag() {
+      return fcx('tagFailed');
+    },
+    get text() {
+      return fcx('textFailed');
+    },
+  },
 };
 
 /** "Lena · Minecraft Java · 4 GB · auf heimserver · vor 4 Min" */
@@ -169,7 +207,7 @@ export function createRequestSub(r: AdminFriendCreateRequest, now: Date = new Da
     r.friendName,
     r.templateName,
     `${r.memoryGb} GB`,
-    r.serverName ? `auf ${r.serverName}` : null,
+    r.serverName ? fcx('onServer', { name: r.serverName }) : null,
     formatAgo(new Date(r.createdAt), now),
   ]
     .filter(Boolean)
@@ -178,9 +216,9 @@ export function createRequestSub(r: AdminFriendCreateRequest, now: Date = new Da
 
 /** "Darf erstellen: 1 Server, 4 GB" (with "mit Freigabe" when the admin confirms). */
 export function friendQuotaText(q: FriendCreateQuota): string {
-  const servers = q.maxServers === 1 ? '1 Server' : `${q.maxServers} Server`;
-  const approval = q.approval === 'confirm' ? 'du bestätigst' : 'sofort';
-  return `Darf erstellen: ${servers}, ${q.maxRamGb} GB · ${approval}`;
+  const servers = q.maxServers === 1 ? fcx('oneServer') : fcx('nServers', { n: q.maxServers });
+  const approval = q.approval === 'confirm' ? fcx('youConfirm') : fcx('instant');
+  return fcx('mayCreate', { servers, ram: q.maxRamGb, approval });
 }
 
 // ---- texts -----------------------------------------------------------------------------
@@ -195,36 +233,42 @@ export function friendState(f: Friend, now: Date = new Date()): FriendStateView 
   if (f.state === 'revoked') {
     return {
       status: 'off',
-      tag: 'WIDERRUFEN',
-      when: f.revokedAt ? `widerrufen ${formatWhen(new Date(f.revokedAt), now)}` : 'widerrufen',
+      tag: st('tagRevoked'),
+      when: f.revokedAt
+        ? st('revokedAt', { when: formatWhen(new Date(f.revokedAt), now) })
+        : st('revoked'),
     };
   }
   if (f.state === 'expired') {
     return {
       status: 'off',
-      tag: 'ABGELAUFEN',
-      when: f.expiresAt ? `abgelaufen ${formatWhen(new Date(f.expiresAt), now)}` : 'abgelaufen',
+      tag: st('tagExpired'),
+      when: f.expiresAt
+        ? st('expiredAt', { when: formatWhen(new Date(f.expiresAt), now) })
+        : st('expired'),
     };
   }
-  const when = f.expiresAt ? `läuft ab ${formatWhen(new Date(f.expiresAt), now)}` : 'läuft nie ab';
+  const when = f.expiresAt
+    ? st('expiresAt', { when: formatWhen(new Date(f.expiresAt), now) })
+    : st('neverExpires');
   if (f.lockedUntil && new Date(f.lockedUntil).getTime() > now.getTime()) {
     return {
       status: 'warn',
-      tag: 'GESPERRT',
-      when: `${when} · PIN gesperrt bis ${formatWhen(new Date(f.lockedUntil), now)}`,
+      tag: st('tagLocked'),
+      when: st('pinLocked', { when, until: formatWhen(new Date(f.lockedUntil), now) }),
     };
   }
-  return { status: 'ok', tag: 'AKTIV', when };
+  return { status: 'ok', tag: st('tagActive'), when };
 }
 
 /** "mit PIN · Minecraft: Max_123 · zuletzt aktiv vor 4 Min" */
 export function friendSub(f: Friend, now: Date = new Date()): string {
   const used = f.lastUsedAt
-    ? `zuletzt aktiv ${formatAgo(new Date(f.lastUsedAt), now)}`
-    : 'noch nie geöffnet';
+    ? st('lastActive', { ago: formatAgo(new Date(f.lastUsedAt), now) })
+    : st('neverOpened');
   return [
-    f.hasPin ? 'mit PIN' : 'ohne PIN',
-    f.minecraftName ? `Minecraft: ${f.minecraftName}` : null,
+    f.hasPin ? st('withPin') : st('withoutPin'),
+    f.minecraftName ? st('minecraft', { name: f.minecraftName }) : null,
     used,
   ]
     .filter(Boolean)
@@ -238,7 +282,7 @@ export function inviteUrl(c: FriendCreated): string {
 
 /** Text for the phone's share menu (Web Share API). */
 export function inviteText(name: string): string {
-  return `Hallo ${name}, hier ist dein Link zu unseren Gameservern. Speicher ihn dir am besten am Startbildschirm.`;
+  return st('inviteText', { name });
 }
 
 // ---- create form -----------------------------------------------------------------------
@@ -299,10 +343,24 @@ export const SERVER_COUNT_OPTIONS = Array.from({ length: FRIEND_CREATE_SERVERS_M
   label: String(i + 1),
 }));
 
-export const APPROVAL_OPTIONS = [
-  { value: 'confirm', label: 'Ich bestätige jeden neuen Server' },
-  { value: 'auto', label: 'Sofort erstellen' },
-] as const;
+/** Labels are getters: they follow the current language. */
+export const APPROVAL_OPTIONS: readonly {
+  readonly value: 'confirm' | 'auto';
+  readonly label: string;
+}[] = [
+  {
+    value: 'confirm',
+    get label() {
+      return fcx('approvalConfirm');
+    },
+  },
+  {
+    value: 'auto',
+    get label() {
+      return fcx('approvalAuto');
+    },
+  },
+];
 
 export type QuotaErrors = Partial<
   Record<'maxRamGb' | 'templateIds' | 'serverIds' | 'address', string | undefined>
@@ -320,10 +378,10 @@ export function validateQuota(
   const ram = q.maxRamGb.trim();
   const maxRamGb = Number(ram);
   if (!/^\d+$/.test(ram) || maxRamGb < 1 || maxRamGb > FRIEND_CREATE_RAM_GB_MAX) {
-    errors.maxRamGb = `Ganze Zahl von 1 bis ${FRIEND_CREATE_RAM_GB_MAX}.`;
+    errors.maxRamGb = fcx('ramRange', { max: FRIEND_CREATE_RAM_GB_MAX });
   }
-  if (q.templateIds.length === 0) errors.templateIds = 'Mindestens ein Spiel wählen.';
-  if (q.serverIds.length === 0) errors.serverIds = 'Mindestens einen Server wählen.';
+  if (q.templateIds.length === 0) errors.templateIds = fcx('pickGame');
+  if (q.serverIds.length === 0) errors.serverIds = fcx('pickServer');
   const { connect, approval } = connectOf(q, fritzbox);
   const addrErr = connectAddressError(connect.address);
   if (addrErr) errors.address = addrErr;
@@ -348,19 +406,18 @@ export function validateQuota(
 export function connectAddressError(address: string): string | null {
   if (!address) return null;
   if (address.length > 253 || !HOSTNAME_RE.test(address)) {
-    return 'Nur ein Name (z. B. spiele.example.at) oder eine IPv4-Adresse.';
+    return fcx('addrRule');
   }
   const lower = address.toLowerCase().replace(/\.$/, '');
-  if (lower.endsWith('.ts.net')) return TAILNET_TEXT;
-  if (lower === 'localhost' || /\.(local|lan|internal|home\.arpa)$/.test(lower)) return HOME_TEXT;
+  if (lower.endsWith('.ts.net')) return fcx('addrTailnet');
+  if (lower === 'localhost' || /\.(local|lan|internal|home\.arpa)$/.test(lower))
+    return fcx('addrHome');
   const ip = ipv4(lower);
   if (ip === null) {
-    return /[a-z]/.test(lower) && lower.includes('.')
-      ? null
-      : 'Ganzer Name mit Punkt nötig, z. B. spiele.example.at.';
+    return /[a-z]/.test(lower) && lower.includes('.') ? null : fcx('addrDot');
   }
   const [x = 0, y = 0] = ip;
-  if (x === 100 && y >= 64 && y <= 127) return TAILNET_TEXT;
+  if (x === 100 && y >= 64 && y <= 127) return fcx('addrTailnet');
   if (
     x === 0 ||
     x === 10 ||
@@ -370,7 +427,7 @@ export function connectAddressError(address: string): string | null {
     (x === 172 && y >= 16 && y <= 31) ||
     (x === 192 && y === 168)
   ) {
-    return HOME_TEXT;
+    return fcx('addrHome');
   }
   return null;
 }
@@ -378,8 +435,6 @@ export function connectAddressError(address: string): string | null {
 // Same rules as friendAddressOk in apps/core/src/share/friend-create.ts.
 const HOSTNAME_RE =
   /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
-const TAILNET_TEXT = 'Keine Tailnet-Adresse: Mitspieler sind nicht im Tailnet.';
-const HOME_TEXT = 'Keine Heimnetz-Adresse: nur ein öffentlicher Name oder eine öffentliche IPv4.';
 
 function ipv4(a: string): number[] | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
@@ -427,7 +482,12 @@ export type FriendDraftErrors = Partial<
 > &
   QuotaErrors;
 
-export const PIN_FOR_CREATE = 'Wer Server erstellen darf, braucht eine PIN.';
+export function pinForCreate(): string {
+  return fcx('pinForCreate');
+}
+
+/** Language at load time; the UI uses pinForCreate(). Kept for existing callers and tests. */
+export const PIN_FOR_CREATE = pinForCreate();
 
 function grantsOf(d: FriendDraft): FriendGrantInput[] {
   return Object.entries(d.grants)
@@ -448,24 +508,21 @@ export function validateFriend(
   const errors: FriendDraftErrors = {};
   const name = sharePersonSchema.safeParse(d.name);
   if (!name.success) {
-    errors.name = d.name.trim()
-      ? "Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ ' -"
-      : 'Name eingeben.';
+    errors.name = d.name.trim() ? st('nameRule') : st('nameEnter');
   }
   const discord = d.discordId.trim();
   if (discord && !discordUserIdSchema.safeParse(discord).success) {
-    errors.discordId = 'Discord-ID: 17 bis 20 Ziffern oder leer.';
+    errors.discordId = st('discordRule');
   }
   const pin = d.pin.trim();
   if (pin && !sharePinSchema.safeParse(pin).success) {
-    errors.pin = d.canCreate ? 'Genau 4 Ziffern.' : 'Genau 4 Ziffern oder leer.';
+    errors.pin = d.canCreate ? fcx('pin4') : st('pinRule');
   } else if (!pin && d.canCreate) {
-    errors.pin = 'PIN eingeben: 4 Ziffern.';
+    errors.pin = fcx('pinEnter4');
   }
   const grants = grantsOf(d);
   if (grants.length === 0 && !d.canCreate) {
-    errors.grants =
-      'Mindestens einen Gameserver mit einem Recht wählen oder „Darf Server erstellen“.';
+    errors.grants = fcx('pickGrantOrCreate');
   }
   const q = d.canCreate ? validateQuota(d.quota, fritzbox) : null;
   if (q) Object.assign(errors, q.errors);
@@ -506,10 +563,9 @@ export function validateFriendUpdate(
 ): { errors: FriendDraftErrors; body: FriendUpdateInput | null } {
   const errors: FriendDraftErrors = {};
   const grants = grantsOf(d);
-  if (d.canCreate && !hasPin) errors.pin = PIN_FOR_CREATE;
+  if (d.canCreate && !hasPin) errors.pin = pinForCreate();
   if (grants.length === 0 && !d.canCreate) {
-    errors.grants =
-      'Mindestens einen Gameserver mit einem Recht wählen oder „Darf Server erstellen“.';
+    errors.grants = fcx('pickGrantOrCreate');
   }
   const q = d.canCreate ? validateQuota(d.quota, fritzbox) : null;
   if (q) Object.assign(errors, q.errors);
@@ -568,24 +624,44 @@ export function removeShareSetup(): Promise<ShareSetupView> {
   });
 }
 
-export const SETUP_STEP_TEXT: Record<ShareSetupView['steps'][number]['id'], string> = {
-  oauth: 'Tailscale-Anbindung',
-  acl: 'ACL: Funnel nur für das Gateway, Gateway nur zur Zentrale',
-  key: 'Einmal-Schlüssel für den Gateway-Knoten',
-  install: 'Gateway-Container starten',
-  verify: 'Prüfen: Knoten online, Funnel an, Gateway antwortet',
-  activate: 'Freunde-Zugang einschalten',
-};
+export const SETUP_STEP_TEXT: Record<ShareSetupView['steps'][number]['id'], string> = lazyLabels(
+  st,
+  {
+    oauth: 'stepOauth',
+    acl: 'stepAcl',
+    key: 'stepKey',
+    install: 'stepInstall',
+    verify: 'stepVerify',
+    activate: 'stepActivate',
+  },
+);
+
+const SETUP_TAG = lazyLabels(st, {
+  todo: 'tagTodo',
+  running: 'tagRunning',
+  done: 'tagDone',
+  waiting: 'tagWaiting',
+  failed: 'tagFailed',
+});
+const setupStep = (
+  status: Status,
+  key: keyof typeof SETUP_TAG,
+): { status: Status; tag: string } => ({
+  status,
+  get tag() {
+    return SETUP_TAG[key];
+  },
+});
 
 export const SETUP_STEP_STATUS: Record<
   ShareSetupView['steps'][number]['status'],
   { status: Status; tag: string }
 > = {
-  todo: { status: 'off', tag: 'OFFEN' },
-  running: { status: 'busy', tag: 'LÄUFT' },
-  done: { status: 'ok', tag: 'FERTIG' },
-  waiting: { status: 'warn', tag: 'WARTET' },
-  failed: { status: 'crit', tag: 'FEHLER' },
+  todo: setupStep('off', 'todo'),
+  running: setupStep('busy', 'running'),
+  done: setupStep('ok', 'done'),
+  waiting: setupStep('warn', 'waiting'),
+  failed: setupStep('crit', 'failed'),
 };
 
 export function setupBusy(v: ShareSetupView | undefined): boolean {

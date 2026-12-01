@@ -14,6 +14,11 @@ import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatWhen } from './format.js';
 import { PERM_ORDER, type ShareExpiry } from './shares.js';
+import { tr } from '../i18n/dict.js';
+import { gameExtrasDict } from '../pages/games/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
+
+const gx = tr(gameExtrasDict);
 
 /** M39 Teil 2 "Einladungslink für alles" (packages/shared/src/api/invites.ts). */
 
@@ -42,19 +47,29 @@ export async function revokeInvite(id: string): Promise<Invite> {
   return res.invite;
 }
 
-export const KIND_TEXT: Record<InviteKind, string> = {
-  game: 'Gameserver',
-  print: '3D-Druck',
-  project: 'Projekt (nur lesen)',
-  door: 'Haustür (Gast-Link)',
-};
+export const KIND_TEXT: Record<InviteKind, string> = lazyLabels(gx, {
+  game: 'kindGame',
+  print: 'kindPrint',
+  project: 'kindProject',
+  door: 'kindDoor',
+});
 
-export const LINK_EXPIRY_OPTIONS: readonly { value: InviteLinkExpiry; label: string }[] = [
-  { value: '1h', label: '1 Stunde' },
-  { value: '1d', label: '1 Tag' },
-  { value: '7d', label: '7 Tage' },
-  { value: '30d', label: '30 Tage' },
-];
+const EXPIRY_LABEL = lazyLabels(gx, {
+  '1h': 'hour1',
+  '1d': 'day1',
+  '7d': 'days7',
+  '30d': 'days30',
+});
+
+/** Labels are getters: they follow the current language. */
+export const LINK_EXPIRY_OPTIONS: readonly { value: InviteLinkExpiry; label: string }[] = (
+  ['1h', '1d', '7d', '30d'] as const
+).map((value) => ({
+  value,
+  get label() {
+    return EXPIRY_LABEL[value];
+  },
+}));
 
 export const DOOR_HOUR_OPTIONS: readonly { value: string; label: string }[] = [
   1,
@@ -63,7 +78,12 @@ export const DOOR_HOUR_OPTIONS: readonly { value: string; label: string }[] = [
   8,
   12,
   DOOR_GUEST_MAX_HOURS,
-].map((n) => ({ value: String(n), label: n === 1 ? '1 Stunde' : `${n} Stunden` }));
+].map((n) => ({
+  value: String(n),
+  get label() {
+    return n === 1 ? gx('hour1') : gx('hoursN', { n });
+  },
+}));
 
 export interface InviteStateView {
   status: Status;
@@ -76,32 +96,34 @@ export function inviteState(i: Invite, now: Date = new Date()): InviteStateView 
     case 'open':
       return {
         status: 'ok',
-        tag: 'OFFEN',
-        when: `gilt bis ${formatWhen(new Date(i.expiresAt), now)}`,
+        tag: gx('tagOpen'),
+        when: gx('validUntil', { when: formatWhen(new Date(i.expiresAt), now) }),
       };
     case 'redeemed':
       return i.kind === 'door'
         ? {
             status: 'warn',
-            tag: 'BENUTZT',
+            tag: gx('tagUsed'),
             when: i.windowUntil
-              ? `noch drückbar bis ${formatWhen(new Date(i.windowUntil), now)}`
-              : 'benutzt',
+              ? gx('pressableUntil', { when: formatWhen(new Date(i.windowUntil), now) })
+              : gx('used'),
           }
         : {
             status: 'ok',
-            tag: 'EINGELÖST',
-            when: i.friend ? `von ${i.friend}` : 'eingelöst',
+            tag: gx('tagRedeemed'),
+            when: i.friend ? gx('byFriend', { name: i.friend }) : gx('redeemed'),
           };
     case 'used':
-      return { status: 'off', tag: 'VERBRAUCHT', when: 'Fenster vorbei' };
+      return { status: 'off', tag: gx('tagSpent'), when: gx('windowOver') };
     case 'expired':
-      return { status: 'off', tag: 'ABGELAUFEN', when: 'abgelaufen' };
+      return { status: 'off', tag: gx('tagExpired'), when: gx('expired') };
     case 'revoked':
       return {
         status: 'off',
-        tag: 'WIDERRUFEN',
-        when: i.revokedAt ? `widerrufen ${formatWhen(new Date(i.revokedAt), now)}` : 'widerrufen',
+        tag: gx('tagRevoked'),
+        when: i.revokedAt
+          ? gx('revokedAt', { when: formatWhen(new Date(i.revokedAt), now) })
+          : gx('revoked'),
       };
   }
 }
@@ -109,7 +131,8 @@ export function inviteState(i: Invite, now: Date = new Date()): InviteStateView 
 /** "Gameserver survival · 2× geöffnet" */
 export function inviteSub(i: Invite): string {
   const parts = [`${KIND_TEXT[i.kind]}: ${i.target}`];
-  if (i.kind === 'door') parts.push(i.opens === 1 ? '1× geöffnet' : `${i.opens}× geöffnet`);
+  if (i.kind === 'door')
+    parts.push(i.opens === 1 ? gx('openedOnce') : gx('openedN', { n: i.opens }));
   return parts.join(' · ');
 }
 
@@ -150,14 +173,12 @@ export function validateInvite(d: InviteDraft): {
   const errors: InviteDraftErrors = {};
   const label = sharePersonSchema.safeParse(d.label);
   if (!label.success) {
-    errors.label = d.label.trim()
-      ? "Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ ' -"
-      : 'Für wen? Namen eingeben.';
+    errors.label = d.label.trim() ? gx('labelRule') : gx('labelEnter');
   }
-  if (d.kind === 'game' && !d.gameId) errors.target = 'Gameserver wählen.';
-  if (d.kind === 'project' && !d.projectId) errors.target = 'Projekt wählen.';
+  if (d.kind === 'game' && !d.gameId) errors.target = gx('pickGame');
+  if (d.kind === 'project' && !d.projectId) errors.target = gx('pickProject');
   const perms = PERM_ORDER.filter((p) => d.perms.includes(p));
-  if (d.kind === 'game' && perms.length === 0) errors.perms = 'Mindestens ein Recht wählen.';
+  if (d.kind === 'game' && perms.length === 0) errors.perms = gx('pickPerm');
   if (Object.keys(errors).length || !label.success) return { errors, body: null };
   const common = { label: label.data, expires: d.expires, access: d.access };
   switch (d.kind) {
@@ -182,10 +203,14 @@ export function validateInvite(d: InviteDraft): {
 /** Text for the phone's share menu. */
 export function inviteShareText(c: InviteCreated): string {
   return c.invite.kind === 'door'
-    ? `Hallo ${c.invite.label}, mit diesem Link kannst du einmal die Haustür öffnen.`
-    : `Hallo ${c.invite.label}, hier ist deine Einladung: ${c.invite.target}.`;
+    ? gx('shareDoor', { name: c.invite.label })
+    : gx('shareInvite', { name: c.invite.label, target: c.invite.target });
 }
 
 /** Hint in the create dialog of a guest door link (the picture needs a camera). */
-export const DOOR_HINT =
-  'Ohne Anmeldung, einmal, danach noch 5 Minuten. Jedes Öffnen schickt dir eine Push und steht im Verlauf der Tür, mit Bild, wenn eine Kamera eingestellt ist.';
+export function doorHint(): string {
+  return gx('doorHint');
+}
+
+/** Language at load time; the UI uses doorHint(). Kept for existing callers and tests. */
+export const DOOR_HINT = doorHint();

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { cx } from './cx.js';
+import { uiText } from './i18n.js';
 import type { IconName } from './types.js';
 
 export interface ToggleProps {
@@ -15,6 +16,7 @@ export interface ToggleProps {
 /** 1:1 port of Toggle from design/reference/bundle.js. */
 export function Toggle({ label, hint, checked, disabled, onChange }: ToggleProps): ReactElement {
   const on = !!checked;
+  const txt = uiText();
   return (
     <div className={cx('hz-toggle', disabled && 'hz-toggle-disabled')}>
       <span className="hz-toggle-text">
@@ -30,8 +32,8 @@ export function Toggle({ label, hint, checked, disabled, onChange }: ToggleProps
         className={cx('hz-switch', on && 'hz-switch-on')}
         onClick={() => onChange?.(!on)}
       >
-        <span className={cx('hz-switch-opt', !on && 'hz-switch-sel')}>AUS</span>
-        <span className={cx('hz-switch-opt', on && 'hz-switch-sel')}>AN</span>
+        <span className={cx('hz-switch-opt', !on && 'hz-switch-sel')}>{txt.switchOff}</span>
+        <span className={cx('hz-switch-opt', on && 'hz-switch-sel')}>{txt.switchOn}</span>
       </button>
     </div>
   );

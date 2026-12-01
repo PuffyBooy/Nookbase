@@ -160,6 +160,14 @@ Das Zeichen (`assets/Logos`) ist ein Rahmen mit Bernstein-Quadrat unten rechts. 
 | `reference/previews/*.html` | Beispiele pro Komponente mit echten Daten, direkt im Browser zu öffnen. `Dashboard.html` ist die Vorlage für die Startseite |
 | `assets/` | Zeichen (Logo) und Icons als SVG |
 
-**Ändern:** Tokens nur in `tokens.json` ändern und `tokens.css` neu erzeugen. Größere Änderungen am Design zuerst im Live-Designsystem (https://claude.ai/artifact/NxJ5BnwwiSdZfCQUsJsv5w) machen und dann hierher übernehmen.
+**Ändern:** Tokens nur in `tokens.json` ändern und `tokens.css` neu erzeugen (`node design/build-tokens.mjs`; `--check` prüft, ob die Datei aktuell ist, das läuft auch als Test). Größere Änderungen am Design zuerst im Live-Designsystem (https://claude.ai/artifact/NxJ5BnwwiSdZfCQUsJsv5w) machen und dann hierher übernehmen.
 
 **Schriften:** Für die PWA (offline) Space Grotesk und JetBrains Mono als woff2 selbst hosten (`apps/web/public/fonts`), statt sie von Google Fonts zu laden. Beide stehen unter der OFL-Lizenz.
+
+## Akzent-Presets (M42)
+
+Jede Installation kann im Einrichtungsassistenten einen Akzent wählen. **Amber ist der Standard** und steht in den Theme-Tokens; weitere Presets stehen in `tokens.json` unter `color.accents` und werden als `[data-accent="<id>"][data-theme="<theme>"]` nach `tokens.css` erzeugt. Derzeit gibt es nur **Violett**.
+
+- Ein Preset ersetzt nur `--accent`, `--accent-ink`, `--on-accent`, `--accent-soft` und `--focus-ring`. Es gelten dieselben Regeln wie für Amber: nur die eine Hauptaktion, der aktive Nav-Punkt, der Fokus und Git-Hashes.
+- **Statusfarben ändern sich nie** (`ok`, `warn`, `crit`, `info`, `off`). Ein neues Preset muss sich klar von Rot, Grün und Blau unterscheiden.
+- Kontrast mindestens 4,5:1 für `on-accent` auf `accent` und `accent-ink` auf `bg-100`, `bg-200` und `accent-soft`, in jedem Theme (Test `apps/web/src/lib/appearance.test.tsx`).

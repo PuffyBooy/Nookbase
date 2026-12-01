@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsOpsDict } from './i18n-ops.js';
 import type { VoiceGame } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
@@ -21,6 +23,7 @@ import {
  * hub. Changing the switch entity needs step-up (api() asks and retries).
  */
 export function VoiceTile(): ReactElement {
+  const t = useT(settingsOpsDict);
   const voice = useQuery({ queryKey: voiceKey, queryFn: ({ signal }) => fetchVoice(signal) });
   const { hash } = useLocation();
   const anchor = useRef<HTMLDivElement>(null);
@@ -33,39 +36,29 @@ export function VoiceTile(): ReactElement {
   return (
     <div id="sprachsteuerung" ref={anchor} className="app-anchor app-settings-wide">
       <Tile
-        title="Sprachsteuerung (Echo Show / Alexa)"
+        title={t('voiceTitle')}
         icon="home"
         status={v ? (v.haReady ? 'ok' : 'off') : undefined}
-        statusLabel={v ? (v.haReady ? 'HA verbunden' : 'HA fehlt') : undefined}
+        statusLabel={v ? (v.haReady ? t('haConnected') : t('haMissing')) : undefined}
         flush
       >
         <div className="app-pad app-stack">
-          {voice.isError && !v ? <FormError title={shownError(voice.error) ?? 'Fehler.'} /> : null}
+          {voice.isError && !v ? <FormError title={shownError(voice.error) ?? t('error')} /> : null}
           {v && !v.haReady ? (
-            <Alert tone="warn" title="Home Assistant ist nicht verbunden.">
-              Die Sprachsteuerung läuft über Home Assistant.{' '}
-              <Link to="/settings#ha">Einstellungen → Home Assistant</Link>
+            <Alert tone="warn" title={t('haNotConnected')}>
+              {t('voiceViaHa')} <Link to="/settings#ha">{t('toHaSettings')}</Link>
             </Alert>
           ) : null}
           <ol className="app-howto">
-            <li>
-              In Home Assistant pro Gameserver zwei Helfer anlegen: einen Schalter (input_boolean)
-              und einen Text (input_text, optional).
-            </li>
-            <li>
-              Den Schalter per Nabu Casa oder emulated_hue an Alexa freigeben. Dann reicht „Alexa,
-              schalte Minecraft ein“.
-            </li>
-            <li>Auf der Echo Show das HA-Dashboard im Silk-Browser öffnen, dort steht der Text.</li>
-            <li>
-              Die Zentrale selbst bleibt nur über Tailscale erreichbar. Alexa spricht nur mit Home
-              Assistant.
-            </li>
+            <li>{t('voiceHowto1')}</li>
+            <li>{t('voiceHowto2')}</li>
+            <li>{t('voiceHowto3')}</li>
+            <li>{t('voiceHowto4')}</li>
           </ol>
         </div>
         {v ? (
           v.games.length === 0 ? (
-            <p className="app-empty app-pad">Noch kein Gameserver angelegt.</p>
+            <p className="app-empty app-pad">{t('noGame')}</p>
           ) : (
             v.games.map((g) => (
               <VoiceGameRow
@@ -76,7 +69,7 @@ export function VoiceTile(): ReactElement {
             ))
           )
         ) : voice.isPending ? (
-          <p className="app-empty app-pad">Lade Sprachsteuerung …</p>
+          <p className="app-empty app-pad">{t('loadingVoice')}</p>
         ) : null}
       </Tile>
     </div>
@@ -100,6 +93,7 @@ export function VoiceGameRow({
   game: VoiceGame;
   disabled?: boolean;
 }): ReactElement {
+  const t = useT(settingsOpsDict);
   const qc = useQueryClient();
   const [sw, setSw] = useState(game.switchEntity ?? '');
   const [st, setSt] = useState(game.statusEntity ?? '');
@@ -118,10 +112,8 @@ export function VoiceGameRow({
   function submit(e: FormEvent): void {
     e.preventDefault();
     const next: typeof errors = {};
-    if (sw.trim() && !isSwitchEntity(sw.trim()))
-      next.sw = 'Nur input_boolean.…, z. B. input_boolean.minecraft.';
-    if (st.trim() && !isStatusEntity(st.trim()))
-      next.st = 'Nur input_text.…, z. B. input_text.minecraft_status.';
+    if (sw.trim() && !isSwitchEntity(sw.trim())) next.sw = t('onlySwitch');
+    if (st.trim() && !isStatusEntity(st.trim())) next.st = t('onlyText');
     setErrors(next);
     if (Object.keys(next).length) return;
     save.mutate();
@@ -139,15 +131,16 @@ export function VoiceGameRow({
       <div className="hz-row-main">
         <span className="hz-row-name">{game.gameName}</span>
         <span className="hz-row-sub">
-          zuletzt ausgelöst{' '}
-          {game.lastTriggerAt
-            ? `${formatWhen(new Date(game.lastTriggerAt))} · ${formatAgo(new Date(game.lastTriggerAt))}`
-            : 'noch nie'}
+          {t('lastTriggered', {
+            when: game.lastTriggerAt
+              ? `${formatWhen(new Date(game.lastTriggerAt))} · ${formatAgo(new Date(game.lastTriggerAt))}`
+              : t('never'),
+          })}
         </span>
       </div>
       <div className="app-fields">
         <Field
-          label="Schalter"
+          label={t('switch')}
           mono
           autoComplete="off"
           spellCheck={false}
@@ -156,11 +149,11 @@ export function VoiceGameRow({
           value={sw}
           disabled={disabled}
           onChange={(e) => setSw(e.target.value)}
-          hint="An startet, aus stoppt. Ändern braucht einen Code."
+          hint={t('switchHint')}
           error={errors.sw}
         />
         <Field
-          label="Status-Text (optional)"
+          label={t('statusText')}
           mono
           autoComplete="off"
           spellCheck={false}
@@ -169,13 +162,13 @@ export function VoiceGameRow({
           value={st}
           disabled={disabled}
           onChange={(e) => setSt(e.target.value)}
-          hint="Die Zentrale schreibt z. B. „Läuft, 3 Spieler“."
+          hint={t('statusHint')}
           error={errors.st}
         />
       </div>
       <Toggle
-        label="Alexa darf stoppen"
-        hint={allowStop ? 'an · Schalter aus stoppt den Gameserver' : 'aus · nur starten'}
+        label={t('alexaStop')}
+        hint={allowStop ? t('alexaStopOn') : t('alexaStopOff')}
         checked={allowStop}
         disabled={disabled}
         onChange={setAllowStop}
@@ -183,7 +176,7 @@ export function VoiceGameRow({
       {err ? <FormError title={err} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" size="sm" disabled={disabled || save.isPending || !dirty}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>

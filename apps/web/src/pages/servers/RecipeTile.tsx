@@ -15,6 +15,8 @@ import {
   ramText,
   recipeTooLarge,
 } from '../../lib/recipes.js';
+import { useT } from '../../i18n/dict.js';
+import { serverExtrasDict } from './i18n.js';
 
 /**
  * Server-Rezept (M24 extra 3): "Rezept exportieren" saves apps, games, tasks, self-heal
@@ -28,30 +30,28 @@ export function RecipeTile({
   serverId: string;
   serverName: string;
 }): ReactElement {
+  const t = useT(serverExtrasDict);
   const [importing, setImporting] = useState(false);
   const exp = useMutation({
     mutationFn: () => fetchRecipe(serverId),
     onSuccess: (r) => downloadText(r.yaml, r.fileName),
   });
   return (
-    <Tile title="Server-Rezept" icon="copy" span={2}>
+    <Tile title={t('recipe')} icon="copy" span={2}>
       <div className="app-stack" data-testid="recipe-tile">
-        <p className="app-text">
-          Ein Rezept beschreibt Apps, Spiele, Aufgaben und Automatik dieses Servers als YAML-Datei.
-          Passwörter und Tokens kommen nicht mit, sie werden auf dem neuen Server neu erzeugt.
-        </p>
+        <p className="app-text">{t('recipeText')}</p>
         {exp.data ? (
           <p className="app-alert-meta" role="status">
-            Gespeichert: {exp.data.fileName} ({countsText(exp.data.counts)})
+            {t('recipeSaved', { file: exp.data.fileName, counts: countsText(exp.data.counts) })}
           </p>
         ) : null}
         {exp.error ? <FormError title={errorText(exp.error)} /> : null}
         <div className="app-actions">
           <Button size="sm" disabled={exp.isPending} onClick={() => exp.mutate()}>
-            {exp.isPending ? 'Läuft …' : 'Rezept exportieren'}
+            {exp.isPending ? t('running') : t('exportRecipe')}
           </Button>
           <Button size="sm" onClick={() => setImporting(true)}>
-            Rezept anwenden …
+            {t('applyRecipe')}
           </Button>
         </div>
       </div>
@@ -70,9 +70,9 @@ type StepState =
   { state: 'wait' } | { state: 'ok'; message: string } | { state: 'fail'; error: string };
 
 const STEP_STATUS = {
-  wait: { status: 'off', label: 'OFFEN' },
-  ok: { status: 'ok', label: 'OK' },
-  fail: { status: 'crit', label: 'FEHLER' },
+  wait: { status: 'off', label: 'stepOpen' },
+  ok: { status: 'ok', label: 'stepOk' },
+  fail: { status: 'crit', label: 'stepFail' },
 } as const;
 
 function RecipeImportDialog({
@@ -84,6 +84,7 @@ function RecipeImportDialog({
   serverName: string;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(serverExtrasDict);
   const [yaml, setYaml] = useState('');
   const [readError, setReadError] = useState<string | null>(null);
   const [steps, setSteps] = useState<Record<number, StepState>>({});
@@ -99,11 +100,11 @@ function RecipeImportDialog({
     setReadError(null);
     if (!f) return;
     void f.text().then(
-      (t) => {
-        setYaml(t);
+      (text) => {
+        setYaml(text);
         preview.reset();
       },
-      () => setReadError('Datei konnte nicht gelesen werden.'),
+      () => setReadError(t('readError')),
     );
   };
 
@@ -130,12 +131,17 @@ function RecipeImportDialog({
   const tooLarge = recipeTooLarge(yaml);
 
   return (
-    <Dialog open onClose={onClose} title={`Rezept auf ${serverName} anwenden`} dismissable={false}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('applyTitle', { name: serverName })}
+      dismissable={false}
+    >
       <div className="hz-dialog-body app-stack" data-testid="recipe-import">
         {!p ? (
           <>
             <label className="hz-field">
-              <span className="hz-field-label">Datei wählen</span>
+              <span className="hz-field-label">{t('chooseFile')}</span>
               <input
                 className="hz-input"
                 type="file"
@@ -144,7 +150,7 @@ function RecipeImportDialog({
               />
             </label>
             <TextareaField
-              label="oder YAML einfügen"
+              label={t('pasteYaml')}
               rows={10}
               spellCheck={false}
               value={yaml}
@@ -152,36 +158,30 @@ function RecipeImportDialog({
                 setYaml(e.target.value);
                 preview.reset();
               }}
-              error={tooLarge ? 'Das Rezept ist zu groß.' : readError}
+              error={tooLarge ? t('tooLarge') : readError}
             />
             {preview.error ? <FormError title={errorText(preview.error)} /> : null}
           </>
         ) : (
           <>
-            <p className="app-text">
-              Von {p.sourceName}, {ramText(p)}.
-            </p>
+            <p className="app-text">{t('fromSource', { source: p.sourceName, ram: ramText(p) })}</p>
             {!p.arch.ok ? (
               <Alert
                 tone="warn"
-                title={`Andere Architektur: ${p.arch.source ?? '?'} auf ${p.arch.target ?? '?'}. Nicht jedes Image läuft dort.`}
+                title={t('otherArch', {
+                  source: p.arch.source ?? '?',
+                  target: p.arch.target ?? '?',
+                })}
               />
             ) : null}
             {p.ramFreeMb != null && p.ramNeedMb > p.ramFreeMb ? (
-              <Alert
-                tone="warn"
-                title="Der Server hat weniger freien RAM als das Rezept braucht."
-              />
+              <Alert tone="warn" title={t('lessRam')} />
             ) : null}
             {p.stacks.length ? (
-              <p className="app-alert-meta">
-                Stacks werden nicht mit angelegt: {p.stacks.join(', ')}
-              </p>
+              <p className="app-alert-meta">{t('noStacks', { list: p.stacks.join(', ') })}</p>
             ) : null}
-            {p.steps.length === 0 ? (
-              <p className="app-empty">Das Rezept enthält nichts zum Anlegen.</p>
-            ) : null}
-            <ol className="app-recipe-steps" aria-label="Schritte">
+            {p.steps.length === 0 ? <p className="app-empty">{t('nothingToCreate')}</p> : null}
+            <ol className="app-recipe-steps" aria-label={t('steps')}>
               {p.steps.map((st) => {
                 const s = steps[st.index] ?? { state: 'wait' as const };
                 const dot = STEP_STATUS[s.state];
@@ -196,7 +196,7 @@ function RecipeImportDialog({
                       </span>
                     </div>
                     <div className="hz-row-meta">
-                      <StatusDot status={dot.status} label={dot.label} pulse={false} />
+                      <StatusDot status={dot.status} label={t(dot.label)} pulse={false} />
                     </div>
                   </li>
                 );
@@ -206,7 +206,7 @@ function RecipeImportDialog({
         )}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} disabled={running} data-autofocus="">
-            {done ? 'Fertig' : 'Schließen'}
+            {done ? t('done') : t('close')}
           </Button>
           {!p ? (
             <Button
@@ -214,11 +214,11 @@ function RecipeImportDialog({
               disabled={!yaml.trim() || tooLarge || preview.isPending}
               onClick={() => preview.mutate()}
             >
-              {preview.isPending ? 'Prüfe …' : 'Vorschau'}
+              {preview.isPending ? t('checking') : t('preview')}
             </Button>
           ) : !done && p.steps.length > 0 ? (
             <Button variant="primary" disabled={running} onClick={() => void runAll()}>
-              {running ? 'Läuft …' : 'Schritte ausführen'}
+              {running ? t('running') : t('runSteps')}
             </Button>
           ) : null}
         </div>

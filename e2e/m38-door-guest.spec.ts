@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
-import { E2E_SETUP_TOKEN } from '../playwright.config.js';
+import { E2E_LEGACY_UI_ENV, E2E_SETUP_TOKEN } from '../playwright.config.js';
 import { PASSWORD, USER, loopbackOrigin } from './helpers/auth.js';
 import { FAKE_HA_TOKEN, FakeHa } from './helpers/fake-ha.js';
 
@@ -87,6 +87,7 @@ test.beforeAll(async ({ browser }) => {
       HZ_PORT: String(PORT),
       HZ_DATA_DIR: DATA,
       HZ_SETUP_TOKEN: E2E_SETUP_TOKEN,
+      ...E2E_LEGACY_UI_ENV,
       NODE_ENV: 'test',
     },
     stdio: 'ignore',

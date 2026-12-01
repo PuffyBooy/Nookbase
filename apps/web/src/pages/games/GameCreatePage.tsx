@@ -52,6 +52,9 @@ import { ForwardHint } from './ForwardHint.js';
 import { QuickOrderTile } from './QuickOrderTile.js';
 import { TemplateFields } from './TemplateFields.js';
 import { gameErrorText } from './useGameAction.js';
+import { common } from '../../i18n/common.js';
+import { useT } from '../../i18n/dict.js';
+import { gameCreateDict } from './i18n.js';
 
 const TEMPLATE_PARAM = 'vorlage';
 
@@ -61,6 +64,7 @@ export function GameCreatePage(): ReactElement | null {
   const servers = useServers();
   const [params, setParams] = useSearchParams();
   const picked = params.get(TEMPLATE_PARAM);
+  const tt = useT(gameCreateDict);
   const tpl = templates.data?.find((t) => t.id === picked);
   // M27 catalog; without it (older core, error) the plain template grid stays.
   const catalog = useQuery({ queryKey: catalogKey, queryFn: ({ signal }) => fetchCatalog(signal) });
@@ -84,15 +88,11 @@ export function GameCreatePage(): ReactElement | null {
     return (
       <div className="hz-grid app-grid">
         <Tile
-          title="Spiel wählen"
+          title={tt('pickGame')}
           icon="gamepad"
           count={String(templates.data.length)}
           span={4}
-          footer={
-            <span className="app-foot-text">
-              Vorlagen liegen in templates/games/. Ein neuer Ordner ist eine neue Vorlage.
-            </span>
-          }
+          footer={<span className="app-foot-text">{tt('tplFoot')}</span>}
         >
           {catalog.data?.entries.length ? (
             <CatalogGrid entries={catalog.data.entries} onPick={pick} />
@@ -108,11 +108,11 @@ export function GameCreatePage(): ReactElement | null {
               onPick={pick}
             />
           ) : (
-            <p className="app-empty">Keine Vorlagen gefunden. templates/games/ im Core prüfen.</p>
+            <p className="app-empty">{tt('noTpl')}</p>
           )}
           <div className="hz-form-actions">
             <Link className="app-more" to="/games">
-              Abbrechen, zurück zu den Gameservern
+              {tt('cancelBack')}
             </Link>
           </div>
         </Tile>
@@ -147,6 +147,8 @@ function CreateForm({
   entry?: CatalogEntry | undefined;
   onBack: () => void;
 }): ReactElement {
+  const tt = useT(gameCreateDict);
+  const tc = useT(common);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -304,14 +306,14 @@ function CreateForm({
   }
   const freeRam = suggest.data?.freeRamBytes;
   const ramHint = isCloud
-    ? `Spiel braucht ${formatNumber(cloudRamGb)} GB RAM plus 1 GB für das System`
+    ? tt('cloudRam', { n: formatNumber(cloudRamGb) })
     : draft.serverId
       ? suggest.isPending
-        ? 'freier RAM wird geprüft …'
+        ? tt('ramChecking')
         : freeRam != null
           ? suggestRamText(freeRam, suggest.data?.ramReserveBytes, ramBytesOf(tpl.ram.recommended))
-          : `empfohlen ${formatBytes(ramBytesOf(tpl.ram.recommended))} RAM`
-      : `empfohlen ${formatBytes(ramBytesOf(tpl.ram.recommended))} RAM`;
+          : tt('recommended', { size: formatBytes(ramBytesOf(tpl.ram.recommended)) })
+      : tt('recommended', { size: formatBytes(ramBytesOf(tpl.ram.recommended)) });
 
   const previewPorts = tpl.ports.map((p) => {
     const n = parseNumber(draft.ports[p.name] ?? '');
@@ -360,24 +362,24 @@ function CreateForm({
         />
       ) : null}
       <Tile
-        title={entry ? 'Alle Einstellungen' : `${tpl.name} aufsetzen`}
+        title={entry ? tt('allSettings') : tt('setUpTpl', { name: tpl.name })}
         icon="gamepad"
         count={tpl.image}
         span={4}
         actions={
           <Button size="sm" variant="ghost" onClick={onBack}>
-            Andere Vorlage
+            {tt('otherTpl')}
           </Button>
         }
       >
         <form ref={formRef} className="hz-form app-game-form" onSubmit={submit} noValidate>
           <div className="app-form-row">
             <Field
-              label="Name"
+              label={tt('name')}
               mono
               value={draft.name}
               onChange={(e) => set('name', e.target.value)}
-              hint="Ordner /opt/homelab/games/<name>/ und Containername"
+              hint={tt('nameHint')}
               error={errors.name}
               maxLength={32}
               autoComplete="off"
@@ -386,11 +388,11 @@ function CreateForm({
               data-autofocus=""
             />
             <SelectField
-              label="Zielserver"
+              label={tt('targetServer')}
               value={draft.serverId}
               onChange={(e) => set('serverId', e.target.value)}
               options={[
-                ...(draft.serverId ? [] : [{ value: '', label: 'Server auswählen' }]),
+                ...(draft.serverId ? [] : [{ value: '', label: tt('pickServer') }]),
                 ...servers.map((s) => {
                   const misfit = archMismatch(tpl, s);
                   return {
@@ -399,7 +401,7 @@ function CreateForm({
                     disabled: misfit !== null,
                   };
                 }),
-                ...(cloudOffered ? [{ value: CLOUD_TARGET, label: 'Neuer Azure-Server …' }] : []),
+                ...(cloudOffered ? [{ value: CLOUD_TARGET, label: tt('newAzure') }] : []),
               ]}
               hint={ramHint}
               error={errors.serverId}
@@ -407,12 +409,12 @@ function CreateForm({
           </div>
           {suggest.data?.ramWarning ? (
             <Alert tone="warn" title={suggest.data.ramWarning}>
-              Aufsetzen geht trotzdem. Der Gameserver kann dann langsam laufen oder abstürzen.
+              {tt('ramWarnText')}
             </Alert>
           ) : null}
           {server && !server.connected ? (
-            <Alert tone="warn" title={`${server.name} ist offline.`}>
-              Aufsetzen geht erst, wenn sich der Agent wieder meldet.
+            <Alert tone="warn" title={tt('offline', { name: server.name })}>
+              {tt('offlineText')}
             </Alert>
           ) : null}
           {suggest.error && !isCloud ? <FormError title={errorText(suggest.error)} /> : null}
@@ -426,12 +428,12 @@ function CreateForm({
           ) : null}
 
           <fieldset className="app-fieldset">
-            <legend className="hz-label">Ports</legend>
+            <legend className="hz-label">{tt('ports')}</legend>
             <div className="app-fields">
               {tpl.ports.map((p) => (
                 <Field
                   key={p.name}
-                  label={`Port ${p.name} (${protocolText(p.protocol)})`}
+                  label={tt('portLabel', { name: p.name, proto: protocolText(p.protocol) })}
                   mono
                   inputMode="numeric"
                   value={draft.ports[p.name] ?? ''}
@@ -443,10 +445,16 @@ function CreateForm({
                   }}
                   hint={
                     p.count > 1
-                      ? `belegt ${portLabel(parseNumber(draft.ports[p.name] ?? '') || p.default, p.protocol, p.count)}`
+                      ? tt('occupies', {
+                          ports: portLabel(
+                            parseNumber(draft.ports[p.name] ?? '') || p.default,
+                            p.protocol,
+                            p.count,
+                          ),
+                        })
                       : suggest.data?.ports[p.name] !== undefined
-                        ? 'Vorschlag: nächster freier Port'
-                        : `Standard ${p.default}`
+                        ? tt('suggested')
+                        : tt('standard', { port: p.default })
                   }
                   error={errors[`port:${p.name}`]}
                   autoComplete="off"
@@ -456,7 +464,7 @@ function CreateForm({
           </fieldset>
 
           <fieldset className="app-fieldset">
-            <legend className="hz-label">Einstellungen von {tpl.name}</legend>
+            <legend className="hz-label">{tt('settingsOf', { name: tpl.name })}</legend>
             <TemplateFields
               fields={tpl.fields}
               draft={draft.fields}
@@ -470,26 +478,22 @@ function CreateForm({
 
           <div className="app-form-row">
             <Field
-              label="Schlafen nach … Min ohne Spieler"
+              label={tt('sleepAfter')}
               mono
               inputMode="numeric"
               value={draft.autoStopMinutes}
               onChange={(e) => set('autoStopMinutes', e.target.value)}
-              hint="0 = nie. Spart RAM, solange niemand spielt."
+              hint={tt('sleepHint')}
               error={errors.autoStopMinutes}
               autoComplete="off"
             />
             <Field
-              label="Externe Adresse"
+              label={tt('extAddr')}
               mono
               value={draft.externalAddress}
               onChange={(e) => set('externalAddress', e.target.value)}
               placeholder="mc.example.org"
-              hint={
-                isCloud
-                  ? 'Leer: öffentliche IP des Azure-Servers (ohne öffentliche IP: Tailscale-IP).'
-                  : 'DDNS-Name oder öffentliche IP für Freunde. Leer: Tailscale-IP.'
-              }
+              hint={isCloud ? tt('extCloud') : tt('extHome')}
               error={errors.externalAddress}
               maxLength={253}
               autoComplete="off"
@@ -500,8 +504,8 @@ function CreateForm({
 
           {tpl.wake ? (
             <Toggle
-              label="Beim Verbinden aufwecken"
-              hint="Im Schlaf lauscht der Agent auf den Ports. Der erste Login startet den Server."
+              label={tt('wake')}
+              hint={tt('wakeHint')}
               checked={draft.wakeOnConnect}
               onChange={(on) => setDraft((d) => ({ ...d, wakeOnConnect: on }))}
             />
@@ -509,13 +513,13 @@ function CreateForm({
 
           {errorCount ? (
             <FormError
-              title={`${plural(errorCount, 'Feld', 'Felder')} prüfen.`}
-              text="Die Hinweise stehen direkt unter den Feldern."
+              title={tt('checkFields', { n: plural(errorCount, tt('field'), tt('fields')) })}
+              text={tt('hintsBelow')}
             />
           ) : null}
           {create.error ? <FormError title={gameErrorText(create.error)} /> : null}
           <div className="hz-form-actions">
-            <Button onClick={() => void navigate('/games')}>Abbrechen</Button>
+            <Button onClick={() => void navigate('/games')}>{tc('cancel')}</Button>
             {isCloud ? (
               <Button
                 variant={entry ? 'secondary' : 'primary'}
@@ -523,7 +527,7 @@ function CreateForm({
                 icon="cloud"
                 disabled={!order.ready || order.pending}
               >
-                {order.pending ? 'Wird bestellt …' : 'Bestellen und aufsetzen'}
+                {order.pending ? tt('ordering') : tt('orderSetUp')}
               </Button>
             ) : (
               <Button
@@ -532,21 +536,19 @@ function CreateForm({
                 icon="play"
                 disabled={create.isPending}
               >
-                {create.isPending ? 'Wird gestartet …' : 'Aufsetzen'}
+                {create.isPending ? tt('starting') : tt('setUp')}
               </Button>
             )}
           </div>
         </form>
       </Tile>
-      <Tile title="Von außen erreichbar" icon="globe" span={4}>
+      <Tile title={tt('reachable')} icon="globe" span={4}>
         {isCloud ? (
           <p className="app-text" data-testid="cloud-forward">
-            Keine Portweiterleitung nötig: Die Zentrale öffnet in der Azure-Firewall genau die Ports
-            dieses Gameservers (
-            {previewPorts.map((p) => portLabel(p.port, p.protocol, p.count)).join(', ')}).
-            {order.draft.publicIp
-              ? ' Freunde verbinden sich über die öffentliche IP des Servers.'
-              : ' Ohne öffentliche IP nur über Tailscale.'}
+            {tt('cloudForward', {
+              ports: previewPorts.map((p) => portLabel(p.port, p.protocol, p.count)).join(', '),
+            })}
+            {order.draft.publicIp ? tt('cloudPublic') : tt('cloudNoPublic')}
           </p>
         ) : (
           <ForwardHint ports={previewPorts} server={server} />

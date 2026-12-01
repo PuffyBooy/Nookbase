@@ -2,6 +2,8 @@ import type { CheckSummary, ServerSummary } from '@hz/shared';
 import type { ReactElement } from 'react';
 import { Button, Sparkline, WebCheckRow } from '@hz/ui';
 import { checkCode, checkSubline, checkTarget, daysUntil, rowSpark } from '../../lib/checks.js';
+import { useT } from '../../i18n/dict.js';
+import { websitesDict } from './i18n.js';
 
 export interface CheckRowProps {
   check: CheckSummary;
@@ -24,6 +26,7 @@ export function CheckRow({
   onRun,
   onOpen,
 }: CheckRowProps): ReactElement {
+  const t = useT(websitesDict);
   const target = checkTarget(c.def);
   const spark = rowSpark(c);
   const reason = c.def.enabled && c.status !== 'ok' ? (c.reason ?? undefined) : undefined;
@@ -40,7 +43,7 @@ export function CheckRow({
         readOnly ? undefined : (
           <>
             {spark.length >= 2 ? (
-              <span className="app-check-spark" title="Antwortzeit 24 h">
+              <span className="app-check-spark" title={t('responseTime24H')}>
                 <Sparkline data={spark} width={72} height={20} tone="muted" />
               </span>
             ) : null}
@@ -48,13 +51,18 @@ export function CheckRow({
               size="sm"
               variant="ghost"
               icon="refresh"
-              aria-label={`${target} jetzt prüfen`}
-              title="Jetzt prüfen"
+              aria-label={t('checkNow2', { target })}
+              title={t('checkNow')}
               disabled={running}
               onClick={onRun}
             />
-            <Button size="sm" variant="ghost" aria-label={`Details zu ${target}`} onClick={onOpen}>
-              Details
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={t('detailsOf', { target })}
+              onClick={onOpen}
+            >
+              {t('details')}
             </Button>
           </>
         )

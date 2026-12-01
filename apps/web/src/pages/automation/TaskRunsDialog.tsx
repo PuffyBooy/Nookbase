@@ -15,6 +15,8 @@ import {
   fetchTaskRuns,
   taskRunsKey,
 } from '../../lib/tasks.js';
+import { useT } from '../../i18n/dict.js';
+import { automationDict } from './i18n.js';
 
 /** Last runs of a task (newest first); picking one shows its details and output. */
 export function TaskRunsDialog({
@@ -26,11 +28,12 @@ export function TaskRunsDialog({
   now: Date;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(automationDict);
   return (
     <Dialog
       open
       onClose={onClose}
-      title={`Läufe von ${task.name}`}
+      title={t('runsOf', { name: task.name })}
       className="app-dialog-wide hz-dialog-sheet"
     >
       <RunsBody task={task} now={now} onClose={onClose} />
@@ -47,6 +50,7 @@ export function RunsBody({
   now: Date;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(automationDict);
   const q = useQuery({
     queryKey: taskRunsKey(task.id),
     queryFn: ({ signal }) => fetchTaskRuns(task.id, signal),
@@ -59,11 +63,9 @@ export function RunsBody({
   return (
     <div className="hz-dialog-body">
       {q.error ? <FormError title={errorText(q.error)} /> : null}
-      {q.data && runs.length === 0 ? (
-        <p className="hz-dialog-text">Noch kein Lauf. „Jetzt ausführen“ startet einen.</p>
-      ) : null}
+      {q.data && runs.length === 0 ? <p className="hz-dialog-text">{t('noRunYetRun')}</p> : null}
       {runs.length ? (
-        <div className="app-pick-list" role="group" aria-label="Läufe">
+        <div className="app-pick-list" role="group" aria-label={t('runs')}>
           {runs.map((r) => (
             <RunRow
               key={r.id}
@@ -77,7 +79,7 @@ export function RunsBody({
       ) : null}
       {current ? <RunDetail run={current} command={task.action.kind === 'command'} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Schließen</Button>
+        <Button onClick={onClose}>{t('close')}</Button>
       </div>
     </div>
   );
@@ -109,31 +111,32 @@ function RunRow({
 }
 
 export function RunDetail({ run: r, command }: { run: TaskRun; command: boolean }): ReactElement {
+  const t = useT(automationDict);
   return (
     <div className="app-stack" data-testid="run-detail">
       <dl className="app-kv">
-        <dt>Status</dt>
+        <dt>{t('status')}</dt>
         <dd>{RUN_STATE_TEXT[r.state]}</dd>
-        <dt>Start</dt>
+        <dt>{t('start')}</dt>
         <dd>{formatDateTime(new Date(r.startedAt))}</dd>
-        <dt>Dauer</dt>
+        <dt>{t('duration')}</dt>
         <dd>{durationText(r.durationMs)}</dd>
-        <dt>Auslöser</dt>
+        <dt>{t('trigger')}</dt>
         <dd>{TRIGGER_TEXT[r.trigger]}</dd>
         {r.exitCode != null ? (
           <>
-            <dt>Exit-Code</dt>
+            <dt>{t('exitCode')}</dt>
             <dd>{r.exitCode}</dd>
           </>
         ) : null}
-        <dt>Ergebnis</dt>
+        <dt>{t('result')}</dt>
         <dd>{r.summary || '—'}</dd>
       </dl>
       {command ? (
         r.output ? (
-          <CopyBlock label="Ausgabe (Ende)" text={r.output} />
+          <CopyBlock label={t('outputEnd')} text={r.output} />
         ) : (
-          <p className="app-text">Keine Ausgabe.</p>
+          <p className="app-text">{t('noOutput')}</p>
         )
       ) : null}
     </div>

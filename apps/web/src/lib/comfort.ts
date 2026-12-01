@@ -12,6 +12,10 @@ import {
   type TidyRunResponse,
 } from '@hz/shared';
 import { api } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { comfortDict } from '../pages/comfort/i18n.js';
+
+const t = tr(comfortDict);
 
 /** M39 Komfort (packages/shared/src/api/comfort.ts, docs/M39-KOMFORT-PLAN.md). */
 
@@ -68,8 +72,8 @@ export function problemsSummary(p: Pick<ProblemsResponse, 'counts'>): string {
   const parts: string[] = [];
   if (p.counts.crit > 0) parts.push(`${p.counts.crit} kritisch`);
   if (p.counts.warn > 0)
-    parts.push(`${p.counts.warn} ${p.counts.warn === 1 ? 'Warnung' : 'Warnungen'}`);
-  return parts.length ? parts.join(', ') : 'Alles in Ordnung';
+    parts.push(`${p.counts.warn} ${p.counts.warn === 1 ? t('warning') : t('warnings')}`);
+  return parts.length ? parts.join(', ') : t('allFine2');
 }
 
 // ---- Aufräumen selection ---------------------------------------------------------------
@@ -129,11 +133,13 @@ export function selectionRequest(p: TidyPreviewResponse, sel: TidySelection): Ti
 export function selectionEntries(p: TidyPreviewResponse, sel: TidySelection): string[] {
   const r = selectionRequest(p, sel);
   return [
-    ...p.containers.filter((c) => r.containers.includes(c.id)).map((c) => `Container ${c.name}`),
-    ...p.images.filter((i) => r.images.includes(i.id)).map((i) => `Image ${i.label}`),
+    ...p.containers
+      .filter((c) => r.containers.includes(c.id))
+      .map((c) => t('container', { name: c.name })),
+    ...p.images.filter((i) => r.images.includes(i.id)).map((i) => t('image', { label: i.label })),
     ...p.volumes
       .filter((v) => r.volumes.includes(v.name))
-      .map((v) => `Volume ${v.name} (mit Daten)`),
+      .map((v) => t('volumeWithData', { name: v.name })),
     ...p.system.filter((s) => r.system.includes(s.kind)).map((s) => s.label),
   ];
 }
@@ -142,11 +148,46 @@ export const TIDY_OUTCOME: Record<
   TidyOutcome,
   { status: 'ok' | 'warn' | 'crit' | 'off'; label: string }
 > = {
-  done: { status: 'ok', label: 'entfernt' },
-  in_use: { status: 'warn', label: 'inzwischen benutzt, bleibt' },
-  protected: { status: 'off', label: 'geschützt, bleibt' },
-  running: { status: 'warn', label: 'läuft, bleibt' },
-  not_offered: { status: 'off', label: 'nicht zum Aufräumen vorgesehen, bleibt' },
-  gone: { status: 'off', label: 'schon weg' },
-  failed: { status: 'crit', label: 'fehlgeschlagen' },
+  done: {
+    status: 'ok',
+    get label() {
+      return t('removed');
+    },
+  },
+  in_use: {
+    status: 'warn',
+    get label() {
+      return t('inUseByNow');
+    },
+  },
+  protected: {
+    status: 'off',
+    get label() {
+      return t('protectedStays');
+    },
+  },
+  running: {
+    status: 'warn',
+    get label() {
+      return t('runningStays');
+    },
+  },
+  not_offered: {
+    status: 'off',
+    get label() {
+      return t('notMeantForCleanup');
+    },
+  },
+  gone: {
+    status: 'off',
+    get label() {
+      return t('alreadyGone');
+    },
+  },
+  failed: {
+    status: 'crit',
+    get label() {
+      return t('failed');
+    },
+  },
 };

@@ -1,6 +1,8 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { cx, type NavItem } from '@hz/ui';
 import { groupNavItems, isSectionOpen } from '../nav.js';
+import { useT } from '../i18n/dict.js';
+import { navGroupDict } from '../i18n/shell.js';
 
 const STORE_KEY = 'hz.nav.sections';
 
@@ -41,6 +43,7 @@ export interface SideNavProps {
  * the open page always shows.
  */
 export function SideNav({ items, active, title }: SideNavProps): ReactElement {
+  const t = useT(navGroupDict);
   const [choice, setChoice] = useState<Record<string, boolean>>(readChoice);
   const sections = groupNavItems(items);
 
@@ -53,7 +56,7 @@ export function SideNav({ items, active, title }: SideNavProps): ReactElement {
   }, []);
 
   return (
-    <nav className="hz-nav app-nav" aria-label="Hauptnavigation">
+    <nav className="hz-nav app-nav" aria-label={t('mainNav')}>
       <div className="hz-nav-brand">
         <span className="hz-mark" aria-hidden={true}>
           <span />

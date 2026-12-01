@@ -44,38 +44,42 @@ import { VoiceTile } from './VoiceTile.js';
 import { enabledIntegrations, IntegrationTiles } from './IntegrationTiles.js';
 import { NotifyChannelsTile } from './NotifyChannelsTile.js';
 import { useModules } from '../../lib/useModules.js';
+import { useT } from '../../i18n/dict.js';
+import { AppearanceTile } from './AppearanceTile.js';
+import { settingsDict } from './i18n.js';
+
+type SectionKey = `sec_${string}` & keyof typeof settingsDict.en;
 
 /** Sections of SPEC 13, in that order. Ids are the anchors (`/settings#server`). */
 export const SETTINGS_SECTIONS: readonly {
   id: string;
-  label: string;
   module?: ModuleId;
   /** Shown while at least one of these modules is on. */
   anyModule?: readonly ModuleId[];
 }[] = [
-  { id: 'konto', label: 'Konto' },
-  { id: 'module', label: 'Module' },
-  { id: 'server', label: 'Server' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'tailscale', label: 'Tailscale' },
-  { id: 'updates', label: 'Updates' },
-  { id: 'github', label: 'GitHub', module: 'github' },
-  { id: 'checks', label: 'Checks' },
-  { id: 'push', label: 'Push' },
-  { id: 'meldungskanaele', label: 'Meldungskanäle' },
-  { id: 'ha', label: 'Home Assistant', module: 'homeassistant' },
-  { id: 'sprachsteuerung', label: 'Sprachsteuerung', module: 'voice' },
+  { id: 'konto' },
+  { id: 'darstellung' },
+  { id: 'module' },
+  { id: 'server' },
+  { id: 'agents' },
+  { id: 'tailscale' },
+  { id: 'updates' },
+  { id: 'github', module: 'github' },
+  { id: 'checks' },
+  { id: 'push' },
+  { id: 'meldungskanaele' },
+  { id: 'ha', module: 'homeassistant' },
+  { id: 'sprachsteuerung', module: 'voice' },
   {
     id: 'anbindungen',
-    label: 'Anbindungen',
     anyModule: ['proxmox', 'dnsfilter', 'fritzbox', 'uptimekuma'],
   },
-  { id: 'wandmodus', label: 'Wandmodus' },
-  { id: 'share-gateway', label: 'Share-Gateway', module: 'games' },
-  { id: 'eingaenge', label: 'Eingänge', module: 'games' },
-  { id: 'discord-bot', label: 'Discord-Bot', module: 'discordbot' },
-  { id: 'ki', label: 'KI', module: 'ai' },
-  { id: 'backup', label: 'Backup' },
+  { id: 'wandmodus' },
+  { id: 'share-gateway', module: 'games' },
+  { id: 'eingaenge', module: 'games' },
+  { id: 'discord-bot', module: 'discordbot' },
+  { id: 'ki', module: 'ai' },
+  { id: 'backup' },
 ];
 
 function Anchor({
@@ -97,6 +101,7 @@ function Anchor({
 export function SettingsPage(): ReactElement {
   const { hash } = useLocation();
   const modules = useModules();
+  const t = useT(settingsDict);
   // Tiles with their own anchor (github, ha, share-gateway, eingaenge, dns) scroll themselves once loaded.
   useEffect(() => {
     const id = decodeURIComponent(hash.slice(1));
@@ -108,14 +113,14 @@ export function SettingsPage(): ReactElement {
 
   return (
     <>
-      <nav className="app-settings-nav" aria-label="Bereiche der Einstellungen">
+      <nav className="app-settings-nav" aria-label={t('sectionsNav')}>
         {SETTINGS_SECTIONS.filter(
           (s) =>
             (!s.module || modules[s.module]) &&
             (!s.anyModule || s.anyModule.some((m) => modules[m])),
         ).map((s) => (
           <a key={s.id} href={`#${s.id}`} className="app-settings-link">
-            {s.label}
+            {t(`sec_${s.id}` as SectionKey)}
           </a>
         ))}
       </nav>
@@ -125,6 +130,9 @@ export function SettingsPage(): ReactElement {
         </Anchor>
         <SessionsTile />
         <RecoveryTile />
+        <Anchor id="darstellung">
+          <AppearanceTile />
+        </Anchor>
         <Anchor id="module">
           <ModulesTile />
         </Anchor>
@@ -162,11 +170,8 @@ export function SettingsPage(): ReactElement {
         {enabledIntegrations(modules).length ? (
           <>
             <div id="anbindungen" className="app-anchor app-settings-wide app-settings-group">
-              <h2 className="hz-label">Anbindungen</h2>
-              <p className="app-text">
-                Systeme im LAN oder Tailnet. Zugangsdaten werden verschlüsselt gespeichert und nie
-                wieder angezeigt. Ändern braucht einen Code.
-              </p>
+              <h2 className="hz-label">{t('sec_anbindungen')}</h2>
+              <p className="app-text">{t('integrationsText')}</p>
             </div>
             <IntegrationTiles modules={modules} />
           </>
@@ -212,6 +217,7 @@ function AccountTile(): ReactElement {
   const [pwDone, setPwDone] = useState(false);
   const [totpOpen, setTotpOpen] = useState(false);
   const [totpDone, setTotpDone] = useState(false);
+  const t = useT(settingsDict);
   const out = useMutation({
     mutationFn: logout,
     onSuccess: () => {
@@ -224,36 +230,37 @@ function AccountTile(): ReactElement {
   const stepUpUntil = data?.stepUpUntil ? new Date(data.stepUpUntil) : null;
 
   return (
-    <Tile title="Konto" icon="users">
+    <Tile title={t('account')} icon="users">
       <dl className="app-kv">
-        <dt>Benutzer</dt>
+        <dt>{t('user')}</dt>
         <dd>{data?.username ?? '—'}</dd>
-        <dt>Zweiter Faktor</dt>
-        <dd>TOTP aktiv</dd>
-        <dt>Bestätigung</dt>
-        <dd>{stepUpUntil ? `gültig bis ${formatTime(stepUpUntil)}` : 'keine aktiv'}</dd>
+        <dt>{t('secondFactor')}</dt>
+        <dd>{t('totpActive')}</dd>
+        <dt>{t('confirmation')}</dt>
+        <dd>
+          {stepUpUntil ? t('validUntil', { time: formatTime(stepUpUntil) }) : t('noneActive')}
+        </dd>
       </dl>
       {error ? <FormError title={error} /> : null}
       {pwDone ? (
-        <Alert tone="ok" title="Passwort geändert.">
-          Alle anderen Sitzungen sind abgemeldet.
+        <Alert tone="ok" title={t('pwChanged')}>
+          {t('othersSignedOut')}
         </Alert>
       ) : null}
       {totpDone ? (
-        <Alert tone="ok" title="TOTP neu eingerichtet.">
-          Ab jetzt gilt nur noch der neue Eintrag in der App. Alle anderen Sitzungen sind
-          abgemeldet.
+        <Alert tone="ok" title={t('totpRenewed')}>
+          {t('totpRenewedText')}
         </Alert>
       ) : null}
       <div className="hz-form-actions">
         <Button icon="door" onClick={() => out.mutate()} disabled={out.isPending}>
-          Abmelden
+          {t('signOut')}
         </Button>
         <Button icon="lock" onClick={() => setPwOpen(true)}>
-          Passwort ändern
+          {t('changePassword')}
         </Button>
         <Button icon="refresh" onClick={() => setTotpOpen(true)}>
-          TOTP neu einrichten
+          {t('renewTotp')}
         </Button>
       </div>
       {totpOpen ? (
@@ -282,6 +289,7 @@ function PasswordDialog({ onClose }: { onClose: (changed: boolean) => void }): R
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const t = useT(settingsDict);
   const change = useMutation({
     mutationFn: () => changePassword(current, next),
     onSuccess: () => {
@@ -293,11 +301,11 @@ function PasswordDialog({ onClose }: { onClose: (changed: boolean) => void }): R
   function submit(e: FormEvent): void {
     e.preventDefault();
     if (next.length < PASSWORD_MIN) {
-      setFieldError(`Mindestens ${PASSWORD_MIN} Zeichen.`);
+      setFieldError(t('atLeast', { min: PASSWORD_MIN }));
       return;
     }
     if (next !== repeat) {
-      setFieldError('Die beiden Passwörter sind nicht gleich.');
+      setFieldError(t('pwDiffer'));
       return;
     }
     setFieldError(null);
@@ -307,19 +315,16 @@ function PasswordDialog({ onClose }: { onClose: (changed: boolean) => void }): R
   const err =
     change.error && !isApiError(change.error, 'step_up_required')
       ? isApiError(change.error, 'invalid_credentials')
-        ? 'Aktuelles Passwort stimmt nicht.'
+        ? t('currentWrong')
         : errorText(change.error)
       : null;
 
   return (
-    <Dialog open onClose={() => onClose(false)} title="Passwort ändern">
+    <Dialog open onClose={() => onClose(false)} title={t('changePassword')}>
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
-        <p className="hz-dialog-text">
-          Danach sind alle anderen Sitzungen abgemeldet. Dafür ist ein frischer Code aus der App
-          nötig.
-        </p>
+        <p className="hz-dialog-text">{t('pwDialogText')}</p>
         <Field
-          label="Aktuelles Passwort"
+          label={t('currentPassword')}
           type="password"
           autoComplete="current-password"
           value={current}
@@ -327,15 +332,15 @@ function PasswordDialog({ onClose }: { onClose: (changed: boolean) => void }): R
           data-autofocus=""
         />
         <Field
-          label="Neues Passwort"
+          label={t('newPassword')}
           type="password"
           autoComplete="new-password"
           value={next}
           onChange={(e) => setNext(e.target.value)}
-          hint={`Mindestens ${PASSWORD_MIN} Zeichen.`}
+          hint={t('atLeast', { min: PASSWORD_MIN })}
         />
         <Field
-          label="Neues Passwort wiederholen"
+          label={t('newPasswordRepeat')}
           type="password"
           autoComplete="new-password"
           value={repeat}
@@ -344,9 +349,9 @@ function PasswordDialog({ onClose }: { onClose: (changed: boolean) => void }): R
         />
         {err ? <FormError title={err} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={() => onClose(false)}>Abbrechen</Button>
+          <Button onClick={() => onClose(false)}>{t('cancel')}</Button>
           <Button variant="primary" type="submit" disabled={change.isPending || !current || !next}>
-            Ändern
+            {t('change')}
           </Button>
         </div>
       </form>
@@ -361,6 +366,7 @@ function SessionsTile(): ReactElement {
     queryFn: ({ signal }) => fetchSessions(signal),
   });
   const [error, setError] = useState<string | null>(null);
+  const t = useT(settingsDict);
   const revoke = useMutation({
     mutationFn: revokeSession,
     onSuccess: () => {
@@ -374,18 +380,13 @@ function SessionsTile(): ReactElement {
   const list = sessions.data?.sessions ?? [];
 
   return (
-    <Tile
-      title="Aktive Sitzungen"
-      icon="lock"
-      count={sessions.data ? list.length : undefined}
-      flush
-    >
+    <Tile title={t('sessions')} icon="lock" count={sessions.data ? list.length : undefined} flush>
       {sessions.isError ? (
         <div className="app-pad">
           <FormError title={errorText(sessions.error)} />
         </div>
       ) : sessions.isPending ? (
-        <p className="app-empty app-pad">Lade Sitzungen …</p>
+        <p className="app-empty app-pad">{t('loadingSessions')}</p>
       ) : (
         list.map((s) => (
           <SessionRow
@@ -415,20 +416,25 @@ function SessionRow({
   onRevoke: () => void;
 }): ReactElement {
   const name = describeUserAgent(session.userAgent);
+  const t = useT(settingsDict);
   return (
     <div className="hz-row" data-testid="session-row">
       <div className="hz-row-main">
         <span className="hz-row-name">{name}</span>
         <span className="hz-row-sub">
-          seit {formatDateTime(new Date(session.createdAt))} · zuletzt{' '}
-          {formatAgo(new Date(session.lastSeen))}
+          {t('since', {
+            when: formatDateTime(new Date(session.createdAt)),
+            ago: formatAgo(new Date(session.lastSeen)),
+          })}
         </span>
       </div>
-      <div className="hz-row-meta">{session.current ? <Badge>diese Sitzung</Badge> : null}</div>
+      <div className="hz-row-meta">
+        {session.current ? <Badge>{t('thisSession')}</Badge> : null}
+      </div>
       <div className="hz-row-actions">
         {session.current ? null : (
           <Button size="sm" variant="ghost" onClick={onRevoke} disabled={busy}>
-            Widerrufen
+            {t('revoke')}
           </Button>
         )}
       </div>
@@ -439,6 +445,7 @@ function SessionRow({
 function RecoveryTile(): ReactElement {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT(settingsDict);
   const regen = useMutation({
     mutationFn: regenerateRecoveryCodes,
     onSuccess: (res) => {
@@ -449,28 +456,24 @@ function RecoveryTile(): ReactElement {
   });
 
   return (
-    <Tile title="Wiederherstellungscodes" icon="refresh">
+    <Tile title={t('recovery')} icon="refresh">
       {codes ? (
         <>
-          <p className="app-text">
-            Neue Codes. Die alten gelten ab sofort nicht mehr. Sie werden nur jetzt angezeigt.
-          </p>
+          <p className="app-text">{t('recoveryNew')}</p>
           <RecoveryCodes codes={codes} />
           <div className="hz-form-actions">
             <Button variant="primary" onClick={() => setCodes(null)}>
-              Ich habe sie gesichert
+              {t('recoverySaved')}
             </Button>
           </div>
         </>
       ) : (
         <>
-          <p className="app-text">
-            Neue Codes ersetzen alle bisherigen. Dafür ist ein frischer Code aus der App nötig.
-          </p>
+          <p className="app-text">{t('recoveryText')}</p>
           {error ? <FormError title={error} /> : null}
           <div className="hz-form-actions">
             <Button onClick={() => regen.mutate()} disabled={regen.isPending}>
-              Neu erzeugen
+              {t('regenerate')}
             </Button>
           </div>
         </>

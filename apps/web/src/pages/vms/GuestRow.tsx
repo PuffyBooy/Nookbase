@@ -11,6 +11,10 @@ import {
   guestStatus,
   guestStatusText,
 } from '../../lib/proxmox.js';
+import { useT } from '../../i18n/dict.js';
+import { vmsDict } from './i18n.js';
+
+type VmsKey = keyof typeof vmsDict.en;
 
 export interface GuestRowProps {
   guest: ProxmoxGuest;
@@ -27,6 +31,7 @@ export interface GuestRowProps {
  * "Vorlage" and no buttons (they cannot be started).
  */
 export function GuestRow({ guest: g, pending, disabled, onAction }: GuestRowProps): ReactElement {
+  const t = useT(vmsDict);
   const running = g.status === 'running';
   const ramPct = guestRamPct(g);
   const off = disabled || pending !== undefined;
@@ -34,14 +39,15 @@ export function GuestRow({ guest: g, pending, disabled, onAction }: GuestRowProp
   const btn = (
     action: ProxmoxAction,
     icon: 'play' | 'power' | 'stop' | 'refresh',
-    verb: string,
+    label: VmsKey,
+    title: VmsKey,
   ) => (
     <Button
       size="sm"
       variant="ghost"
       icon={icon}
-      aria-label={`${g.name} ${verb}`}
-      title={verb.charAt(0).toUpperCase() + verb.slice(1)}
+      aria-label={t(label, { name: g.name })}
+      title={t(title)}
       disabled={off}
       onClick={() => onAction(action)}
     />
@@ -52,15 +58,15 @@ export function GuestRow({ guest: g, pending, disabled, onAction }: GuestRowProp
     if (running) {
       actions = (
         <>
-          {btn('shutdown', 'power', 'herunterfahren')}
-          {btn('reboot', 'refresh', 'neu starten')}
-          {btn('stop', 'stop', 'stoppen')}
+          {btn('shutdown', 'power', 'vShutdown', 'tShutdown')}
+          {btn('reboot', 'refresh', 'vReboot', 'tReboot')}
+          {btn('stop', 'stop', 'vStop', 'tStop')}
         </>
       );
     } else if (g.status === 'paused') {
-      actions = btn('stop', 'stop', 'stoppen');
+      actions = btn('stop', 'stop', 'vStop', 'tStop');
     } else if (g.status === 'stopped') {
-      actions = btn('start', 'play', 'starten');
+      actions = btn('start', 'play', 'vStart', 'tStart');
     }
   }
 
@@ -74,7 +80,7 @@ export function GuestRow({ guest: g, pending, disabled, onAction }: GuestRowProp
           {pending ? (
             <span>{ACTION_PENDING[pending]}</span>
           ) : g.template ? (
-            <Badge>Vorlage</Badge>
+            <Badge>{t('template')}</Badge>
           ) : (
             <span className="app-guest-state">{guestStatusText(g)}</span>
           )}
@@ -94,7 +100,7 @@ export function GuestRow({ guest: g, pending, disabled, onAction }: GuestRowProp
               />
             ) : null}
           </span>
-          <span className="app-guest-up" title="Laufzeit">
+          <span className="app-guest-up" title={t('uptime')}>
             {running ? formatUptimeShort(g.uptimeS) : ''}
           </span>
         </span>

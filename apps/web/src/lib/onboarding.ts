@@ -12,6 +12,8 @@ import {
 } from '@hz/shared';
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { enrollDict } from '../pages/servers/i18n.js';
 
 export { ONBOARDING_POLL_MS };
 
@@ -72,15 +74,16 @@ export interface OnboardingView {
 }
 
 export function onboardingView(state: OnboardingState): OnboardingView {
+  const t = tr(enrollDict);
   switch (state) {
     case 'waiting':
-      return { status: 'busy', label: 'Wartet auf den Server …' };
+      return { status: 'busy', label: t('stWaiting') };
     case 'installing':
-      return { status: 'busy', label: 'Installiert …' };
+      return { status: 'busy', label: t('stInstalling') };
     case 'connected':
-      return { status: 'ok', label: 'Verbunden' };
+      return { status: 'ok', label: t('stConnected') };
     case 'expired':
-      return { status: 'off', label: 'Abgelaufen' };
+      return { status: 'off', label: t('stExpired') };
   }
 }
 

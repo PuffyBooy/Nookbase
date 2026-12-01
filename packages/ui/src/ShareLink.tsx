@@ -3,6 +3,7 @@ import { Badge } from './Badge.js';
 import { Button } from './Button.js';
 import { copyText } from './clipboard.js';
 import { cx } from './cx.js';
+import { uiText } from './i18n.js';
 import { Icon } from './Icon.js';
 
 export interface SharePerm {
@@ -35,7 +36,7 @@ export function ShareLink({
     <div className="hz-share">
       <div className="hz-share-top">
         <div>
-          <div className="hz-label">{'Benutzerlink für ' + server}</div>
+          <div className="hz-label">{uiText().shareFor + server}</div>
           <div className="hz-share-user">
             <Icon name="users" size={12} />
             {user}

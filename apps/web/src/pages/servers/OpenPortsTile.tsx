@@ -22,6 +22,8 @@ import {
   type AllowedErrors,
   type AllowedRowDraft,
 } from '../../lib/ports.js';
+import { useT } from '../../i18n/dict.js';
+import { serverExtrasDict } from './i18n.js';
 
 /**
  * "Offene Ports" (ROADMAP M11): public listening ports of the latest inventory against
@@ -34,6 +36,7 @@ export function OpenPortsTile({
   serverId: string;
   serverName: string;
 }): ReactElement {
+  const t = useT(serverExtrasDict);
   const qc = useQueryClient();
   const audit = useQuery({
     queryKey: portAuditKey(serverId),
@@ -53,11 +56,11 @@ export function OpenPortsTile({
 
   if (!audit.data) {
     return (
-      <Tile title="Offene Ports" icon="lock" span={4}>
+      <Tile title={t('openPorts')} icon="lock" span={4}>
         {audit.error ? (
           <FormError title={errorText(audit.error)} />
         ) : (
-          <p className="app-empty">Lade Ports …</p>
+          <p className="app-empty">{t('loadingPorts')}</p>
         )}
       </Tile>
     );
@@ -107,10 +110,11 @@ export function OpenPortsView({
   editor,
   onEdit,
 }: OpenPortsViewProps): ReactElement {
+  const t = useT(serverExtrasDict);
   const sum = portAuditSummary(audit);
   return (
     <Tile
-      title="Offene Ports"
+      title={t('openPorts')}
       icon="lock"
       span={4}
       count={String(audit.open.length)}
@@ -118,25 +122,22 @@ export function OpenPortsView({
       statusLabel={sum.label}
     >
       <div className="app-stack" data-testid="open-ports">
-        <p className="app-text">
-          Ports, die auf {serverName} von außen erreichbar lauschen (0.0.0.0, :: oder öffentliche
-          Adresse). Ein neuer Port, der nicht erlaubt ist, gibt eine Meldung.
-        </p>
+        <p className="app-text">{t('openText', { name: serverName })}</p>
         {audit.open.length ? (
-          <ul className="app-rows app-open-ports" aria-label="Öffentliche Ports">
+          <ul className="app-rows app-open-ports" aria-label={t('publicPorts')}>
             {audit.open.map((p) => {
               const busy = allowing?.port === p.port && allowing.proto === p.proto;
               return (
                 <li key={portText(p)} className="hz-row" data-allowed={p.allowed}>
                   <StatusDot
                     status={p.allowed ? 'ok' : 'warn'}
-                    label={p.allowed ? 'erlaubt' : 'nicht erlaubt'}
+                    label={p.allowed ? t('allowed') : t('notAllowed')}
                     className="app-status-auto"
                   />
                   <div className="hz-row-main">
                     <span className="hz-row-name app-port">{portText(p)}</span>
                     <span className="hz-row-sub">
-                      {p.process ?? 'Prozess unbekannt'} · {p.addresses.join(', ')}
+                      {p.process ?? t('unknownProcess')} · {p.addresses.join(', ')}
                     </span>
                   </div>
                   <div className="hz-row-actions">
@@ -145,10 +146,10 @@ export function OpenPortsView({
                         size="sm"
                         icon="check"
                         disabled={busy}
-                        aria-label={`${portText(p)} erlauben`}
+                        aria-label={t('allowPort', { port: portText(p) })}
                         onClick={() => onAllow(p)}
                       >
-                        {busy ? 'Erlaubt …' : 'Erlauben'}
+                        {busy ? t('allowing') : t('allow')}
                       </Button>
                     )}
                   </div>
@@ -157,11 +158,7 @@ export function OpenPortsView({
             })}
           </ul>
         ) : (
-          <p className="app-empty">
-            {audit.seeded
-              ? 'Kein Port lauscht öffentlich.'
-              : 'Noch kein Inventar. Die Soll-Liste kommt aus dem ersten Inventar.'}
-          </p>
+          <p className="app-empty">{audit.seeded ? t('noPublic') : t('noInventory')}</p>
         )}
         {allowError ? <FormError title={allowError} /> : null}
         {editor ?? <AllowedList allowed={audit.allowed} seeded={audit.seeded} onEdit={onEdit} />}
@@ -179,18 +176,19 @@ function AllowedList({
   seeded: boolean;
   onEdit: () => void;
 }): ReactElement {
+  const t = useT(serverExtrasDict);
   return (
     <div className="app-stack">
       <div className="app-allowed-head">
         <span className="hz-label">
-          Erlaubt · {allowed.length} von {MAX_ALLOWED_PORTS}
+          {t('allowedOf', { n: allowed.length, max: MAX_ALLOWED_PORTS })}
         </span>
         <Button size="sm" onClick={onEdit}>
-          Bearbeiten
+          {t('edit')}
         </Button>
       </div>
       {allowed.length ? (
-        <ul className="app-ports" aria-label="Erlaubte Ports">
+        <ul className="app-ports" aria-label={t('allowedPorts')}>
           {allowed.map((p) => (
             <li key={portText(p)}>
               <span className="app-port">{portText(p)}</span>
@@ -199,7 +197,7 @@ function AllowedList({
           ))}
         </ul>
       ) : (
-        <p className="app-empty">{seeded ? 'Kein Port erlaubt.' : 'Noch keine Soll-Liste.'}</p>
+        <p className="app-empty">{seeded ? t('noneAllowed') : t('noList')}</p>
       )}
     </div>
   );
@@ -263,18 +261,17 @@ export function AllowedEditorView({
   onSubmit: (e: FormEvent) => void;
   onCancel: () => void;
 }): ReactElement {
+  const t = useT(serverExtrasDict);
   const set = (key: string, patch: Partial<AllowedRowDraft>): void =>
     onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   return (
-    <form className="hz-form" onSubmit={onSubmit} noValidate aria-label="Erlaubte Ports bearbeiten">
-      <span className="hz-label">
-        Erlaubt · {rows.length} von {MAX_ALLOWED_PORTS}
-      </span>
+    <form className="hz-form" onSubmit={onSubmit} noValidate aria-label={t('editAllowed')}>
+      <span className="hz-label">{t('allowedOf', { n: rows.length, max: MAX_ALLOWED_PORTS })}</span>
       {rows.map((r, i) => (
         <fieldset key={r.key} className="app-form-row app-allowed-row">
-          <legend className="hz-sr">Port {i + 1}</legend>
+          <legend className="hz-sr">{t('portN', { n: i + 1 })}</legend>
           <Field
-            label="Port"
+            label={t('port')}
             mono
             inputMode="numeric"
             value={r.port}
@@ -283,7 +280,7 @@ export function AllowedEditorView({
             autoComplete="off"
           />
           <SelectField
-            label="Protokoll"
+            label={t('protocol')}
             value={r.proto}
             onChange={(e) => set(r.key, { proto: e.target.value === 'udp' ? 'udp' : 'tcp' })}
             options={[
@@ -292,18 +289,18 @@ export function AllowedEditorView({
             ]}
           />
           <Field
-            label="Notiz"
+            label={t('note')}
             value={r.note}
             onChange={(e) => set(r.key, { note: e.target.value })}
             error={errors[`${r.key}:note`]}
             maxLength={PORT_NOTE_MAX}
-            placeholder="z. B. nginx"
+            placeholder={t('notePlaceholder')}
           />
           <Button
             variant="ghost"
             size="sm"
             icon="stop"
-            aria-label={`Port ${r.port || i + 1} entfernen`}
+            aria-label={t('removePort', { port: r.port || i + 1 })}
             onClick={() => onChange(rows.filter((x) => x.key !== r.key))}
           />
         </fieldset>
@@ -316,11 +313,11 @@ export function AllowedEditorView({
           disabled={rows.length >= MAX_ALLOWED_PORTS}
           onClick={() => onChange([...rows, draftRow()])}
         >
-          Port hinzufügen
+          {t('addPort')}
         </Button>
-        <Button onClick={onCancel}>Abbrechen</Button>
+        <Button onClick={onCancel}>{t('cancel')}</Button>
         <Button type="submit" disabled={saving}>
-          {saving ? 'Speichert …' : 'Speichern'}
+          {saving ? t('saving') : t('save')}
         </Button>
       </div>
     </form>

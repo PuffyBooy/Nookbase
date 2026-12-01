@@ -19,11 +19,14 @@ import { GithubNav } from './GithubNav.js';
 import { RepoListRow } from './RepoListRow.js';
 import { deployErrorText, useDeploy } from './useDeploy.js';
 import { GITHUB_SETTINGS_HREF } from '../../lib/github.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 export { GITHUB_SETTINGS_HREF };
 
 /** /github (SPEC 7): one RepoRow per tracked repo, new commits first, live over `github`. */
 export function GithubPage(): ReactElement | null {
+  const tt = useT(githubDict);
   useLiveTopic('github');
   const settings = useGithubSettings();
   const repos = useRepos();
@@ -55,9 +58,9 @@ export function GithubPage(): ReactElement | null {
       <GithubNav />
       <SettingsNote settings={settings.data} />
       <Tile
-        title="Repos"
+        title={tt('repos')}
         icon="git"
-        count={news ? `${list.length} · ${news} mit neuen Commits` : String(list.length)}
+        count={news ? tt('withNewCommits', { length: list.length, news }) : String(list.length)}
         span={4}
         flush
         footer={<span className="app-foot-text">{pollText(settings.data)}</span>}
@@ -65,11 +68,11 @@ export function GithubPage(): ReactElement | null {
         {list.length === 0 ? (
           <p className="app-empty app-pad">
             {one ? (
-              'Kein Repo deployt auf diesen Server.'
+              tt('noRepoDeploysTo')
             ) : (
               <>
-                Noch keine Repos. <Link to={GITHUB_SETTINGS_HREF}>Repo hinzufügen</Link> in den
-                Einstellungen.
+                {tt('noReposYet')} <Link to={GITHUB_SETTINGS_HREF}>{tt('addRepo')}</Link>{' '}
+                {tt('inTheSettings')}
               </>
             )}
           </p>
@@ -97,26 +100,24 @@ export function GithubPage(): ReactElement | null {
 
 /** Empty state without token: one sentence and the way to the settings. */
 function NoToken(): ReactElement {
+  const tt = useT(githubDict);
   return (
-    <Tile title="GitHub" icon="git" span={4}>
+    <Tile title={tt('github')} icon="git" span={4}>
+      <p className="app-text">{tt('noGithubTokenStored')}</p>
       <p className="app-text">
-        Kein GitHub-Token hinterlegt. Mit einem Fine-grained Token (Contents, Actions und Metadata,
-        nur lesen) zeigt die Zentrale Repos, CI und neue Commits.
-      </p>
-      <p className="app-text">
-        <Link to={GITHUB_SETTINGS_HREF}>Token in den Einstellungen eintragen</Link>
+        <Link to={GITHUB_SETTINGS_HREF}>{tt('enterTheTokenIn')}</Link>
       </p>
     </Tile>
   );
 }
 
 function SettingsNote({ settings }: { settings: GithubSettings }): ReactElement | null {
+  const tt = useT(githubDict);
   if (!settings.tokenSet) {
     return (
       <div className="hz-span-4">
-        <Alert tone="warn" title="Kein GitHub-Token hinterlegt.">
-          Die Repos werden nicht mehr abgeglichen.{' '}
-          <Link to={GITHUB_SETTINGS_HREF}>Token eintragen</Link>
+        <Alert tone="warn" title={tt('noGithubTokenStored2')}>
+          {tt('theReposAreNo')} <Link to={GITHUB_SETTINGS_HREF}>{tt('enterToken')}</Link>
         </Alert>
       </div>
     );
@@ -124,9 +125,8 @@ function SettingsNote({ settings }: { settings: GithubSettings }): ReactElement 
   if (!settings.error) return null;
   return (
     <div className="hz-span-4">
-      <Alert tone="warn" title={`GitHub-Abgleich gestört: ${settings.error}`}>
-        Repos zeigen den letzten bekannten Stand.{' '}
-        <Link to={GITHUB_SETTINGS_HREF}>Einstellungen</Link>
+      <Alert tone="warn" title={tt('githubSyncDisrupted', { error: settings.error })}>
+        {tt('reposShowTheLast')} <Link to={GITHUB_SETTINGS_HREF}>{tt('settings')}</Link>
       </Alert>
     </div>
   );

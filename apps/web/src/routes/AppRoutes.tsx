@@ -1,6 +1,9 @@
 import type { ModuleId } from '@hz/shared';
 import { lazy, Suspense, type ComponentType, type ReactElement } from 'react';
 import { Route, Routes } from 'react-router';
+import { common } from '../i18n/common.js';
+import { useT } from '../i18n/dict.js';
+import { WIZARD_PATH } from '../lib/guard.js';
 import { navModules } from '../lib/modules.js';
 import { navItems } from '../nav.js';
 import { AlertsPage } from '../pages/alerts/AlertsPage.js';
@@ -174,15 +177,21 @@ const VmsPage = page(
   () => import('../pages/vms/VmsPage.js'),
   (m) => m.VmsPage,
 );
+// M42 setup wizard (first start, Einstellungen → Darstellung).
+const WizardPage = page(
+  () => import('../pages/welcome/WizardPage.js'),
+  (m) => m.WizardPage,
+);
 const NetworkPage = page(
   () => import('../pages/network/NetworkPage.js'),
   (m) => m.NetworkPage,
 );
 
 function Loading(): ReactElement {
+  const t = useT(common);
   return (
     <p className="app-empty" role="status">
-      Lade …
+      {t('loading')}
     </p>
   );
 }
@@ -258,7 +267,9 @@ export function AppRoutes(): ReactElement {
       <Route
         path="/setup"
         element={
-          <AuthGate area="setup" sticky>
+          // Own key: React would otherwise reuse this instance (and its "stuck" state) for
+          // the next gate at the same place after the setup (M42 wizard redirect).
+          <AuthGate key="setup" area="setup" sticky>
             <SetupPage />
           </AuthGate>
         }
@@ -277,6 +288,14 @@ export function AppRoutes(): ReactElement {
         element={
           <AuthGate area="login">
             <LoginPage />
+          </AuthGate>
+        }
+      />
+      <Route
+        path={WIZARD_PATH}
+        element={
+          <AuthGate area="wizard">
+            <L c={WizardPage} />
           </AuthGate>
         }
       />

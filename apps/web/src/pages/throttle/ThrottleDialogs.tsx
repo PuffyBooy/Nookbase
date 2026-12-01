@@ -7,6 +7,8 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { cpusInput, parseCpus } from '../../lib/throttle.js';
 import { useThrottle } from './useThrottle.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { throttleDict } from './i18n.js';
 
 export interface ThrottleTarget {
   /** Core container id. */
@@ -19,8 +21,10 @@ export interface ThrottleTarget {
   priority?: Priority;
 }
 
-export const WICHTIG_THROTTLE_HINT =
-  'Wichtig: wird von der Automatik nie gedrosselt. Trotzdem von Hand drosseln?';
+/** "Wichtig: wird von der Automatik nie gedrosselt. Trotzdem von Hand drosseln?" */
+export function wichtigThrottleHint(): string {
+  return tr(throttleDict)('wichtigHint');
+}
 
 /** "Drosseln …": CPU share 0,1–64 cores (docker update --cpus). RAM stays as it is. */
 export function ThrottleDialog({
@@ -32,8 +36,9 @@ export function ThrottleDialog({
   initialCpus?: number;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(throttleDict);
   return (
-    <Dialog open onClose={onClose} title={`${target.name} drosseln`}>
+    <Dialog open onClose={onClose} title={t('throttleTitle', { name: target.name })}>
       <ThrottleForm target={target} initialCpus={initialCpus} onClose={onClose} />
     </Dialog>
   );
@@ -48,6 +53,7 @@ export function ThrottleForm({
   initialCpus: number;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(throttleDict);
   const [raw, setRaw] = useState(() => cpusInput(initialCpus));
   const [error, setError] = useState<string | null>(null);
   const act = useThrottle();
@@ -66,12 +72,11 @@ export function ThrottleForm({
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <p className="hz-dialog-text">
-        Begrenzt die CPU von {target.name} auf {target.serverName}. Das RAM-Limit bleibt gleich. Die
-        Drosselung bleibt, bis du sie aufhebst.
+        {t('throttleText', { name: target.name, server: target.serverName })}
       </p>
-      {target.priority === 'wichtig' ? <Alert tone="warn" title={WICHTIG_THROTTLE_HINT} /> : null}
+      {target.priority === 'wichtig' ? <Alert tone="warn" title={t('wichtigHint')} /> : null}
       <Field
-        label="CPU-Anteil (Kerne)"
+        label={t('cpuShare')}
         mono
         inputMode="decimal"
         value={raw}
@@ -79,16 +84,16 @@ export function ThrottleForm({
           setRaw(e.target.value);
           setError(null);
         }}
-        hint="0,1 bis 64, z. B. 1 oder 0,5"
+        hint={t('cpuShareHint')}
         error={error}
         autoComplete="off"
         data-autofocus=""
       />
       {act.error ? <FormError title={errorText(act.error)} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" icon="cpu" disabled={act.isPending}>
-          {act.isPending ? 'Drosselt …' : 'Drosseln'}
+          {act.isPending ? t('throttlingNow') : t('throttle')}
         </Button>
       </div>
     </form>
@@ -105,18 +110,19 @@ export function StopConfirmDialog({
   isGame: boolean;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(throttleDict);
   const act = useThrottle();
   return (
-    <Dialog open onClose={onClose} title={`${target.name} stoppen?`}>
+    <Dialog open onClose={onClose} title={t('stopTitle', { name: target.name })}>
       <div className="hz-dialog-body">
         <p className="hz-dialog-text">
-          {target.name} auf {target.serverName} wird gestoppt und startet nicht von selbst wieder.
-          {isGame ? ' Spieler, die gerade online sind, werden getrennt.' : ''}
+          {t('stopText', { name: target.name, server: target.serverName })}
+          {isGame ? t('stopGame') : ''}
         </p>
         {act.error ? <FormError title={errorText(act.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button
             variant="danger"
@@ -129,7 +135,7 @@ export function StopConfirmDialog({
               )
             }
           >
-            {act.isPending ? 'Stoppt …' : 'Stoppen'}
+            {act.isPending ? t('stopping') : t('stop')}
           </Button>
         </div>
       </div>

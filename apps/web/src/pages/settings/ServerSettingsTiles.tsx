@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsServersDict } from './i18n-servers.js';
 import type { ServerDetail, ServerSummary } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
@@ -38,13 +40,14 @@ type ServerDialog =
 
 /** Settings → Server (SPEC 13): thresholds, console allowed, remove; Automatik (M10) on the server page. */
 export function ServersSettingsTile(): ReactElement {
+  const t = useT(settingsServersDict);
   const servers = useServers();
   const [dialog, setDialog] = useState<ServerDialog | null>(null);
   const list = [...(servers.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   return (
     <>
-      <Tile title="Server" icon="server" count={servers.data ? list.length : undefined} flush>
-        {servers.isPending ? <p className="app-empty app-pad">Lade Server …</p> : null}
+      <Tile title={t('servers')} icon="server" count={servers.data ? list.length : undefined} flush>
+        {servers.isPending ? <p className="app-empty app-pad">{t('loadingServers')}</p> : null}
         {servers.isError ? (
           <div className="app-pad">
             <FormError title={errorText(servers.error)} />
@@ -52,7 +55,7 @@ export function ServersSettingsTile(): ReactElement {
         ) : null}
         {servers.data && list.length === 0 ? (
           <p className="app-empty app-pad">
-            Noch kein Server. <Link to="/servers">Server hinzufügen</Link>
+            {t('noServer')} <Link to="/servers">{t('addServer')}</Link>
           </p>
         ) : null}
         {list.map((s) => (
@@ -60,34 +63,34 @@ export function ServersSettingsTile(): ReactElement {
             <div className="hz-row-main">
               <span className="hz-row-name">{s.name}</span>
               <span className="hz-row-sub">
-                {s.location || 'kein Ort'}
-                {s.network ? ` · Netz ${NETWORK_SHORT[s.network]}` : ''} · Konsole{' '}
-                {s.allowTerminal ? 'erlaubt' : 'aus'}
+                {s.location || t('noLocation')}
+                {s.network ? t('netPart', { net: NETWORK_SHORT[s.network] }) : ''}
+                {t('consolePart', { state: s.allowTerminal ? t('allowed') : t('off') })}
               </span>
             </div>
             <div className="hz-row-actions">
               <Link
                 className="hz-btn hz-btn-ghost hz-btn-sm"
                 to={`/servers/${s.id}#automatik`}
-                aria-label={`Automatik von ${s.name}`}
+                aria-label={t('automationOf', { name: s.name })}
               >
-                Automatik
+                {t('automation')}
               </Link>
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={`${s.name} bearbeiten`}
+                aria-label={t('editName', { name: s.name })}
                 onClick={() => setDialog({ kind: 'edit', server: s })}
               >
-                Bearbeiten
+                {t('edit')}
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={`${s.name} entfernen`}
+                aria-label={t('removeName', { name: s.name })}
                 onClick={() => setDialog({ kind: 'delete', server: s })}
               >
-                Entfernen
+                {t('remove')}
               </Button>
             </div>
           </div>
@@ -105,14 +108,15 @@ export function ServersSettingsTile(): ReactElement {
 
 /** Settings → Agents (SPEC 13): who is connected, revoke a token. */
 export function AgentsSettingsTile(): ReactElement {
+  const t = useT(settingsServersDict);
   const servers = useServers();
   const [revoke, setRevoke] = useState<ServerSummary | null>(null);
   const list = [...(servers.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   return (
     <>
-      <Tile title="Agents" icon="plug" count={servers.data ? list.length : undefined} flush>
+      <Tile title={t('agents')} icon="plug" count={servers.data ? list.length : undefined} flush>
         {servers.data && list.length === 0 ? (
-          <p className="app-empty app-pad">Noch kein Agent verbunden.</p>
+          <p className="app-empty app-pad">{t('noAgent')}</p>
         ) : null}
         {list.map((s) => (
           <div className="hz-row" key={s.id} data-testid="settings-agent">
@@ -120,22 +124,25 @@ export function AgentsSettingsTile(): ReactElement {
             <div className="hz-row-main">
               <span className="hz-row-name">{s.name}</span>
               <span className="hz-row-sub">
-                {s.agentVersion ? `Agent ${s.agentVersion}` : 'Agent-Version unbekannt'} ·{' '}
+                {s.agentVersion
+                  ? t('agentVersion', { v: s.agentVersion })
+                  : t('agentVersionUnknown')}{' '}
+                ·{' '}
                 {s.connected
-                  ? 'verbunden'
+                  ? t('connected')
                   : s.lastSeen
-                    ? `zuletzt ${formatAgo(new Date(s.lastSeen))}`
-                    : 'noch nie verbunden'}
+                    ? t('lastSeen', { ago: formatAgo(new Date(s.lastSeen)) })
+                    : t('neverConnected')}
               </span>
             </div>
             <div className="hz-row-actions">
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={`Token widerrufen für ${s.name}`}
+                aria-label={t('revokeTokenFor', { name: s.name })}
                 onClick={() => setRevoke(s)}
               >
-                Token widerrufen
+                {t('revokeToken')}
               </Button>
             </div>
           </div>
@@ -153,25 +160,26 @@ function EditServerDialog({
   server: ServerSummary;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsServersDict);
   const detail = useQuery({
     queryKey: serverKey(server.id),
     queryFn: ({ signal }) => fetchServer(server.id, signal),
   });
   return (
-    <Dialog open onClose={onClose} title={`${server.name} bearbeiten`}>
+    <Dialog open onClose={onClose} title={t('editName', { name: server.name })}>
       {detail.data ? (
         <EditServerForm detail={detail.data} onClose={onClose} />
       ) : detail.isError ? (
         <div className="hz-dialog-body">
           <FormError title={errorText(detail.error)} />
           <div className="hz-dialog-foot">
-            <Button onClick={onClose}>Schließen</Button>
+            <Button onClick={onClose}>{t('close')}</Button>
           </div>
         </div>
       ) : (
         <div className="hz-dialog-body">
           <p className="hz-dialog-text" role="status">
-            Lade Einstellungen …
+            {t('loadingSettings')}
           </p>
         </div>
       )}
@@ -186,6 +194,7 @@ function EditServerForm({
   detail: ServerDetail;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsServersDict);
   const qc = useQueryClient();
   const s = detail.server;
   const [location, setLocation] = useState(s.location);
@@ -239,8 +248,8 @@ function EditServerForm({
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <Toggle
-        label="Konsole erlaubt"
-        hint="Web-Terminal über den Agent. Ändern braucht einen Code."
+        label={t('consoleAllowed')}
+        hint={t('consoleHint')}
         checked={terminal}
         disabled={term.isPending}
         onChange={(v) => {
@@ -249,28 +258,24 @@ function EditServerForm({
         }}
       />
       {shownError(term.error) ? <FormError title={shownError(term.error) ?? ''} /> : null}
-      {terminal ? (
-        <p className="hz-dialog-text">
-          Der Agent braucht zusätzlich HZ_AGENT_ALLOW_TERMINAL=1, sonst bleibt die Konsole zu.
-        </p>
-      ) : null}
+      {terminal ? <p className="hz-dialog-text">{t('consoleEnv')}</p> : null}
       <Field
-        label="Ort"
+        label={t('location')}
         value={location}
         maxLength={60}
         onChange={(e) => setLocation(e.target.value)}
-        placeholder="Zuhause"
+        placeholder={t('locationPh')}
         data-autofocus=""
       />
       <SelectField
-        label="Netz"
+        label={t('network')}
         value={network}
         onChange={(e) => setNetwork(e.target.value)}
-        options={[{ value: '', label: 'Nicht angegeben' }, ...NETWORK_OPTIONS]}
-        hint="Für den Hinweis zur Portweiterleitung bei Gameservern: Router oder Firewall des Anbieters."
+        options={[{ value: '', label: t('notGiven') }, ...NETWORK_OPTIONS]}
+        hint={t('networkHint')}
       />
       <fieldset className="app-fieldset">
-        <legend className="hz-label">Schwellen</legend>
+        <legend className="hz-label">{t('thresholds')}</legend>
         <div className="app-threshold-grid">
           {THRESHOLD_FIELDS.map((f) => (
             <Field
@@ -287,9 +292,9 @@ function EditServerForm({
       </fieldset>
       {shownError(save.error) ? <FormError title={shownError(save.error) ?? ''} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" disabled={save.isPending}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>
@@ -303,6 +308,7 @@ function DeleteServerDialog({
   server: ServerSummary;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsServersDict);
   const qc = useQueryClient();
   const [typed, setTyped] = useState('');
   const del = useMutation({
@@ -314,7 +320,12 @@ function DeleteServerDialog({
   });
   const match = typed.trim() === server.name;
   return (
-    <Dialog open onClose={onClose} title={`${server.name} entfernen`} dismissable={false}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('removeName', { name: server.name })}
+      dismissable={false}
+    >
       <form
         className="hz-dialog-body"
         onSubmit={(e) => {
@@ -323,13 +334,9 @@ function DeleteServerDialog({
         }}
         noValidate
       >
-        <p className="hz-dialog-text">
-          Der Server verschwindet aus der Zentrale, sein Agent-Token gilt sofort nicht mehr.
-          Verläufe und Meldungen von {server.name} werden gelöscht. Auf dem Server selbst ändert
-          sich nichts. Zum Bestätigen den Servernamen eintippen.
-        </p>
+        <p className="hz-dialog-text">{t('removeText', { name: server.name })}</p>
         <Field
-          label="Servername"
+          label={t('serverName')}
           mono
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
@@ -341,9 +348,9 @@ function DeleteServerDialog({
         />
         {shownError(del.error) ? <FormError title={shownError(del.error) ?? ''} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button variant="danger" type="submit" disabled={!match || del.isPending}>
-            Entfernen
+            {t('remove')}
           </Button>
         </div>
       </form>
@@ -358,38 +365,36 @@ function RevokeAgentDialog({
   server: ServerSummary;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsServersDict);
   const qc = useQueryClient();
   const revoke = useMutation({
     mutationFn: () => revokeAgent(server.id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: serversKey }),
   });
   return (
-    <Dialog open onClose={onClose} title={`Token von ${server.name} widerrufen`}>
+    <Dialog open onClose={onClose} title={t('revokeTokenQ', { name: server.name })}>
       <div className="hz-dialog-body">
         {revoke.isSuccess ? (
           <>
-            <Alert tone="ok" title={`Token von ${server.name} widerrufen.`}>
-              Der Agent ist getrennt. Zum Wiederverbinden unter Server einen neuen Agent anmelden.
+            <Alert tone="ok" title={t('tokenRevoked', { name: server.name })}>
+              {t('agentGone')}
             </Alert>
             <div className="hz-dialog-foot">
               <Button variant="primary" onClick={onClose} data-autofocus="">
-                Fertig
+                {t('done')}
               </Button>
             </div>
           </>
         ) : (
           <>
-            <p className="hz-dialog-text">
-              Der Agent auf {server.name} wird sofort getrennt und kann sich mit diesem Token nicht
-              mehr melden. Der Server bleibt mit seinem Verlauf in der Liste.
-            </p>
+            <p className="hz-dialog-text">{t('revokeText', { name: server.name })}</p>
             {shownError(revoke.error) ? <FormError title={shownError(revoke.error) ?? ''} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={onClose} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button variant="danger" disabled={revoke.isPending} onClick={() => revoke.mutate()}>
-                Widerrufen
+                {t('revoke')}
               </Button>
             </div>
           </>

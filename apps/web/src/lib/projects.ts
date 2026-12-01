@@ -19,6 +19,10 @@ import {
 import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { formatBytes, plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { projectsDict } from '../pages/projects/i18n.js';
+
+const t = tr(projectsDict);
 
 /** M28 Projekte hosten (packages/shared/src/api/projects.ts). */
 
@@ -113,9 +117,9 @@ export async function removeProject(id: string, confirmName: string): Promise<vo
 }
 
 export function projectErrorText(err: unknown, fallback: (e: unknown) => string): string {
-  if (isApiError(err, 'exists')) return 'Diesen Projektnamen gibt es schon.';
-  if (isApiError(err, 'busy')) return 'Gerade läuft schon ein Deploy.';
-  if (isApiError(err, 'confirm_mismatch')) return 'Name stimmt nicht.';
+  if (isApiError(err, 'exists')) return t('thisProjectNameAlready');
+  if (isApiError(err, 'busy')) return t('aDeployIsAlready');
+  if (isApiError(err, 'confirm_mismatch')) return t('theNameDoesNot');
   return fallback(err);
 }
 
@@ -132,12 +136,24 @@ export const PROJECT_STATUS: Record<ProjectStatus, Status> = {
 };
 
 export const PROJECT_STATUS_TEXT: Record<ProjectStatus, string> = {
-  new: 'noch nicht deployt',
-  deploying: 'Deploy läuft',
-  running: 'läuft',
-  stopped: 'gestoppt',
-  failed: 'Fehler',
-  removing: 'wird entfernt',
+  get new() {
+    return t('notDeployedYet');
+  },
+  get deploying() {
+    return t('deployRunning');
+  },
+  get running() {
+    return t('running');
+  },
+  get stopped() {
+    return t('stopped');
+  },
+  get failed() {
+    return t('error');
+  },
+  get removing() {
+    return t('beingRemoved');
+  },
 };
 
 /** Running, but the last deploy failed (old revision still live): warn. */
@@ -147,12 +163,14 @@ export function projectStatus(p: Pick<Project, 'status' | 'lastError'>): Status 
 }
 
 export function projectStatusText(p: Pick<Project, 'status' | 'lastError'>): string {
-  if (p.status === 'running' && p.lastError) return 'läuft · letzter Deploy fehlgeschlagen';
+  if (p.status === 'running' && p.lastError) return t('runningLastDeployFailed');
   return PROJECT_STATUS_TEXT[p.status];
 }
 
 export const REVISION_TEXT: Record<ProjectRevision['status'], string> = {
-  building: 'wird gebaut',
+  get building() {
+    return t('building');
+  },
   starting: 'startet',
   live: 'LIVE',
   failed: 'fehlgeschlagen',
@@ -169,9 +187,15 @@ export const REVISION_STATUS: Record<ProjectRevision['status'], Status> = {
 
 export const TRIGGER_TEXT: Record<ProjectRevision['trigger'], string> = {
   create: 'angelegt',
-  manual: 'per Knopf',
-  push: 'neuer Commit',
-  rollback: 'Rollback',
+  get manual() {
+    return t('byButton');
+  },
+  get push() {
+    return t('newCommit');
+  },
+  get rollback() {
+    return t('rollback');
+  },
 };
 
 export const shortSha = (sha: string): string => sha.slice(0, 7);
@@ -179,30 +203,56 @@ export const shortSha = (sha: string): string => sha.slice(0, 7);
 /** "Node.js · Web · Port 3000" / "Python · Hintergrunddienst". */
 export function kindText(c: Pick<Project['config'], 'kind' | 'worker' | 'containerPort'>): string {
   const parts = [PROJECT_KIND_LABELS[c.kind]];
-  if (c.worker) parts.push('Hintergrunddienst');
-  else if (c.containerPort !== null) parts.push(`Port ${c.containerPort}`);
+  if (c.worker) parts.push(t('backgroundService'));
+  else if (c.containerPort !== null) parts.push(t('port', { containerPort: c.containerPort }));
   return parts.join(' · ');
 }
 
 const DNS_TEXT: Record<ProjectDomainStatus['dns'], string> = {
-  ok: 'DNS ok',
-  pending: 'DNS wartet',
+  get ok() {
+    return t('dnsOk');
+  },
+  get pending() {
+    return t('dnsWaiting');
+  },
   error: 'DNS-Fehler',
-  missing: 'kein DNS',
+  get missing() {
+    return t('noDns');
+  },
 };
 const CERT_TEXT: Record<ProjectDomainStatus['cert'], string> = {
-  valid: 'Zertifikat gültig',
-  pending: 'Zertifikat wird ausgestellt',
-  renewing: 'Zertifikat wird erneuert',
-  error: 'Zertifikat-Fehler',
-  expired: 'Zertifikat abgelaufen',
-  missing: 'kein Zertifikat',
+  get valid() {
+    return t('certificateValid');
+  },
+  get pending() {
+    return t('certificateBeingIssued');
+  },
+  get renewing() {
+    return t('certificateBeingRenewed');
+  },
+  get error() {
+    return t('certificateError');
+  },
+  get expired() {
+    return t('certificateExpired');
+  },
+  get missing() {
+    return t('noCertificate');
+  },
 };
 const PROXY_TEXT: Record<ProjectDomainStatus['proxy'], string> = {
-  ok: 'Proxy aktiv',
-  waiting_cert: 'Proxy wartet aufs Zertifikat',
-  refused: 'Proxy lehnt öffentlich ab (Agent-Freigabe fehlt)',
-  pending: 'Proxy wird eingerichtet',
+  get ok() {
+    return t('proxyActive');
+  },
+  get waiting_cert() {
+    return t('proxyWaitingForThe');
+  },
+  get refused() {
+    return t('proxyRefusesPublicAccess');
+  },
+  get pending() {
+    return t('proxyBeingSetUp');
+  },
 };
 
 /** "DNS ok · Zertifikat gültig · Proxy aktiv". */
@@ -219,11 +269,11 @@ export function domainStatus(d: Pick<ProjectDomainStatus, 'dns' | 'cert' | 'prox
 
 /** "2 Container · 3,1 % CPU · 120 MB". */
 export function resourcesText(list: Project['containers']): string {
-  if (list.length === 0) return 'kein Container';
+  if (list.length === 0) return t('noContainer');
   const cpu = list.reduce((a, c) => a + (c.cpuPercent ?? 0), 0);
   const mem = list.reduce((a, c) => a + (c.memBytes ?? 0), 0);
   const cpuText = cpu.toLocaleString('de-AT', { maximumFractionDigits: 1 });
-  return `${plural(list.length, 'Container', 'Container')} · ${cpuText} % CPU · ${formatBytes(mem)}`;
+  return `${plural(list.length, t('container'), t('containers'))} · ${cpuText} % CPU · ${formatBytes(mem)}`;
 }
 
 /** Problems first, then by name. */
@@ -240,14 +290,18 @@ export function projectsSentence(list: readonly Project[] | undefined): {
   em: string | null;
   rest: string;
 } {
-  if (!list) return { em: null, rest: 'Projekte' };
-  if (list.length === 0) return { em: null, rest: 'Noch keine Projekte.' };
+  if (!list) return { em: null, rest: t('projects') };
+  if (list.length === 0) return { em: null, rest: t('noProjectsYet') };
   const bad = list.filter((p) => ['crit', 'warn'].includes(projectStatus(p)));
   const running = list.filter((p) => p.status === 'running').length;
-  const rest = `${running} von ${plural(list.length, 'Projekt', 'Projekten')} laufen`;
+  const rest = t('ofRunning', {
+    running,
+    plural: plural(list.length, t('project'), t('projects2')),
+  });
   const one = bad.length === 1 ? bad[0] : undefined;
   if (one) return { em: `${one.name}: ${projectStatusText(one)}`, rest: ` · ${rest}` };
-  if (bad.length) return { em: plural(bad.length, 'Problem', 'Probleme'), rest: ` · ${rest}` };
+  if (bad.length)
+    return { em: plural(bad.length, t('problem'), t('problems')), rest: ` · ${rest}` };
   return { em: null, rest: `${rest}.` };
 }
 

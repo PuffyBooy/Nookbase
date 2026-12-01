@@ -8,6 +8,11 @@ import {
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatBytes, formatGrouped, formatNumber, formatTemp, plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { storageDict } from '../pages/storage/i18n.js';
+
+const t = tr(storageDict);
 
 /** M13 NAS und Speicher: GET /api/storage, GET /api/storage/:id. */
 export const storageListKey = ['storage'] as const;
@@ -32,39 +37,39 @@ export function raidLevelLabel(level: string): string {
   return level.charAt(0).toUpperCase() + level.slice(1);
 }
 
-const SYNC_LABEL: Record<NonNullable<RaidArray['sync']>['kind'], string> = {
-  resync: 'Synchronisiert',
-  recovery: 'Baut neu auf',
-  check: 'Prüft',
-  reshape: 'Baut um',
-};
+const SYNC_LABEL: Readonly<Record<NonNullable<RaidArray['sync']>['kind'], string>> = trRecord(
+  storageDict,
+  { resync: 'syncResync', recovery: 'syncRecovery', check: 'syncCheck', reshape: 'syncReshape' },
+);
 
 export function arrayView(a: RaidArray): { status: Status; label: string; detail: string } {
-  const members = `${a.devicesActive}/${a.devicesTotal} Platten`;
+  const members = t('members', { active: a.devicesActive, total: a.devicesTotal });
   const size = a.sizeBytes !== undefined ? ` · ${formatBytes(a.sizeBytes)}` : '';
   const sync = a.sync
     ? ` · ${SYNC_LABEL[a.sync.kind]} ${formatNumber(a.sync.percent, 1)} %${
-        a.sync.finishMin !== undefined ? `, noch ${durationMin(a.sync.finishMin)}` : ''
+        a.sync.finishMin !== undefined
+          ? t('remaining', { time: durationMin(a.sync.finishMin) })
+          : ''
       }`
     : '';
   const base = `${raidLevelLabel(a.level)} · ${members}${size}${sync}`;
   switch (a.state) {
     case 'inactive':
-      return { status: 'crit', label: 'Inaktiv', detail: base };
+      return { status: 'crit', label: t('inactive'), detail: base };
     case 'degraded':
-      return { status: 'crit', label: 'Beschädigt', detail: base };
+      return { status: 'crit', label: t('degraded'), detail: base };
     case 'syncing':
-      return { status: 'busy', label: 'Synchronisiert', detail: base };
+      return { status: 'busy', label: t('syncing'), detail: base };
     default:
-      return { status: 'ok', label: 'In Ordnung', detail: base };
+      return { status: 'ok', label: t('ok'), detail: base };
   }
 }
 
 function durationMin(min: number): string {
-  if (min < 60) return `${Math.max(1, Math.round(min))} Min`;
+  if (min < 60) return t('min', { n: Math.max(1, Math.round(min)) });
   const h = Math.floor(min / 60);
   const m = Math.round(min % 60);
-  return m ? `${h} h ${m} Min` : `${h} h`;
+  return m ? t('hMin', { h, m }) : `${h} h`;
 }
 
 const KIND: Record<PhysicalDisk['kind'], string> = { hdd: 'HDD', ssd: 'SSD', nvme: 'NVMe' };
@@ -80,35 +85,35 @@ export function diskView(d: PhysicalDisk): {
   const bad = (sm?.reallocated ?? 0) + (sm?.pending ?? 0) + (sm?.uncorrectable ?? 0);
   const media = sm?.mediaErrors ?? 0;
   let status: Status = 'ok';
-  let label = 'In Ordnung';
+  let label = t('ok');
   if (sm?.health === 'failed') {
     status = 'crit';
-    label = 'SMART: Ausfall';
+    label = t('smartFailed');
   } else if (bad > 0) {
     status = 'warn';
-    label = plural(bad, 'defekter Sektor', 'defekte Sektoren');
+    label = plural(bad, t('badSectorOne'), t('badSectorMany'));
   } else if (media > 0) {
     status = 'warn';
-    label = plural(media, 'Medienfehler', 'Medienfehler');
+    label = plural(media, t('mediaErrorOne'), t('mediaErrorMany'));
   } else if (d.standby) {
     status = 'off';
-    label = 'Schläft';
+    label = t('asleep');
   } else if (!sm) {
     status = 'info';
-    label = 'Ohne SMART';
+    label = t('noSmart');
   }
   const parts = [`${formatBytes(d.sizeBytes)} ${KIND[d.kind]}`];
   if (sm?.powerOnHours !== undefined)
     parts.push(
-      `${formatGrouped(sm.powerOnHours, 0, 0)} ${sm.powerOnHours === 1 ? 'Stunde' : 'Stunden'}`,
+      `${formatGrouped(sm.powerOnHours, 0, 0)} ${sm.powerOnHours === 1 ? t('hourOne') : t('hourMany')}`,
     );
-  if (sm?.wearPct !== undefined) parts.push(`${formatNumber(sm.wearPct, 0)} % abgenutzt`);
+  if (sm?.wearPct !== undefined) parts.push(t('worn', { n: formatNumber(sm.wearPct, 0) }));
   return {
     status,
     label,
     title: d.model ? `${d.name} · ${d.model}` : d.name,
     sub: parts.join(' · '),
-    meta: d.standby ? 'schläft' : formatTemp(d.tempC),
+    meta: d.standby ? t('asleepMeta') : formatTemp(d.tempC),
   };
 }
 
@@ -120,19 +125,18 @@ export function storageStatus(s: StorageServer): Status {
   return 'ok';
 }
 
-export const SMART_HINT: Record<StorageServer['storage']['smart'], string | null> = {
-  on: null,
-  off: 'SMART ist aus. Für Gesundheit, defekte Sektoren und Temperatur der Festplatten den Agent mit --smart einrichten (auf einem UGREEN-NAS automatisch).',
-  unavailable:
-    'SMART ist an, aber der Agent darf die Platten nicht lesen. deploy/docker-compose.agent.smart.yml mitstarten.',
-};
+export function smartHint(smart: StorageServer['storage']['smart']): string | null {
+  if (smart === 'off') return t('smartOff');
+  if (smart === 'unavailable') return t('smartUnavailable');
+  return null;
+}
 
 /** Status text next to the dot, so a row never relies on colour alone. */
-export const STORAGE_STATUS_TEXT: Record<Status, string> = {
-  ok: 'In Ordnung',
-  warn: 'Warnung',
-  crit: 'Problem',
-  busy: 'Synchronisiert',
-  info: 'Info',
-  off: 'Aus',
-};
+export const STORAGE_STATUS_TEXT: Readonly<Record<Status, string>> = trRecord(storageDict, {
+  ok: 'stOk',
+  warn: 'stWarn',
+  crit: 'stCrit',
+  busy: 'stBusy',
+  info: 'stInfo',
+  off: 'stOff',
+});

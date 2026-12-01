@@ -10,6 +10,11 @@ import {
   type SettingValue,
 } from '@hz/shared';
 import { api } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { gameExtrasDict } from '../pages/games/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
+
+const gx = tr(gameExtrasDict);
 
 /**
  * M24 "Gameserver interaktiv": settings form and stage-1 suggestions of a game.
@@ -58,7 +63,7 @@ export function draftOf(s: GameSetting, v: SettingValue | null): SettingDraft {
   return typeof value === 'boolean' ? value : String(value);
 }
 
-/** Draft -> value, or a German error. */
+/** Draft -> value, or an error text. */
 export function parseDraft(
   s: GameSetting,
   d: SettingDraft,
@@ -72,14 +77,11 @@ export function parseDraft(
   if (v !== null) return { ok: true, value: v };
   switch (s.type) {
     case 'number':
-      return { ok: false, error: `Ganze Zahl von ${s.min} bis ${s.max}` };
+      return { ok: false, error: gx('intRange', { min: s.min, max: s.max }) };
     case 'text':
-      return {
-        ok: false,
-        error: `Höchstens ${s.maxLength} Zeichen, keine Anführungszeichen, kein ; \\ = oder Zeilenumbruch`,
-      };
+      return { ok: false, error: gx('textRule', { n: s.maxLength }) };
     default:
-      return { ok: false, error: 'Ungültiger Wert' };
+      return { ok: false, error: gx('invalidValue') };
   }
 }
 
@@ -104,11 +106,11 @@ export function optionLabel(s: GameSetting, option: string): string {
 }
 
 export const SKIPPED_RULE_TEXT: Record<GameSuggestionsResponse['skipped'][number]['rule'], string> =
-  {
-    ram: 'RAM',
-    sleep: 'Schlafmodus',
-    schedule: 'Zeitplan',
-    version: 'Version',
-    mods: 'Mods',
-    host: 'Server-Vergleich',
-  };
+  lazyLabels(gx, {
+    ram: 'ruleRam',
+    sleep: 'ruleSleep',
+    schedule: 'ruleSchedule',
+    version: 'ruleVersion',
+    mods: 'ruleMods',
+    host: 'ruleHost',
+  });

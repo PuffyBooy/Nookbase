@@ -10,6 +10,8 @@ import { useLiveTopic } from '../../lib/live.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { useNow } from '../../lib/useNow.js';
 import { NoServers } from '../servers/ServerListTile.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { containerPagesDict, containersDict } from './i18n.js';
 import { ContainerDialogsHost } from './ContainerDialogs.js';
 import { ContainerRow } from './ContainerRow.js';
 import { ContainersNav } from './ContainersNav.js';
@@ -60,13 +62,14 @@ function ProjectRows({
 }
 
 function projectLabel(g: ProjectGroup): string {
-  return g.project ? `compose · ${g.project}` : 'einzeln';
+  return g.project ? `compose · ${g.project}` : tr(containerPagesDict)('single');
 }
 
 function offlineNote(s: ServerSummary | undefined): ReactNode {
   if (!s || s.connected) return null;
-  const since = s.lastSeen ? ` · Stand ${formatTime(new Date(s.lastSeen))}` : '';
-  return <span className="app-foot-text">Agent offline, Aktionen gesperrt{since}</span>;
+  const t = tr(containerPagesDict);
+  const since = s.lastSeen ? t('since', { time: formatTime(new Date(s.lastSeen)) }) : '';
+  return <span className="app-foot-text">{t('offlineNote', { since })}</span>;
 }
 
 export interface ContainerGroupsProps {
@@ -82,6 +85,7 @@ export function ContainerGroups({
   servers,
   title,
 }: ContainerGroupsProps): ReactElement {
+  const t = useT(containerPagesDict);
   const now = useNow(30_000);
   const groups = useMemo(() => groupContainers(containers), [containers]);
   return (
@@ -97,7 +101,7 @@ export function ContainerGroups({
             key={g.serverId}
             title={title ? title(g.serverName) : g.serverName}
             icon="container"
-            count={g.problems ? `${count} · ${g.problems} mit Problem` : count}
+            count={g.problems ? t('withProblem', { count, n: g.problems }) : count}
             status={g.problems ? g.status : undefined}
             span={4}
             flush
@@ -126,11 +130,12 @@ const MAX_ALERTS = 3;
 
 /** Open container alerts (stopped, down), newest first. */
 function ContainerAlerts({ alerts }: { alerts: AlertData[] }): ReactElement | null {
+  const t = useT(containerPagesDict);
   if (!alerts.length) return null;
   const shown = alerts.slice(0, MAX_ALERTS);
   const more = alerts.length - shown.length;
   return (
-    <div className="hz-span-4 app-stack" aria-label="Meldungen zu Containern">
+    <div className="hz-span-4 app-stack" aria-label={t('alertsAria')}>
       {shown.map((a) => (
         <Alert
           key={a.id}
@@ -143,7 +148,7 @@ function ContainerAlerts({ alerts }: { alerts: AlertData[] }): ReactElement | nu
       ))}
       {more > 0 ? (
         <Link className="app-more" to="/alerts">
-          +{more} weitere
+          {t('moreN', { n: more })}
         </Link>
       ) : null}
     </div>
@@ -152,6 +157,8 @@ function ContainerAlerts({ alerts }: { alerts: AlertData[] }): ReactElement | nu
 
 /** /containers (SPEC 6.1): all containers, live over the topic `containers`. */
 export function ContainersPage(): ReactElement | null {
+  const t = useT(containerPagesDict);
+  const tc = useT(containersDict);
   useLiveTopic('containers');
   const servers = useServers();
   const containers = useContainers();
@@ -170,10 +177,9 @@ export function ContainersPage(): ReactElement | null {
     return (
       <>
         <ContainersNav />
-        <Tile title="Container" icon="container" count="0">
+        <Tile title={tc('tileTitle')} icon="container" count="0">
           <p className="app-empty">
-            {name ? `${name} meldet keine Container.` : 'Kein Server meldet Container.'} Der Agent
-            zeigt sie, sobald er den Docker-Socket lesen darf.
+            {name ? t('noneOn', { name }) : t('noneAny')} {t('noneHint')}
           </p>
         </Tile>
       </>

@@ -22,6 +22,8 @@ import {
   type QuotaErrors,
 } from '../../lib/friends.js';
 import type { TemplateInfo } from '../../lib/games.js';
+import { useT } from '../../i18n/dict.js';
+import { gameFriendCreateDict } from './i18n.js';
 
 const shownError = (err: unknown): string | null =>
   !err || isApiError(err, 'step_up_required') ? null : errorText(err);
@@ -65,45 +67,43 @@ export function CreateQuotaFields({
   const set = <K extends keyof QuotaDraft>(key: K, value: QuotaDraft[K]): void =>
     onQuota({ ...quota, [key]: value });
   const confirmOnly = mustConfirm(quota, fritzbox);
+  const fc = useT(gameFriendCreateDict);
   return (
     <div className="app-stack">
       <Toggle
-        label="Darf Server erstellen"
-        hint={
-          disabledHint ??
-          'Eigene Gameserver im Rahmen eines Kontingents. Wer Server erstellen darf, braucht eine PIN.'
-        }
+        label={fc('mayCreateToggle')}
+        hint={disabledHint ?? fc('mayCreateHint')}
         checked={canCreate}
         disabled={disabledHint !== undefined && !canCreate}
         onChange={onToggle}
       />
       {canCreate ? (
         <fieldset className="app-fieldset" data-testid="friend-quota">
-          <legend className="hz-label">Kontingent</legend>
+          <legend className="hz-label">{fc('quota')}</legend>
           <div className="app-form-row">
             <SelectField
-              label="Höchstens Server"
+              label={fc('maxServers')}
               value={quota.maxServers}
               onChange={(e) => set('maxServers', e.target.value)}
               options={SERVER_COUNT_OPTIONS}
             />
             <Field
-              label="RAM gesamt in GB"
+              label={fc('ramTotal')}
               mono
               inputMode="numeric"
               autoComplete="off"
               maxLength={2}
               value={quota.maxRamGb}
               onChange={(e) => set('maxRamGb', e.target.value.replace(/\s/g, ''))}
-              hint="Summe über alle eigenen Server, offene Anfragen zählen mit."
+              hint={fc('ramTotalHint')}
               error={errors.maxRamGb}
             />
           </div>
           <div className="app-stack" role="group" aria-labelledby="friend-quota-games">
             <span className="hz-label" id="friend-quota-games">
-              Erlaubte Spiele
+              {fc('allowedGames')}
             </span>
-            {templates.length === 0 ? <p className="app-text">Lade Spiele …</p> : null}
+            {templates.length === 0 ? <p className="app-text">{fc('loadingGames')}</p> : null}
             {templates.map((t) => (
               <label key={t.id} className="app-check app-check-line">
                 <input
@@ -124,12 +124,9 @@ export function CreateQuotaFields({
           </div>
           <div className="app-stack" role="group" aria-labelledby="friend-quota-servers">
             <span className="hz-label" id="friend-quota-servers">
-              Erlaubte Server
+              {fc('allowedServers')}
             </span>
-            <span className="hz-field-hint">
-              Reihenfolge wie angehakt: der erste freie Server bekommt den neuen Gameserver. Der
-              Freund sieht nie, auf welchem.
-            </span>
+            <span className="hz-field-hint">{fc('serverOrder')}</span>
             {servers.map((s) => {
               const pos = quota.serverIds.indexOf(s.id);
               return (
@@ -143,7 +140,7 @@ export function CreateQuotaFields({
                   />
                   <span>
                     {s.name}
-                    {pos >= 0 ? ` · ${pos + 1}. Wahl` : ''}
+                    {pos >= 0 ? fc('choice', { n: pos + 1 }) : ''}
                   </span>
                 </label>
               );
@@ -162,18 +159,15 @@ export function CreateQuotaFields({
             onQuota={onQuota}
           />
           <SelectField
-            label="Freigabe"
+            label={fc('approval')}
             value={confirmOnly ? 'confirm' : quota.approval}
             onChange={(e) => set('approval', e.target.value as QuotaDraft['approval'])}
             options={APPROVAL_OPTIONS.map((o) => ({
-              ...o,
+              value: o.value,
+              label: o.label,
               disabled: confirmOnly && o.value === 'auto',
             }))}
-            hint={
-              confirmOnly
-                ? 'Mit Eingang oder Portfreigabe bestätigst du jeden neuen Server selbst.'
-                : 'Bei „Ich bestätige“ bekommst du für jede Anfrage eine Meldung aufs Handy.'
-            }
+            hint={confirmOnly ? fc('confirmOnly') : fc('confirmHint')}
           />
         </fieldset>
       ) : null}
@@ -195,41 +189,47 @@ export function ConnectFields({
   fritzbox: boolean;
   onQuota: (q: QuotaDraft) => void;
 }): ReactElement {
+  const fc = useT(gameFriendCreateDict);
   const hasAddress = quota.address.trim() !== '';
   const usable = ingresses.filter((i) => i.enabled || i.serverId === quota.ingressServerId);
   const options = [
-    { value: '', label: 'Kein Eingang, Adresse unten' },
+    { value: '', label: fc('noIngress') },
     ...usable.map((i) => ({
       value: i.serverId,
-      label: `${i.serverName}${i.publicIp ? ` · ${i.publicIp}` : ''} · Ports ${i.portFrom}–${i.portTo}`,
+      label: fc('ingressOption', {
+        name: i.serverName,
+        ip: i.publicIp ? ` · ${i.publicIp}` : '',
+        from: i.portFrom,
+        to: i.portTo,
+      }),
     })),
   ];
   return (
     <div className="app-stack" role="group" aria-labelledby="friend-quota-connect">
       <span className="hz-label" id="friend-quota-connect">
-        So verbinden sich Spieler
+        {fc('howConnect')}
       </span>
       {usable.length ? (
         <SelectField
-          label="Eingang"
+          label={fc('ingress')}
           value={quota.ingressServerId}
           onChange={(e) => onQuota({ ...quota, ingressServerId: e.target.value })}
           options={options}
-          hint="Spieler kommen über diesen Server mit öffentlicher IP rein. Ports aus seinem Bereich."
+          hint={fc('ingressHint')}
         />
       ) : null}
       {quota.ingressServerId ? null : (
         <>
           <Field
-            label="Adresse (optional)"
+            label={fc('addrOptional')}
             mono
             autoComplete="off"
             spellCheck={false}
             maxLength={253}
-            placeholder="z. B. spiele.example.at"
+            placeholder={fc('addrPh')}
             value={quota.address}
             onChange={(e) => onQuota({ ...quota, address: e.target.value.replace(/\s/g, '') })}
-            hint="DDNS-Name oder öffentliche IPv4. Leer: der Freund sieht keine Adresse."
+            hint={fc('addrHint')}
             error={errors.address}
           />
           {fritzbox ? (
@@ -241,12 +241,12 @@ export function ConnectFields({
                 aria-describedby={hasAddress ? undefined : 'friend-quota-pf-hint'}
                 onChange={(e) => onQuota({ ...quota, portForward: e.target.checked })}
               />
-              <span>Ports am Router öffnen (FRITZ!Box), solange der Server läuft</span>
+              <span>{fc('openPorts')}</span>
             </label>
           ) : null}
           {fritzbox && !hasAddress ? (
             <span className="hz-field-hint" id="friend-quota-pf-hint">
-              Portfreigabe geht nur mit einer Adresse oben.
+              {fc('pfNeedsAddr')}
             </span>
           ) : null}
         </>
@@ -257,6 +257,7 @@ export function ConnectFields({
 
 /** M26b: friends' requests for an own game server. Pending first; approve and reject are step-up. */
 export function CreateRequestsTile(): ReactElement | null {
+  const fc = useT(gameFriendCreateDict);
   const requests = useQuery({
     queryKey: friendCreateRequestsKey,
     queryFn: ({ signal }) => fetchCreateRequests(signal),
@@ -266,9 +267,9 @@ export function CreateRequestsTile(): ReactElement | null {
   const pending = list.filter((r) => r.state === 'pending').length;
   if (requests.isSuccess && list.length === 0) return null;
   return (
-    <Tile title="Server-Anfragen" icon="gamepad" span={4} count={pending || undefined}>
+    <Tile title={fc('requestsTitle')} icon="gamepad" span={4} count={pending || undefined}>
       {requests.isError && !requests.data ? <FormError title={errorText(requests.error)} /> : null}
-      {requests.isPending ? <p className="app-empty">Lade Anfragen …</p> : null}
+      {requests.isPending ? <p className="app-empty">{fc('loadingRequests')}</p> : null}
       {list.length ? (
         <div className="app-rows">
           {list.map((r) => (
@@ -281,6 +282,7 @@ export function CreateRequestsTile(): ReactElement | null {
 }
 
 function CreateRequestRow({ request: r }: { request: AdminFriendCreateRequest }): ReactElement {
+  const fc = useT(gameFriendCreateDict);
   const qc = useQueryClient();
   const [error, setError] = useState<unknown>(null);
   const decide = useMutation({
@@ -314,19 +316,19 @@ function CreateRequestRow({ request: r }: { request: AdminFriendCreateRequest })
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`Anfrage ${r.name} von ${r.friendName} ablehnen`}
+            aria-label={fc('rejectLabel', { name: r.name, friend: r.friendName })}
             disabled={decide.isPending}
             onClick={() => decide.mutate('reject')}
           >
-            Ablehnen
+            {fc('reject')}
           </Button>
           <Button
             size="sm"
-            aria-label={`Anfrage ${r.name} von ${r.friendName} annehmen`}
+            aria-label={fc('acceptLabel', { name: r.name, friend: r.friendName })}
             disabled={decide.isPending}
             onClick={() => decide.mutate('approve')}
           >
-            {decide.isPending && decide.variables === 'approve' ? 'Erstellt …' : 'Annehmen'}
+            {decide.isPending && decide.variables === 'approve' ? fc('creating') : fc('accept')}
           </Button>
         </div>
       ) : null}

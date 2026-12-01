@@ -4,6 +4,8 @@ import { Icon, type NavItem } from '@hz/ui';
 import { Dialog } from '../components/Dialog.js';
 import { bottomBarIds, groupNavItems, navItems, settingsItem } from '../nav.js';
 import { ThemeButton } from './ThemeButton.js';
+import { useT } from '../i18n/dict.js';
+import { navGroupDict, shellDict } from '../i18n/shell.js';
 
 const inBar = (it: NavItem): boolean => (bottomBarIds as readonly string[]).includes(it.id);
 
@@ -23,13 +25,15 @@ export function BottomBar({
   onSearch,
 }: BottomBarProps): ReactElement {
   const [more, setMore] = useState(false);
+  const t = useT(shellDict);
+  const tg = useT(navGroupDict);
   const barItems = useMemo(() => items.filter(inBar), [items]);
   const moreSections = useMemo(() => groupNavItems(items.filter((it) => !inBar(it))), [items]);
   const moreActive = !barItems.some((it) => it.id === active);
 
   return (
     <>
-      <nav className="hz-bottombar" aria-label="Schnellnavigation">
+      <nav className="hz-bottombar" aria-label={t('quickNav')}>
         {barItems.map((it) => (
           <Link
             key={it.id}
@@ -50,10 +54,15 @@ export function BottomBar({
           onClick={() => setMore(true)}
         >
           <Icon name="plus" size={18} />
-          <span>Mehr</span>
+          <span>{t('more')}</span>
         </button>
       </nav>
-      <Dialog open={more} onClose={() => setMore(false)} title="Mehr" className="hz-dialog-sheet">
+      <Dialog
+        open={more}
+        onClose={() => setMore(false)}
+        title={t('more')}
+        className="hz-dialog-sheet"
+      >
         <div className="hz-dialog-body">
           {moreSections.map((sec) => (
             <div key={sec.id}>
@@ -74,7 +83,7 @@ export function BottomBar({
               </ul>
             </div>
           ))}
-          <h3 className="app-sheet-head">Allgemein</h3>
+          <h3 className="app-sheet-head">{tg('general')}</h3>
           <ul className="app-sheet-list">
             <li>
               <SheetLink
@@ -96,7 +105,7 @@ export function BottomBar({
                 }}
               >
                 <span className="hz-nav-key" aria-hidden={true} />
-                <span>Suchen</span>
+                <span>{t('search')}</span>
               </button>
             </li>
             <li>

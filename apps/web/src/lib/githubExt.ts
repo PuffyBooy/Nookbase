@@ -33,6 +33,10 @@ import {
 } from '@hz/shared';
 import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { githubDict } from '../pages/github/i18n.js';
+
+const t = tr(githubDict);
 
 // M25 GitHub-Ausbau: REST calls and pure helpers (routes in packages/shared/src/api/github-ext.ts).
 
@@ -196,29 +200,66 @@ export async function deployRelease(targetId: string, tag: string): Promise<Depl
 // ---- pure helpers ------------------------------------------------------------------------
 
 export const REVIEW_TEXT: Record<PullSummary['review'], string> = {
-  approved: 'Review: freigegeben',
-  changes_requested: 'Review: Änderungen gewünscht',
-  pending: 'Review: ausstehend',
-  none: 'kein Review',
+  get approved() {
+    return t('reviewApproved');
+  },
+  get changes_requested() {
+    return t('reviewChangesRequested');
+  },
+  get pending() {
+    return t('reviewPending');
+  },
+  get none() {
+    return t('noReview');
+  },
 };
 
 export const VERDICT: Record<PermissionRow['verdict'], { status: Status; label: string }> = {
-  ok: { status: 'ok', label: 'passt' },
-  missing: { status: 'warn', label: 'fehlt' },
-  too_much: { status: 'crit', label: 'zu viel' },
-  unknown: { status: 'off', label: 'unbekannt' },
-  optional: { status: 'off', label: 'optional' },
+  ok: {
+    status: 'ok',
+    get label() {
+      return t('fits');
+    },
+  },
+  missing: {
+    status: 'warn',
+    get label() {
+      return t('missing');
+    },
+  },
+  too_much: {
+    status: 'crit',
+    get label() {
+      return t('tooMuch');
+    },
+  },
+  unknown: {
+    status: 'off',
+    get label() {
+      return t('unknown');
+    },
+  },
+  optional: {
+    status: 'off',
+    get label() {
+      return t('optional2');
+    },
+  },
 };
 
 export const LEVEL_TEXT: Record<PermissionRow['have'], string> = {
-  none: 'kein',
+  get none() {
+    return t('levelNone');
+  },
   read: 'Read',
   write: 'Read and write',
   unknown: '?',
 };
 
 export const NEED_TEXT: Record<PermissionRow['need'], string> = {
-  none: 'nie geben',
+  get none() {
+    return t('neverGrant');
+  },
   read: 'Read',
   write: 'Read and write',
 };
@@ -254,15 +295,15 @@ export function dispatchValues(
     }
     const s = typeof v === 'string' ? v.trim() : '';
     if (s === '') {
-      if (i.required && i.default === null) return { error: `„${i.name}“ ist Pflicht.` };
+      if (i.required && i.default === null) return { error: t('isRequired', { name: i.name }) };
       continue;
     }
     if (i.type === 'number') {
       const n = Number(s.replace(',', '.'));
-      if (!Number.isFinite(n)) return { error: `„${i.name}“ muss eine Zahl sein.` };
+      if (!Number.isFinite(n)) return { error: t('mustBeANumber', { name: i.name }) };
       out[i.name] = n;
     } else if (i.type === 'choice' && !i.options.includes(s)) {
-      return { error: `„${i.name}“: Wert nicht erlaubt.` };
+      return { error: t('valueNotAllowed', { name: i.name }) };
     } else out[i.name] = s;
   }
   return { inputs: out };
@@ -350,17 +391,45 @@ export async function rotateNotifySecret(): Promise<string> {
 }
 
 export const UPDATE_LEVEL_TEXT: Record<UpdateLevel, string> = {
-  off: 'aus',
-  patch: 'nur Patches (1.2.3 → 1.2.4)',
-  minor: 'Patches und Minor (→ 1.3.0)',
-  major: 'alle, auch Major (→ 2.0.0)',
+  get off() {
+    return t('levelOff');
+  },
+  get patch() {
+    return t('patchesOnly12');
+  },
+  get minor() {
+    return t('patchesAndMinor1');
+  },
+  get major() {
+    return t('allMajorToo2');
+  },
 };
 
 export const PREVIEW_STATUS: Record<Preview['status'], { status: Status; label: string }> = {
-  deploying: { status: 'warn', label: 'wird deployt' },
-  running: { status: 'ok', label: 'läuft' },
-  failed: { status: 'crit', label: 'fehlgeschlagen' },
-  removing: { status: 'off', label: 'wird entfernt' },
+  deploying: {
+    status: 'warn',
+    get label() {
+      return t('deploying');
+    },
+  },
+  running: {
+    status: 'ok',
+    get label() {
+      return t('running');
+    },
+  },
+  failed: {
+    status: 'crit',
+    get label() {
+      return t('failed2');
+    },
+  },
+  removing: {
+    status: 'off',
+    get label() {
+      return t('beingRemoved');
+    },
+  },
 };
 
 /** Workflow step for "Push aus dem CI" (runner must be in the tailnet). */

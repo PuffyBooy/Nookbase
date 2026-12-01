@@ -10,6 +10,8 @@ import { InstalledAppsTile } from './InstalledAppsTile.js';
 import { OneClickTile } from './OneClickTile.js';
 import { BundlesTile, ImportTile } from './StoreExtrasTiles.js';
 import { TemplatesTile } from './TemplatesTile.js';
+import { useT } from '../../i18n/dict.js';
+import { appsPageDict } from './i18n.js';
 
 /**
  * /apps "Apps" (M21, module apps; reordered 2026-11-30): how it works (until the first
@@ -17,6 +19,7 @@ import { TemplatesTile } from './TemplatesTile.js';
  * Own templates and foreign catalogs sit behind "Für Fortgeschrittene".
  */
 export function AppsPage(): ReactElement {
+  const t = useT(appsPageDict);
   const apps = useApps();
   const templates = useAppTemplates();
   const servers = useServers();
@@ -46,11 +49,9 @@ export function AppsPage(): ReactElement {
           aria-controls={expert ? 'apps-expert' : undefined}
           onClick={() => setExpert((v) => !v)}
         >
-          {expert ? 'Fortgeschrittenes ausblenden' : 'Für Fortgeschrittene'}
+          {expert ? t('expertHide') : t('expertShow')}
         </Button>
-        <span className="app-text">
-          Eigene Vorlagen (Docker Compose) und fremde Kataloge. Für den Alltag nicht nötig.
-        </span>
+        <span className="app-text">{t('expertText')}</span>
       </div>
       {expert ? (
         <div id="apps-expert" className="app-expert">
@@ -72,29 +73,21 @@ export function AppsPage(): ReactElement {
 
 /** First visit: what the store is and what happens when you pick an app. */
 export function HowItWorksTile(): ReactElement {
+  const t = useT(appsPageDict);
   return (
-    <Tile title="So funktioniert der App-Store" icon="check" span={4}>
+    <Tile title={t('howTitle')} icon="check" span={4}>
       <ol className="app-howto">
         <li>
-          <span className="hz-label">1 · Aussuchen</span>
-          <span>
-            Unten eine App wählen, zum Beispiel Jellyfin für Filme oder Vaultwarden für Passwörter.
-            Die Suche versteht auch „Fotos“ oder „Passwort“.
-          </span>
+          <span className="hz-label">{t('how1')}</span>
+          <span>{t('how1Text')}</span>
         </li>
         <li>
-          <span className="hz-label">2 · Die Zentrale richtet ein</span>
-          <span>
-            Sie wählt den Server, freie Ports und sichere Passwörter, legt alles an und startet die
-            App. Du bestätigst nur.
-          </span>
+          <span className="hz-label">{t('how2')}</span>
+          <span>{t('how2Text')}</span>
         </li>
         <li>
-          <span className="hz-label">3 · Öffnen</span>
-          <span>
-            Die App erscheint hier unter „Meine Apps“ mit „Öffnen“ und einer kurzen Anleitung für
-            den ersten Start. Sie ist nur in deinem Tailnet erreichbar.
-          </span>
+          <span className="hz-label">{t('how3')}</span>
+          <span>{t('how3Text')}</span>
         </li>
       </ol>
     </Tile>

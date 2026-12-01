@@ -14,9 +14,12 @@ import { CheckDialog } from './CheckDialog.js';
 import { CheckRow } from './CheckRow.js';
 import { KumaSection } from './KumaTile.js';
 import { useRunCheck } from './useRunCheck.js';
+import { useT } from '../../i18n/dict.js';
+import { websitesDict } from './i18n.js';
 
 /** /websites (SPEC 8): one WebCheckRow per check, problems first, live over `checks`. */
 export function WebsitesPage(): ReactElement | null {
+  const t = useT(websitesDict);
   useLiveTopic('checks');
   const checks = useChecks();
   const servers = useServers();
@@ -45,33 +48,29 @@ export function WebsitesPage(): ReactElement | null {
   return (
     <div className="hz-grid app-grid">
       <Tile
-        title="Websites und Ports"
+        title={t('websitesAndPorts')}
         icon="globe"
         count={
           problems
-            ? `${list.length} · ${plural(problems, 'Problem', 'Probleme')}`
+            ? `${list.length} · ${plural(problems, t('problemOne'), t('problemMany'))}`
             : String(list.length)
         }
         span={4}
         flush
         actions={
           <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating(true)}>
-            Check anlegen
+            {t('addCheck')}
           </Button>
         }
         footer={
           list.length ? (
-            <span className="app-foot-text">
-              Geprüft jede Minute · DOWN erst nach 2 Fehlschlägen hintereinander
-            </span>
+            <span className="app-foot-text">{t('checkedEveryMinuteDown')}</span>
           ) : undefined
         }
       >
         {list.length === 0 ? (
           <p className="app-empty app-pad">
-            {name
-              ? `Kein Check gehört zu ${name}.`
-              : 'Noch keine Checks. Leg einen für eine URL, einen Port oder einen Host an.'}
+            {name ? t('noCheckBelongsTo', { name }) : t('noChecksYetAdd')}
           </p>
         ) : (
           list.map((c) => (

@@ -25,6 +25,11 @@ import { useAuthState } from '../../lib/useAuthState.js';
 import { useNow } from '../../lib/useNow.js';
 import { useTheme } from '../../lib/theme.js';
 import type { TermHandle } from './xterm.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { consoleDict } from './i18n.js';
+
+/** For callbacks and effects: reads the language at call time, stable identity. */
+const tx = tr(consoleDict);
 
 type Phase =
   | { kind: 'idle' }
@@ -43,6 +48,7 @@ function stepUpActive(until: string | undefined): boolean {
  * /console?server=<id>[&container=<core container id>] connects right away.
  */
 export function ConsolePage(): ReactElement {
+  const t = useT(consoleDict);
   const servers = useServers();
   const containers = useContainers();
   const auth = useAuthState();
@@ -101,7 +107,7 @@ export function ConsolePage(): ReactElement {
       setTermReady(true);
       return termRef.current;
     } catch {
-      setTermError('Konsole konnte nicht geladen werden. Seite neu laden.');
+      setTermError(tx('loadFailed'));
       return null;
     }
   }, []);
@@ -121,7 +127,7 @@ export function ConsolePage(): ReactElement {
           setPhase({
             kind: 'closed',
             reason: 'cancelled',
-            text: 'Abgebrochen. Ohne Code aus der App keine Konsole.',
+            text: tx('cancelled'),
           });
           return;
         }
@@ -156,7 +162,7 @@ export function ConsolePage(): ReactElement {
                   setPhase({
                     kind: 'closed',
                     reason: 'cancelled',
-                    text: 'Abgebrochen. Ohne Code aus der App keine Konsole.',
+                    text: tx('cancelled'),
                   });
               });
               return;
@@ -183,8 +189,8 @@ export function ConsolePage(): ReactElement {
   useEffect(() => {
     const key = `${wanted ?? ''}/${wantedContainer ?? ''}`;
     if (!wanted || autoRef.current === key) return;
-    const t = targets.find((x) => x.server.id === wanted);
-    if (!t) return;
+    const tgt = targets.find((x) => x.server.id === wanted);
+    if (!tgt) return;
     if (wantedContainer && !containers.data) return;
     autoRef.current = key;
     setParams({}, { replace: true });
@@ -197,13 +203,11 @@ export function ConsolePage(): ReactElement {
       setServerId(wanted);
       if (wantedContainer && !ctr) {
         setTarget(null);
-        setTermError(
-          'Dieser Container ist nicht wählbar: er läuft nicht oder ist geschützt. Ziel wählen.',
-        );
+        setTermError(tx('notPickable'));
         return;
       }
       setTarget(ctr?.id ?? null);
-      if (t.usable) void connect(wanted, ctr?.id ?? null);
+      if (tgt.usable) void connect(wanted, ctr?.id ?? null);
     });
   }, [wanted, wantedContainer, targets, containers.data, connect, setParams]);
 
@@ -228,12 +232,12 @@ export function ConsolePage(): ReactElement {
   return (
     <div className="app-console">
       <Tile
-        title="Server"
+        title={t('servers')}
         icon="server"
         count={servers.data ? `${usable}/${targets.length}` : undefined}
         flush
       >
-        {servers.isPending ? <p className="app-empty app-pad">Lade Server …</p> : null}
+        {servers.isPending ? <p className="app-empty app-pad">{t('loadingServers')}</p> : null}
         {servers.isError ? (
           <div className="app-pad">
             <FormError title={errorText(servers.error)} />
@@ -241,19 +245,19 @@ export function ConsolePage(): ReactElement {
         ) : null}
         {servers.data && targets.length === 0 ? (
           <p className="app-empty app-pad">
-            Noch kein Server verbunden. <Link to="/servers">Server hinzufügen</Link>
+            {t('noServer')} <Link to="/servers">{t('addServer')}</Link>
           </p>
         ) : null}
-        <ul className="app-console-list" aria-label="Server für die Konsole">
-          {targets.map((t) => {
-            const current = t.server.id === serverId && active;
+        <ul className="app-console-list" aria-label={t('listLabel')}>
+          {targets.map((tg) => {
+            const current = tg.server.id === serverId && active;
             return (
-              <li key={t.server.id} className="hz-row" data-testid="console-target">
-                <StatusDot status={t.usable ? 'ok' : 'off'} />
+              <li key={tg.server.id} className="hz-row" data-testid="console-target">
+                <StatusDot status={tg.usable ? 'ok' : 'off'} />
                 <div className="hz-row-main">
-                  <span className="hz-row-name">{t.server.name}</span>
+                  <span className="hz-row-name">{tg.server.name}</span>
                   <span className="hz-row-sub">
-                    {t.usable ? t.server.location || 'Konsole bereit' : t.reason}
+                    {tg.usable ? tg.server.location || t('ready') : tg.reason}
                   </span>
                 </div>
                 <div className="hz-row-actions">
@@ -261,11 +265,14 @@ export function ConsolePage(): ReactElement {
                     size="sm"
                     variant={current ? 'ghost' : 'secondary'}
                     icon="terminal"
-                    disabled={!t.usable || current}
-                    aria-label={`Konsole ${t.server.name} ${current ? 'verbunden' : 'verbinden'}`}
-                    onClick={() => void connect(t.server.id, null)}
+                    disabled={!tg.usable || current}
+                    aria-label={t('connectAria', {
+                      name: tg.server.name,
+                      state: current ? t('connectedWord') : t('connectWord'),
+                    })}
+                    onClick={() => void connect(tg.server.id, null)}
                   >
-                    {current ? 'Verbunden' : 'Verbinden'}
+                    {current ? t('connected') : t('connect')}
                   </Button>
                 </div>
               </li>
@@ -297,18 +304,15 @@ export function ConsolePage(): ReactElement {
         <div className="hz-term" data-theme={theme === 'light' ? 'dark' : undefined}>
           <div className="hz-term-head">
             <span data-testid="console-target-head">
-              {sessionContainer ? `Shell in ${sessionContainer}` : 'konsole · Host'}
+              {sessionContainer ? t('shellIn', { name: sessionContainer }) : t('hostHead')}
             </span>
             <span className="hz-term-host">
-              {sessionServer ? sessionServer.name : 'kein Server'}
+              {sessionServer ? sessionServer.name : t('noServerHead')}
             </span>
           </div>
           <div ref={hostRef} className="app-xterm" hidden={phase.kind === 'idle' && !termReady} />
           {phase.kind === 'idle' && !termReady ? (
-            <p className="hz-term-body app-xterm-empty">
-              Server wählen und verbinden. Jede Sitzung wird protokolliert (wer, wann, Dauer),
-              Tastenanschläge nicht.
-            </p>
+            <p className="hz-term-body app-xterm-empty">{t('idleHint')}</p>
           ) : null}
         </div>
         <StatusLine
@@ -316,7 +320,7 @@ export function ConsolePage(): ReactElement {
           serverName={
             sessionServer
               ? sessionContainer
-                ? `${sessionContainer} auf ${sessionServer.name}`
+                ? t('onServer', { container: sessionContainer, server: sessionServer.name })
                 : sessionServer.name
               : null
           }
@@ -324,7 +328,7 @@ export function ConsolePage(): ReactElement {
           onReconnect={
             session ? () => void connect(session.serverId, session.container) : undefined
           }
-          canReconnect={!!targets.find((t) => t.server.id === session?.serverId)?.usable}
+          canReconnect={!!targets.find((tg) => tg.server.id === session?.serverId)?.usable}
         />
         {termError ? <FormError title={termError} /> : null}
       </div>
@@ -350,22 +354,19 @@ export function TargetPicker({
   onChange: (v: string) => void;
   onConnect: (v: string) => void;
 }): ReactElement {
+  const t = useT(consoleDict);
   return (
     <div className="app-console-pick">
       <SelectField
-        label={`Ziel auf ${serverName}`}
+        label={t('targetOn', { name: serverName })}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         options={[
-          { value: '', label: `Host · ${serverName}` },
-          ...shells.map((c) => ({ value: c.id, label: `Container · ${c.name}` })),
+          { value: '', label: t('hostOption', { name: serverName }) },
+          ...shells.map((c) => ({ value: c.id, label: t('containerOption', { name: c.name }) })),
         ]}
-        hint={
-          shells.length
-            ? 'Shell im Container mit bash, sonst sh. Geschützte Container fehlen in der Liste.'
-            : 'Kein laufender Container für eine Shell.'
-        }
+        hint={shells.length ? t('shellHint') : t('noShell')}
       />
       <Button
         size="sm"
@@ -374,7 +375,7 @@ export function TargetPicker({
         disabled={disabled}
         onClick={() => onConnect(value)}
       >
-        {value ? 'Shell öffnen' : 'Verbinden'}
+        {value ? t('openShell') : t('connect')}
       </Button>
     </div>
   );
@@ -393,24 +394,29 @@ function StatusLine({
   onReconnect: (() => void) | undefined;
   canReconnect: boolean;
 }): ReactElement {
+  const t = useT(consoleDict);
   const now = useNow(15_000);
+  const name = serverName ?? t('server');
   let text: string;
   let status: 'ok' | 'busy' | 'off' | 'warn' = 'off';
   if (phase.kind === 'open') {
     status = 'ok';
     const sec = Math.max(0, (now.getTime() - phase.since) / 1000);
-    text = `verbunden mit ${serverName ?? 'Server'} · ${sec < 60 ? 'gerade eben' : formatSessionDuration(sec)}`;
+    text = t('statusOpen', {
+      name,
+      duration: sec < 60 ? t('justNow') : formatSessionDuration(sec),
+    });
   } else if (phase.kind === 'connecting') {
     status = 'busy';
-    text = `verbinde mit ${serverName ?? 'Server'} …`;
+    text = t('statusConnecting', { name });
   } else if (phase.kind === 'stepup') {
     status = 'busy';
-    text = 'Warte auf den Code aus der App …';
+    text = t('statusStepUp');
   } else if (phase.kind === 'closed') {
     status = phase.reason === 'closed' || phase.reason === 'exit' ? 'off' : 'warn';
-    text = `Getrennt. ${phase.text}`;
+    text = t('statusClosed', { text: phase.text });
   } else {
-    text = 'Nicht verbunden.';
+    text = t('statusIdle');
   }
   return (
     <div className="app-console-status">
@@ -419,16 +425,14 @@ function StatusLine({
         <span>{text}</span>
       </span>
       <span className="app-console-actions">
-        {phase.kind === 'open' ? (
-          <span className="app-foot-text">F6 verlässt die Konsole</span>
-        ) : null}
+        {phase.kind === 'open' ? <span className="app-foot-text">{t('f6')}</span> : null}
         {phase.kind === 'open' || phase.kind === 'connecting' ? (
           <Button data-console-leave="" size="sm" icon="door" onClick={onDisconnect}>
-            Trennen
+            {t('disconnect')}
           </Button>
         ) : phase.kind === 'closed' && onReconnect && canReconnect ? (
           <Button size="sm" icon="refresh" onClick={onReconnect}>
-            Neu verbinden
+            {t('reconnect')}
           </Button>
         ) : null}
       </span>
@@ -437,6 +441,7 @@ function StatusLine({
 }
 
 function SessionsTile(): ReactElement {
+  const t = useT(consoleDict);
   const sessions = useQuery({
     queryKey: consoleSessionsKey,
     queryFn: ({ signal }) => fetchConsoleSessions(signal),
@@ -445,20 +450,20 @@ function SessionsTile(): ReactElement {
   const list = sessions.data ?? [];
   return (
     <Tile
-      title="Letzte Sitzungen"
+      title={t('sessions')}
       icon="lock"
       count={sessions.data ? list.length : undefined}
       flush
       className="app-console-sessions"
     >
-      {sessions.isPending ? <p className="app-empty app-pad">Lade Sitzungen …</p> : null}
+      {sessions.isPending ? <p className="app-empty app-pad">{t('loadingSessions')}</p> : null}
       {sessions.isError ? (
         <div className="app-pad">
           <FormError title={errorText(sessions.error)} />
         </div>
       ) : null}
       {sessions.data && list.length === 0 ? (
-        <p className="app-empty app-pad">Noch keine Konsolen-Sitzung.</p>
+        <p className="app-empty app-pad">{t('noSessions')}</p>
       ) : null}
       {list.map((s) => (
         <SessionRow key={s.id} s={s} />
@@ -468,6 +473,7 @@ function SessionsTile(): ReactElement {
 }
 
 function SessionRow({ s }: { s: ConsoleSession }): ReactElement {
+  const t = useT(consoleDict);
   const running = s.endedAt === null;
   const reason =
     s.reason && s.reason !== 'closed' && s.reason !== 'exit'
@@ -480,20 +486,20 @@ function SessionRow({ s }: { s: ConsoleSession }): ReactElement {
         <span className="hz-row-name">{s.serverName}</span>
         <span className="hz-row-sub">
           {formatDateTime(new Date(s.startedAt))}
-          {s.ip ? ` · von ${s.ip}` : ''}
+          {s.ip ? t('fromIp', { ip: s.ip }) : ''}
           {reason ? ` · ${reason}` : ''}
         </span>
       </div>
       <div className="hz-row-meta app-console-meta">
         {running ? (
-          <Badge tone="ok">läuft</Badge>
+          <Badge tone="ok">{t('running')}</Badge>
         ) : (
           <span className="hz-num">
             {s.durationSec !== null ? formatSessionDuration(s.durationSec) : '—'}
           </span>
         )}
         <span className="app-foot-text">
-          {formatBytes(s.bytesIn)} rein · {formatBytes(s.bytesOut)} raus
+          {t('bytesInOut', { in: formatBytes(s.bytesIn), out: formatBytes(s.bytesOut) })}
         </span>
       </div>
     </div>

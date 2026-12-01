@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { ORIGIN } from './helpers/auth.js';
+import { PRODUCT_NAME, PRODUCT_SHORT_NAME } from '../packages/shared/src/product.js';
 
 test('core answers /api/health', async ({ request }) => {
   const res = await request.get('/api/health');
@@ -36,8 +37,8 @@ test('manifest and service worker are served', async ({ request }) => {
   const manifest = await request.get('/manifest.webmanifest');
   expect(manifest.status()).toBe(200);
   const json = (await manifest.json()) as { name: string; short_name: string; icons: unknown[] };
-  expect(json.name).toBe('Homelab-Zentrale');
-  expect(json.short_name).toBe('Zentrale');
+  expect(json.name).toBe(PRODUCT_NAME);
+  expect(json.short_name).toBe(PRODUCT_SHORT_NAME);
   expect(json.icons.length).toBeGreaterThanOrEqual(3);
   expect((await request.get('/sw.js')).status()).toBe(200);
   expect((await request.get('/icons/icon-512.png')).status()).toBe(200);
