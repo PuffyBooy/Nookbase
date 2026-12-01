@@ -1441,7 +1441,6 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(appearanceRoutes, { prefix: '/api', db: db.db, now, appearance });
   // Store pictures: off in tests (no outside requests), on by default otherwise.
   const media = new MediaService(db.db, now, {
-    dataDir: config.dataDir,
     defaultOnline: config.env !== 'test',
     ...(deps.mediaFetch ? { fetch: deps.mediaFetch } : {}),
   });

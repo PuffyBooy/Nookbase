@@ -1,5 +1,3 @@
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   APP_ICON_NAMES,
   MEDIA_HOSTS,
@@ -18,7 +16,8 @@ import { readSetting, writeSetting } from '../db/settings.js';
  * pictures they name), app logos from the dashboard-icons project. Only the hosts in
  * MEDIA_HOSTS, never a URL from a request: the request only names a template id.
  * Pictures are checked by their first bytes (JPEG, PNG, WebP; never SVG) and kept in
- * <data>/media. A missing picture is remembered for a day, so the stores stay fast.
+ * memory (at most CACHE_MAX_BYTES, oldest out first); nothing from the network is written
+ * to disk. A missing picture is remembered for a day, so the stores stay fast.
  */
 
 export type MediaFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -34,6 +33,7 @@ const DETAILS_TTL_MS = 30 * 24 * 3600_000;
 const TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 const DETAILS_MAX_BYTES = 2 * 1024 * 1024;
+const CACHE_MAX_BYTES = 96 * 1024 * 1024;
 
 const steamDetailsSchema = z.object({
   success: z.boolean(),
@@ -89,16 +89,18 @@ function steamUrl(p: SteamPictures, variant: MediaParams['variant']): string | u
 }
 
 export class MediaService {
-  private readonly dir: string;
   private readonly fetch: MediaFetch;
   private readonly inflight = new Map<string, Promise<MediaImage | null>>();
+  /** Loaded pictures (null = none, remembered for a day), oldest first. */
+  private readonly cache = new Map<string, { img: MediaImage | null; at: number }>();
+  private cacheBytes = 0;
+  private readonly details = new Map<string, { pictures: SteamPictures; at: number }>();
 
   constructor(
     private readonly db: Db,
     private readonly now: Clock,
-    opts: { dataDir: string; fetch?: MediaFetch; defaultOnline: boolean },
+    opts: { fetch?: MediaFetch; defaultOnline: boolean },
   ) {
-    this.dir = join(opts.dataDir, 'media');
     this.fetch = opts.fetch ?? ((url, init) => fetch(url, init));
     this.defaultOnline = opts.defaultOnline;
   }
@@ -118,22 +120,35 @@ export class MediaService {
   /** The picture, from the cache or loaded now; null when there is none. */
   async get(p: MediaParams): Promise<MediaImage | null> {
     const key = `${p.kind}-${p.id}-${p.variant}`;
-    const cached = this.readCache(key);
-    if (cached) return cached;
-    if (!this.settings().online || this.recentMiss(key)) return null;
+    const hit = this.cache.get(key);
+    if (hit?.img) return hit.img;
+    if (hit && this.now() - hit.at < MISS_TTL_MS) return null;
+    if (!this.settings().online) return null;
     let job = this.inflight.get(key);
     if (!job) {
       job = this.load(p)
         .catch(() => null)
         .then((img) => {
-          if (img) this.write(`${key}.img`, img.data);
-          else this.write(`${key}.miss`, Buffer.alloc(0));
+          this.remember(key, img);
           return img;
         })
         .finally(() => this.inflight.delete(key));
       this.inflight.set(key, job);
     }
     return job;
+  }
+
+  private remember(key: string, img: MediaImage | null): void {
+    const old = this.cache.get(key);
+    if (old?.img) this.cacheBytes -= old.img.data.length;
+    this.cache.delete(key);
+    this.cache.set(key, { img, at: this.now() });
+    if (img) this.cacheBytes += img.data.length;
+    for (const [k, v] of this.cache) {
+      if (this.cacheBytes <= CACHE_MAX_BYTES) break;
+      if (v.img) this.cacheBytes -= v.img.data.length;
+      this.cache.delete(k);
+    }
   }
 
   private async load(p: MediaParams): Promise<MediaImage | null> {
@@ -151,14 +166,8 @@ export class MediaService {
   }
 
   private async steamPictures(id: string, appId: number): Promise<SteamPictures | null> {
-    const file = join(this.dir, `game-${id}.json`);
-    try {
-      if (this.now() - statSync(file).mtimeMs < DETAILS_TTL_MS) {
-        return JSON.parse(readFileSync(file, 'utf8')) as SteamPictures;
-      }
-    } catch {
-      // Not cached yet.
-    }
+    const known = this.details.get(id);
+    if (known && this.now() - known.at < DETAILS_TTL_MS) return known.pictures;
     const body = await this.download(
       `https://store.steampowered.com/api/appdetails?appids=${appId}&l=english`,
       DETAILS_MAX_BYTES,
@@ -178,7 +187,7 @@ export class MediaService {
         .filter(mediaHostAllowed)
         .slice(0, 5),
     };
-    this.write(`game-${id}.json`, Buffer.from(JSON.stringify(pictures)));
+    this.details.set(id, { pictures, at: this.now() });
     return pictures;
   }
 
@@ -218,32 +227,5 @@ export class MediaService {
       return Buffer.concat(chunks);
     }
     return null;
-  }
-
-  private readCache(key: string): MediaImage | null {
-    try {
-      const data = readFileSync(join(this.dir, `${key}.img`));
-      const mime = sniffImage(data);
-      return mime ? { mime, data } : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private recentMiss(key: string): boolean {
-    try {
-      return this.now() - statSync(join(this.dir, `${key}.miss`)).mtimeMs < MISS_TTL_MS;
-    } catch {
-      return false;
-    }
-  }
-
-  private write(name: string, data: Buffer): void {
-    try {
-      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-      writeFileSync(join(this.dir, name), data, { mode: 0o600 });
-    } catch {
-      // A read-only data folder only costs the cache.
-    }
   }
 }
