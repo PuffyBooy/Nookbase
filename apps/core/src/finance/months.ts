@@ -14,6 +14,12 @@ export function currentMonth(now: number): string {
   return `${w.year}-${pad(w.month)}`;
 }
 
+/** Today ("YYYY-MM-DD") in the configured zone. */
+export function todayDate(now: number): string {
+  const w = localTime(now);
+  return `${w.year}-${pad(w.month)}-${pad(w.day)}`;
+}
+
 /** Month of a "YYYY-MM-DD" date. */
 export function monthOfDate(date: string): string {
   return date.slice(0, 7);

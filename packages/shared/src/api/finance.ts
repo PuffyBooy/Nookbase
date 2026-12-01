@@ -18,8 +18,10 @@ import { caCertSchema, integrationUrlSchema } from './integrations.js';
  * without a new token in the same request, the stored token is dropped.
  * Error codes are fixed (FINANCE_ERRORS), never the remote body.
  *
- * Read only: the module never writes to Firefly or Ghostfolio, except that a goal
- * of source `manual` is stored in the hub.
+ * Read only, with one exception: POST /api/finance/accounts/:id/balance (step-up)
+ * sets the opening balance of one Firefly asset account so that its current
+ * balance matches the bank (the bank import brings bookings, never a balance).
+ * Ghostfolio is never written. Goals of source `manual` are stored in the hub.
  *
  * Routes (admin session, 404 module_disabled when off):
  * GET    /api/finance/settings                 -> FinanceSettings
@@ -28,6 +30,7 @@ import { caCertSchema, integrationUrlSchema } from './integrations.js';
  * POST   /api/finance/test/:service            -> FinanceTestResult (tries the stored connection)
  * GET    /api/finance/overview?month=YYYY-MM   -> FinanceOverview (default: current month, Europe/Vienna or HZ_TZ)
  * GET    /api/finance/sources                  -> FinanceSources (accounts + piggy banks to link goals)
+ * POST   /api/finance/accounts/:id/balance     AccountBalanceSet -> AccountBalanceResult (step-up)
  * GET    /api/finance/goals                    -> { goals: GoalView[] }
  * POST   /api/finance/goals                    GoalCreate -> GoalView (max FINANCE_MAX_GOALS)
  * PATCH  /api/finance/goals/:id                GoalUpdate -> GoalView
@@ -212,6 +215,22 @@ export const financeAccountSchema = z.strictObject({
   stale: z.boolean(),
 });
 export type FinanceAccount = z.infer<typeof financeAccountSchema>;
+
+/** Firefly account id in a route (digits only). */
+export const financeAccountIdSchema = z.string().regex(/^\d{1,12}$/);
+
+/** The real balance from the bank app; the hub adjusts the opening balance to it. */
+export const accountBalanceSetSchema = z.strictObject({ balanceCents: centsSchema });
+export type AccountBalanceSet = z.infer<typeof accountBalanceSetSchema>;
+
+export const accountBalanceResultSchema = z.strictObject({
+  /** Balance Firefly reports after the change. */
+  balanceCents: centsSchema,
+  /** New opening balance and its date (YYYY-MM-DD). */
+  openingBalanceCents: centsSchema,
+  openingBalanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+export type AccountBalanceResult = z.infer<typeof accountBalanceResultSchema>;
 
 export const FINANCE_HINT_KINDS = [
   'category_up',

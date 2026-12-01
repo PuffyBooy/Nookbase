@@ -1,6 +1,13 @@
 import type { Goal } from '@hz/shared';
 import type { Clock } from '../clock.js';
-import type { FfAccount, FfCategory, FfPiggy, FfSummary, FireflyApi } from './firefly.js';
+import type {
+  FfAccount,
+  FfBalanceResult,
+  FfCategory,
+  FfPiggy,
+  FfSummary,
+  FireflyApi,
+} from './firefly.js';
 import type { GfPortfolio, GhostfolioApi } from './ghostfolio.js';
 import { NO_CATEGORY } from './firefly.js';
 import { addMonths, currentMonth, monthRange } from './months.js';
@@ -47,15 +54,36 @@ function demoIncome(month: string): number {
   return SALARY + (m === 6 || m === 11 ? SALARY : 0) + Math.round(wobble(month, 'extra') * 4_000);
 }
 
+/** Demo balances set with setBalance (in memory, per process). */
+const demoBalances = new Map<string, number>();
+
 export class DemoFirefly implements FireflyApi {
   constructor(private readonly now: Clock) {}
+
+  setBalance(accountId: string, targetCents: number, today: string): Promise<FfBalanceResult> {
+    demoBalances.set(accountId, targetCents);
+    return Promise.resolve({
+      balanceCents: targetCents,
+      openingBalanceCents: targetCents,
+      openingBalanceDate: today,
+    });
+  }
 
   version(): Promise<string | null> {
     return Promise.resolve('demo');
   }
 
   accounts(): Promise<FfAccount[]> {
-    return Promise.resolve([
+    return Promise.resolve(
+      this.baseAccounts().map((a) => ({
+        ...a,
+        balanceCents: demoBalances.get(a.id) ?? a.balanceCents,
+      })),
+    );
+  }
+
+  private baseAccounts(): FfAccount[] {
+    return [
       {
         id: '1',
         name: 'Girokonto Erste Bank',
@@ -78,7 +106,7 @@ export class DemoFirefly implements FireflyApi {
         iban: 'DE10100110012620009999',
       },
       { id: '4', name: 'Bargeld', balanceCents: 8_540, currency: 'EUR', iban: null },
-    ]);
+    ];
   }
 
   piggyBanks(): Promise<FfPiggy[]> {

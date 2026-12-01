@@ -12,6 +12,7 @@ import { navItems } from '../../nav.js';
 import { pageMeta } from '../../shell/pageMeta.js';
 import { financeSettings, goal, overview, service } from '../../test-finance.js';
 import { FinancePage } from './FinancePage.js';
+import { BalanceDialog } from './BalanceDialog.js';
 import { GoalDialog } from './GoalDialog.js';
 
 function html(el: ReactElement, seed: (qc: QueryClient) => void): string {
@@ -136,6 +137,8 @@ describe('FinancePage', () => {
     expect(out).toContain('••1234');
     expect(out).not.toMatch(/AT\d{2}/);
     expect(out).toContain('<span class="hz-badge hz-badge-warn">Abgleich prüfen</span>');
+    // Every account can take the balance of the banking app.
+    expect(out).toContain('aria-label="Bank Austria Sparkonto: Stand korrigieren"');
     expect(out).toContain('Lebensmittel ist teurer als im Vormonat');
     // Exactly one primary action outside of the setup.
     expect((out.match(/hz-btn-primary/g) ?? []).length).toBe(1);
@@ -177,6 +180,17 @@ describe('FinancePage with demo data', () => {
 });
 
 describe('GoalDialog', () => {
+  it('balance dialog shows the Firefly balance and asks for the bank balance', () => {
+    const acc = overview().accounts[0];
+    if (!acc) throw new Error('fixture without accounts');
+    const out = html(<BalanceDialog account={acc} onClose={() => undefined} />, () => undefined);
+    expect(out).toContain('Stand korrigieren');
+    expect(out).toContain('Bank-Import bringt Buchungen, aber keinen Kontostand');
+    expect(out).toContain('Stand in der Bank-App');
+    expect(out).toContain('inputMode="decimal"');
+    expect(out).toContain('Übernehmen');
+  });
+
   it('offers every picture as a radio and blocks sources that are not set up', () => {
     const out = html(
       <GoalDialog
