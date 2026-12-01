@@ -71,6 +71,7 @@ export const doorRoutes: FastifyPluginAsync<DoorRoutesOptions> = async (app, o) 
       details: {
         ringEntity: saved.ringEntity,
         openerEntity: saved.openerEntity,
+        openerBot: saved.openerBot,
         cameraEntity: saved.cameraEntity,
         announceEntity: saved.announceEntity,
         arrivalEntity: saved.arrivalEntity,
