@@ -13,6 +13,9 @@ import {
   appCatalogsResponseSchema,
   appCatalogToggleRequestSchema,
   appHttpsRequestSchema,
+  appImportConfigRequestSchema,
+  appImportConfigResponseSchema,
+  APP_IMPORT_CONFIG_MAX_BYTES,
   appInstallRequestSchema,
   appParamsUpdateRequestSchema,
   appPreviewResponseSchema,
@@ -206,6 +209,18 @@ export function appRoutes(
       const body = appHttpsRequestSchema.parse(request.body);
       return installedAppSchema.parse(await svc.setHttps(id, body.key, body.enable));
     });
+
+    // Import configuration of the app (template importConfigs), written to data/import.
+    app.post(
+      '/apps/:id/import-configs',
+      { preHandler: stepUp, bodyLimit: APP_IMPORT_CONFIG_MAX_BYTES * 6 },
+      async (request) => {
+        const { id } = installedAppIdParamsSchema.parse(request.params);
+        const body = appImportConfigRequestSchema.parse(request.body);
+        const r = await svc.addImportConfig(id, body.name, body.content);
+        return appImportConfigResponseSchema.parse({ app: r.app, rangeFixed: r.rangeFixed });
+      },
+    );
 
     app.get('/apps/:id/secrets', { preHandler: stepUp }, async (request) => {
       const { id } = installedAppIdParamsSchema.parse(request.params);

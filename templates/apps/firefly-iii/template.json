@@ -104,10 +104,11 @@
     "Der Data Importer hat keine Anmeldung und lauscht nur auf 127.0.0.1. Nach der Installation unter Meine Apps „HTTPS-Freigabe einrichten“ drücken: Dann zeigt die Zentrale die Redirect-URL für Enable Banking zum Kopieren. Der erste Benutzer von Firefly wird Admin.",
     "Enable Banking: gratis Konto auf enablebanking.com, App im Modus Production (restricted) mit dieser Redirect-URL anlegen, Schlüssel im Browser erzeugen (.pem), unter Link accounts die eigenen Banken verknüpfen.",
     "In Firefly ein Personal Access Token erzeugen (Optionen > Profil > OAuth) und hier unter „Werte ändern“ zusammen mit App-ID und dem Inhalt der .pem-Datei einfügen. Die App startet dann neu.",
-    "Im Importer einmal pro Bank importieren, die Konfiguration (JSON) herunterladen und in den App-Ordner unter data/import legen. Ab dann läuft der Import täglich um 02:00 UTC, der Firefly-Cron um 04:00 UTC.",
+    "Im Importer einmal pro Bank importieren (Zeitraum „Go back some time“), die Konfiguration (JSON) herunterladen und hier unter Meine Apps mit „Import-Einstellung hochladen“ hochladen. Ab dann importiert der Server täglich um 02:00 UTC von selbst.",
     "Für das Modul Finanzen der Zentrale in Firefly ein eigenes Personal Access Token erzeugen und dort eintragen.",
     "Der Importer schickt den Banken keine öffentliche IP (dafür müsste er icanhazip.com fragen). Lehnt eine Bank den Abruf deshalb ab, für sie den CSV-Import nutzen."
   ],
+  "importConfigs": "firefly-importer",
   "keywords": [
     "finanzen",
     "geld",

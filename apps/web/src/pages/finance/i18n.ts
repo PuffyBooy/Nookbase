@@ -76,7 +76,7 @@ export const financeDict = defineDict({
     stepBank:
       'Create a free account at enablebanking.com and an app (Production) with exactly this redirect URL, let the browser create the key (.pem). Under “Link accounts” link each bank once (e.g. Erste Bank/George, Bank Austria).',
     stepImporter:
-      'Under My apps choose “Change values” at Firefly III and paste the app ID, the content of the .pem file and a Firefly token for the importer. Then open the importer address and import once per bank.',
+      'Under My apps choose “Change values” at Firefly III and paste the app ID, the content of the .pem file and a Firefly token for the importer. Then open the importer address and import once per bank with the date range “Go back some time”, download the configuration (JSON) at the end and upload it under My apps with “Upload import setting”. From then on the server imports every night.',
     inFireflyIiiCreate:
       'In Firefly III create a personal access token under Options → Profile → OAuth and enter it below with the address. Saving needs a code.',
     optionalForThePortfolio:
@@ -379,7 +379,7 @@ export const financeDict = defineDict({
     stepBank:
       'Bei enablebanking.com ein kostenloses Konto und eine App (Production) mit genau dieser Redirect-URL anlegen, den Schlüssel im Browser erzeugen lassen (.pem). Unter „Link accounts“ jede Bank einmal verknüpfen (z. B. Erste Bank/George, Bank Austria).',
     stepImporter:
-      'Unter Meine Apps bei Firefly III „Werte ändern“ wählen und App-ID, den Inhalt der .pem-Datei und ein Firefly-Token für den Importer einfügen. Dann die Importer-Adresse öffnen und einmal pro Bank importieren.',
+      'Unter Meine Apps bei Firefly III „Werte ändern“ wählen und App-ID, den Inhalt der .pem-Datei und ein Firefly-Token für den Importer einfügen. Dann die Importer-Adresse öffnen und einmal pro Bank mit dem Zeitraum „Go back some time“ importieren, am Ende die Konfiguration (JSON) herunterladen und unter Meine Apps mit „Import-Einstellung hochladen“ hochladen. Ab dann importiert der Server jede Nacht.',
     inFireflyIiiCreate:
       'In Firefly III unter Optionen → Profil → OAuth ein Personal Access Token erzeugen und unten mit der Adresse eintragen. Speichern braucht einen Code.',
     optionalForThePortfolio: 'Optional für das Depot (z. B. Trade Republic): Vorlage',

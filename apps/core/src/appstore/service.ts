@@ -2,6 +2,7 @@ import { isIPv4 } from 'node:net';
 import { and, eq } from 'drizzle-orm';
 import {
   APP_CUSTOM_TEMPLATES_MAX,
+  APP_IMPORT_CONFIG_MAX,
   APP_LIMIT_PER_SERVER,
   APPS_ROOT,
   APP_BACKUP_MAX_FILES,
@@ -48,6 +49,14 @@ import { gigabytes } from '../format.js';
 import { collectUsed, firstFree, MIN_PORT, type UsedPorts } from '../games/ports.js';
 import type { HostPort } from '../games/render.js';
 import { dockerArch, rpcReason } from '../games/service.js';
+import { importFileName, normalizeFireflyImportConfig } from './import-config.js';
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+/** Today ("YYYY-MM-DD") in the configured zone. */
+function todayIso(now: number): string {
+  const w = localTime(now);
+  return `${w.year}-${pad2(w.month)}-${pad2(w.day)}`;
+}
 import { HttpError } from '../http/errors.js';
 import { timeZone } from '../timezone.js';
 import {
@@ -57,6 +66,8 @@ import {
   readBackupState,
   readHistory,
   readHttpsState,
+  readImportsState,
+  writeImportsState,
   setSchedule,
   writeBackupState,
   writeHistory,
@@ -849,7 +860,77 @@ export class AppService {
       updatedAt: row.updatedAt,
       lastError: row.lastError,
       https: this.httpsOf(row, ports),
+      importConfigs: this.importsOf(row),
     };
+  }
+
+  // ---- import configurations (template importConfigs) ---------------------------------
+
+  private importKind(row: AppRow): 'firefly-importer' | null {
+    const template = this.template(row.templateId);
+    if (!template || template.source !== 'builtin' || row.source !== 'builtin') return null;
+    return template.meta.importConfigs ?? null;
+  }
+
+  private importsOf(row: AppRow): InstalledApp['importConfigs'] {
+    if (this.importKind(row) === null) return null;
+    return { files: readImportsState(this.ctx.db, row.id) };
+  }
+
+  /**
+   * Writes one import configuration to <app>/data/import (readable for the
+   * container user). The daily job of the app imports every file there. Step-up
+   * in the route.
+   */
+  async addImportConfig(
+    id: string,
+    name: string,
+    content: string,
+  ): Promise<{ app: InstalledApp; rangeFixed: boolean }> {
+    const row = this.requireRow(id);
+    this.assertIdle(row);
+    const kind = this.importKind(row);
+    if (kind === null) throw new HttpError(404, 'not_found');
+    const r = normalizeFireflyImportConfig(content, todayIso(this.ctx.now()));
+    if (!r.ok) throw new HttpError(400, 'invalid_input', undefined, r.reason);
+    const fileName = importFileName(name);
+    const list = readImportsState(this.ctx.db, row.id);
+    const others = list.filter((f) => f.name !== fileName);
+    if (others.length >= APP_IMPORT_CONFIG_MAX) {
+      throw new HttpError(
+        409,
+        'conflict',
+        undefined,
+        `Höchstens ${APP_IMPORT_CONFIG_MAX} Import-Einstellungen`,
+      );
+    }
+    try {
+      await this.ctx.hub.call(
+        row.serverId,
+        'compose.write',
+        { dir: `${appDir(row.appId)}/data/import`, files: { [fileName]: r.json }, readable: true },
+        { timeoutMs: WRITE_TIMEOUT_MS },
+      );
+    } catch (err) {
+      // Agents before 2026-12-01 do not know compose.write `readable`.
+      if (err instanceof RpcError && err.code === 'invalid_params') {
+        throw new HttpError(
+          502,
+          'agent_error',
+          undefined,
+          'Vom Agent abgelehnt (Agent aktualisieren)',
+        );
+      }
+      throw new HttpError(502, 'agent_error', undefined, rpcReason(err, 'Import-Einstellung'));
+    }
+    const now = this.ctx.now();
+    writeImportsState(this.ctx.db, row.id, [...others, { name: fileName, at: now }], now);
+    this.audit('app.import_config', row.id, {
+      appId: row.appId,
+      file: fileName,
+      rangeFixed: r.rangeFixed,
+    });
+    return { app: this.summary(this.requireRow(id)), rangeFixed: r.rangeFixed };
   }
 
   // ---- M43 HTTPS on the tailnet (app.https) --------------------------------------------

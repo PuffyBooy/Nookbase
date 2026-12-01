@@ -1,6 +1,12 @@
-import type { AppException, AppParam, AppParamsUpdateRequest, InstalledApp } from '@hz/shared';
+import {
+  APP_IMPORT_CONFIG_MAX_BYTES,
+  type AppException,
+  type AppParam,
+  type AppParamsUpdateRequest,
+  type InstalledApp,
+} from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactElement } from 'react';
 import { Alert, Button, ServiceRow, Tile, Toggle } from '@hz/ui';
 import { shownError } from '../../components/ConfirmDialog.js';
 import { CopyBlock } from '../../components/CopyBlock.js';
@@ -27,13 +33,14 @@ import {
   portsText,
   removeApp,
   setAppHttps,
+  uploadImportConfig,
   sortApps,
   type AppAction,
   type AppSecrets,
   type ParamValue,
 } from '../../lib/apps.js';
 import { errorText } from '../../lib/errors.js';
-import { plural } from '../../lib/format.js';
+import { formatWhen, plural } from '../../lib/format.js';
 import { AppCareDialog } from './AppCareDialog.js';
 import { ExceptionsNotice, ParamField } from './InstallDialog.js';
 import { useT } from '../../i18n/dict.js';
@@ -209,6 +216,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
       {a.https.map((h) => (
         <HttpsShare key={h.key} app={a} share={h} />
       ))}
+      {a.importConfigs ? <ImportConfigs app={a} files={a.importConfigs.files} /> : null}
       {a.lastError ? (
         <div className="app-ctr-error">
           <Alert tone="crit" title={t('nameError', { name: a.name, error: a.lastError })} />
@@ -285,6 +293,75 @@ function HttpsShare({
           </Button>
         )}
       </div>
+      {err ? <Alert tone="crit" title={err} /> : null}
+    </div>
+  );
+}
+
+/** Import configurations (template importConfigs): upload a JSON, the app imports it nightly. */
+function ImportConfigs({
+  app: a,
+  files,
+}: {
+  app: InstalledApp;
+  files: NonNullable<InstalledApp['importConfigs']>['files'];
+}): ReactElement {
+  const t = useT(installedDict);
+  const qc = useQueryClient();
+  const [local, setLocal] = useState<string | null>(null);
+  const up = useMutation({
+    mutationFn: (f: { name: string; content: string }) =>
+      uploadImportConfig(a.id, f.name, f.content),
+    onSuccess: (r) =>
+      qc.setQueryData<InstalledApp[]>(appsKey, (old) =>
+        old?.map((x) => (x.id === r.app.id ? r.app : x)),
+      ),
+  });
+  async function pick(e: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    up.reset();
+    if (file.size > APP_IMPORT_CONFIG_MAX_BYTES) {
+      setLocal(t('importTooLarge'));
+      return;
+    }
+    setLocal(null);
+    up.mutate({ name: file.name, content: await file.text() });
+  }
+  const err = local ?? shownError(up.error, text);
+  const last = up.data ? up.data.app.importConfigs?.files.at(-1)?.name : undefined;
+  return (
+    <div className="app-ctr-error app-stack" data-testid="app-import-configs">
+      <p className="app-text">
+        <strong>{t('importTitle')}</strong> {t('importText')}
+      </p>
+      {files.length ? (
+        <ul className="app-import-files">
+          {files.map((f) => (
+            <li key={f.name} className="hz-mono">
+              {t('importFile', { name: f.name, when: formatWhen(new Date(f.at)) })}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="app-text">{t('importNone')}</p>
+      )}
+      <div>
+        <label className="hz-btn hz-btn-secondary hz-btn-sm app-file">
+          <input
+            type="file"
+            accept=".json,application/json"
+            className="hz-sr"
+            aria-label={t('importUploadLabel', { name: a.name })}
+            disabled={up.isPending}
+            onChange={(e) => void pick(e)}
+          />
+          <span>{up.isPending ? t('importUploading') : t('importUpload')}</span>
+        </label>
+      </div>
+      {up.isSuccess && last ? <Alert tone="ok" title={t('importDone', { name: last })} /> : null}
+      {up.data?.rangeFixed ? <Alert tone="info" title={t('importRangeFixed')} /> : null}
       {err ? <Alert tone="crit" title={err} /> : null}
     </div>
   );

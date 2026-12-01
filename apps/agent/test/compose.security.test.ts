@@ -286,6 +286,16 @@ describe('compose.write', () => {
     expect((await readdir(dir)).sort()).toEqual(['compose.yml', 'game.env']);
   });
 
+  it('readable: files 0644 for a container user, never the .env', async () => {
+    const dir = path.join(root, 'apps', 'ff', 'data', 'import');
+    await composeWrite({ dir, files: { 'bank.json': '{}\n' }, readable: true }, ctx());
+    expect((await stat(path.join(dir, 'bank.json'))).mode & 0o777).toBe(0o644);
+    expect((await stat(dir)).mode & 0o777).toBe(0o755);
+    await expect(
+      composeWrite({ dir, files: { '.env': 'A=1\n' }, readable: true }, ctx()),
+    ).rejects.toMatchObject({ code: 'invalid_params' });
+  });
+
   it('replaces an existing file', async () => {
     const dir = path.join(root, 'games', 'mc2');
     await composeWrite({ dir, files: { 'compose.yml': 'one' } }, ctx());

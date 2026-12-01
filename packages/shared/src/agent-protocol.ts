@@ -1067,6 +1067,11 @@ export const rpcParamsByAction = {
     dir: homelabPathSchema,
     files: composeFilesSchema,
     /**
+     * 2026-12-01: files 0644 and a new dir 0755, for files a container reads as
+     * another user (Firefly Data Importer configs, www-data). Never with `.env`.
+     */
+    readable: z.literal(true).optional(),
+    /**
      * M29: folders below <dir>/data the agent creates before up (never through a
      * symlink) and hands to 1000:1000 when it created them, so images that run as
      * PUID/PGID can write. Names only, no path.
