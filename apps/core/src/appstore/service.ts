@@ -50,6 +50,13 @@ import { collectUsed, firstFree, MIN_PORT, type UsedPorts } from '../games/ports
 import type { HostPort } from '../games/render.js';
 import { dockerArch, rpcReason } from '../games/service.js';
 import { importFileName, normalizeFireflyImportConfig } from './import-config.js';
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+/** Today ("YYYY-MM-DD") in the configured zone. */
+function todayIso(now: number): string {
+  const w = localTime(now);
+  return `${w.year}-${pad2(w.month)}-${pad2(w.day)}`;
+}
 import { HttpError } from '../http/errors.js';
 import { timeZone } from '../timezone.js';
 import {
@@ -884,7 +891,7 @@ export class AppService {
     this.assertIdle(row);
     const kind = this.importKind(row);
     if (kind === null) throw new HttpError(404, 'not_found');
-    const r = normalizeFireflyImportConfig(content);
+    const r = normalizeFireflyImportConfig(content, todayIso(this.ctx.now()));
     if (!r.ok) throw new HttpError(400, 'invalid_input', undefined, r.reason);
     const fileName = importFileName(name);
     const list = readImportsState(this.ctx.db, row.id);
@@ -905,6 +912,15 @@ export class AppService {
         { timeoutMs: WRITE_TIMEOUT_MS },
       );
     } catch (err) {
+      // Agents before 2026-12-01 do not know compose.write `readable`.
+      if (err instanceof RpcError && err.code === 'invalid_params') {
+        throw new HttpError(
+          502,
+          'agent_error',
+          undefined,
+          'Vom Agent abgelehnt (Agent aktualisieren)',
+        );
+      }
       throw new HttpError(502, 'agent_error', undefined, rpcReason(err, 'Import-Einstellung'));
     }
     const now = this.ctx.now();

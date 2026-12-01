@@ -213,7 +213,7 @@ export function appRoutes(
     // Import configuration of the app (template importConfigs), written to data/import.
     app.post(
       '/apps/:id/import-configs',
-      { preHandler: stepUp, bodyLimit: APP_IMPORT_CONFIG_MAX_BYTES * 2 },
+      { preHandler: stepUp, bodyLimit: APP_IMPORT_CONFIG_MAX_BYTES * 6 },
       async (request) => {
         const { id } = installedAppIdParamsSchema.parse(request.params);
         const body = appImportConfigRequestSchema.parse(request.body);

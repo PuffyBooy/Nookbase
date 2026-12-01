@@ -43,7 +43,7 @@ const EB = JSON.stringify({
 
 describe('import configurations of an app (Firefly Data Importer)', () => {
   it('normalizes the date range and only takes importer configs', () => {
-    const r = normalizeFireflyImportConfig(EB);
+    const r = normalizeFireflyImportConfig(EB, '2026-12-01');
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.rangeFixed).toBe(true);
@@ -51,7 +51,7 @@ describe('import configurations of an app (Firefly Data Importer)', () => {
       date_range: 'partial',
       date_range_number: 90,
       date_range_unit: 'd',
-      date_not_before: '',
+      date_not_before: '2026-09-02',
       date_not_after: '',
       accounts: { 'abc-123': 1 },
     });
@@ -63,6 +63,7 @@ describe('import configurations of an app (Firefly Data Importer)', () => {
         date_range_number: 2,
         date_range_unit: 'w',
       }),
+      '2026-12-01',
     );
     expect(kept.ok && kept.rangeFixed).toBe(false);
     for (const bad of [
@@ -73,8 +74,23 @@ describe('import configurations of an app (Firefly Data Importer)', () => {
       JSON.stringify({ version: 3, flow: 'file' }),
       JSON.stringify({ version: 3, flow: '../x' }),
     ]) {
-      expect(normalizeFireflyImportConfig(bad).ok, bad).toBe(false);
+      expect(normalizeFireflyImportConfig(bad, '2026-12-01').ok, bad).toBe(false);
     }
+    // Too large a range per unit is reset to 90 days.
+    const huge = normalizeFireflyImportConfig(
+      JSON.stringify({
+        version: 3,
+        flow: 'eb',
+        date_range: 'partial',
+        date_range_number: 3650,
+        date_range_unit: 'y',
+      }),
+      '2026-12-01',
+    );
+    expect(huge.ok && huge.rangeFixed).toBe(true);
+    // Deep nesting: a 400, never a crash.
+    const deep = `{"version":3,"flow":"eb","x":${'['.repeat(20_000)}${']'.repeat(20_000)}}`;
+    expect(normalizeFireflyImportConfig(deep, '2026-12-01').ok).toBe(false);
     expect(importFileName('Bank Austria.json')).toBe('bank-austria.json');
     expect(importFileName('../../etc/passwd')).toBe('etc-passwd.json');
     expect(importFileName('.env')).toBe('env.json');

@@ -464,7 +464,7 @@ export const installedDict = defineDict({
     importFile: '{name} · uploaded {when}',
     importUpload: 'Upload import setting',
     importUploading: 'Uploading …',
-    importUploadLabel: '{name}: upload import setting (JSON)',
+    importUploadLabel: '{name}: upload import setting (JSON, with code)',
     importDone: '{name} saved. It is imported every night.',
     importRangeFixed: 'The date range was set to the last 90 days, so the bank accepts it.',
     importTooLarge: 'The file is larger than 64 KB.',
@@ -555,7 +555,7 @@ export const installedDict = defineDict({
     importFile: '{name} · hochgeladen {when}',
     importUpload: 'Import-Einstellung hochladen',
     importUploading: 'Lädt hoch …',
-    importUploadLabel: '{name}: Import-Einstellung (JSON) hochladen',
+    importUploadLabel: '{name}: Import-Einstellung (JSON) hochladen (mit Code)',
     importDone: '{name} gespeichert. Wird jede Nacht importiert.',
     importRangeFixed:
       'Der Zeitraum wurde auf die letzten 90 Tage gesetzt, damit die Bank ihn annimmt.',

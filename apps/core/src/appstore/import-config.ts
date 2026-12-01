@@ -12,8 +12,11 @@
 
 /** Default relative range: what Enable Banking gives in restricted mode. */
 export const IMPORT_DEFAULT_DAYS = 90;
-const UNITS = new Set(['d', 'w', 'm', 'y']);
-const MAX_NUMBER = 3650;
+/** Largest relative range per unit (two years). */
+const MAX_BY_UNIT: Record<string, number> = { d: 730, w: 104, m: 24, y: 2 };
+const DAYS_PER_UNIT: Record<string, number> = { d: 1, w: 7, m: 31, y: 366 };
+/** Written file (pretty JSON) stays far below the 256 KB of compose.write. */
+const MAX_OUTPUT_CHARS = 192 * 1024;
 
 export type ImportConfigResult =
   { ok: true; json: string; rangeFixed: boolean } | { ok: false; reason: string };
@@ -22,7 +25,12 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-export function normalizeFireflyImportConfig(content: string): ImportConfigResult {
+/** `today` ("YYYY-MM-DD") minus `days`. */
+function daysBefore(today: string, days: number): string {
+  return new Date(Date.parse(`${today}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function normalizeFireflyImportConfig(content: string, today: string): ImportConfigResult {
   let raw: unknown;
   try {
     raw = JSON.parse(content) as unknown;
@@ -44,23 +52,33 @@ export function normalizeFireflyImportConfig(content: string): ImportConfigResul
   const cfg: Record<string, unknown> = { ...raw };
   const n = cfg['date_range_number'];
   const unit = cfg['date_range_unit'];
+  const max = typeof unit === 'string' ? MAX_BY_UNIT[unit] : undefined;
   const relative =
     cfg['date_range'] === 'partial' &&
     typeof n === 'number' &&
     Number.isInteger(n) &&
     n >= 1 &&
-    n <= MAX_NUMBER &&
-    typeof unit === 'string' &&
-    UNITS.has(unit);
+    max !== undefined &&
+    n <= max;
   if (!relative) {
     cfg['date_range'] = 'partial';
     cfg['date_range_number'] = IMPORT_DEFAULT_DAYS;
     cfg['date_range_unit'] = 'd';
   }
-  // The importer computes both dates from the relative range on every run.
-  cfg['date_not_before'] = '';
+  // The importer recomputes the start from the relative range on each run; the
+  // start written here is only a fallback, so Enable Banking always gets a date_from.
+  const days =
+    Number(cfg['date_range_number']) * (DAYS_PER_UNIT[String(cfg['date_range_unit'])] ?? 1);
+  cfg['date_not_before'] = daysBefore(today, days);
   cfg['date_not_after'] = '';
-  return { ok: true, json: `${JSON.stringify(cfg, null, 2)}\n`, rangeFixed: !relative };
+  let json: string;
+  try {
+    json = `${JSON.stringify(cfg, null, 2)}\n`;
+  } catch {
+    return { ok: false, reason: 'Import-Konfiguration zu verschachtelt' };
+  }
+  if (json.length > MAX_OUTPUT_CHARS) return { ok: false, reason: 'Import-Konfiguration zu groß' };
+  return { ok: true, json, rangeFixed: !relative };
 }
 
 /** Original file name -> safe name below data/import ("Bank Austria.json" -> "bank-austria.json"). */
