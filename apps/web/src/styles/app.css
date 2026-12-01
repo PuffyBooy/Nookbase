@@ -4579,6 +4579,23 @@ a.hz-btn {
   font-size: 15px;
 }
 
+/* "Erweitert": per-person exceptions to the role (invitations, friends). */
+.app-advanced > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-muted);
+  border-radius: var(--radius-sm);
+}
+.app-advanced > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.app-advanced[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
 /* Import configurations of an app (InstalledAppsTile). */
 .app-import-files {
   display: grid;

@@ -71,6 +71,7 @@ import {
   type FriendCreateInfo,
   INVITE_KIND_TEXT,
   inviteFailure,
+  inviteRole,
   inviteTerms,
   inviteTokenFromPath,
   inviteTokenFromText,
@@ -1971,7 +1972,10 @@ async function startInvite(): Promise<void> {
 }
 
 function inviteScreen(i: InviteInfo): HTMLElement {
-  document.title = tm('invitation');
+  // A registration link only makes the account: "Registrieren", no redeem hint.
+  const register = i.kind === 'account';
+  const title = register ? tm('register') : tm('invitation');
+  document.title = title;
   const name = field(
     tm('yourName'),
     { autocomplete: 'off', maxlength: 40, value: i.label },
@@ -1979,7 +1983,12 @@ function inviteScreen(i: InviteInfo): HTMLElement {
   );
   // M44: the invitation makes a lasting account.
   const acc = accountFields(true);
-  const submit = button({ label: tm('accept'), variant: 'primary', type: 'submit', icon: 'check' });
+  const submit = button({
+    label: register ? tm('createAccount') : tm('accept'),
+    variant: 'primary',
+    type: 'submit',
+    icon: 'check',
+  });
   const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
   const form = h(
     'form',
@@ -2026,15 +2035,16 @@ function inviteScreen(i: InviteInfo): HTMLElement {
   return h(
     'main',
     { class: 'sh-page sh-narrow' },
-    heading(tm('invitation')),
+    heading(title),
     tile({
       title: tm('forLabel', { name: i.label }),
       icon: 'users',
       body: [
         h('p', { class: 'sh-text' }, inviteWhat(i)),
+        ...(inviteRole(i) === null ? [] : [h('p', { class: 'sh-text' }, inviteRole(i) ?? '')]),
         h('p', { class: 'sh-text' }, inviteTerms(i)),
         form,
-        h('p', { class: 'sh-text' }, tm('haveLink')),
+        ...(register ? [] : [h('p', { class: 'sh-text' }, tm('haveLink'))]),
       ],
     }),
   );

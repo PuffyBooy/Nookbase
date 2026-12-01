@@ -24,7 +24,7 @@ import {
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatAgo, formatWhen } from './format.js';
-import { PERM_ORDER, type ShareExpiry } from './shares.js';
+import { PERM_ORDER, permsFor, type ShareExpiry } from './shares.js';
 import { tr } from '../i18n/dict.js';
 import { gameFriendCreateDict, shareLibDict } from '../pages/games/i18n.js';
 import { lazyLabels } from './lazyLabels.js';
@@ -564,9 +564,7 @@ export function validateFriendUpdate(
   const errors: FriendDraftErrors = {};
   const grants = grantsOf(d);
   if (d.canCreate && !hasPin) errors.pin = pinForCreate();
-  if (grants.length === 0 && !d.canCreate) {
-    errors.grants = fcx('pickGrantOrCreate');
-  }
+  // No game is fine: the role (or nothing) decides what the account may do.
   const q = d.canCreate ? validateQuota(d.quota, fritzbox) : null;
   if (q) Object.assign(errors, q.errors);
   if (Object.keys(errors).length) return { errors, body: null };
@@ -574,6 +572,14 @@ export function validateFriendUpdate(
     errors,
     body: { autoWhitelist: d.autoWhitelist, grants, create: q?.quota ?? null },
   };
+}
+
+/**
+ * Every right of a game: with a role the role caps them, so the role decides. For an
+ * account with a role the core drops what the game cannot do (e.g. world download).
+ */
+export function allGrantPerms(templateId: string, rcon: boolean): SharePerm[] {
+  return permsFor(templateId).filter((p) => p !== 'whitelist_request' || rcon);
 }
 
 /** Rights a new grant starts with: start/stop, plus the whitelist request for Minecraft. */

@@ -44,7 +44,8 @@ export const friendStateSchema = z.enum(['active', 'expired', 'revoked']);
 
 export const friendGrantInputSchema = z.strictObject({
   gameId: idSchema,
-  perms: z.array(sharePermSchema).min(1).max(7),
+  /** With a role every right of the game may be stored: the role caps them. */
+  perms: z.array(sharePermSchema).min(1).max(sharePermSchema.options.length),
 });
 
 export const friendGrantSchema = z.strictObject({

@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { accountPasswordSchema, accountSessionSchema, accountUsernameSchema } from './accounts.js';
+import {
+  accountPasswordSchema,
+  accountSessionSchema,
+  accountUsernameSchema,
+  DEFAULT_ROLE_ID,
+  roleIdSchema,
+} from './accounts.js';
 import { projectIdSchema } from './projects.js';
 import {
   shareExpirySchema,
@@ -17,6 +23,11 @@ import {
  * - kind `print`: the friend may send print jobs (M30, quota of the printer),
  * - kind `project`: read-only status of one hosted project (M28),
  * - kind `door`: a guest door link (M31), see below. It is no friend right.
+ * - kind `account` (registration link): only a lasting account with a role, nothing else.
+ *
+ * Roles decide (M44 follow-up): every invitation except door carries the role a new
+ * person gets (default `friend`). A game invitation without `perms` gives every right the
+ * game supports; the role caps them. `perms` is only the optional per-person exception.
  *
  * An invitation link `/s/e/<token>` (256 bit, only SHA-256 stored, own hash domain
  * `invite:`) is usable once, until `expires`. Redeeming it either creates a new friend
@@ -61,7 +72,7 @@ export const DOOR_GUEST_PER_MIN = 3;
 export const inviteIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 export const inviteIdParamsSchema = z.strictObject({ id: inviteIdSchema });
 
-export const inviteKindSchema = z.enum(['game', 'print', 'project', 'door']);
+export const inviteKindSchema = z.enum(['game', 'print', 'project', 'door', 'account']);
 export type InviteKind = z.infer<typeof inviteKindSchema>;
 
 /** How long the invitation link can be redeemed. */
@@ -75,6 +86,9 @@ const common = {
   label: sharePersonSchema,
 };
 
+/** Role of a new person (an existing account keeps its role). */
+const roleField = { roleId: roleIdSchema.default(DEFAULT_ROLE_ID) };
+
 // POST /api/invites (step-up)
 export const inviteCreateRequestSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -82,12 +96,15 @@ export const inviteCreateRequestSchema = z.discriminatedUnion('kind', [
     ...common,
     expires: inviteLinkExpirySchema,
     access: shareExpirySchema,
+    ...roleField,
     gameId: gameIdSchema,
-    perms: z.array(sharePermSchema).min(1).max(7),
+    /** Optional exception: fewer rights on this game than the role (omitted: the role). */
+    perms: z.array(sharePermSchema).min(1).max(sharePermSchema.options.length).optional(),
   }),
   z.strictObject({
     kind: z.literal('print'),
     ...common,
+    ...roleField,
     expires: inviteLinkExpirySchema,
     access: shareExpirySchema,
   }),
@@ -96,7 +113,14 @@ export const inviteCreateRequestSchema = z.discriminatedUnion('kind', [
     ...common,
     expires: inviteLinkExpirySchema,
     access: shareExpirySchema,
+    ...roleField,
     projectId: projectIdSchema,
+  }),
+  z.strictObject({
+    kind: z.literal('account'),
+    ...common,
+    ...roleField,
+    expires: inviteLinkExpirySchema,
   }),
   z.strictObject({
     kind: z.literal('door'),
@@ -123,8 +147,10 @@ export const inviteSchema = z.strictObject({
   id: inviteIdSchema,
   kind: inviteKindSchema,
   label: z.string(),
-  /** Game, project or "3D-Drucker" / "Haustür". */
+  /** Game, project, role name (account) or "3D-Drucker" / "Haustür". */
   target: z.string().max(80),
+  /** Role of a new person (null: door links and invitations from before). */
+  roleId: roleIdSchema.nullable(),
   perms: z.array(sharePermSchema),
   state: inviteStateSchema,
   createdAt: z.iso.datetime(),
@@ -158,7 +184,7 @@ export const inviteResponseSchema = z.strictObject({ invite: inviteSchema });
 
 // GET /s/api/invite
 export const inviteInfoSchema = z.strictObject({
-  kind: z.enum(['game', 'print', 'project']),
+  kind: z.enum(['game', 'print', 'project', 'account']),
   /** Who it is for (the admin's label). */
   label: z.string().max(40),
   /** Game or project name, or "3D-Drucker". */
@@ -166,6 +192,9 @@ export const inviteInfoSchema = z.strictObject({
   perms: z.array(sharePermSchema),
   expiresAt: z.iso.datetime(),
   access: shareExpirySchema,
+  /** Role a new account gets (null: the default rule); built-in ones are named by the page. */
+  roleId: roleIdSchema.nullable(),
+  role: z.string().max(40).nullable(),
 });
 export type InviteInfo = z.infer<typeof inviteInfoSchema>;
 

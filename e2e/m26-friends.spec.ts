@@ -5,6 +5,7 @@ import {
   ORIGIN,
   setModules,
   signIn,
+  stepUpCall,
   type Totp,
 } from './helpers/auth.js';
 import { SimAgent } from './helpers/sim-agent.js';
@@ -102,33 +103,27 @@ test.afterAll(async () => {
   await admin?.close();
 });
 
-test('the admin invites a friend with two game servers, the link is shown once', async () => {
+test('a friend with a personal link for two game servers shows on the friends page', async () => {
+  // Inviting in the UI is the sign-up link now (m38-portal); the personal link of M26
+  // stays as an API path for existing setups.
   await page.goto('/games/friends');
-  await page.getByRole('button', { name: 'Freund einladen' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Freund einladen' });
-  await expect(dialog).toBeVisible();
-
-  await dialog.getByLabel('Name', { exact: true }).fill(FRIEND);
-  for (const name of GAMES) {
-    const sw = dialog.getByRole('switch', { name, exact: true });
-    await sw.click();
-    await expect(sw).toHaveAttribute('aria-checked', 'true');
-  }
-  // Minecraft with RCON: the whitelist request is on by default, console write never offered.
-  await expect(dialog.getByRole('switch', { name: 'Konsole schreiben' })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Einladen' }).click();
-  await answerStepUpIfAsked(page, totp);
-
-  const done = page.getByRole('dialog', { name: `Link für ${FRIEND}` });
-  await expect(done.getByText('Der Link wird nur jetzt angezeigt.')).toBeVisible();
-  await expect(done.getByRole('img', { name: `QR-Code für den Link von ${FRIEND}` })).toBeVisible();
-  link = ((await done.locator('.app-copy-inline').last().textContent()) ?? '').trim();
+  const games = await api<{ games: { id: string; name: string }[] }>('GET', '/api/games');
+  const grants = games.data.games
+    .filter((g) => GAMES.includes(g.name))
+    .map((g) => ({ gameId: g.id, perms: ['power', 'whitelist_request'] }));
+  expect(grants).toHaveLength(GAMES.length);
+  const made = await stepUpCall<{ urls: { tailnet: string } }>(page, totp, 'POST', '/api/friends', {
+    name: FRIEND,
+    expires: '30d',
+    grants,
+  });
+  expect(made.status).toBe(201);
+  link = made.data.urls.tailnet;
   const m = /\/s\/([A-Za-z0-9_-]{43})$/.exec(link);
   expect(m, `friend url: ${link}`).not.toBeNull();
   token = m?.[1] ?? '';
-  for (const name of GAMES) await expect(done).toContainText(name);
-  await done.getByRole('button', { name: 'Fertig' }).click();
 
+  await page.reload();
   const row = page.getByTestId('friend').filter({ hasText: FRIEND });
   await expect(row).toHaveCount(1);
   for (const name of GAMES) await expect(row).toContainText(name);
