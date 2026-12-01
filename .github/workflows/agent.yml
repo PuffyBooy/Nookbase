@@ -12,6 +12,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Mondays 05:47 UTC: smoke + Trivy scan of the agent image without a push.
+    - cron: '47 5 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -112,10 +115,10 @@ jobs:
           aquasec/trivy:0.65.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           --ignorefile /.trivyignore homelab-zentrale/agent:local
 
-  # The one Agent check to require in branch protection (green when passed or skipped).
+  # Required in branch protection (green when passed or skipped).
   agent-ok:
     name: Agent ok
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [changes, multiarch, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5

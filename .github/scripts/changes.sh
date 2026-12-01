@@ -19,7 +19,8 @@ fi
 
 base="${2:?base sha}"
 head="${3:?head sha}"
-if ! files="$(git diff --name-only "$base" "$head")"; then
+# No rename detection (a move lists both paths) and no quoting of non-ASCII names.
+if ! files="$(git -c core.quotePath=false diff --name-only --no-renames "$base" "$head")"; then
   echo "diff $base..$head failed, running everything" >&2
   emit_all true
   exit 0
@@ -35,6 +36,8 @@ while IFS= read -r f; do
     .github/workflows/* | .github/scripts/*)
       for a in "${areas[@]}"; do hit[$a]=true; done
       continue ;;
+    # Template READMEs ship in the core image.
+    templates/*) ;;
     # Docs and notes: lint (prettier) and the security scans still run.
     docs/* | *.md | .claude/* | LICENSE | .gitleaksignore) continue ;;
   esac
@@ -45,25 +48,30 @@ while IFS= read -r f; do
   esac
   # Everything that goes into the core image: docker health and the HA smoke.
   case "$f" in
+    apps/agent/package.json) hit[images]=true ;; # part of the workspace install
     apps/agent/* | e2e/* | playwright.config.ts) ;;
     *) hit[images]=true ;;
   esac
   case "$f" in
-    deploy/install*.sh | deploy/docker-compose.core*.yml | deploy/Dockerfile.core | test/install*)
+    # The installer also reads the core's setup-link log line and writes its env file.
+    deploy/install*.sh | deploy/docker-compose.core*.yml | deploy/Dockerfile.core | test/install* | \
+      apps/core/* | .dockerignore | .npmrc)
       hit[installer]=true ;;
   esac
   case "$f" in
-    apps/share/* | packages/* | design/* | deploy/*share* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml)
+    apps/share/* | packages/* | design/* | deploy/*share* | package.json | pnpm-lock.yaml | \
+      pnpm-workspace.yaml | tsconfig*.json | .dockerignore | .npmrc)
       hit[share]=true ;;
   esac
   # The agent smoke runs core + agent + a real game server.
   case "$f" in
     apps/agent/* | apps/core/* | packages/shared/* | templates/games/* | test/docker/* | deploy/* | \
-      package.json | pnpm-lock.yaml | pnpm-workspace.yaml | tsconfig*.json)
+      package.json | pnpm-lock.yaml | pnpm-workspace.yaml | tsconfig*.json | .dockerignore | .npmrc)
       hit[agent]=true ;;
   esac
   case "$f" in
-    apps/agent/* | packages/shared/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml)
+    apps/agent/* | packages/shared/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | \
+      tsconfig*.json | .dockerignore | .npmrc)
       hit[agent_image]=true ;;
   esac
 done <<<"$files"

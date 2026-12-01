@@ -65,12 +65,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Full history of the checked-out commit (for a PR: main plus the PR's commits).
-      # Not --all: a fake token on some other open branch must not fail every PR.
+      # PRs and main: full history of the checked-out commit (for a PR: main plus its
+      # commits), so a fake token on some other open branch does not fail every PR.
+      # The weekly and manual runs scan every branch and tag.
       - name: Scan full history
+        env:
+          LOG_OPTS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--all' || 'HEAD' }}
         run: >
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0
-          git /repo --log-opts=HEAD --redact --no-banner --verbose --exit-code 1
+          git /repo "--log-opts=$LOG_OPTS" --redact --no-banner --verbose --exit-code 1
 
   trivy:
     name: trivy (deps, config, image)
@@ -98,3 +101,20 @@ jobs:
         run: >
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache
           aquasec/trivy:0.65.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 hz-share:scan
+
+  # Required in branch protection, together with "CI ok", "Agent ok" and CodeQL.
+  security-ok:
+    name: Security ok
+    if: ${{ !cancelled() }}
+    needs: [security-tests, semgrep, gitleaks, trivy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All scans passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success) ;; *) exit 1 ;; esac
+          done

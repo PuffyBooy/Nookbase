@@ -1,4 +1,5 @@
 import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
 /** Fixed setup token for e2e only (HZ_SETUP_TOKEN is accepted only with NODE_ENV=test). */
@@ -73,7 +74,7 @@ function shardFiles(): Set<string> | null {
   if (!m) return null;
   const [index, total] = [Number(m[1]), Number(m[2])];
   if (index < 1 || index > total) throw new Error(`bad HZ_E2E_SHARD ${process.env.HZ_E2E_SHARD}`);
-  const files = readdirSync('e2e')
+  const files = readdirSync(fileURLToPath(new URL('./e2e', import.meta.url)))
     .filter((f) => f.endsWith('.spec.ts'))
     .map((f) => ({ f, s: SPEC_SECONDS[f.replace(/\.spec\.ts$/, '')] ?? 60 }))
     .sort((a, b) => b.s - a.s || a.f.localeCompare(b.f));
@@ -93,7 +94,7 @@ const inShard = (re: RegExp): RegExp[] =>
   shard
     ? [...shard]
         .filter((f) => re.test(f))
-        .map((f) => new RegExp(`(^|/)${f.replace(/[.]/g, '\\.')}$`))
+        .map((f) => new RegExp(`(^|/)${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))
     : [re];
 
 export default defineConfig({

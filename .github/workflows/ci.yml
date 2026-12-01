@@ -34,6 +34,8 @@ jobs:
           # The PR merge commit and its first parent (the base branch tip).
           fetch-depth: 2
           persist-credentials: false
+      - name: shellcheck
+        run: shellcheck .github/scripts/*.sh
       - id: areas
         env:
           EVENT: ${{ github.event_name }}
@@ -383,11 +385,11 @@ jobs:
           sed 's/setup#token=[A-Za-z0-9_-]*/setup#token=[redacted]/' install.log 2>/dev/null || true
           sudo dmesg | grep -i apparmor | tail -20 || true
 
-  # The one check to require in branch protection: green when every job above passed or
-  # was skipped because the PR does not touch its area.
+  # Required in branch protection (with "Agent ok", "Security ok" and CodeQL): green when
+  # every job above passed or was skipped because the PR does not touch its area.
   ci-ok:
     name: CI ok
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [changes, check, e2e, audit, docker, ha-smoke, share-image, installer]
     runs-on: ubuntu-latest
     timeout-minutes: 5
