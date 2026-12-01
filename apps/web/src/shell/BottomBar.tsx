@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { Icon, type NavItem } from '@hz/ui';
 import { Dialog } from '../components/Dialog.js';
 import { bottomBarIds, groupNavItems, navItems, settingsItem } from '../nav.js';
-import { ThemeButton } from './ThemeButton.js';
+import { LookButton, ThemeButton } from './ThemeButton.js';
 import { useT } from '../i18n/dict.js';
 import { navGroupDict, shellDict } from '../i18n/shell.js';
 
@@ -110,6 +110,9 @@ export function BottomBar({
             </li>
             <li>
               <ThemeButton />
+            </li>
+            <li>
+              <LookButton />
             </li>
           </ul>
         </div>

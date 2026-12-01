@@ -44,7 +44,7 @@ import {
   serverDetailId,
 } from './pageMeta.js';
 import { SideNav } from './SideNav.js';
-import { ThemeButton } from './ThemeButton.js';
+import { LookButton, ThemeButton } from './ThemeButton.js';
 import { useLang, useT } from '../i18n/dict.js';
 import { shellDict } from '../i18n/shell.js';
 import { useInstanceName } from '../lib/appearance.js';
@@ -203,6 +203,7 @@ function ShellBody(): ReactElement {
             <span>{settingsItem.label}</span>
           </a>
           <ThemeButton />
+          <LookButton />
         </div>
       </div>
       <main className="hz-page-main app-main" id="main">
