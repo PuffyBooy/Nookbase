@@ -336,7 +336,6 @@ describe('finance account balance (opening balance in Firefly)', () => {
     const put = ff.requests.filter((r) => r.method === 'PUT');
     expect(put.map((r) => r.url)).toEqual(['/api/v1/accounts/1']);
     expect(JSON.parse(put[0]?.body ?? '{}')).toEqual({
-      name: 'Girokonto Erste',
       opening_balance: '2654.33',
       opening_balance_date: '2026-11-23',
     });
@@ -379,7 +378,7 @@ describe('finance account balance (opening balance in Firefly)', () => {
     const acc = data.accounts[0];
     if (acc) acc.type = 'expense';
     const res = await s.req('POST', '/api/finance/accounts/1/balance', { balanceCents: 1 });
-    expect(res.statusCode).toBe(502);
+    expect(res.statusCode).toBe(409);
     expect(res.body).not.toContain(FF_TOKEN);
     expect(ff.requests.some((r) => r.method === 'PUT')).toBe(false);
   });

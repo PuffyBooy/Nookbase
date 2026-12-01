@@ -33,6 +33,7 @@ import { IntegrationHttp, type IntegrationHttpOptions } from '../integrations/ht
 import { DemoFirefly, DemoGhostfolio, demoGoals } from './demo.js';
 import {
   FireflyClient,
+  NotAssetError,
   type FfAccount,
   type FfBalanceResult,
   type FfCategory,
@@ -497,6 +498,9 @@ export class FinanceService {
     try {
       r = await ff.api.setBalance(accountId, balanceCents, todayDate(this.ctx.now()));
     } catch (err) {
+      if (err instanceof NotAssetError) {
+        throw new HttpError(409, 'conflict', undefined, 'Nur Bestandskonten');
+      }
       throw new HttpError(
         502,
         'internal',
@@ -505,10 +509,9 @@ export class FinanceService {
       );
     }
     // Drop cached months (the opening balance can fall into any of them) and poll again.
-    this.gen += 1;
     this.months.clear();
     await this.running;
-    await this.ensureFresh();
+    await this.poll();
     return r;
   }
 

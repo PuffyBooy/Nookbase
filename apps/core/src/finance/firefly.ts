@@ -57,6 +57,14 @@ export interface FfBalanceResult {
   openingBalanceDate: string;
 }
 
+/** setBalance on an account that is not an asset account (nothing written). */
+export class NotAssetError extends Error {
+  constructor() {
+    super('not an asset account');
+    this.name = 'NotAssetError';
+  }
+}
+
 /** Cents as a Firefly amount string ("-12.30"). */
 export function centsToAmount(c: number): string {
   const sign = c < 0 ? '-' : '';
@@ -362,7 +370,7 @@ export class FireflyClient implements FireflyApi {
     const id = parse(fireflyIdSchema, accountId);
     const before = parse(accountOneSchema, await this.get(`/api/v1/accounts/${id}`)).data;
     // Only asset accounts (what the overview lists); never expense/revenue/liabilities.
-    if (before.attributes.type !== 'asset') throw new FinanceFetchError('bad_response');
+    if (before.attributes.type !== 'asset') throw new NotAssetError();
     const current = cents(before.attributes.current_balance);
     const opening = optionalCents(before.attributes.opening_balance) ?? 0;
     const next = opening + (targetCents - current);
@@ -375,7 +383,6 @@ export class FireflyClient implements FireflyApi {
     const after = parse(
       accountOneSchema,
       await this.put(`/api/v1/accounts/${id}`, {
-        name: before.attributes.name,
         opening_balance: centsToAmount(next),
         opening_balance_date: date,
       }),

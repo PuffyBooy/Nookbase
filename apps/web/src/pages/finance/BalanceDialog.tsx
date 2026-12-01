@@ -65,7 +65,7 @@ export function BalanceDialog({
             setAmount(e.target.value);
             setError(null);
           }}
-          placeholder="1.234,56"
+          placeholder={t('realBalancePlaceholder')}
           error={error}
           autoComplete="off"
           data-autofocus=""
