@@ -1,9 +1,9 @@
-import type { ModuleId, SessionInfo } from '@hz/shared';
+import type { SessionInfo } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { PASSWORD_MIN } from '@hz/shared';
-import { Alert, Badge, Button, Tile } from '@hz/ui';
+import { Alert, Badge, Button, Icon, Tile } from '@hz/ui';
 import { Dialog } from '../../components/Dialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
@@ -46,41 +46,32 @@ import { NotifyChannelsTile } from './NotifyChannelsTile.js';
 import { useModules } from '../../lib/useModules.js';
 import { useT } from '../../i18n/dict.js';
 import { AppearanceTile } from './AppearanceTile.js';
+import { MediaTile } from './MediaTile.js';
 import { settingsDict } from './i18n.js';
+import { categoryOf, SETTINGS_CATEGORIES, type SettingsCategory } from './categories.js';
 
-type SectionKey = `sec_${string}` & keyof typeof settingsDict.en;
+type CatKey = `cat_${SettingsCategory}`;
+type CatSubKey = `catSub_${SettingsCategory}`;
 
-/** Sections of SPEC 13, in that order. Ids are the anchors (`/settings#server`). */
-export const SETTINGS_SECTIONS: readonly {
-  id: string;
-  module?: ModuleId;
-  /** Shown while at least one of these modules is on. */
-  anyModule?: readonly ModuleId[];
-}[] = [
-  { id: 'konto' },
-  { id: 'darstellung' },
-  { id: 'module' },
-  { id: 'server' },
-  { id: 'agents' },
-  { id: 'tailscale' },
-  { id: 'updates' },
-  { id: 'github', module: 'github' },
-  { id: 'checks' },
-  { id: 'push' },
-  { id: 'meldungskanaele' },
-  { id: 'ha', module: 'homeassistant' },
-  { id: 'sprachsteuerung', module: 'voice' },
-  {
-    id: 'anbindungen',
-    anyModule: ['proxmox', 'dnsfilter', 'fritzbox', 'uptimekuma'],
-  },
-  { id: 'wandmodus' },
-  { id: 'share-gateway', module: 'games' },
-  { id: 'eingaenge', module: 'games' },
-  { id: 'discord-bot', module: 'discordbot' },
-  { id: 'ki', module: 'ai' },
-  { id: 'backup' },
-];
+type Modules = ReturnType<typeof useModules>;
+
+/** Integrations only appear while at least one of their modules is on. */
+function hasIntegrations(modules: Modules): boolean {
+  return (
+    modules.github ||
+    modules.homeassistant ||
+    modules.voice ||
+    modules.discordbot ||
+    modules.ai ||
+    enabledIntegrations(modules).length > 0
+  );
+}
+
+function visibleCategories(modules: Modules): SettingsCategory[] {
+  return SETTINGS_CATEGORIES.map((c) => c.id).filter(
+    (id) => id !== 'anbindungen' || hasIntegrations(modules),
+  );
+}
 
 function Anchor({
   id,
@@ -102,111 +93,181 @@ export function SettingsPage(): ReactElement {
   const { hash } = useLocation();
   const modules = useModules();
   const t = useT(settingsDict);
-  // Tiles with their own anchor (github, ha, share-gateway, eingaenge, dns) scroll themselves once loaded.
+  const visible = visibleCategories(modules);
+  const wanted = categoryOf(hash);
+  const current = visible.includes(wanted) ? wanted : 'konto';
+
+  // A category link shows the category from its top; a deeper anchor scrolls to its tile.
+  // Tiles with their own anchor (github, ha, eingaenge, anbindung-* …) scroll themselves.
   useEffect(() => {
     const id = decodeURIComponent(hash.slice(1));
-    if (!id || id.startsWith('anbindung-')) return;
-    const section = SETTINGS_SECTIONS.find((s) => s.id === id);
-    if (section?.module && modules[section.module]) return;
+    if (!id || SETTINGS_CATEGORIES.some((c) => c.id === id)) {
+      window.scrollTo({ top: 0 });
+      return;
+    }
     document.getElementById(id)?.scrollIntoView({ block: 'start' });
   }, [hash, modules]);
 
   return (
-    <>
-      <nav className="app-settings-nav" aria-label={t('sectionsNav')}>
-        {SETTINGS_SECTIONS.filter(
-          (s) =>
-            (!s.module || modules[s.module]) &&
-            (!s.anyModule || s.anyModule.some((m) => modules[m])),
-        ).map((s) => (
-          <a key={s.id} href={`#${s.id}`} className="app-settings-link">
-            {t(`sec_${s.id}` as SectionKey)}
-          </a>
-        ))}
+    <div className="app-set">
+      <nav className="app-set-list" aria-label={t('sectionsNav')}>
+        {visible.map((id) => {
+          const icon = SETTINGS_CATEGORIES.find((c) => c.id === id)?.icon ?? 'plug';
+          return (
+            <a
+              key={id}
+              href={`#${id}`}
+              className="app-set-item"
+              aria-current={id === current ? 'page' : undefined}
+            >
+              <span className="app-set-icon">
+                <Icon name={icon} />
+              </span>
+              <span className="app-set-text">
+                <span className="app-set-name">{t(`cat_${id}` as CatKey)}</span>
+                <span className="app-set-sub">{t(`catSub_${id}` as CatSubKey)}</span>
+              </span>
+            </a>
+          );
+        })}
       </nav>
-      <div className="app-settings">
-        <Anchor id="konto">
-          <AccountTile />
-        </Anchor>
-        <SessionsTile />
-        <RecoveryTile />
-        <Anchor id="darstellung">
-          <AppearanceTile />
-        </Anchor>
+      <section className="app-set-pane" aria-labelledby="settings-cat-title">
+        <header className="app-set-head">
+          <h2 id="settings-cat-title" className="app-set-title">
+            {t(`cat_${current}` as CatKey)}
+          </h2>
+          <p className="app-set-lead">{t(`catSub_${current}` as CatSubKey)}</p>
+        </header>
+        <div className="app-settings app-set-tiles" data-category={current}>
+          <CategoryTiles id={current} modules={modules} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CategoryTiles({ id, modules }: { id: SettingsCategory; modules: Modules }): ReactElement {
+  const t = useT(settingsDict);
+  switch (id) {
+    case 'konto':
+      return (
+        <>
+          <Anchor id="konto">
+            <AccountTile />
+          </Anchor>
+          <RecoveryTile />
+          <SessionsTile />
+        </>
+      );
+    case 'darstellung':
+      return (
+        <>
+          <Anchor id="darstellung">
+            <AppearanceTile />
+          </Anchor>
+          <MediaTile />
+          {/* Each device row has a pairing badge and two actions. */}
+          <Anchor id="wandmodus" wide>
+            <WallDevicesTile />
+          </Anchor>
+        </>
+      );
+    case 'module':
+      return (
         <Anchor id="module">
           <ModulesTile />
         </Anchor>
-        <Anchor id="server">
-          <ServersSettingsTile />
-        </Anchor>
-        <Anchor id="agents">
-          <AgentsSettingsTile />
-        </Anchor>
-        <Anchor id="tailscale" wide>
-          <TailscaleTile />
-        </Anchor>
-        <Anchor id="updates" wide>
-          <UpdatesSettingsTile />
-        </Anchor>
-        {modules.github ? <GithubTile /> : null}
-        {modules.github ? <GithubAccessTile /> : null}
-        <Anchor id="checks">
-          <ChecksSettingsTile />
-        </Anchor>
-        <Anchor id="push">
-          <PushTile />
-        </Anchor>
-        <NotifyTile />
-        <Anchor id="meldungskanaele">
-          <NotifyChannelsTile />
-        </Anchor>
-        {modules.homeassistant ? (
-          <>
-            <HaSettingsTile />
-            <HaEntitiesTile />
-          </>
-        ) : null}
-        {modules.voice ? <VoiceTile /> : null}
-        {enabledIntegrations(modules).length ? (
-          <>
-            <div id="anbindungen" className="app-anchor app-settings-wide app-settings-group">
-              <h2 className="hz-label">{t('sec_anbindungen')}</h2>
-              <p className="app-text">{t('integrationsText')}</p>
-            </div>
-            <IntegrationTiles modules={modules} />
-          </>
-        ) : null}
-        {/* Wide: each device row has a pairing badge and two actions. */}
-        <Anchor id="wandmodus" wide>
-          <WallDevicesTile />
-        </Anchor>
-        {modules.games ? (
-          <>
-            <FriendAccessTile />
-            <ShareGatewayTile />
-            {/* Wide: each server row has a status, a firewall line and an action. */}
-            <IngressTile />
-          </>
-        ) : null}
-        {modules.discordbot ? <DiscordBotTile /> : null}
-        {modules.ai ? <AiTile /> : null}
-        <Anchor id="backup">
-          <BackupTile />
-        </Anchor>
-        {modules.storage ? (
-          // Wide: each target row has the share state and the last run.
-          <Anchor id="backup-ziel" wide>
-            <BackupTargetTile />
+      );
+    case 'server':
+      return (
+        <>
+          <Anchor id="server">
+            <ServersSettingsTile />
           </Anchor>
-        ) : null}
-        {modules.storage ? (
-          <Anchor id="nas" wide>
-            <NasTile />
+          <Anchor id="agents">
+            <AgentsSettingsTile />
           </Anchor>
-        ) : null}
-      </div>
-    </>
-  );
+          <Anchor id="updates" wide>
+            <UpdatesSettingsTile />
+          </Anchor>
+        </>
+      );
+    case 'zugang':
+      return (
+        <>
+          <Anchor id="tailscale" wide>
+            <TailscaleTile />
+          </Anchor>
+          {modules.games ? (
+            <>
+              <FriendAccessTile />
+              <ShareGatewayTile />
+              {/* Each server row has a status, a firewall line and an action. */}
+              <IngressTile />
+            </>
+          ) : null}
+        </>
+      );
+    case 'meldungen':
+      return (
+        <>
+          <Anchor id="checks">
+            <ChecksSettingsTile />
+          </Anchor>
+          <Anchor id="push">
+            <PushTile />
+          </Anchor>
+          <NotifyTile />
+          <Anchor id="meldungskanaele">
+            <NotifyChannelsTile />
+          </Anchor>
+        </>
+      );
+    case 'anbindungen':
+      return (
+        <>
+          {modules.github ? <GithubTile /> : null}
+          {modules.github ? <GithubAccessTile /> : null}
+          {modules.homeassistant ? (
+            <>
+              <HaSettingsTile />
+              <HaEntitiesTile />
+            </>
+          ) : null}
+          {modules.voice ? <VoiceTile /> : null}
+          {enabledIntegrations(modules).length ? (
+            <>
+              <div id="anbindungen" className="app-anchor app-settings-wide app-settings-group">
+                <h3 className="hz-label">{t('sec_anbindungen')}</h3>
+                <p className="app-text">{t('integrationsText')}</p>
+              </div>
+              <IntegrationTiles modules={modules} />
+            </>
+          ) : null}
+          {modules.discordbot ? <DiscordBotTile /> : null}
+          {modules.ai ? <AiTile /> : null}
+        </>
+      );
+    case 'backup':
+      return (
+        <>
+          <Anchor id="backup">
+            <BackupTile />
+          </Anchor>
+          {modules.storage ? (
+            // Each target row has the share state and the last run.
+            <Anchor id="backup-ziel" wide>
+              <BackupTargetTile />
+            </Anchor>
+          ) : null}
+          {modules.storage ? (
+            <Anchor id="nas" wide>
+              <NasTile />
+            </Anchor>
+          ) : null}
+        </>
+      );
+  }
 }
 
 function AccountTile(): ReactElement {
@@ -377,7 +438,11 @@ function SessionsTile(): ReactElement {
       if (!isApiError(err, 'step_up_required')) setError(errorText(err));
     },
   });
+  const [all, setAll] = useState(false);
   const list = sessions.data?.sessions ?? [];
+  // The current session first; long lists show the newest few until asked.
+  const sorted = [...list].sort((a, b) => Number(b.current) - Number(a.current));
+  const shown = all ? sorted : sorted.slice(0, SESSIONS_SHOWN);
 
   return (
     <Tile title={t('sessions')} icon="lock" count={sessions.data ? list.length : undefined} flush>
@@ -388,7 +453,7 @@ function SessionsTile(): ReactElement {
       ) : sessions.isPending ? (
         <p className="app-empty app-pad">{t('loadingSessions')}</p>
       ) : (
-        list.map((s) => (
+        shown.map((s) => (
           <SessionRow
             key={s.id}
             session={s}
@@ -397,6 +462,13 @@ function SessionsTile(): ReactElement {
           />
         ))
       )}
+      {!all && list.length > SESSIONS_SHOWN ? (
+        <div className="app-pad">
+          <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
+            {t('showAllSessions', { n: list.length })}
+          </Button>
+        </div>
+      ) : null}
       {error ? (
         <div className="app-pad">
           <FormError title={error} />
@@ -405,6 +477,8 @@ function SessionsTile(): ReactElement {
     </Tile>
   );
 }
+
+const SESSIONS_SHOWN = 5;
 
 function SessionRow({
   session,

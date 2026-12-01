@@ -77,3 +77,4 @@ export * from './api/oneclick.js';
 export * from './product.js';
 export * from './api/appearance.js';
 export * from './api/switchbot.js';
+export * from './api/media.js';

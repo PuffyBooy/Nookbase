@@ -2,6 +2,7 @@ import type { AppSort, AppTemplateSource, AppTemplateSummary, ServerSummary } fr
 import { useState, type ReactElement } from 'react';
 import { Badge, Tile, Toggle } from '@hz/ui';
 import { Field } from '../../components/Field.js';
+import { AppIcon } from '../../components/GameCover.js';
 import { SelectField } from '../../components/SelectField.js';
 import {
   APP_CATEGORIES,
@@ -16,7 +17,6 @@ import {
   SOURCE_LABELS,
   applyStoreFilter,
   isDefaultFilter,
-  monogram,
   ownArchs,
   type StoreFilterState,
 } from '../../lib/appstore.js';
@@ -143,7 +143,7 @@ export function CatalogTile({
             groups.map((g) => (
               <section key={g.category} className="app-stack" aria-label={g.label}>
                 <h3 className="hz-label app-catalog-head">{g.label}</h3>
-                <div className="hz-tpl-grid">
+                <div className="hz-tpl-grid app-app-grid">
                   {g.templates.map((x) => (
                     <TemplateCard key={`${x.source}:${x.id}`} t={x} onPick={onPick} />
                   ))}
@@ -156,7 +156,7 @@ export function CatalogTile({
             {f.q.trim() ? t('noMatchQuery', { q: f.q.trim() }) : t('noMatchFilter')}
           </p>
         ) : (
-          <div className="hz-tpl-grid">
+          <div className="hz-tpl-grid app-app-grid">
             {hits.map((x) => (
               <TemplateCard key={`${x.source}:${x.id}`} t={x} onPick={onPick} />
             ))}
@@ -178,11 +178,9 @@ export function TemplateCard({
   const tags =
     tpl.installed > 0 || tpl.source !== 'builtin' || tpl.exceptions.length > 0 || tpl.blocked;
   return (
-    <button type="button" className="hz-tpl" onClick={() => onPick(tpl.id)}>
+    <button type="button" className="hz-tpl app-app-card" onClick={() => onPick(tpl.id)}>
+      <AppIcon id={tpl.id} name={tpl.name} className="app-app-icon" />
       <span className="app-tpl-head">
-        <span className="app-logo" aria-hidden="true">
-          {monogram(tpl.name)}
-        </span>
         <span className="hz-tpl-name">{tpl.name}</span>
       </span>
       <span className="app-tpl-desc">{tpl.description}</span>

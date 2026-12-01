@@ -458,7 +458,7 @@ describe('M29 store', () => {
         onPick={noop}
       />,
     );
-    expect(out).toContain('>WE</span>');
+    expect(out).toContain('src="/api/media/app/wg-easy/icon"');
     expect(out).toContain('Ausnahme');
     expect(out).toContain('importiert');
     expect(out).toContain('gesperrt');

@@ -24,14 +24,18 @@ export interface WidgetPlace {
   hidden: boolean;
 }
 
+/**
+ * Calm start (design round 2): games large plus four small numbers. Map and rack have
+ * their own pages and can be shown here with "Edit layout".
+ */
 export const DEFAULT_WIDGETS: readonly WidgetPlace[] = [
   { id: 'games', size: 'l', hidden: false },
-  { id: 'map', size: 'l', hidden: false },
-  { id: 'rack', size: 'w', hidden: false },
   { id: 'alerts', size: 's', hidden: false },
+  { id: 'servers', size: 's', hidden: false },
+  { id: 'containers', size: 's', hidden: false },
   { id: 'websites', size: 's', hidden: false },
-  { id: 'servers', size: 'w', hidden: false },
-  { id: 'containers', size: 'w', hidden: false },
+  { id: 'map', size: 'l', hidden: true },
+  { id: 'rack', size: 'w', hidden: true },
 ];
 
 export const WIDGETS_KEY = 'hz-widgets';

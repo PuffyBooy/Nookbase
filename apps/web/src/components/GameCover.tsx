@@ -1,9 +1,13 @@
-import type { CSSProperties, ReactElement } from 'react';
+import { useState, type CSSProperties, type ReactElement } from 'react';
+import type { MediaVariant } from '@hz/shared';
+import { monogram } from '../lib/appstore.js';
 
 /**
- * Cover for a game server or a game in the store. No official artwork (licences): each
- * game gets its own colours and pattern, with the game name on top. Unknown games get
- * colours from a hash of their id, so a cover never changes between visits.
+ * Cover for a game server or a game in the store. The official picture comes through the
+ * core (/api/media, loaded from Steam at runtime, never part of the repository). Until it
+ * has loaded, or when there is none (Minecraft, pictures switched off), each game gets its
+ * own colours and pattern with the game name on top. Unknown games get colours from a
+ * hash of their id, so a cover never changes between visits.
  */
 const PALETTE: Record<string, readonly [string, string, string]> = {
   'minecraft-java': ['#3f7d3a', '#8bc34a', '#6d4c2f'],
@@ -52,21 +56,90 @@ export function GameCover({
   id,
   title,
   className,
+  photo = 'cover',
 }: {
   /** Template id ("minecraft-java"), or any stable id. */
   id: string;
-  /** Shown on the cover; empty for a cover without text. */
+  /** Shown on the generated cover; empty for a cover without text. */
   title?: string | undefined;
   className?: string | undefined;
+  /** Which official picture to show over the pattern; null for the pattern only. */
+  photo?: MediaVariant | null;
 }): ReactElement {
+  const [state, setState] = useState<'loading' | 'shown' | 'none'>('loading');
   const style: CSSProperties = { background: pattern(id, coverColors(id)) };
   return (
     <span
       className={`app-cover${className ? ` ${className}` : ''}`}
       style={style}
       aria-hidden={true}
+      data-photo={state === 'shown' ? 'yes' : undefined}
     >
-      {title ? <span className="app-cover-title">{title}</span> : null}
+      {photo && state !== 'none' ? (
+        <img
+          className="app-cover-photo"
+          src={`/api/media/game/${encodeURIComponent(id)}/${photo}`}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setState('shown')}
+          onError={() => setState('none')}
+        />
+      ) : null}
+      {title && state !== 'shown' ? <span className="app-cover-title">{title}</span> : null}
     </span>
+  );
+}
+
+/** Logo of an app from the store (dashboard-icons through the core), or its initials. */
+export function AppIcon({
+  id,
+  name,
+  className,
+}: {
+  id: string;
+  name: string;
+  className?: string | undefined;
+}): ReactElement {
+  const [failed, setFailed] = useState(false);
+  const [base] = coverColors(id);
+  const initials = monogram(name);
+  return (
+    <span className={`app-icon${className ? ` ${className}` : ''}`} aria-hidden={true}>
+      {failed ? (
+        <span className="app-icon-mono" style={{ background: base }}>
+          {initials}
+        </span>
+      ) : (
+        <img
+          src={`/api/media/app/${encodeURIComponent(id)}/icon`}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </span>
+  );
+}
+
+/** Up to four official screenshots of a game; pictures that do not exist drop out. */
+export function GameShots({ id }: { id: string }): ReactElement {
+  const [gone, setGone] = useState<readonly number[]>([]);
+  const shots = [0, 1, 2, 3].filter((i) => !gone.includes(i));
+  return (
+    <div className="app-shots" aria-hidden={true} hidden={shots.length === 0}>
+      {shots.map((i) => (
+        <img
+          key={i}
+          className="app-shot"
+          src={`/api/media/game/${encodeURIComponent(id)}/shot-${i}`}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setGone((g) => [...g, i])}
+        />
+      ))}
+    </div>
   );
 }
