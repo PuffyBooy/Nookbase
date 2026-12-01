@@ -24,6 +24,10 @@
 - **Ausnahme Game-Relay (M15):** Auf einem als Eingang markierten Server (nur mit `HZ_AGENT_ALLOW_RELAY=1`) lauscht der Agent auf den Spielports der zugewiesenen Gameserver und leitet sie Byte für Byte über Tailscale an den Server weiter, auf dem das Spiel läuft. Ziele nur im Tailnet (100.64.0.0/10, fd7a:115c:a1e0::/48), Ports ab 1024 und nur im eingestellten Bereich, den man in der Firewall des Anbieters öffnet. Zu Hause ist dann keine Portweiterleitung nötig. Empfehlung: Eingang nur auf Cloud-VMs/VPS, nie am Heimserver.
 - **Ausnahme Schlafmodus (M12):** Solange ein Gameserver schläft, lauscht der Agent auf genau den Spielports dieses Gameservers (die ohnehin für Freunde weitergeleitet sind), damit der erste Verbindungsversuch ihn weckt. Er antwortet nur mit „Schläft“ bzw. „Server startet“, leitet nie Daten weiter, begrenzt Größe, Zeit und Verbindungen und schließt die Ports, bevor das Spiel startet. Kein anderer Port, nie die Agent-Verbindung selbst. Wer das nicht will, schaltet „Beim Verbinden aufwecken“ aus.
 
+## Server von Freunden (M45)
+- Freunde mit Konto verbinden eigene Server über das Tailnet des Admins, mit eigenem Tag `tag:nookbase-friend`. Die Tailnet-Regel erlaubt diesem Tag nur die Zentrale auf Port 443 (Agent-WebSocket, Install-Skript, Code-Tausch). Kein anderes Gerät, kein Funnel.
+- Der Admin setzt die Regel einmal auf „Konten & Rechte“ (automatisch mit dem OAuth-Client oder als Ausschnitt zum Einfügen).
+
 ## Router-Einstellungen
 
 - **Adressreservierung** (DHCP-Reservierung im Router) für den Heimserver und jedes Gerät mit festen Diensten.

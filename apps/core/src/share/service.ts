@@ -115,7 +115,10 @@ export type ShareErrorCode =
   | 'login_failed'
   | 'disabled'
   | 'username_taken'
-  | 'insufficient_ram';
+  | 'insufficient_ram'
+  | 'limit_reached'
+  | 'not_ready'
+  | 'name_taken';
 export type ShareAuditAction = z.infer<typeof shareAuditEntrySchema>['action'];
 export type ShareLinkView = z.infer<typeof shareLinkSchema>;
 type ConsoleLine = z.infer<typeof shareConsoleLineSchema>;

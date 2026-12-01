@@ -31,6 +31,7 @@ import { HttpError } from '../http/errors.js';
 import type { UpdateResultEvent } from '../servers/service.js';
 import { updateAlert } from './texts.js';
 import { nextWindowAfter, openWindowAt } from './window.js';
+import { friendServerIds } from '../share/friend-servers.js';
 
 /** update.check pulls the image tag (can take minutes on a Raspberry Pi). */
 export const CHECK_TIMEOUT_MS = 5 * 60_000;
@@ -701,11 +702,13 @@ export class UpdateService {
     this.sweep();
     const now = this.deps.now();
     const coreHosts = this.coreHosts();
+    // M45: a friend's server is the friend's: never updated or rebooted on a schedule.
+    const friendOwned = friendServerIds(this.deps.db);
     const rows = this.deps.db
       .select({ id: servers.id, name: servers.name })
       .from(servers)
       .all()
-      .filter((r) => this.deps.hub.isConnected(r.id));
+      .filter((r) => this.deps.hub.isConnected(r.id) && !friendOwned.has(r.id));
     if (!this.sequence) {
       const due: { id: string; name: string; key: string }[] = [];
       for (const r of rows) {

@@ -173,7 +173,7 @@ describe('making the account', () => {
     const before = friendPortalSchema.parse(
       (await friend(s, 'GET', 'friend/portal', { token: f.token })).json(),
     );
-    expect(before.account).toEqual({ username: null, roleId: null, role: null });
+    expect(before.account).toEqual({ username: null, roleId: null, role: null, servers: 0 });
     // Weak password and malformed names are refused.
     expect(
       (await setupAccount(s, f.token, { username: 'max', password: 'short' })).statusCode,
@@ -191,7 +191,12 @@ describe('making the account', () => {
     const p = friendPortalSchema.parse(
       (await friend(s, 'GET', 'friend/portal', { token: session })).json(),
     );
-    expect(p.account).toEqual({ username: 'max.b', roleId: 'friend', role: 'Freund' });
+    expect(p.account).toEqual({
+      username: 'max.b',
+      roleId: 'friend',
+      role: 'Freund',
+      servers: 1,
+    });
 
     const ok = await login(s, 'MAX.B', PASSWORD);
     expect(ok.statusCode, ok.body).toBe(200);

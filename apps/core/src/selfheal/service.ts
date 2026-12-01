@@ -29,6 +29,7 @@ import {
 } from '../db/schema.js';
 import type { FeatureContext } from '../features.js';
 import { clockTime } from '../format.js';
+import { friendServerIds } from '../share/friend-servers.js';
 
 export const SELFHEAL_SETTING = 'selfheal';
 export const SELFHEAL_TICK_MS = 10_000;
@@ -352,7 +353,10 @@ export class SelfhealService {
     const s = this.settings();
     const rules = new Map(this.rules().map((r) => [keyOf(r.serverId, r.container), r] as const));
     const live = new Set<string>();
+    // M45: containers on a friend's own server are never restarted by the admin's rules.
+    const friendOwned = friendServerIds(this.ctx.db);
     for (const c of this.ctx.containers.list()) {
+      if (friendOwned.has(c.serverId)) continue;
       const key = keyOf(c.serverId, c.name);
       live.add(key);
       try {

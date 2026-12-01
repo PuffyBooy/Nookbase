@@ -104,10 +104,16 @@ export async function withGames(
     features?: AppDeps['features'];
     /** M24 extras: a fake model for the AI module. */
     aiProvider?: AppDeps['aiProvider'];
+    /** M45: extra environment (HZ_BASE_URL) and a Tailscale fake. */
+    env?: Record<string, string>;
+    tailscaleFetch?: AppDeps['tailscaleFetch'];
+    shareSetupOptions?: AppDeps['shareSetupOptions'];
   } = {},
 ): Promise<GameSetup> {
   const t = await makeApp({
-    env: { HZ_GAME_TEMPLATES_DIR: opts.templatesDir ?? FIXTURE_TEMPLATES },
+    env: { HZ_GAME_TEMPLATES_DIR: opts.templatesDir ?? FIXTURE_TEMPLATES, ...opts.env },
+    ...(opts.tailscaleFetch ? { tailscaleFetch: opts.tailscaleFetch } : {}),
+    ...(opts.shareSetupOptions ? { shareSetupOptions: opts.shareSetupOptions } : {}),
     liveOptions: { throttleMs: 10, appendThrottleMs: 5 },
     ...(opts.gameFetch ? { gameFetch: opts.gameFetch } : {}),
     ...(opts.modules ? { modules: opts.modules } : {}),

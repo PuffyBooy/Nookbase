@@ -62,7 +62,7 @@ export const ROLE_DEFAULTS: Record<
   (typeof BUILTIN_ROLE_IDS)[number],
   RoleRights & { name: string }
 > = {
-  guest: { name: 'Gast', gamePerms: [], print: false, create: null },
+  guest: { name: 'Gast', gamePerms: [], print: false, create: null, ownServers: 0 },
   friend: {
     name: 'Freund',
     gamePerms: [
@@ -78,12 +78,14 @@ export const ROLE_DEFAULTS: Record<
     ],
     print: false,
     create: roleCreateSchema.parse({ maxServers: 1, maxRamGb: 4 }),
+    ownServers: 1,
   },
   trusted: {
     name: 'Vertraut',
     gamePerms: [...ALL_PERMS],
     print: true,
     create: roleCreateSchema.parse({ maxServers: 2, maxRamGb: 8 }),
+    ownServers: 3,
   },
 };
 
@@ -113,6 +115,8 @@ export interface AccountServiceDeps {
   createCleared: (friendId: string) => void;
   /** The own print access of this friend may have ended: open print jobs are withdrawn. */
   printCleared: (friendId: string) => void;
+  /** M45: the account was locked: waiting commands for own servers stop. */
+  serversCleared?: (friendId: string) => void;
 }
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
@@ -169,6 +173,7 @@ export class AccountService {
       gamePerms: r.gamePerms,
       print: r.print,
       create: r.create,
+      ownServers: r.ownServers,
       members: friends.filter((f) => f.roleId === r.id).length,
     }));
   }
@@ -184,6 +189,7 @@ export class AccountService {
       gamePerms: req.gamePerms,
       print: req.print,
       create: req.create,
+      ownServers: req.ownServers,
     });
     if (rights.create !== null) this.deps.checkRoleCreate(rights.create);
     // Same order as the permission list (stable views and audit).
@@ -240,7 +246,7 @@ export class AccountService {
   }
 
   private rightsOf(r: RoleRights): RoleRights {
-    return { gamePerms: r.gamePerms, print: r.print, create: r.create };
+    return { gamePerms: r.gamePerms, print: r.print, create: r.create, ownServers: r.ownServers };
   }
 
   // ---- effective rights --------------------------------------------------------------
@@ -267,6 +273,12 @@ export class AccountService {
   roleCreate(f: StoredFriend): RoleCreate | null {
     if (f.login === null && f.pinHash === null) return null;
     return this.role(f.roleId)?.create ?? null;
+  }
+
+  /** M45: own servers the account may connect. Only with a login (never a bare link). */
+  ownServers(f: StoredFriend): number {
+    if (f.login === null || f.disabledAt !== null) return 0;
+    return this.role(f.roleId)?.ownServers ?? 0;
   }
 
   private effective(f: StoredFriend): { print: boolean; create: boolean } {
@@ -330,6 +342,7 @@ export class AccountService {
     const f = this.found(id);
     // Open server requests are refused at once.
     this.deps.createCleared(id);
+    this.deps.serversCleared?.(id);
     this.deps.friends.mutate(id, (cur) => ({
       ...cur,
       disabledAt: cur.disabledAt ?? this.deps.now(),
@@ -688,9 +701,15 @@ export class AccountService {
     username: string | null;
     roleId: string | null;
     role: string | null;
+    servers: number;
   } {
     const r = this.role(f.roleId);
-    return { username: f.login?.username ?? null, roleId: r?.id ?? null, role: r?.name ?? null };
+    return {
+      username: f.login?.username ?? null,
+      roleId: r?.id ?? null,
+      role: r?.name ?? null,
+      servers: this.ownServers(f),
+    };
   }
 
   private audit(action: string, target: string, details: object): void {

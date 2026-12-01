@@ -20,6 +20,7 @@ import { gigabytes } from '../format.js';
 import { HttpError } from '../http/errors.js';
 import type { GameModsService } from './mods.js';
 import type { GameService } from './service.js';
+import { friendServerIds } from '../share/friend-servers.js';
 
 /**
  * M24 stage-1 game suggestions: fixed rules over data the core already has (no
@@ -516,12 +517,14 @@ export class GameSuggestionService {
       evidence.push(`${here?.name ?? 'Server'}: CPU ${Math.round(cpu)} % zur Spielzeit`);
     }
     let best: { id: string; name: string; free: number; cpu: number | null } | null = null;
+    const friendOwned = friendServerIds(this.deps.db);
     const others = this.deps.db
       .select({ id: servers.id, name: servers.name })
       .from(servers)
       .orderBy(desc(servers.name))
       .all()
-      .filter((s) => s.id !== row.serverId);
+      // M45: a friend's server is never suggested as a move target.
+      .filter((s) => s.id !== row.serverId && !friendOwned.has(s.id));
     for (const s of others) {
       try {
         this.deps.games.checkArch(row.templateId, s.id);

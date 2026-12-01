@@ -23,6 +23,7 @@ import { writeAudit } from '../db/audit.js';
 import type { Db } from '../db/index.js';
 import { servers } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
+import { friendServerIds, friendServerIdsOf } from './friend-servers.js';
 import { validateValues } from '../games/render.js';
 import { validExternalAddress, type GameService } from '../games/service.js';
 import { HttpError } from '../http/errors.js';
@@ -280,11 +281,14 @@ export class FriendCreateService {
     this.roleCreate = fn;
   }
 
+  /** The admin's servers (M45: servers of friends never count as "every server"). */
   private allServerIds(): string[] {
+    const friendOwned = friendServerIds(this.deps.db);
     return this.deps.db
       .select({ id: servers.id, name: servers.name })
       .from(servers)
       .all()
+      .filter((x) => !friendOwned.has(x.id))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((x) => x.id);
   }
@@ -293,7 +297,7 @@ export class FriendCreateService {
    * M44: a role's create right as a quota. Empty lists mean every game and every server;
    * games or servers that no longer exist are left out. Null when nothing is left.
    */
-  resolveRole(rc: RoleCreate): FriendCreateQuota | null {
+  resolveRole(rc: RoleCreate, ownServers = false): FriendCreateQuota | null {
     const templateIds =
       rc.templateIds.length > 0
         ? rc.templateIds.filter((id) => this.deps.games.templates.has(id))
@@ -301,7 +305,7 @@ export class FriendCreateService {
     const known = new Set(this.allServerIds());
     const serverIds =
       rc.serverIds.length > 0 ? rc.serverIds.filter((id) => known.has(id)) : [...known];
-    if (templateIds.length === 0 || serverIds.length === 0) return null;
+    if (templateIds.length === 0 || (serverIds.length === 0 && !ownServers)) return null;
     return {
       maxServers: rc.maxServers,
       maxRamGb: rc.maxRamGb,
@@ -337,9 +341,23 @@ export class FriendCreateService {
 
   /** The friend's own quota first (M26b), else the role's create right (M44). */
   quotaFor(f: StoredFriend): FriendCreateQuota | null {
-    if (f.create !== null) return f.create;
+    const q = f.create !== null ? f.create : this.roleQuota(f);
+    if (q === null) return null;
+    // M45: the friend's own servers come first; another friend's server never.
+    const others = friendServerIds(this.deps.db);
+    const own = friendServerIdsOf(this.deps.db, f.id);
+    for (const id of own) others.delete(id);
+    return {
+      ...q,
+      serverIds: [...own, ...q.serverIds.filter((id) => !others.has(id) && !own.includes(id))],
+    };
+  }
+
+  private roleQuota(f: StoredFriend): FriendCreateQuota | null {
     const rc = this.roleCreate?.(f) ?? null;
-    return rc === null ? null : this.resolveRole(rc);
+    return rc === null
+      ? null
+      : this.resolveRole(rc, friendServerIdsOf(this.deps.db, f.id).length > 0);
   }
 
   /** M44: the create right ended (role changed): open requests are refused. */
@@ -354,9 +372,13 @@ export class FriendCreateService {
         throw new HttpError(400, 'invalid_input', undefined, 'Unbekanntes Spiel im Kontingent');
       }
     }
+    const friendOwned = friendServerIds(this.deps.db);
     for (const id of q.serverIds) {
       if (!this.serverName(id)) {
         throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Server im Kontingent');
+      }
+      if (friendOwned.has(id)) {
+        throw new HttpError(400, 'invalid_input', undefined, 'Server eines Freundes im Kontingent');
       }
     }
     // M26c: how players connect. Checked strictly, so nothing half-working is stored.
@@ -721,13 +743,17 @@ export class FriendCreateService {
     let gameId: string | null = null;
     const ingressId = q.connect.ingressServerId;
     const relay = this.connect?.relay;
+    const own = new Set(friendServerIdsOf(this.deps.db, f.id));
+    let onOwn = false;
     for (const serverId of q.serverIds) {
       try {
         // M26c: behind an ingress, the public ports come from its range (free there and
         // on the host); on the ingress itself the game is reached on its public IP.
         let ports: Record<string, number> | undefined;
         let externalAddress = q.connect.address;
-        if (ingressId !== null) {
+        // M45: on the friend's own server the admin's ingress and router never apply.
+        if (own.has(serverId)) externalAddress = '';
+        else if (ingressId !== null) {
           const picked = relay?.pickPorts(ingressId, serverId, t.ports) ?? null;
           if (picked === null) throw new HttpError(409, 'conflict');
           ports = picked;
@@ -744,6 +770,7 @@ export class FriendCreateService {
           externalAddress,
         });
         gameId = game.id;
+        onOwn = own.has(serverId);
         break;
       } catch (err) {
         tried.push({ serverId, error: err instanceof HttpError ? err.code : 'error' });
@@ -764,7 +791,7 @@ export class FriendCreateService {
       tried,
     });
     await this.finish(f.id, gameId);
-    if (!(await this.applyConnect(q, gameId, actor))) {
+    if (!onOwn && !(await this.applyConnect(q, gameId, actor))) {
       return this.setRequest(id, { reason: CONNECT_REASON }) ?? placed;
     }
     return placed;

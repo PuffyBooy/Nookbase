@@ -45,6 +45,9 @@ describe('friend routes on the gateway', () => {
       // M44: own password from the personal link, logout (accounts.security.test.ts)
       'POST account/setup',
       'POST account/logout',
+      'GET account/servers',
+      'POST account/servers',
+      'POST account/servers/remove',
     ]);
   });
 

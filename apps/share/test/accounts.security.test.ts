@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { findRoute } from '../src/proxy.js';
+import { checkCoreAnswer, findRoute } from '../src/proxy.js';
 import { freshIp, raw, shareHeaders, startHarness } from './helpers.js';
 import type { Harness } from './helpers.js';
 
@@ -126,5 +126,61 @@ describe('account routes on the gateway', () => {
     expect(
       (await raw(h.url, '/s/admin', { headers: { 'x-forwarded-for': freshIp() } })).status,
     ).toBe(404);
+  });
+});
+
+describe('M45 own servers on the gateway', () => {
+  const HOST = 'heimserver.tail1234.ts.net';
+  const KEY = ['tskey', 'auth', 'kAbc' + 'CNTRL-' + 'k'.repeat(24)].join('-');
+  const enrollRoute = findRoute('POST', '/s/api/account/servers');
+  const answer = (command: string) => ({
+    id: 'abcdefgh1234',
+    name: 'max-pi',
+    command,
+    expiresAt: '2026-12-31T00:00:00.000Z',
+  });
+
+  it('routes are friend level and strict', async () => {
+    expect(findRoute('GET', '/s/api/account/servers')?.friend).toBe(true);
+    expect(enrollRoute?.friend).toBe(true);
+    expect(findRoute('POST', '/s/api/account/servers/remove')?.friend).toBe(true);
+    // No DELETE and no path parameters.
+    expect(findRoute('DELETE', '/s/api/account/servers')).toBeUndefined();
+    for (const body of [{ name: '../x' }, { name: 'pi', tag: 'tag:x' }]) {
+      const before = h.coreRequests.length;
+      const r = await raw(h.url, '/s/api/account/servers', {
+        method: 'POST',
+        headers: shareHeaders(json()),
+        body: JSON.stringify(body),
+      });
+      expect(r.status).toBe(400);
+      expect(h.coreRequests.length).toBe(before);
+    }
+  });
+
+  it('the command may name the core host, and nothing else internal', () => {
+    if (!enrollRoute) throw new Error('route missing');
+    const ok = `curl https://${HOST}/install.sh; tailscale up --auth-key=${KEY} --resolve ${HOST}:443:$ip`;
+    expect(checkCoreAnswer(enrollRoute, 200, answer(ok), HOST).kind).toBe('ok');
+    // Another tailnet host, a tailnet IP, a longer name ending in the core host.
+    for (const bad of [
+      `curl https://other.tail1234.ts.net/install.sh`,
+      `curl https://${HOST}/x --resolve ${HOST}:443:100.64.0.1`,
+      `curl https://evil${HOST}/install.sh`,
+    ]) {
+      expect(checkCoreAnswer(enrollRoute, 200, answer(bad), HOST).kind).toBe('bad');
+    }
+    // Internal data outside the command, or no known core host.
+    expect(checkCoreAnswer(enrollRoute, 200, { ...answer(ok), name: `x.${HOST}` }, HOST).kind).toBe(
+      'bad',
+    );
+    expect(checkCoreAnswer(enrollRoute, 200, answer(ok), undefined).kind).toBe('bad');
+    // Other routes stay fully guarded.
+    const list = findRoute('GET', '/s/api/account/servers');
+    if (!list) throw new Error('route missing');
+    expect(
+      checkCoreAnswer(list, 200, { servers: [], max: 1, ready: true, extra: HOST } as unknown, HOST)
+        .kind,
+    ).toBe('bad');
   });
 });

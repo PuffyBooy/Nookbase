@@ -16,6 +16,10 @@ import {
   friendMinecraftRequestSchema,
   friendOverviewResponseSchema,
   friendPortalSchema,
+  friendServerEnrollRequestSchema,
+  friendServerEnrollSchema,
+  friendServerListSchema,
+  friendServerRemoveRequestSchema,
   shareActionRequestSchema,
   shareCommandRequestSchema,
   shareCommandResponseSchema,
@@ -65,7 +69,9 @@ export interface ApiRoute {
     | 'door/open'
     | 'account/login'
     | 'account/setup'
-    | 'account/logout';
+    | 'account/logout'
+    | 'account/servers'
+    | 'account/servers/remove';
   request?: z.ZodType;
   query?: z.ZodType;
   response: z.ZodType;
@@ -86,6 +92,11 @@ export interface ApiRoute {
    * all (account login); an Authorization header is not forwarded.
    */
   token?: 'invite' | 'door' | 'none';
+  /**
+   * M45: the answer's `command` (the friend's server joins the tailnet) may name the
+   * core's own tailnet host, and only that one. Everything else stays guarded.
+   */
+  hubCommand?: true;
 }
 
 export const API_ROUTES: readonly ApiRoute[] = [
@@ -284,6 +295,35 @@ export const API_ROUTES: readonly ApiRoute[] = [
     budget: 'api',
     friend: true,
   },
+  // M45: own servers of an account.
+  {
+    method: 'GET',
+    name: 'account/servers',
+    query: z.strictObject({}),
+    response: friendServerListSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  {
+    method: 'POST',
+    name: 'account/servers',
+    request: friendServerEnrollRequestSchema,
+    response: friendServerEnrollSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+    hubCommand: true,
+  },
+  {
+    method: 'POST',
+    name: 'account/servers/remove',
+    request: friendServerRemoveRequestSchema,
+    response: friendServerListSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
   // M39 Teil 2: invitation page /s/e/<token>.
   {
     method: 'GET',
@@ -404,6 +444,22 @@ function maskInternal(value: unknown): unknown {
   return value;
 }
 
+const HOST_RE = /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*\.ts\.net$/;
+
+/**
+ * M45: only `command` may name a tailnet host, and only the core's own (the server must
+ * reach it). No tailnet IP, no other host, nothing internal in the other fields.
+ */
+function hubCommandOk(data: unknown, coreHost: string | undefined): boolean {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return false;
+  const { command, ...rest } = data as Record<string, unknown>;
+  if (typeof command !== 'string' || containsInternal(JSON.stringify(rest))) return false;
+  if (coreHost === undefined || !HOST_RE.test(coreHost)) return !containsInternal(command);
+  const hosts = command.match(/[a-z0-9.-]*\.ts\.net\b/gi) ?? [];
+  if (hosts.some((h) => h.toLowerCase() !== coreHost)) return false;
+  return !containsInternal(command.replace(/[a-z0-9.-]*\.ts\.net\b/gi, ''));
+}
+
 /** Statuses the core may answer with; anything else becomes 502. */
 const ERROR_STATUS = new Set([400, 401, 403, 404, 409, 410, 423, 429, 503]);
 
@@ -418,11 +474,21 @@ export type CoreOutcome =
  * tailnet address are refused; game output (console, command output) gets such
  * addresses masked, because game logs are free text.
  */
-export function checkCoreAnswer(route: ApiRoute, status: number, json: unknown): CoreOutcome {
+export function checkCoreAnswer(
+  route: ApiRoute,
+  status: number,
+  json: unknown,
+  coreHost?: string,
+): CoreOutcome {
   if (status === 200) {
     const parsed = route.response.safeParse(json);
     if (!parsed.success) return { kind: 'bad' };
     if (route.freeText) return { kind: 'ok', status: 200, body: maskInternal(parsed.data) };
+    if (route.hubCommand) {
+      return hubCommandOk(parsed.data, coreHost)
+        ? { kind: 'ok', status: 200, body: parsed.data }
+        : { kind: 'bad' };
+    }
     if (containsInternal(JSON.stringify(parsed.data))) return { kind: 'bad' };
     return { kind: 'ok', status: 200, body: parsed.data };
   }

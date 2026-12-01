@@ -1,6 +1,9 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import {
   friendAccessRequestSchema,
+  friendServerAclRequestSchema,
+  friendServerIdParamsSchema,
+  friendServerOverviewSchema,
   friendCreateResponseSchema,
   friendIdParamsSchema,
   friendResponseSchema,
@@ -14,6 +17,7 @@ import {
 import { requireStepUp } from '../auth/index.js';
 import type { Clock } from '../clock.js';
 import type { AccountService } from './accounts.js';
+import type { FriendServerService } from './friend-servers.js';
 import type { ShareService } from './service.js';
 
 export interface AccountRoutesOptions {
@@ -21,6 +25,8 @@ export interface AccountRoutesOptions {
   accounts: AccountService;
   shares: ShareService;
   baseUrl: string | undefined;
+  /** M45: servers of friends. */
+  friendServers?: FriendServerService;
 }
 
 function tailnetBase(request: FastifyRequest, baseUrl: string | undefined): string {
@@ -76,6 +82,20 @@ export const accountRoutes: FastifyPluginAsync<AccountRoutesOptions> = async (ap
   app.post('/friends/:id/logout', async (request) =>
     friendResponseSchema.parse({ friend: a.logoutAll(idOf(request.params)) }),
   );
+
+  // M45: servers of friends. The tailnet rule and removing need step-up.
+  const fs = o.friendServers;
+  if (fs) {
+    app.get('/accounts/servers', async () => friendServerOverviewSchema.parse(await fs.overview()));
+    app.post('/accounts/servers/acl', { preHandler: stepUp }, async (request) => {
+      const { mode } = friendServerAclRequestSchema.parse(request.body);
+      return friendServerOverviewSchema.parse(await fs.setAcl(mode));
+    });
+    app.delete('/accounts/servers/:id', { preHandler: stepUp }, async (request) => {
+      const { id } = friendServerIdParamsSchema.parse(request.params);
+      return friendServerOverviewSchema.parse(await fs.adminRemove(id));
+    });
+  }
 
   app.post('/friends/:id/reset', { preHandler: stepUp }, async (request) => {
     const { friend, token } = a.resetLink(idOf(request.params));

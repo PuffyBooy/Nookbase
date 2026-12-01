@@ -45,6 +45,7 @@ export class FriendPortalService {
         username: f.login?.username ?? null,
         roleId: null,
         role: null,
+        servers: 0,
       },
       expiresAt: overview.expiresAt,
       minecraftName: overview.minecraftName,

@@ -108,6 +108,7 @@ import { inviteRoutes } from './share/invite-routes.js';
 import { FriendService } from './share/friends.js';
 import { FriendCreateService } from './share/friend-create.js';
 import { AccountService } from './share/accounts.js';
+import { FriendServerService } from './share/friend-servers.js';
 import { accountRoutes } from './share/accounts-routes.js';
 import { friendRoutes } from './share/friends-routes.js';
 import { shareNodeFence } from './share/fence.js';
@@ -270,6 +271,8 @@ export interface CoreServices {
   friendCreate: FriendCreateService;
   /** M44: accounts, sessions and roles. */
   accounts: AccountService;
+  /** M45: own servers of friends. */
+  friendServers: FriendServerService;
   shareSetup: ShareSetupService;
   ha: HaService;
   consoles: ConsoleService;
@@ -880,6 +883,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   });
   // M44: accounts (login, sessions, roles). The invitations are wired later (print).
   let invitesRef: InviteService | null = null;
+  let friendServersRef: FriendServerService | null = null;
   const accounts = new AccountService({
     db: db.db,
     now,
@@ -894,8 +898,45 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     printCleared: (id) => {
       invitesRef?.printCleared(id);
     },
+    serversCleared: (id) => {
+      friendServersRef?.friendDisabled(id);
+    },
   });
   friendCreate.setRoleCreate((f) => accounts.roleCreate(f));
+  // M45: own servers of friends (tailnet tag, owner in settings, kept apart from the admin's).
+  const friendServers = new FriendServerService({
+    db: db.db,
+    now,
+    friends,
+    allowed: (f) => accounts.ownServers(f),
+    onboarding,
+    tailscale,
+    servers,
+    removeServer: (id) => {
+      tokens.revoke(id);
+      hub.disconnect(id, 'deleted');
+      hub.forget(id);
+      alerts.resolveAllForServer(id);
+      servers.delete(id);
+    },
+    takenOver: (id) => {
+      tokens.revoke(id);
+      hub.disconnect(id, 'deleted');
+    },
+    coreHost: () =>
+      config.baseUrl?.startsWith('https://') ? new URL(config.baseUrl).hostname : null,
+    ...(deps.shareSetupOptions?.resolveCoreIp
+      ? { resolveCoreIp: deps.shareSetupOptions.resolveCoreIp }
+      : {}),
+  });
+  friendServersRef = friendServers;
+  // Bind a finished command to its server at once (isolation must not wait for a read).
+  servers.onAgentConnected((id) => {
+    friendServers.connected(id);
+  });
+  friends.onEnded((id) => {
+    friendServers.friendRemoved(id);
+  });
   // Expired friends lose their own servers like a revoke; queued stops are retried.
   scheduler.every('friends.createSweep', 60_000, () => {
     friendCreate.sweep();
@@ -1245,6 +1286,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     friends,
     friendCreate,
     accounts,
+    friendServers,
     shareSetup,
     ha,
     consoles,
@@ -1641,6 +1683,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     accounts,
     shares,
     baseUrl: config.baseUrl,
+    friendServers,
   });
   // M26c: friend servers reach players through an ingress or the router.
   friendCreate.setConnect({
@@ -1672,6 +1715,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     invites,
     friendCreate,
     accounts,
+    friendServers,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1773,6 +1817,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     invites,
     friendCreate,
     accounts,
+    friendServers,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

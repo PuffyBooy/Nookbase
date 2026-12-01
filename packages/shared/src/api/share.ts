@@ -217,6 +217,12 @@ export const shareErrorCodeSchema = z.enum([
   'username_taken',
   /** Game start refused, not enough RAM free on the server (409). No details for friends. */
   'insufficient_ram',
+  /** M45: no more own servers allowed (409). */
+  'limit_reached',
+  /** M45: the admin has not set up own servers yet (409). */
+  'not_ready',
+  /** M45: a server with this name exists (409). */
+  'name_taken',
 ]);
 export const shareErrorResponseSchema = z.strictObject({
   ok: z.literal(false),

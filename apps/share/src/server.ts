@@ -204,6 +204,13 @@ function bodyDeadline(req: http.IncomingMessage, res: http.ServerResponse): void
 
 export function createGateway(deps: GatewayDeps): http.Server {
   const { config, logger, ui } = deps;
+  // M45: the one tailnet host a friend server's join command may name.
+  let coreHost: string | undefined;
+  try {
+    coreHost = new URL(config.coreUrl).hostname.toLowerCase();
+  } catch {
+    coreHost = undefined;
+  }
   const doFetch = deps.fetch ?? fetch;
   const now = deps.now ?? Date.now;
   logger.addSecret(config.gatewayToken);
@@ -277,7 +284,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
         } catch {
           json = undefined;
         }
-        const outcome = checkCoreAnswer(route, coreRes.status, json);
+        const outcome = checkCoreAnswer(route, coreRes.status, json, coreHost);
         if (outcome.kind === 'error') return sendError(res, outcome.status, outcome.body);
         logger.warn('core answer refused', { route: ctx.route, coreStatus: coreRes.status });
         return sendError(res, 502, { ok: false, error: 'unavailable' });
@@ -445,7 +452,7 @@ export function createGateway(deps: GatewayDeps): http.Server {
           json = undefined;
         }
       }
-      const outcome = checkCoreAnswer(route, coreRes.status, json);
+      const outcome = checkCoreAnswer(route, coreRes.status, json, coreHost);
       if (outcome.kind === 'bad') {
         logger.warn('core answer refused', { route: ctx.route, coreStatus: coreRes.status });
         return sendError(res, 502, { ok: false, error: 'unavailable' });

@@ -38,7 +38,11 @@ export type ShareErrorCode =
   | 'login_required'
   | 'login_failed'
   | 'disabled'
-  | 'username_taken';
+  | 'username_taken'
+  /** M45 own servers. */
+  | 'limit_reached'
+  | 'not_ready'
+  | 'name_taken';
 
 /** A failed request: share API error codes plus two client-side ones. */
 export interface Failure {
@@ -552,6 +556,9 @@ const CODES = new Set<string>([
   'login_failed',
   'disabled',
   'username_taken',
+  'limit_reached',
+  'not_ready',
+  'name_taken',
 ]);
 
 function fallbackCode(status: number): Failure['error'] {

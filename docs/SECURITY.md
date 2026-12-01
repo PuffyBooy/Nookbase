@@ -232,6 +232,16 @@ Die Ookla Speedtest CLI ist ein fremdes, geschlossenes Programm. Sie wird deshal
 - **Audit:** Login, Fehlversuche, Sperre, Rollenänderung, Passwort-Link, nie Passwort oder Token.
 - Tests: `apps/core/test/accounts.security.test.ts`, `apps/share/test/accounts.security.test.ts`.
 
+## Eigene Server von Freunden (M45)
+- **Recht:** Rollenrecht `ownServers` (0 bis 5), nur für Konten mit Login, nie für einen bloßen Link; gesperrte Konten haben 0.
+- **Tailnet:** eigener Tag `tag:nookbase-friend`. Die Regel (Admin, Step-up) erlaubt nur `tag:nookbase-friend -> hz-core:443`, kein Funnel, kein anderes Ziel. Eine Policy, deren Quelle Freundesserver einschließt (`*`, `autogroup:tagged`, der Tag, ein IP-Bereich) und mehr als die Zentrale erlaubt, wird abgelehnt. Ohne gesetzte Regel gibt es keinen Befehl (`not_ready`).
+- **Schlüssel:** pro Befehl ein einmaliger, vorab bestätigter Schlüssel nur mit dem Freundes-Tag, gültig wie der Code (15 Min.). Er steht nur in der einen Antwort, nie in DB, Log oder Audit. Höchstens 6 Befehle pro Freund und Stunde, höchstens 5 offene Codes aller Freunde.
+- **Abschottung:** Ein Freund sieht und entfernt nur eigene Server (fremde Id: 404). Server von Freunden zählen nie als „jeder Server“ einer Rolle, ein Kontingent mit einem Freundesserver lehnt die Zentrale ab, die geplanten Updates (OS, Agent, Neustart), Drosselung, Selbstheilung, Speicher-Meldungen und Umzugs-Vorschläge lassen sie aus. Der Besitz wird beim ersten Verbinden des Agents gebunden. Ein Befehl bekommt nie den Namen eines bestehenden Servers; übernimmt eine Anmeldung trotzdem eine ältere Zeile (Server des Admins mit widerrufenem Agent), wird ihr Agent sofort getrennt und nichts übergeben. Die Plätze werden vor dem Schlüssel reserviert, parallele Anfragen kommen nicht über das Limit. Auf dem eigenen Server eines Freundes gelten Eingang und Portfreigabe des Admins nie.
+- **Gateway:** Nur in `command` der Antwort darf der Tailnet-Name der Zentrale stehen, sonst nichts Internes (kein anderer `*.ts.net`-Name, keine Tailnet-IP).
+- **Ende:** Widerrufen oder Löschen des Freundes entfernt seine Server (Agent-Token widerrufen, Verbindung getrennt). Sperren bricht offene Befehle ab.
+- **Bekannte Kompromisse:** Ein Freundesserver erreicht die HTTPS-Seite der Zentrale (Login mit Passwort und TOTP) wie jedes Tailnet-Gerät. Der Knoten bleibt nach dem Entfernen im Tailnet, bis der Admin ihn in der Tailscale-Konsole löscht.
+- Tests: `apps/core/test/friend-servers.security.test.ts`, `apps/share/test/accounts.security.test.ts`.
+
 ## Container-Härtung auf eingeschränkten Hosts
 - Core und Share-Gateway laufen als `node`, read-only, mit `cap_drop: ALL`, `no-new-privileges` und nur auf `127.0.0.1`. Auf Hosts, deren dockerd selbst unter AppArmor eingesperrt ist (Docker-Snap, LXC), lässt der Kernel `no-new-privileges` nicht zu. `deploy/install.sh` erkennt das vor dem Start (nur am Fehler „operation not permitted“) und lässt dann ausschließlich `no-new-privileges` weg, und nur nach ausdrücklichem „j“ oder mit `--allow-no-nnp`, nie mit `--yes` allein. Alles andere bleibt. Den Docker-Snap entfernt das Skript nie ohne ausdrückliches „j“.
 
