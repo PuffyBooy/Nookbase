@@ -26,7 +26,10 @@ import {
   fetchOneClickSecrets,
   FRITZ_DNS_STEPS,
   HA_MANUAL_STEPS,
+  haUsernameProblem,
   manualWarning,
+  normalizeHaUsername,
+  oneClickPasswordProblem,
   validPort,
   HACS_STEPS,
   installOneClick,
@@ -335,6 +338,8 @@ export function OneClickDialog({
   const [password, setPassword] = useState('');
   const [accept, setAccept] = useState(false);
   const [replace, setReplace] = useState(false);
+  /** Set when "Next" was pressed with invalid input: then empty fields show their reason too. */
+  const [showErrors, setShowErrors] = useState(false);
   const run = useMutation({
     mutationFn: () => {
       const body: OneClickInstallRequest = {
@@ -364,9 +369,15 @@ export function OneClickDialog({
   });
   const err = shownError(run.error, text);
   const portOk = port.trim() === '' || validPort(port.trim());
-  const pwOk = !ownPassword || password.length >= 16;
-  const accountOk =
-    r.kind !== 'homeassistant' || (name.trim() !== '' && /^[a-z0-9._-]+$/.test(username.trim()));
+  const pwProblem = ownPassword ? oneClickPasswordProblem(password) : null;
+  const pwOk = pwProblem === null;
+  const nameProblem = r.kind === 'homeassistant' && name.trim() === '' ? 'nameRequired' : null;
+  const userProblem = r.kind === 'homeassistant' ? haUsernameProblem(username) : null;
+  const accountOk = nameProblem === null && userProblem === null;
+  const stepOk = step === 'where' ? serverId !== '' && portOk : pwOk && accountOk;
+  /** Reason under a field: shown once something is typed, or after a blocked "Next". */
+  const shown = (problem: Parameters<typeof t>[0] | null, value: string): string | null =>
+    problem !== null && (showErrors || value !== '') ? t(problem) : null;
   const canGo =
     serverId !== '' &&
     portOk &&
@@ -419,13 +430,21 @@ export function OneClickDialog({
         {step === 'account' && r.kind === 'homeassistant' ? (
           <div className="hz-form">
             <p className="app-text">{t('haAccount')}</p>
-            <Field label={t('name')} value={name} onChange={(e) => setName(e.target.value)} />
+            <Field
+              label={t('name')}
+              value={name}
+              error={shown(nameProblem, name)}
+              onChange={(e) => setName(e.target.value)}
+            />
             <Field
               label={t('username')}
               autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
               hint={t('usernameHint')}
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              error={shown(userProblem, username)}
+              onChange={(e) => setUsername(normalizeHaUsername(e.target.value))}
             />
           </div>
         ) : null}
@@ -445,7 +464,7 @@ export function OneClickDialog({
                 autoComplete="new-password"
                 value={password}
                 hint={t('pwHint')}
-                error={password && password.length < 16 ? t('tooShort') : null}
+                error={shown(pwProblem, password)}
                 onChange={(e) => setPassword(e.target.value)}
               />
             ) : null}
@@ -488,8 +507,15 @@ export function OneClickDialog({
           ) : null}
           {step !== 'go' ? (
             <Button
-              disabled={step === 'where' ? serverId === '' || !portOk : !pwOk || !accountOk}
-              onClick={() => setStep(step === 'where' && hasAccount ? 'account' : 'go')}
+              disabled={step === 'where' && serverId === ''}
+              onClick={() => {
+                if (!stepOk) {
+                  setShowErrors(true);
+                  return;
+                }
+                setShowErrors(false);
+                setStep(step === 'where' && hasAccount ? 'account' : 'go');
+              }}
             >
               {t('next')}
             </Button>
