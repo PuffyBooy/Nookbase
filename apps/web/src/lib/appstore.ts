@@ -25,6 +25,9 @@ import {
 import { api } from './api.js';
 import { formatBytes, formatDateTime } from './format.js';
 import { dockerArch } from './gameFeatures.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { appsLibDict } from '../pages/apps/i18n.js';
 
 /** M29 App-Store 2.0: search and filters, bundles, catalogs, versions, backups. */
 
@@ -172,27 +175,39 @@ export const EMPTY_FILTER: StoreFilterState = {
   sort: 'popular',
 };
 
-export const SORT_LABELS: Record<AppSort, string> = {
-  popular: 'Beliebt',
-  new: 'Neu',
-  name: 'Name',
-  ram: 'Wenig RAM',
-};
-export const SORT_OPTIONS = APP_SORTS.map((s) => ({ value: s, label: SORT_LABELS[s] }));
+export const SORT_LABELS: Readonly<Record<AppSort, string>> = trRecord(appsLibDict, {
+  popular: 'sortPopular',
+  new: 'sortNew',
+  name: 'sortName',
+  ram: 'sortRam',
+});
+export const SORT_OPTIONS = APP_SORTS.map((s) => ({
+  value: s,
+  get label() {
+    return SORT_LABELS[s];
+  },
+}));
 
-export const RAM_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: '', label: 'Egal' },
-  { value: '256', label: 'bis 256 MB' },
-  { value: '512', label: 'bis 512 MB' },
-  { value: '1024', label: 'bis 1 GB' },
-  { value: '2048', label: 'bis 2 GB' },
-];
+export const RAM_OPTIONS: readonly { value: string; label: string }[] = (
+  [
+    ['', 'ramAny'],
+    ['256', 'ram256'],
+    ['512', 'ram512'],
+    ['1024', 'ram1024'],
+    ['2048', 'ram2048'],
+  ] as const
+).map(([value, key]) => ({
+  value,
+  get label() {
+    return tr(appsLibDict)(key);
+  },
+}));
 
-export const SOURCE_LABELS: Record<AppTemplateSource, string> = {
-  builtin: 'Eingebaut',
-  custom: 'Eigene',
-  catalog: 'Importiert',
-};
+export const SOURCE_LABELS: Readonly<Record<AppTemplateSource, string>> = trRecord(appsLibDict, {
+  builtin: 'srcBuiltin',
+  custom: 'srcCustom',
+  catalog: 'srcCatalog',
+});
 
 /** Architectures of the own servers (known ones only). */
 export function ownArchs(servers: readonly Pick<ServerSummary, 'arch'>[]): AppArch[] {

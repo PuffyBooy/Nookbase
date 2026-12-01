@@ -20,6 +20,8 @@ import {
 import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import type { MachineOrder } from './useMachineOrder.js';
+import { useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
 
 export interface OrderFieldsProps {
   order: MachineOrder;
@@ -41,20 +43,21 @@ export function OrderFields({
   errors,
   onNameTyped,
 }: OrderFieldsProps): ReactElement {
+  const t = useT(cloudDict);
   const { draft, set, selected } = order;
   return (
     <fieldset className="app-fieldset" data-testid="cloud-order">
-      <legend className="hz-label">Neuer Azure-Server</legend>
+      <legend className="hz-label">{t('newAzureServer')}</legend>
       <div className="app-fields">
         <Field
-          label="Name des Servers"
+          label={t('serverName')}
           mono
           value={draft.name}
           onChange={(e) => {
             onNameTyped?.();
             set('name', e.target.value);
           }}
-          hint="VM-Name bei Azure und Hostname im Tailnet"
+          hint={t('vmNameAtAzure')}
           error={errors.name}
           maxLength={32}
           autoComplete="off"
@@ -62,7 +65,7 @@ export function OrderFields({
           spellCheck={false}
         />
         <SelectField
-          label="Größe"
+          label={t('size')}
           value={draft.size}
           onChange={(e) => set('size', e.target.value)}
           options={
@@ -75,47 +78,47 @@ export function OrderFields({
               : [
                   {
                     value: '',
-                    label: order.pricesLoading ? 'Preise werden geladen …' : 'Keine Größen',
+                    label: order.pricesLoading ? t('loadingPrices') : t('noSizes'),
                   },
                 ]
           }
           hint={
             selected
               ? selected.burstable
-                ? 'B-Serie: volle CPU nur in Spitzen, reicht für kleine Runden.'
-                : 'Feste CPU-Leistung.'
+                ? t('bSeriesFullCpu')
+                : t('fixedCpuPerformance')
               : undefined
           }
           error={errors.size}
         />
         <SelectField
-          label="Region"
+          label={t('region')}
           value={draft.region}
           onChange={(e) => set('region', e.target.value as AzureRegion)}
           options={regionOptions}
         />
         <Field
-          label="Schlafen nach … Min ohne Spiel"
+          label={t('sleepAfterMinWithout')}
           mono
           inputMode="numeric"
           value={draft.idleMinutes}
           onChange={(e) => set('idleMinutes', e.target.value)}
-          hint="Liegen alle Spiele so lange still, wird die VM gestoppt. 0 = nie."
+          hint={t('whenAllGamesAre')}
           error={errors.idleMinutes}
           autoComplete="off"
         />
         <SelectField
-          label="Disk"
+          label={t('disk')}
           value={draft.diskType}
           onChange={(e) => set('diskType', e.target.value as AzureDiskType)}
           options={diskTypeOptions}
         />
         <SelectField
-          label="Disk-Größe"
+          label={t('diskSize')}
           value={String(draft.diskGb)}
           onChange={(e) => set('diskGb', Number(e.target.value))}
           options={diskSizeOptions}
-          hint="Disk kostet auch im Schlaf."
+          hint={t('theDiskCostsEven')}
         />
       </div>
       <label className="app-check">
@@ -124,10 +127,7 @@ export function OrderFields({
           checked={draft.publicIp}
           onChange={(e) => set('publicIp', e.target.checked)}
         />
-        <span>
-          Öffentliche IP für Freunde (ca. {formatEur(PUBLIC_IP_EUR_PER_MONTH)}/Monat, auch im
-          Schlaf). Ohne nur über Tailscale.
-        </span>
+        <span>{t('publicIpForFriends', { eur: formatEur(PUBLIC_IP_EUR_PER_MONTH) })}</span>
       </label>
       {order.pricesError ? <FormError title={errorText(order.pricesError)} /> : null}
       <CostBox order={order} budget={budget} />
@@ -144,6 +144,7 @@ export function CostBox({
   order: { selected: { cost: CloudCost } | undefined };
   budget: CloudBudget | undefined;
 }): ReactElement {
+  const t = useT(cloudDict);
   const cost = order.selected?.cost;
   const b = budget ? budgetStatus(budget) : null;
   return (
@@ -156,7 +157,7 @@ export function CostBox({
           </Badge>
         </p>
       ) : (
-        <p className="app-empty">Größe wählen, dann stehen hier die Kosten.</p>
+        <p className="app-empty">{t('chooseASizeThen')}</p>
       )}
       {budget && b ? (
         <p className="app-cost-budget">
@@ -170,19 +171,23 @@ export function CostBox({
 
 /** Required tick with the price; a second one when the budget is used up. */
 export function OrderConfirm({ order }: { order: MachineOrder }): ReactElement {
+  const t = useT(cloudDict);
   const eur = order.shownEur;
   return (
     <div className="app-stack">
       {order.conflict === 'price' && eur !== undefined ? (
-        <Alert tone="warn" title={`Preis hat sich geändert: jetzt ${formatEurHour(eur)}.`}>
-          {order.refusedEur !== null ? `Bestätigt waren ${formatEurHour(order.refusedEur)}. ` : ''}
-          Bitte den neuen Preis bestätigen.
+        <Alert tone="warn" title={t('thePriceHasChanged', { eurHour: formatEurHour(eur) })}>
+          {t('pleaseConfirmTheNew', {
+            v:
+              order.refusedEur !== null
+                ? t('confirmedWas', { eurHour: formatEurHour(order.refusedEur) })
+                : '',
+          })}
         </Alert>
       ) : null}
       {order.needsOverBudget ? (
-        <Alert tone="crit" title="Cloud-Budget aufgebraucht.">
-          Eine Bestellung geht nur mit ausdrücklicher Bestätigung. Das Budget änderst du in der
-          Kachel Budget.
+        <Alert tone="crit" title={t('cloudBudgetUsedUp')}>
+          {t('anOrderOnlyWorks')}
         </Alert>
       ) : null}
       <label className="app-check">
@@ -195,8 +200,8 @@ export function OrderConfirm({ order }: { order: MachineOrder }): ReactElement {
         />
         <span>
           {eur !== undefined
-            ? `Ich bestelle diesen Server für ca. ${formatEurHour(eur)}. bei Azure`
-            : 'Ich bestelle diesen Server bei Azure'}
+            ? t('iOrderThisServer', { eurHour: formatEurHour(eur) })
+            : t('iOrderThisServer2')}
         </span>
       </label>
       {order.needsOverBudget ? (
@@ -207,7 +212,7 @@ export function OrderConfirm({ order }: { order: MachineOrder }): ReactElement {
             disabled={order.pending}
             onChange={(e) => order.setOverBudget(e.target.checked)}
           />
-          <span>Trotz aufgebrauchtem Budget bestellen</span>
+          <span>{t('orderDespiteTheUsed')}</span>
         </label>
       ) : null}
       {order.error &&

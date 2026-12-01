@@ -12,6 +12,8 @@ import {
   SKIPPED_RULE_TEXT,
 } from '../../lib/gameSettings.js';
 import { SuggestionRow } from '../suggestions/SuggestionRow.js';
+import { useT } from '../../i18n/dict.js';
+import { gameTabsDict } from './i18n.js';
 
 /**
  * M24 tab "Vorschläge": the open suggestions of this game (stage-1 rules, and the
@@ -20,6 +22,7 @@ import { SuggestionRow } from '../suggestions/SuggestionRow.js';
  * for a move or the whitelist), "Später" and "Ausblenden" work everywhere.
  */
 export function GameSuggestionsTab({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(gameTabsDict);
   const q = useQuery({
     queryKey: gameSuggestionsKey(game.id),
     queryFn: ({ signal }) => fetchGameSuggestions(game.id, signal),
@@ -31,12 +34,10 @@ export function GameSuggestionsTab({ game }: { game: GameSummary }): ReactElemen
 
   return (
     <div className="hz-grid app-grid">
-      <Tile title="Vorschläge" icon="check" span={4} count={q.data ? list.length : undefined}>
+      <Tile title={t('suggestions')} icon="check" span={4} count={q.data ? list.length : undefined}>
         {q.isError && !q.data ? <FormError title={errorText(q.error)} /> : null}
         {q.data && list.length === 0 ? (
-          <p className="app-empty">
-            Keine Vorschläge. {game.name} läuft so, wie die Zahlen es erwarten lassen.
-          </p>
+          <p className="app-empty">{t('noSuggestions', { name: game.name })}</p>
         ) : null}
         {list.length > 0 ? (
           <div className="app-stack">
@@ -47,14 +48,15 @@ export function GameSuggestionsTab({ game }: { game: GameSummary }): ReactElemen
         ) : null}
         {hidden > 0 ? (
           <p className="app-steps">
-            {formatNumber(hidden, 0)} ausgeblendet oder später, alle unter{' '}
-            <Link to="/suggestions">Vorschläge</Link>.
+            {t('hiddenBefore', { n: formatNumber(hidden, 0) })}{' '}
+            <Link to="/suggestions">{t('hiddenLink')}</Link>.
           </p>
         ) : null}
         {skipped.length > 0 ? (
           <p className="app-text app-suggest-skipped">
-            Noch nicht geprüft:{' '}
-            {skipped.map((x) => `${SKIPPED_RULE_TEXT[x.rule]} (${x.reason})`).join(' · ')}
+            {t('notChecked', {
+              list: skipped.map((x) => `${SKIPPED_RULE_TEXT[x.rule]} (${x.reason})`).join(' · '),
+            })}
           </p>
         ) : null}
       </Tile>

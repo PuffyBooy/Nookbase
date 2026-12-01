@@ -1,7 +1,8 @@
 import type { Throttled } from '@hz/shared';
 import type { ReactElement } from 'react';
 import { Badge } from '@hz/ui';
-import { AUTO_STOPPED_TEXT, throttleBadge, throttleDetail } from '../../lib/throttle.js';
+import { autoStoppedText, throttleBadge, throttleDetail } from '../../lib/throttle.js';
+import { useLang } from '../../i18n/dict.js';
 
 /**
  * Hint in container and game lists (M10): "gedrosselt (1 Kern)" or
@@ -14,6 +15,7 @@ export function ThrottleBadge({
   throttled: Throttled | null;
   autoStopped: boolean;
 }): ReactElement | null {
+  useLang();
   if (throttled) {
     return (
       <span title={throttleDetail(throttled)}>
@@ -26,7 +28,7 @@ export function ThrottleBadge({
   if (autoStopped) {
     return (
       <Badge tone="warn" icon="stop" className="app-throttle-badge">
-        {AUTO_STOPPED_TEXT}
+        {autoStoppedText()}
       </Badge>
     );
   }

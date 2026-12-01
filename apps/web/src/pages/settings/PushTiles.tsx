@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsNotifyDict } from './i18n-notify.js';
 import type { NotifySettings } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
@@ -36,6 +38,7 @@ function pushErrorText(err: unknown): string {
 
 /** SPEC 9 + 13: Push on this device, device list, test message. */
 export function PushTile(): ReactElement {
+  const t = useT(settingsNotifyDict);
   const qc = useQueryClient();
   const [support, setSupport] = useState(() => pushSupport(browserPushEnv()));
   const [mine, setMine] = useState(() => thisDeviceId());
@@ -74,43 +77,38 @@ export function PushTile(): ReactElement {
 
   return (
     <Tile
-      title="Push"
+      title={t('push')}
       icon="bell"
-      count={devices.data ? plural(list.length, 'Gerät', 'Geräte') : undefined}
+      count={devices.data ? plural(list.length, t('deviceOne'), t('deviceMany')) : undefined}
       flush
     >
       <div className="app-pad app-stack">
         {blockedText ? (
-          <Alert tone="warn" title="Push auf diesem Gerät nicht möglich.">
+          <Alert tone="warn" title={t('pushImpossible')}>
             {blockedText}
           </Alert>
         ) : noKey ? (
-          <Alert tone="warn" title="Push ist in der Zentrale nicht eingerichtet.">
-            Kein VAPID-Schlüssel. Der Core erzeugt ihn beim Start; Log des Core-Containers prüfen.
+          <Alert tone="warn" title={t('pushNotSetUp')}>
+            {t('noVapid')}
           </Alert>
         ) : registered ? (
-          <p className="app-text">
-            Push auf diesem Gerät ist an. CRIT kommt sofort, WARN gesammelt.
-          </p>
+          <p className="app-text">{t('pushOn')}</p>
         ) : (
-          <p className="app-text">
-            Meldungen kommen als Push mit demselben Text wie in der Zentrale. Am Handy die
-            installierte App verwenden.
-          </p>
+          <p className="app-text">{t('pushText')}</p>
         )}
         {enable.error ? <FormError title={pushErrorText(enable.error)} /> : null}
         {test.isSuccess ? (
           <Alert
             tone="ok"
-            title={`Testnachricht an ${plural(test.data, 'Gerät', 'Geräte')} gesendet.`}
+            title={t('testSentTo', { devices: plural(test.data, t('deviceOne'), t('deviceMany')) })}
           >
-            {test.data === 0 ? 'Kein Gerät angemeldet.' : undefined}
+            {test.data === 0 ? t('noDevice') : undefined}
           </Alert>
         ) : null}
         {test.error ? <FormError title={errorText(test.error)} /> : null}
         <div className="hz-form-actions">
           <Button onClick={() => test.mutate()} disabled={test.isPending || list.length === 0}>
-            Testnachricht senden
+            {t('sendTest')}
           </Button>
           {registered ? null : (
             <Button
@@ -119,7 +117,7 @@ export function PushTile(): ReactElement {
               onClick={() => enable.mutate()}
               disabled={blocked || noKey || vapid.isPending || enable.isPending}
             >
-              Push auf diesem Gerät einschalten
+              {t('enablePush')}
             </Button>
           )}
         </div>
@@ -134,22 +132,27 @@ export function PushTile(): ReactElement {
           <div className="hz-row-main">
             <span className="hz-row-name">{d.label || d.endpointHost}</span>
             <span className="hz-row-sub">
-              {d.endpointHost} · seit {formatDateTime(new Date(d.createdAt))} ·{' '}
+              {t('deviceSince', {
+                host: d.endpointHost,
+                when: formatDateTime(new Date(d.createdAt)),
+              })}{' '}
               {d.lastOkAt
-                ? `zuletzt zugestellt ${formatAgo(new Date(d.lastOkAt))}`
-                : 'noch nichts zugestellt'}
+                ? t('lastDelivered', { ago: formatAgo(new Date(d.lastOkAt)) })
+                : t('nothingDelivered')}
             </span>
           </div>
-          <div className="hz-row-meta">{d.id === mine ? <Badge>dieses Gerät</Badge> : null}</div>
+          <div className="hz-row-meta">
+            {d.id === mine ? <Badge>{t('thisDevice')}</Badge> : null}
+          </div>
           <div className="hz-row-actions">
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`${d.label || d.endpointHost} entfernen`}
+              aria-label={t('removeLabel', { name: d.label || d.endpointHost })}
               disabled={remove.isPending && remove.variables === d.id}
               onClick={() => remove.mutate(d.id)}
             >
-              Entfernen
+              {t('remove')}
             </Button>
           </div>
         </div>
@@ -165,24 +168,26 @@ export function PushTile(): ReactElement {
 
 /** SPEC 9: quiet hours, warn bundling, weekly report. */
 export function NotifyTile(): ReactElement {
+  const t = useT(settingsNotifyDict);
   const settings = useQuery({
     queryKey: notifySettingsKey,
     queryFn: ({ signal }) => fetchNotifySettings(signal),
   });
   return (
-    <Tile title="Benachrichtigungen" icon="alert">
+    <Tile title={t('notifications')} icon="alert">
       {settings.data ? (
         <NotifyFormBody settings={settings.data} />
       ) : settings.isError ? (
         <FormError title={errorText(settings.error)} />
       ) : (
-        <p className="app-empty">Lade Einstellungen …</p>
+        <p className="app-empty">{t('loadingSettings')}</p>
       )}
     </Tile>
   );
 }
 
 function NotifyFormBody({ settings }: { settings: NotifySettings }): ReactElement {
+  const t = useT(settingsNotifyDict);
   const qc = useQueryClient();
   const [form, setForm] = useState<NotifyForm>(() => notifyToForm(settings));
   const [errors, setErrors] = useState<NotifyErrors>({});
@@ -198,8 +203,8 @@ function NotifyFormBody({ settings }: { settings: NotifySettings }): ReactElemen
 
   useEffect(() => {
     if (!saved) return;
-    const t = setTimeout(() => setSaved(false), 4000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setSaved(false), 4000);
+    return () => clearTimeout(timer);
   }, [saved]);
 
   function set<K extends keyof NotifyForm>(key: K, value: NotifyForm[K]): void {
@@ -222,17 +227,17 @@ function NotifyFormBody({ settings }: { settings: NotifySettings }): ReactElemen
     <form className="hz-form" onSubmit={submit} noValidate>
       <div className="app-form-row">
         <Field
-          label="Ruhezeit von"
+          label={t('quietFrom')}
           mono
           inputMode="numeric"
           value={form.quietStart}
           onChange={(e) => set('quietStart', e.target.value)}
           placeholder="23:00"
-          hint="Dann nur CRIT als Push, Wiener Zeit."
+          hint={t('quietHint')}
           error={errors.quietStart}
         />
         <Field
-          label="bis"
+          label={t('quietTo')}
           mono
           inputMode="numeric"
           value={form.quietEnd}
@@ -242,17 +247,17 @@ function NotifyFormBody({ settings }: { settings: NotifySettings }): ReactElemen
         />
       </div>
       <Field
-        label="WARN sammeln, höchstens eine Push alle … Min"
+        label={t('bundleLabel')}
         mono
         inputMode="numeric"
         value={form.warnBundleMinutes}
         onChange={(e) => set('warnBundleMinutes', e.target.value)}
-        hint="5 bis 240, Standard 30. CRIT kommt immer sofort."
+        hint={t('bundleHint')}
         error={errors.warnBundleMinutes}
       />
       <Toggle
-        label="Wochenbericht"
-        hint="Sonntag 19:00: Uptime, Ausfälle, Deploys, Backups, Speicher"
+        label={t('weekly')}
+        hint={t('weeklyHint')}
         checked={form.weeklyReport}
         onChange={(v) => set('weeklyReport', v)}
       />
@@ -260,11 +265,11 @@ function NotifyFormBody({ settings }: { settings: NotifySettings }): ReactElemen
       <div className="hz-form-actions">
         {saved ? (
           <span className="app-foot-text" role="status">
-            Gespeichert.
+            {t('saved')}
           </span>
         ) : null}
         <Button type="submit" disabled={save.isPending}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>

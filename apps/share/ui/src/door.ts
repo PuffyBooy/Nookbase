@@ -1,6 +1,11 @@
 import { request, type Credentials } from './api.js';
 import { alertBox, append, button, h, tile } from './dom.js';
 import { doorFailure, doorStateText, doorTokenFromPath, isDoorGuestState } from './door-logic.js';
+import { loadShareLang, tr } from './i18n.js';
+import { doorDict } from './texts.js';
+
+const t = tr(doorDict);
+await loadShareLang();
 
 /**
  * M39 Teil 2 guest door page (/s/d/<token>), the only door page the gateway serves.
@@ -23,9 +28,9 @@ const cred: Credentials = { token: token ?? '', pin: null };
 
 const line = h('p', { class: 'sh-text' });
 const out = h('div', { class: 'sh-slot' });
-const openBtn = button({ label: 'Tür öffnen', variant: 'primary', icon: 'door' });
-const sureBtn = button({ label: 'Ja, jetzt öffnen', variant: 'primary', icon: 'door' });
-const backBtn = button({ label: 'Abbrechen', variant: 'ghost' });
+const openBtn = button({ label: t('open'), variant: 'primary', icon: 'door' });
+const sureBtn = button({ label: t('sure'), variant: 'primary', icon: 'door' });
+const backBtn = button({ label: t('cancel'), variant: 'ghost' });
 const actions = h('div', { class: 'hz-form-actions' }, openBtn);
 
 function say(text: string): void {
@@ -63,8 +68,8 @@ async function press(): Promise<void> {
   actions.replaceChildren(openBtn);
   if (r.ok) {
     line.textContent = doorStateText(r.data);
-    out.replaceChildren(alertBox('ok', 'Die Tür ist offen.'));
-    say('Die Tür ist offen.');
+    out.replaceChildren(alertBox('ok', t('isOpen')));
+    say(t('isOpen'));
     return;
   }
   const m = doorFailure(r.failure);
@@ -86,15 +91,15 @@ backBtn.addEventListener('click', () => {
 });
 sureBtn.addEventListener('click', () => void press());
 
-document.title = 'Tür öffnen';
+document.title = t('open');
 append(app, [
   h(
     'main',
     { class: 'sh-page sh-narrow' },
-    h('h1', { class: 'display sh-title' }, 'Tür öffnen'),
-    tile({ title: 'Gast-Link', icon: 'door', body: [line, out, actions] }),
+    h('h1', { class: 'display sh-title' }, t('open')),
+    tile({ title: t('guestLink'), icon: 'door', body: [line, out, actions] }),
   ),
   live,
 ]);
-if (!token) dead('Link ungültig.', 'Prüf, ob der Link vollständig ist.');
+if (!token) dead(t('invalidTitle'), t('invalidText'));
 else void load();

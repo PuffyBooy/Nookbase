@@ -11,7 +11,7 @@ import { TextareaField } from '../../components/TextareaField.js';
 import { isApiError } from '../../lib/api.js';
 import { cloudKey, formatEurHour, sizeSpec } from '../../lib/cloud.js';
 import {
-  BILLED_WHILE_OFF_TEXT,
+  billedWhileOffText,
   buildProviderPatch,
   fetchProviderPrices,
   providerKey,
@@ -27,6 +27,10 @@ import {
 } from '../../lib/cloud-providers.js';
 import { errorText } from '../../lib/errors.js';
 import { formatAgo } from '../../lib/format.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { cloudDict } from './i18n.js';
+
+const t = tr(cloudDict);
 
 function shownError(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
@@ -34,7 +38,9 @@ function shownError(err: unknown): string | null {
 }
 
 const TOKEN_LABEL = {
-  hetzner: 'API-Token (Lesen und Schreiben)',
+  get hetzner() {
+    return t('apiTokenReadAnd');
+  },
   digitalocean: 'Personal Access Token',
   vultr: 'API-Key',
 } as const;
@@ -51,6 +57,7 @@ export function ProviderTile({
   settings: CloudProviderSettings;
   now: Date;
 }): ReactElement {
+  const t = useT(cloudDict);
   const qc = useQueryClient();
   const p = s.provider;
   const [form, setForm] = useState<ProviderForm>(() => providerToForm(s));
@@ -70,14 +77,14 @@ export function ProviderTile({
     onSuccess: (next) => {
       apply(next);
       setForm(providerToForm(next));
-      setNotice('Gespeichert.');
+      setNotice(t('saved'));
     },
   });
   const test = useMutation({
     mutationFn: () => testProvider(p),
     onSuccess: (next) => {
       apply(next);
-      setNotice(next.status === 'ok' ? 'Verbindung steht.' : null);
+      setNotice(next.status === 'ok' ? t('connectionWorks') : null);
     },
   });
   const remove = useMutation({
@@ -110,7 +117,7 @@ export function ProviderTile({
     setErrors(res.errors);
     if (Object.keys(res.errors).length) return;
     if (Object.keys(res.patch).length === 0) {
-      setNotice('Nichts geändert.');
+      setNotice(t('nothingChanged'));
       return;
     }
     save.mutate(res.patch);
@@ -120,9 +127,7 @@ export function ProviderTile({
   const busy = save.isPending || test.isPending;
   const err = shownError(save.error) ?? shownError(test.error);
   const regions = cloudRegionInfo(p).map((r) => ({ value: r.id, label: r.label }));
-  const secretHint = s.secretSet
-    ? 'gespeichert · leer lassen = unverändert'
-    : 'noch keins gespeichert';
+  const secretHint = s.secretSet ? t('storedLeaveEmptyUnchanged') : t('noneStoredYet');
   const sizes = prices.data?.sizes ?? [];
 
   return (
@@ -139,7 +144,7 @@ export function ProviderTile({
           {p === 'oracle' ? (
             <>
               <Field
-                label="Tenancy-OCID"
+                label={t('tenancyOcid')}
                 mono
                 value={form.tenancyId}
                 onChange={(e) => set('tenancyId', e.target.value)}
@@ -150,7 +155,7 @@ export function ProviderTile({
                 maxLength={200}
               />
               <Field
-                label="Benutzer-OCID"
+                label={t('userOcid')}
                 mono
                 value={form.userId}
                 onChange={(e) => set('userId', e.target.value)}
@@ -161,26 +166,26 @@ export function ProviderTile({
                 maxLength={200}
               />
               <Field
-                label="Compartment-OCID"
+                label={t('compartmentOcid')}
                 mono
                 value={form.compartmentId}
                 onChange={(e) => set('compartmentId', e.target.value)}
                 placeholder="ocid1.compartment.oc1..…"
-                hint="Eigenes Compartment nur für die Zentrale, die Policy erlaubt nur dort."
+                hint={t('aCompartmentJustFor')}
                 error={errors.compartmentId}
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={200}
               />
               <TextareaField
-                label="Privater API-Schlüssel (PEM)"
+                label={t('privateApiKeyPem')}
                 value={form.privateKey}
                 onChange={(e) => set('privateKey', e.target.value)}
-                placeholder={s.secretSet ? 'gespeichert' : '-----BEGIN PRIVATE KEY-----'}
+                placeholder={s.secretSet ? t('stored') : '-----BEGIN PRIVATE KEY-----'}
                 hint={
                   s.fingerprint
                     ? `${secretHint} · Fingerabdruck ${s.fingerprint}`
-                    : `${secretHint} · RSA ohne Passwort, der Fingerabdruck wird berechnet.`
+                    : t('rsaWithoutAPassword', { secretHint })
                 }
                 error={errors.privateKey}
                 autoComplete="off"
@@ -196,7 +201,7 @@ export function ProviderTile({
               autoComplete="new-password"
               value={form.apiToken}
               onChange={(e) => set('apiToken', e.target.value)}
-              placeholder={s.secretSet ? 'gespeichert' : ''}
+              placeholder={s.secretSet ? t('stored') : ''}
               hint={secretHint}
               error={errors.apiToken}
               maxLength={120}
@@ -204,16 +209,16 @@ export function ProviderTile({
             />
           )}
           <SelectField
-            label="Region"
+            label={t('region')}
             value={form.region}
             onChange={(e) => set('region', e.target.value)}
             options={regions}
-            hint="Standard für neue Server, nur EU/UK"
+            hint={t('defaultForNewServers2')}
           />
         </div>
         {sizes.length ? (
           <fieldset className="app-fieldset" data-testid={`provider-sizes-${p}`}>
-            <legend className="hz-label">Erlaubte Größen (keine gewählt = alle)</legend>
+            <legend className="hz-label">{t('allowedSizesNoneChosen')}</legend>
             <div className="app-size-checks">
               {sizes.map((o) => (
                 <label key={o.size} className="app-check">
@@ -238,16 +243,14 @@ export function ProviderTile({
             </div>
           </fieldset>
         ) : null}
-        {s.billedWhileOff ? <p className="app-foot-text">{BILLED_WHILE_OFF_TEXT}</p> : null}
-        <p className="app-text">
-          Anleitung: docs/M33-CLOUD-PLAN.md. Zugangsdaten ändern oder entfernen braucht einen Code.
-        </p>
+        {s.billedWhileOff ? <p className="app-foot-text">{billedWhileOffText()}</p> : null}
+        <p className="app-text">{t('guideDocsM33Cloud')}</p>
         {err ? <FormError title={err} /> : null}
         {notice ? <Alert tone="ok" title={notice} /> : null}
         <div className="hz-form-actions">
           {s.secretSet ? (
             <Button variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>
-              Zugang entfernen
+              {t('removeAccess')}
             </Button>
           ) : null}
           <Button
@@ -258,24 +261,23 @@ export function ProviderTile({
               test.mutate();
             }}
           >
-            {test.isPending ? 'Wird getestet …' : 'Verbindung testen'}
+            {test.isPending ? t('testing') : t('testConnection')}
           </Button>
           <Button type="submit" variant="secondary" disabled={busy}>
-            {save.isPending ? 'Wird gespeichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
       {removing ? (
         <ConfirmDialog
-          title={`${providerName(p)}-Zugang entfernen?`}
-          action="Entfernen"
+          title={t('removeAccess2', { providerName: providerName(p) })}
+          action={t('remove')}
           busy={remove.isPending}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onClose={() => setRemoving(false)}
         >
-          Die Zentrale vergisst Token und Einstellungen. Geht nur, wenn dort keine Cloud-Server mehr
-          laufen. Danach fragt sie nach einem Code.
+          {t('theHubForgetsThe')}
         </ConfirmDialog>
       ) : null}
     </Tile>
@@ -289,15 +291,16 @@ export function ProviderStatusLine({
   settings: CloudProviderSettings;
   now: Date;
 }): ReactElement {
+  const t = useT(cloudDict);
   const st = providerStatus(s);
   const name = providerName(s.provider);
   const last = s.lastOkAt ? new Date(s.lastOkAt) : null;
   let text: string;
   if (s.status === 'ok')
-    text = `${name} verbunden${last ? `, zuletzt geprüft ${formatAgo(last, now)}` : ''}.`;
+    text = `${name} verbunden${last ? t('lastChecked', { ago: formatAgo(last, now) }) : ''}.`;
   else if (s.status === 'error')
-    text = `${name}-Fehler: ${s.error ?? 'Unerwartete Antwort des Anbieters'}${last ? `. Zuletzt ok ${formatAgo(last, now)}` : ''}.`;
-  else text = `${name} ist noch nicht eingerichtet. Zugang eintragen, speichern und testen.`;
+    text = `${name}-Fehler: ${s.error ?? t('unexpectedAnswerFromThe')}${last ? t('lastOk', { ago: formatAgo(last, now) }) : ''}.`;
+  else text = t('isNotSetUp', { name });
   return (
     <p className="app-cost-budget" data-testid={`provider-status-${s.provider}`}>
       <StatusDot status={st.status} label={st.label} className="app-status-auto" />

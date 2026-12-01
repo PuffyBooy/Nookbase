@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { cx } from './cx.js';
+import { uiText } from './i18n.js';
 
 export interface MonthBarsEntry {
   /** Short label under the pair ("Nov"). */
@@ -42,6 +43,7 @@ export function MonthBars({
   expenseLabel = 'Ausgaben',
   className,
 }: MonthBarsProps): ReactElement {
+  const txt = uiText();
   const max = Math.max(0, ...months.map((m) => Math.max(m.income, m.expense)));
   return (
     <div className={cx('hz-mbars', className)}>
@@ -89,7 +91,7 @@ export function MonthBars({
         <table className="hz-sr">
           <thead>
             <tr>
-              <th>Monat</th>
+              <th>{txt.month}</th>
               <th>{incomeLabel}</th>
               <th>{expenseLabel}</th>
             </tr>

@@ -1,4 +1,36 @@
-/** Austrian formats from the brand book: 23:04, 25.11.2026, "vor 4 Min". */
+/**
+ * Austrian formats from the brand book: 23:04, 25.11.2026, "vor 4 Min". M42: in English
+ * the same shapes with English separators and words (7.8 GB, 23:04, 25/11/2026, "4 min ago").
+ */
+import { defineDict, tr } from '../i18n/dict.js';
+import { getLang, localeOf, subscribeLang } from '../i18n/lang.js';
+
+const words = tr(
+  defineDict({
+    en: {
+      justNow: 'just now',
+      minAgo: '{n} min ago',
+      hAgo: '{n} h ago',
+      dayAgo: '1 day ago',
+      daysAgo: '{n} days ago',
+      unknownDevice: 'Unknown device',
+      d: 'd',
+      min: 'min',
+    },
+    de: {
+      justNow: 'gerade eben',
+      minAgo: 'vor {n} Min',
+      hAgo: 'vor {n} Std',
+      dayAgo: 'vor 1 Tag',
+      daysAgo: 'vor {n} Tagen',
+      unknownDevice: 'Unbekanntes Gerät',
+      d: 'T',
+      min: 'Min',
+    },
+  }),
+);
+
+const loc = (): string => localeOf(getLang());
 
 let zone: string | undefined;
 let timeFmt = makeTimeFmt(undefined);
@@ -6,15 +38,16 @@ let dateFmt = makeDateFmt(undefined);
 let dayFmt = makeDayFmt(undefined);
 
 function makeTimeFmt(timeZone: string | undefined): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('de-AT', {
+  return new Intl.DateTimeFormat(loc(), {
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
     ...(timeZone ? { timeZone } : {}),
   });
 }
 
 function makeDateFmt(timeZone: string | undefined): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('de-AT', {
+  return new Intl.DateTimeFormat(loc(), {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -49,10 +82,18 @@ export function setDisplayTimeZone(timeZone: string | undefined): void {
   const next = timeZone && validZone(timeZone) ? timeZone : undefined;
   if (next === zone) return;
   zone = next;
+  rebuild();
+}
+
+function rebuild(): void {
   timeFmt = makeTimeFmt(zone);
   dateFmt = makeDateFmt(zone);
   dayFmt = makeDayFmt(zone);
+  numFmt.clear();
 }
+
+// M42: new formatters when the language changes.
+subscribeLang(rebuild);
 
 export function displayTimeZone(): string | undefined {
   return zone;
@@ -78,13 +119,13 @@ function dayParts(d: Date): { day: number; month: number; year: number } {
 
 export function formatAgo(d: Date, now: Date = new Date()): string {
   const s = Math.max(0, Math.round((now.getTime() - d.getTime()) / 1000));
-  if (s < 60) return 'gerade eben';
+  if (s < 60) return words('justNow');
   const m = Math.floor(s / 60);
-  if (m < 60) return `vor ${m} Min`;
+  if (m < 60) return words('minAgo', { n: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `vor ${h} Std`;
+  if (h < 24) return words('hAgo', { n: h });
   const days = Math.floor(h / 24);
-  return days === 1 ? 'vor 1 Tag' : `vor ${days} Tagen`;
+  return days === 1 ? words('dayAgo') : words('daysAgo', { n: days });
 }
 
 /** Minutes until retry, at least 1 ("Wieder möglich in 3 Min."). */
@@ -116,7 +157,7 @@ export function describeUserAgent(ua: string): string {
             ? 'Linux'
             : null;
   if (browser && os) return `${browser} · ${os}`;
-  return browser ?? os ?? (ua.trim().slice(0, 40) || 'Unbekanntes Gerät');
+  return browser ?? os ?? (ua.trim().slice(0, 40) || words('unknownDevice'));
 }
 
 // ---------------------------------------------------------------------------
@@ -126,7 +167,7 @@ const numFmt = new Map<number, Intl.NumberFormat>();
 function nf(digits: number): Intl.NumberFormat {
   let f = numFmt.get(digits);
   if (!f) {
-    f = new Intl.NumberFormat('de-AT', {
+    f = new Intl.NumberFormat(loc(), {
       minimumFractionDigits: 0,
       maximumFractionDigits: digits,
       useGrouping: false,
@@ -143,15 +184,19 @@ export function formatNumber(v: number, digits = 1): string {
   return nf(digits).format(r);
 }
 
-/** de-AT with a dot as group separator (Intl uses a narrow space for de-AT): "1.024", "1.234,5". */
+/**
+ * de-AT with a dot as group separator (Intl uses a narrow space for de-AT): "1.024",
+ * "1.234,5". English: "1,024", "1,234.5".
+ */
 export function formatGrouped(v: number, minDigits: number, maxDigits: number): string {
-  return new Intl.NumberFormat('de-AT', {
+  const de = getLang() === 'de';
+  return new Intl.NumberFormat(loc(), {
     minimumFractionDigits: minDigits,
     maximumFractionDigits: maxDigits,
     useGrouping: true,
   })
     .formatToParts(v)
-    .map((p) => (p.type === 'group' ? '.' : p.value))
+    .map((p) => (p.type === 'group' && de ? '.' : p.value))
     .join('');
 }
 
@@ -206,9 +251,11 @@ export function formatUptime(seconds: number | null | undefined): string {
   const m = Math.floor(seconds / 60);
   const h = Math.floor(m / 60);
   const d = Math.floor(h / 24);
-  if (d > 0) return h % 24 ? `${d} T ${h % 24} h` : `${d} T`;
-  if (h > 0) return m % 60 ? `${h} h ${m % 60} Min` : `${h} h`;
-  return `${m} Min`;
+  const D = words('d');
+  const M = words('min');
+  if (d > 0) return h % 24 ? `${d} ${D} ${h % 24} h` : `${d} ${D}`;
+  if (h > 0) return m % 60 ? `${h} h ${m % 60} ${M}` : `${h} h`;
+  return `${m} ${M}`;
 }
 
 /** Short uptime for narrow list columns: "41 T", "4 h", "12 Min". */
@@ -217,9 +264,9 @@ export function formatUptimeShort(seconds: number | null | undefined): string {
   const m = Math.floor(seconds / 60);
   const h = Math.floor(m / 60);
   const d = Math.floor(h / 24);
-  if (d > 0) return `${d} T`;
+  if (d > 0) return `${d} ${words('d')}`;
   if (h > 0) return `${h} h`;
-  return `${m} Min`;
+  return `${m} ${words('min')}`;
 }
 
 /** "23:04" for today, "24.11. 23:04" for other days. */
@@ -229,7 +276,9 @@ export function formatWhen(d: Date, now: Date = new Date()): string {
   if (a.day === b.day && a.month === b.month && a.year === b.year) return formatTime(d);
   const day = String(a.day).padStart(2, '0');
   const month = String(a.month).padStart(2, '0');
-  return `${day}.${month}. ${formatTime(d)}`;
+  return getLang() === 'de'
+    ? `${day}.${month}. ${formatTime(d)}`
+    : `${day}/${month} ${formatTime(d)}`;
 }
 
 /** Plural helper: plural(1, 'Problem', 'Probleme') -> "1 Problem". */

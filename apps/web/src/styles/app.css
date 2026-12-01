@@ -384,6 +384,13 @@ body,
   font-weight: 600;
   font-size: 13px;
 }
+/* M42: uploaded logo of the installation, same footprint as the mark. */
+.app-brand-logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+}
 .app-auth-title {
   margin: 0;
 }
@@ -3382,6 +3389,31 @@ a.hz-btn {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+/* M42 setup wizard: choice lists (accent, theme, language, start page). */
+.app-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: var(--space-2);
+}
+.app-choice {
+  justify-items: start;
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+}
+/* Accent preview: data-theme and data-accent on the swatch pick the preset's tokens. */
+.app-swatch {
+  width: 24px;
+  height: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+}
+.app-wizard-logo {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
 }
 
 /* ---------- Side navigation with sections (2026-11-30) ---------- */

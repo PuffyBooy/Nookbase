@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { resetLanguageForTests } from '../../i18n/lang.js';
 import { setDisplayTimeZone } from '../../lib/format.js';
 import {
   finishText,
@@ -224,5 +225,16 @@ describe('printer helpers', () => {
     expect(formErrors({ ...base, host: '8.8.8.8' }, true).host).toBeDefined();
     expect(formErrors({ ...base, accessCode: '' }, false)).toEqual({});
     expect(formErrors({ ...base, accessCode: '' }, true).accessCode).toBeDefined();
+  });
+});
+
+describe('English (M42)', () => {
+  it('formats temperatures with the English decimal point', () => {
+    resetLanguageForTests('en');
+    try {
+      expect(tempPair({ current: 24.25, target: 0 })).toBe('24.3 °C');
+    } finally {
+      resetLanguageForTests('de');
+    }
   });
 });

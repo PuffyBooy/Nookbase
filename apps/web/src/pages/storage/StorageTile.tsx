@@ -5,13 +5,15 @@ import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import { formatAgo, formatBytesOf, plural } from '../../lib/format.js';
 import {
-  SMART_HINT,
   arrayView,
   diskView,
   fetchStorage,
   storageKey,
+  smartHint,
   storageStatus,
 } from '../../lib/storage.js';
+import { useT } from '../../i18n/dict.js';
+import { storageDict } from './i18n.js';
 import { useModules } from '../../lib/useModules.js';
 import { useNow } from '../../lib/useNow.js';
 
@@ -20,6 +22,7 @@ import { useNow } from '../../lib/useNow.js';
  * SMART. Hidden while the module is off or the server sent no storage data.
  */
 export function StorageTile({ serverId }: { serverId: string }): ReactElement | null {
+  const t = useT(storageDict);
   const modules = useModules();
   const now = useNow(30_000);
   const q = useQuery({
@@ -33,7 +36,7 @@ export function StorageTile({ serverId }: { serverId: string }): ReactElement | 
   if (q.error) {
     if (isApiError(q.error, 'not_found')) return null;
     return (
-      <Tile title="Speicher" icon="server" span={4}>
+      <Tile title={t('title')} icon="server" span={4}>
         <Alert tone="crit" title={errorText(q.error)} />
       </Tile>
     );
@@ -41,23 +44,25 @@ export function StorageTile({ serverId }: { serverId: string }): ReactElement | 
   const s = q.data;
   if (!s) return null;
   const st = s.storage;
-  const hint = SMART_HINT[st.smart];
+  const hint = smartHint(st.smart);
   const status = storageStatus(s);
 
   return (
     <Tile
-      title="Speicher"
+      title={t('title')}
       icon="server"
       span={4}
       status={status}
-      count={plural(st.disks.length, 'Platte', 'Platten')}
+      count={plural(st.disks.length, t('diskOne'), t('diskMany'))}
       actions={st.platform.kind === 'ugreen' ? <Badge tone="neutral">UGREEN-NAS</Badge> : undefined}
       footer={
-        <span className="app-foot-text">gemeldet {formatAgo(new Date(s.updatedAt), now)}</span>
+        <span className="app-foot-text">
+          {t('reported', { ago: formatAgo(new Date(s.updatedAt), now) })}
+        </span>
       }
     >
       {s.problems.length ? (
-        <div className="app-stack" aria-label="Speicher-Probleme">
+        <div className="app-stack" aria-label={t('problemsLabel')}>
           {s.problems.map((p) => (
             <Alert key={p.key} tone={p.level} title={p.title}>
               {p.body}
@@ -105,8 +110,8 @@ export function StorageTile({ serverId }: { serverId: string }): ReactElement | 
       ) : null}
 
       {st.disks.length ? (
-        <section aria-label="Festplatten">
-          <h3 className="hz-label app-storage-head">Festplatten</h3>
+        <section aria-label={t('disksHead')}>
+          <h3 className="hz-label app-storage-head">{t('disksHead')}</h3>
           <div className="app-rows">
             {st.disks.map((d) => {
               const v = diskView(d);

@@ -14,6 +14,8 @@ import {
 } from '@hz/shared';
 import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { settingsNotifyDict } from '../pages/settings/i18n-notify.js';
 import { errorText } from './errors.js';
 
 /**
@@ -49,10 +51,21 @@ export const CHANNEL_LABEL: Record<NotifyChannelId, string> = {
   ntfy: 'ntfy',
 };
 
+const nt = tr(settingsNotifyDict);
+
+function levelOption<V extends string>(value: V, key: 'levelInfo' | 'levelWarn' | 'levelCrit') {
+  return {
+    value,
+    get label(): string {
+      return nt(key);
+    },
+  } as const;
+}
+
 export const MIN_LEVEL_OPTIONS = [
-  { value: 'info', label: 'Info' },
-  { value: 'warn', label: 'Warnung' },
-  { value: 'crit', label: 'Kritisch' },
+  levelOption('info', 'levelInfo'),
+  levelOption('warn', 'levelWarn'),
+  levelOption('crit', 'levelCrit'),
 ] as const;
 
 export const NTFY_DEFAULT_SERVER = 'https://ntfy.sh';
@@ -63,15 +76,15 @@ export function channelStatus(c: NotifyChannel): Status {
 }
 
 export function channelStatusText(c: NotifyChannel): string {
-  if (!c.configured) return 'nicht eingerichtet';
-  if (!c.enabled) return 'aus';
-  return c.lastError ? 'Fehler' : 'an';
+  if (!c.configured) return nt('notSetUp');
+  if (!c.enabled) return nt('off');
+  return c.lastError ? nt('error') : nt('on');
 }
 
 /** 502 channel_failed carries a fixed German message from the core. */
 export function channelTestErrorText(err: unknown): string {
   if (isApiError(err, 'channel_failed'))
-    return err.hint ? `Testnachricht fehlgeschlagen: ${err.hint}` : 'Testnachricht fehlgeschlagen.';
+    return err.hint ? nt('testFailedHint', { hint: err.hint }) : nt('testFailed');
   return errorText(err);
 }
 
@@ -128,46 +141,24 @@ export function buildChannelSecrets(
   }
 
   if (c.id === 'discord') {
-    take(
-      'discordWebhook',
-      discordWebhookSchema,
-      'Discord-Webhook-URL erwartet (https://discord.com/api/webhooks/…).',
-      'Webhook-URL fehlt.',
-    );
+    take('discordWebhook', discordWebhookSchema, nt('expectWebhook'), nt('webhookMissing'));
   } else if (c.id === 'telegram') {
-    take(
-      'telegramBotToken',
-      telegramBotTokenSchema,
-      'Bot-Token von @BotFather erwartet (123456:ABC…).',
-      'Bot-Token fehlt.',
-    );
-    take(
-      'telegramChatId',
-      telegramChatIdSchema,
-      'Chat-ID als Zahl oder @kanalname.',
-      'Chat-ID fehlt.',
-    );
+    take('telegramBotToken', telegramBotTokenSchema, nt('expectBotToken'), nt('botTokenMissing'));
+    take('telegramChatId', telegramChatIdSchema, nt('expectChatId'), nt('chatIdMissing'));
   } else {
     const server = f.ntfyServer.trim() || NTFY_DEFAULT_SERVER;
     const serverChanged = server !== (c.server ?? NTFY_DEFAULT_SERVER);
     if (serverChanged || need) {
-      if (!integrationUrlSchema.safeParse(server).success)
-        errors.ntfyServer = 'Adresse mit http:// oder https://, ohne Benutzer, Query oder Anker.';
+      if (!integrationUrlSchema.safeParse(server).success) errors.ntfyServer = nt('expectUrl');
       else if (serverChanged || !c.server) patch.ntfyServer = server;
     }
     // A new server drops topic and token in the core: ask for the topic again.
-    take(
-      'ntfyTopic',
-      ntfyTopicSchema,
-      'Thema aus Buchstaben, Ziffern, - und _ (höchstens 64).',
-      'Thema fehlt.',
-    );
+    take('ntfyTopic', ntfyTopicSchema, nt('expectTopic'), nt('topicMissing'));
     if (serverChanged && !need && !patch.ntfyTopic && !errors.ntfyTopic)
-      errors.ntfyTopic = 'Neuer Server: Thema neu eintragen.';
+      errors.ntfyTopic = nt('newServerTopic');
     const token = f.ntfyToken.trim();
     if (token) {
-      if (!ntfyTokenSchema.safeParse(token).success)
-        errors.ntfyToken = 'Zugriffstoken (tk_…) erwartet.';
+      if (!ntfyTokenSchema.safeParse(token).success) errors.ntfyToken = nt('expectNtfyToken');
       else patch.ntfyToken = token;
     } else if (f.removeNtfyToken && c.tokenSet) {
       patch.ntfyToken = null;

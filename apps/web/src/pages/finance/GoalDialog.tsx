@@ -33,6 +33,10 @@ import {
   type GoalSourceKind,
 } from '../../lib/finance.js';
 import { bumpImageVersion } from './imageVersion.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { financeDict } from './i18n.js';
+
+const t = tr(financeDict);
 
 /** Thrown by the image step, so the text can say what went wrong with the picture. */
 class ImageStepError extends Error {
@@ -46,7 +50,7 @@ function shownError(err: unknown): string | null {
   if (err instanceof ImageStepError)
     return isApiError(err.cause, 'step_up_required')
       ? null
-      : `Ziel gespeichert, Foto nicht: ${goalErrorText(err.cause, 'image')}`;
+      : t('goalSavedPhotoNot', { goalErrorText: goalErrorText(err.cause, 'image') });
   return goalErrorText(err, 'save');
 }
 
@@ -72,6 +76,7 @@ export function GoalDialog({
   sourcesOn: { firefly: boolean; ghostfolio: boolean };
   onClose: () => void;
 }): ReactElement {
+  const t = useT(financeDict);
   const qc = useQueryClient();
   const photoHint = useId();
   const [form, setForm] = useState<GoalForm>(() => (goal ? goalToForm(goal) : emptyGoalForm()));
@@ -171,9 +176,9 @@ export function GoalDialog({
     label:
       SOURCE_LABEL[k] +
       ((k === 'firefly_piggy' || k === 'firefly_account') && !fireflyOn
-        ? ' · Firefly III fehlt'
+        ? t('fireflyIiiMissing')
         : k === 'portfolio' && !ghostOn
-          ? ' · Ghostfolio fehlt'
+          ? t('ghostfolioMissing')
           : ''),
     disabled:
       ((k === 'firefly_piggy' || k === 'firefly_account') && !fireflyOn) ||
@@ -181,14 +186,14 @@ export function GoalDialog({
   }));
 
   const piggyOptions: SelectOption[] = [
-    { value: '', label: sources.isPending ? 'Lade Sparschweine …' : 'Sparschwein wählen' },
+    { value: '', label: sources.isPending ? t('loadingPiggyBanks') : t('choosePiggyBank') },
     ...(sources.data?.piggyBanks ?? []).map((p) => ({
       value: p.id,
-      label: `${p.name} · ${formatMoney(p.currentCents)}${p.targetCents ? ` von ${formatMoney(p.targetCents)}` : ''}`,
+      label: `${p.name} · ${formatMoney(p.currentCents)}${p.targetCents ? t('ofAmount', { amount: formatMoney(p.targetCents) }) : ''}`,
     })),
   ];
   const accountOptions: SelectOption[] = [
-    { value: '', label: sources.isPending ? 'Lade Konten …' : 'Konto wählen' },
+    { value: '', label: sources.isPending ? t('loadingAccounts') : t('chooseAccount') },
     ...(sources.data?.accounts ?? []).map((a) => ({
       value: a.id,
       label: `${a.name} · ${formatMoney(a.balanceCents)}`,
@@ -203,7 +208,7 @@ export function GoalDialog({
       <Dialog
         open
         onClose={onClose}
-        title={goal ? `${goal.name} bearbeiten` : 'Neues Sparziel'}
+        title={goal ? `${goal.name} bearbeiten` : t('newSavingsGoal')}
         className="app-dialog-wide"
         dismissable={false}
       >
@@ -215,17 +220,17 @@ export function GoalDialog({
         >
           <div className="app-fields">
             <Field
-              label="Name"
+              label={t('name')}
               value={form.name}
               onChange={(e) => set('name', e.target.value)}
-              placeholder="Motorrad"
+              placeholder={t('motorbike')}
               error={errors.name}
               maxLength={60}
               autoComplete="off"
               data-autofocus=""
             />
             <Field
-              label="Zielbetrag €"
+              label={t('targetAmount')}
               mono
               inputMode="decimal"
               value={form.target}
@@ -251,7 +256,7 @@ export function GoalDialog({
                 onChange={(e) => void pick(e)}
                 aria-describedby={photoHint}
               />
-              <span>{hasImage ? 'Anderes Foto wählen' : 'Eigenes Foto wählen'}</span>
+              <span>{hasImage ? t('chooseAnotherPhoto') : t('chooseOwnPhoto')}</span>
             </label>
             {hasImage ? (
               <Button
@@ -263,39 +268,37 @@ export function GoalDialog({
                   setRemoveImage(true);
                 }}
               >
-                Foto entfernen
+                {t('removePhoto')}
               </Button>
             ) : null}
             <span className="hz-field-hint" id={photoHint}>
-              {file
-                ? `${file.name} · wird beim Speichern hochgeladen`
-                : 'PNG, JPEG oder WebP, höchstens 1 MB. Das Foto wird grau gezeigt und füllt sich farbig.'}
+              {file ? t('uploadedWhenSaving', { name: file.name }) : t('pngJpegOrWebp')}
             </span>
           </div>
           {fileError ? <FormError title={fileError} /> : null}
           {file ? (
             <div className="app-goal-preview">
-              <GoalFill progress={0.5} imageUrl={file.url} label="Vorschau" />
+              <GoalFill progress={0.5} imageUrl={file.url} label={t('preview')} />
             </div>
           ) : null}
 
           <div className="app-fields">
             <SelectField
-              label="Stand kommt von"
+              label={t('progressComesFrom')}
               value={form.sourceKind}
               options={sourceOptions}
               onChange={(e) => set('sourceKind', e.target.value as GoalSourceKind)}
               hint={
                 form.sourceKind === 'manual'
-                  ? 'Du trägst Einzahlungen hier ein.'
+                  ? t('youEnterDepositsHere')
                   : form.sourceKind === 'portfolio'
-                    ? 'Der ganze Depotwert aus Ghostfolio zählt.'
-                    : 'Der Stand kommt alle 15 Min aus Firefly III.'
+                    ? t('theWholePortfolioValue')
+                    : t('theProgressComesFrom')
               }
             />
             {form.sourceKind === 'manual' ? (
               <Field
-                label="Schon gespart €"
+                label={t('alreadySaved')}
                 mono
                 inputMode="decimal"
                 value={form.saved}
@@ -307,21 +310,21 @@ export function GoalDialog({
             ) : null}
             {form.sourceKind === 'firefly_piggy' ? (
               <SelectField
-                label="Sparschwein"
+                label={t('piggyBank')}
                 value={form.piggyBankId}
                 options={piggyOptions}
                 onChange={(e) => set('piggyBankId', e.target.value)}
                 error={errors.piggyBankId}
                 hint={
                   sources.data && sources.data.piggyBanks.length === 0
-                    ? 'In Firefly III gibt es noch kein Sparschwein.'
+                    ? t('thereIsNoPiggy')
                     : undefined
                 }
               />
             ) : null}
             {form.sourceKind === 'firefly_account' ? (
               <SelectField
-                label="Konto"
+                label={t('account')}
                 value={form.accountId}
                 options={accountOptions}
                 onChange={(e) => set('accountId', e.target.value)}
@@ -329,31 +332,31 @@ export function GoalDialog({
               />
             ) : null}
             <Field
-              label="Frist (optional)"
+              label={t('deadlineOptional')}
               type="date"
               mono
               value={form.deadline}
               onChange={(e) => set('deadline', e.target.value)}
               error={errors.deadline}
-              hint="Dann steht da, wie viel pro Monat noch nötig ist."
+              hint={t('thenItShowsHow')}
             />
             <Field
-              label="Sparrate pro Monat € (optional)"
+              label={t('savingsPerMonthOptional')}
               mono
               inputMode="decimal"
               value={form.monthly}
               onChange={(e) => set('monthly', e.target.value)}
               placeholder="250"
               error={errors.monthly}
-              hint="Für die Prognose, solange es noch keinen Verlauf gibt."
+              hint={t('forTheForecastAs')}
               autoComplete="off"
             />
           </div>
           {sources.isError && needsSources ? <FormError title={errorText(sources.error)} /> : null}
           {err ? <FormError title={err} /> : null}
           {goal?.sourceError ? (
-            <Alert tone="warn" title="Quelle gerade nicht erreichbar">
-              Der Stand wird wieder aktuell, sobald Firefly III oder Ghostfolio antwortet.
+            <Alert tone="warn" title={t('sourceUnreachableRightNow')}>
+              {t('theProgressIsCurrent')}
             </Alert>
           ) : null}
           <div className="hz-dialog-foot">
@@ -364,26 +367,26 @@ export function GoalDialog({
                 className="app-actions-start"
                 onClick={() => setConfirmDelete(true)}
               >
-                Ziel löschen
+                {t('deleteGoal')}
               </Button>
             ) : null}
-            <Button onClick={onClose}>Abbrechen</Button>
+            <Button onClick={onClose}>{t('cancel')}</Button>
             <Button type="submit" variant="primary" disabled={save.isPending}>
-              {save.isPending ? 'Wird gespeichert …' : goal ? 'Speichern' : 'Ziel anlegen'}
+              {save.isPending ? t('saving') : goal ? t('save') : t('addGoal')}
             </Button>
           </div>
         </form>
       </Dialog>
       {confirmDelete && goal ? (
         <ConfirmDialog
-          title={`${goal.name} löschen?`}
-          action="Löschen"
+          title={t('delete2', { name: goal.name })}
+          action={t('delete')}
           busy={remove.isPending}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onClose={() => setConfirmDelete(false)}
         >
-          Das Ziel und sein Foto werden gelöscht. Buchungen in Firefly III bleiben unberührt.
+          {t('theGoalAndIts')}
         </ConfirmDialog>
       ) : null}
     </>
@@ -400,11 +403,12 @@ function PresetPicker({
   onChange: (p: (typeof GOAL_PRESETS)[number]) => void;
   disabled: boolean;
 }): ReactElement {
+  const t = useT(financeDict);
   const name = useId();
   return (
     <fieldset className="app-presets" disabled={disabled}>
       <legend className="hz-field-label">
-        Motiv{disabled ? ' · mit eigenem Foto nicht nötig' : ''}
+        {t('motif', { v: disabled ? t('notNeededWithYour') : '' })}
       </legend>
       <div className="app-presets-grid">
         {GOAL_PRESETS.map((p) => (

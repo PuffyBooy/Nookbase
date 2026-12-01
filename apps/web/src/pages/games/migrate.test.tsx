@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { resetLanguageForTests } from '../../i18n/lang.js';
 import { setDisplayTimeZone } from '../../lib/format.js';
 import { game, migration } from '../../test-fixtures.js';
 import { MigrateIntro, SuggestView } from './MigrateDialog.js';
@@ -141,5 +142,17 @@ describe('Umzug progress', () => {
     expect(out).toContain('game 25570/TCP');
     expect(out).toContain('23:03');
     expect(out).toContain('Portweiterleitung am Ziel einrichten');
+  });
+});
+
+describe('English (M42)', () => {
+  it('renders the move intro in English', () => {
+    resetLanguageForTests('en');
+    try {
+      const out = html(<MigrateIntro game={game({ serverName: 'heimserver' })} />);
+      expect(out).toContain('saves and stops survival on heimserver');
+    } finally {
+      resetLanguageForTests('de');
+    }
   });
 });

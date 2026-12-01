@@ -36,6 +36,10 @@ import {
   updateRecord,
   zoneOf,
 } from '../../lib/domains.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { internetDict } from './i18n.js';
+
+const tt = tr(internetDict);
 
 type Qc = ReturnType<typeof useQueryClient>;
 
@@ -44,8 +48,8 @@ function patch(qc: Qc, fn: (old: DomainsResponse) => DomainsResponse): void {
 }
 
 function domainErrorText(err: unknown): string {
-  if (isApiError(err, 'in_use')) return 'Wird noch von Einträgen oder Zertifikaten benutzt.';
-  if (isApiError(err, 'exists')) return 'Den Namen gibt es beim Anbieter schon.';
+  if (isApiError(err, 'in_use')) return tt('stillUsedByRecords');
+  if (isApiError(err, 'exists')) return tt('thisNameAlreadyExists');
   return errorText(err);
 }
 
@@ -54,10 +58,11 @@ function domainErrorText(err: unknown): string {
 
 /** DNS-Anbieter: token only as input, shown as hint (last 4 characters). */
 export function ProvidersTile({ data, now }: { data: DomainsResponse; now: Date }): ReactElement {
+  const tt = useT(internetDict);
   const [adding, setAdding] = useState(false);
   return (
     <Tile
-      title="DNS-Anbieter"
+      title={tt('dnsProviders')}
       className="app-wrap-tile"
       icon="cloud"
       count={String(data.providers.length)}
@@ -65,18 +70,13 @@ export function ProvidersTile({ data, now }: { data: DomainsResponse; now: Date 
       flush
       actions={
         <Button size="sm" icon="plus" onClick={() => setAdding(true)}>
-          Anbieter anlegen
+          {tt('addProvider')}
         </Button>
       }
-      footer={
-        <span className="app-foot-text">Tokens verschlüsselt gespeichert · anlegen mit Code</span>
-      }
+      footer={<span className="app-foot-text">{tt('tokensStoredEncryptedAdding')}</span>}
     >
       {data.providers.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch kein Anbieter. Cloudflare braucht einen API-Token mit Zone:DNS:Edit, DuckDNS den
-          Token von duckdns.org.
-        </p>
+        <p className="app-empty app-pad">{tt('noProviderYetCloudflare')}</p>
       ) : (
         data.providers.map((p) => <ProviderRow key={p.id} p={p} now={now} />)
       )}
@@ -91,6 +91,7 @@ function providerStatus(p: DnsProvider): 'ok' | 'crit' | 'info' {
 }
 
 export function ProviderRow({ p, now }: { p: DnsProvider; now: Date }): ReactElement {
+  const tt = useT(internetDict);
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const test = useMutation({
@@ -117,12 +118,12 @@ export function ProviderRow({ p, now }: { p: DnsProvider; now: Date }): ReactEle
       setConfirm(false);
     },
   });
-  const zones = p.zones.length ? p.zones.join(', ') : 'keine Zonen';
+  const zones = p.zones.length ? p.zones.join(', ') : tt('noZones');
   const state = p.lastError
     ? p.lastError
     : p.lastOkAt
       ? `OK ${formatWhen(new Date(p.lastOkAt), now)}`
-      : 'nicht getestet';
+      : tt('notTested');
   const err = shownError(test.error);
   return (
     <>
@@ -138,7 +139,7 @@ export function ProviderRow({ p, now }: { p: DnsProvider; now: Date }): ReactEle
               variant="ghost"
               icon="check"
               aria-label={`${p.label} testen`}
-              title="Testen"
+              title={tt('test')}
               disabled={test.isPending}
               onClick={() => test.mutate()}
             />
@@ -148,7 +149,7 @@ export function ProviderRow({ p, now }: { p: DnsProvider; now: Date }): ReactEle
               aria-label={`${p.label} entfernen`}
               onClick={() => setConfirm(true)}
             >
-              Entfernen
+              {tt('remove')}
             </Button>
           </>
         }
@@ -161,15 +162,14 @@ export function ProviderRow({ p, now }: { p: DnsProvider; now: Date }): ReactEle
       {confirm ? (
         <ConfirmDialog
           title={`${p.label} entfernen?`}
-          action="Mit Code entfernen"
+          action={tt('removeWithCode')}
           busy={del.isPending}
           error={del.error}
           errorTextOf={domainErrorText}
           onConfirm={() => del.mutate()}
           onClose={() => setConfirm(false)}
         >
-          Der Token wird gelöscht. Geht nur, wenn kein Eintrag und kein Zertifikat den Anbieter mehr
-          nutzt.
+          {tt('theTokenIsDeleted')}
         </ConfirmDialog>
       ) : null}
     </>
@@ -177,8 +177,9 @@ export function ProviderRow({ p, now }: { p: DnsProvider; now: Date }): ReactEle
 }
 
 export function ProviderDialog({ onClose }: { onClose: () => void }): ReactElement {
+  const tt = useT(internetDict);
   return (
-    <Dialog open onClose={onClose} title="DNS-Anbieter anlegen" dismissable={false}>
+    <Dialog open onClose={onClose} title={tt('addDnsProvider')} dismissable={false}>
       <ProviderForm onClose={onClose} />
     </Dialog>
   );
@@ -189,6 +190,7 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{20,200}$/;
 const LABEL_RE = /^[\p{L}\p{N} .,:()_+/-]{1,60}$/u;
 
 export function ProviderForm({ onClose }: { onClose: () => void }): ReactElement {
+  const tt = useT(internetDict);
   const qc = useQueryClient();
   const [kind, setKind] = useState<DnsProviderKind>('cloudflare');
   const [label, setLabel] = useState('');
@@ -208,7 +210,7 @@ export function ProviderForm({ onClose }: { onClose: () => void }): ReactElement
     e.preventDefault();
     const errs: typeof errors = {};
     const name = label.trim() || PROVIDER_LABEL[kind];
-    if (!LABEL_RE.test(name)) errs.label = 'Höchstens 60 Zeichen, ohne Sonderzeichen.';
+    if (!LABEL_RE.test(name)) errs.label = tt('atMost60Characters');
     if (!TOKEN_RE.test(token.trim()))
       errs.token = '20 bis 200 Zeichen: Buchstaben, Ziffern, - und _';
     const subdomains = subs
@@ -226,7 +228,7 @@ export function ProviderForm({ onClose }: { onClose: () => void }): ReactElement
         subdomains.length > 5 ||
         !subdomains.every((x) => SUBDOMAIN_RE.test(x)))
     ) {
-      errs.subs = '1 bis 5 Namen ohne .duckdns.org, z. B. meinheim';
+      errs.subs = tt('n1To5Names');
     }
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -241,7 +243,7 @@ export function ProviderForm({ onClose }: { onClose: () => void }): ReactElement
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <SelectField
-        label="Anbieter"
+        label={tt('provider')}
         value={kind}
         options={[
           { value: 'cloudflare', label: 'Cloudflare' },
@@ -251,7 +253,7 @@ export function ProviderForm({ onClose }: { onClose: () => void }): ReactElement
         data-autofocus=""
       />
       <Field
-        label="Bezeichnung"
+        label={tt('label')}
         value={label}
         onChange={(e) => setLabel(e.target.value)}
         placeholder={PROVIDER_LABEL[kind]}
@@ -260,18 +262,14 @@ export function ProviderForm({ onClose }: { onClose: () => void }): ReactElement
         error={errors.label}
       />
       <Field
-        label={kind === 'cloudflare' ? 'API-Token' : 'Token'}
+        label={kind === 'cloudflare' ? tt('apiToken') : 'Token'}
         mono
         type="password"
         value={token}
         onChange={(e) => setToken(e.target.value)}
         autoComplete="off"
         spellCheck={false}
-        hint={
-          kind === 'cloudflare'
-            ? 'Cloudflare → Profil → API-Tokens, Vorlage „Edit zone DNS“. Wird nie wieder angezeigt.'
-            : 'Steht oben auf duckdns.org nach dem Anmelden. Wird nie wieder angezeigt.'
-        }
+        hint={kind === 'cloudflare' ? tt('cloudflareProfileApiTokens') : tt('shownAtTheTop')}
         error={errors.token}
       />
       {kind === 'duckdns' ? (
@@ -280,19 +278,19 @@ export function ProviderForm({ onClose }: { onClose: () => void }): ReactElement
           mono
           value={subs}
           onChange={(e) => setSubs(e.target.value)}
-          placeholder="meinheim, spiele"
+          placeholder={tt('myhomeGames')}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          hint="Bis zu 5, ohne .duckdns.org."
+          hint={tt('upTo5Without')}
           error={errors.subs}
         />
       ) : null}
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{tt('cancel')}</Button>
         <Button variant="primary" type="submit" icon="lock" disabled={save.isPending}>
-          {save.isPending ? 'Prüft …' : 'Mit Code anlegen'}
+          {save.isPending ? tt('checking') : tt('addWithCode')}
         </Button>
       </div>
     </form>
@@ -312,6 +310,7 @@ export function RecordsTile({
   servers: readonly ServerSummary[];
   now: Date;
 }): ReactElement {
+  const tt = useT(internetDict);
   const [editing, setEditing] = useState<DnsRecord | 'new' | null>(null);
   const bad = data.records.filter((r) => r.status === 'error').length;
   const records = [...data.records].sort(
@@ -321,7 +320,7 @@ export function RecordsTile({
   );
   return (
     <Tile
-      title="DNS-Einträge"
+      title={tt('dnsRecords')}
       className="app-wrap-tile"
       icon="globe"
       count={bad ? `${records.length} · ${bad} Fehler` : String(records.length)}
@@ -334,21 +333,14 @@ export function RecordsTile({
           disabled={data.providers.length === 0}
           onClick={() => setEditing('new')}
         >
-          Eintrag anlegen
+          {tt('addRecord')}
         </Button>
       }
-      footer={
-        <span className="app-foot-text">
-          Ziel „Server“ folgt der öffentlichen IP (geprüft jede Minute) · nur eigene Einträge werden
-          geändert
-        </span>
-      }
+      footer={<span className="app-foot-text">{tt('targetServerFollowsThe')}</span>}
     >
       {records.length === 0 ? (
         <p className="app-empty app-pad">
-          {data.providers.length
-            ? 'Noch kein Eintrag. Zum Beispiel home.example.com auf die IP des Heimservers.'
-            : 'Zuerst einen DNS-Anbieter anlegen.'}
+          {data.providers.length ? tt('noRecordYetFor') : tt('addADnsProvider')}
         </p>
       ) : (
         records.map((r) => (
@@ -387,6 +379,7 @@ export function RecordRow({
   now: Date;
   onEdit: () => void;
 }): ReactElement {
+  const tt = useT(internetDict);
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const sync = useMutation({
@@ -427,7 +420,7 @@ export function RecordRow({
         meta={
           relay ? (
             <>
-              <Badge tone="neutral">vom Game-Relay verwaltet</Badge> {meta}
+              <Badge tone="neutral">{tt('managedByTheGame')}</Badge> {meta}
             </>
           ) : (
             meta
@@ -440,8 +433,8 @@ export function RecordRow({
                 size="sm"
                 variant="ghost"
                 icon="refresh"
-                aria-label={`${r.name} jetzt abgleichen`}
-                title="Jetzt abgleichen"
+                aria-label={tt('syncNow', { name: r.name })}
+                title={tt('syncNow2')}
                 disabled={sync.isPending}
                 onClick={() => sync.mutate()}
               />
@@ -451,15 +444,15 @@ export function RecordRow({
                 aria-label={`${r.name} bearbeiten`}
                 onClick={onEdit}
               >
-                Bearbeiten
+                {tt('edit')}
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={`${r.name} löschen`}
+                aria-label={tt('delete2', { name: r.name })}
                 onClick={() => setConfirm(true)}
               >
-                Löschen
+                {tt('delete')}
               </Button>
             </>
           )
@@ -472,16 +465,15 @@ export function RecordRow({
       ) : null}
       {confirm ? (
         <ConfirmDialog
-          title={`${r.name} löschen?`}
-          action="Löschen"
+          title={tt('delete3', { name: r.name })}
+          action={tt('delete')}
           busy={del.isPending}
           error={del.error}
           errorTextOf={domainErrorText}
           onConfirm={() => del.mutate()}
           onClose={() => setConfirm(false)}
         >
-          Der Eintrag wird auch bei {provider?.label ?? 'dem Anbieter'} gelöscht. Wer den Namen
-          nutzt, erreicht danach nichts mehr.
+          {tt('theRecordIsAlso', { v: provider?.label ?? tt('theProvider') })}
         </ConfirmDialog>
       ) : null}
     </>
@@ -494,11 +486,12 @@ export function RecordDialog(props: {
   record?: DnsRecord | undefined;
   onClose: () => void;
 }): ReactElement {
+  const tt = useT(internetDict);
   return (
     <Dialog
       open
       onClose={props.onClose}
-      title={props.record ? `${props.record.name} bearbeiten` : 'DNS-Eintrag anlegen'}
+      title={props.record ? `${props.record.name} bearbeiten` : tt('addDnsRecord')}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
@@ -520,6 +513,7 @@ export function RecordForm({
   record?: DnsRecord | undefined;
   onClose: () => void;
 }): ReactElement {
+  const tt = useT(internetDict);
   const qc = useQueryClient();
   const [providerId, setProviderId] = useState(record?.providerId ?? data.providers[0]?.id ?? '');
   const [name, setName] = useState(record?.name ?? '');
@@ -563,9 +557,12 @@ export function RecordForm({
   function body(adopt: boolean): DnsRecordCreate | null {
     const errs: RecordErrors = {};
     const n = name.trim().toLowerCase().replace(/\.$/, '');
-    if (!isFqdn(n) || n.startsWith('*.')) errs.name = 'Voller Name ohne *, z. B. home.example.com';
+    if (!isFqdn(n) || n.startsWith('*.')) errs.name = tt('fullNameWithoutE');
     else if (provider && !zoneOf(n, provider)) {
-      errs.name = `Liegt in keiner Zone von ${provider.label}: ${provider.zones.join(', ') || 'keine'}`;
+      errs.name = tt('notInAnyZone', {
+        label: provider.label,
+        v: provider.zones.join(', ') || tt('noneWord'),
+      });
     }
     const t = Number(ttl);
     if (!Number.isInteger(t) || t < 60 || t > 86_400) errs.ttl = '60 bis 86400 s';
@@ -577,10 +574,8 @@ export function RecordForm({
           : type === 'AAAA'
             ? v.includes(':')
             : isFqdn(v);
-      if (!ok)
-        errs.target =
-          type === 'CNAME' ? 'Ziel-Name, z. B. ziel.example.net' : `${type}-Adresse eintragen`;
-    } else if (!serverId) errs.target = 'Server wählen.';
+      if (!ok) errs.target = type === 'CNAME' ? tt('targetNameEG') : tt('enterAAddress', { type });
+    } else if (!serverId) errs.target = tt('chooseAServer');
     setErrors(errs);
     if (Object.keys(errs).length) return null;
     return {
@@ -602,7 +597,7 @@ export function RecordForm({
 
   const serverOptions: SelectOption[] = servers.map((s) => ({
     value: s.id,
-    label: s.publicIp ? `${s.name} · ${s.publicIp}` : `${s.name} · IP noch unbekannt`,
+    label: s.publicIp ? `${s.name} · ${s.publicIp}` : tt('ipNotKnownYet', { name: s.name }),
   }));
   const err = exists ? null : shownError(save.error, domainErrorText);
 
@@ -610,7 +605,7 @@ export function RecordForm({
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <div className="app-form-row">
         <SelectField
-          label="Anbieter"
+          label={tt('provider')}
           value={providerId}
           options={data.providers.map((p) => ({
             value: p.id,
@@ -621,7 +616,7 @@ export function RecordForm({
           data-autofocus=""
         />
         <SelectField
-          label="Typ"
+          label={tt('type')}
           value={type}
           options={RECORD_TYPES.filter((t) => provider?.kind !== 'duckdns' || t !== 'CNAME').map(
             (t) => ({ value: t, label: t }),
@@ -631,7 +626,7 @@ export function RecordForm({
         />
       </div>
       <Field
-        label="Name"
+        label={tt('name')}
         mono
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -641,19 +636,21 @@ export function RecordForm({
         spellCheck={false}
         disabled={!!record}
         hint={
-          provider ? `Zonen: ${provider.zones.join(', ') || 'keine (Anbieter testen)'}` : undefined
+          provider
+            ? tt('zones', { v: provider.zones.join(', ') || tt('noneTestTheProvider') })
+            : undefined
         }
         error={errors.name}
       />
       {cname ? null : (
-        <div className="app-range" role="group" aria-label="Ziel">
+        <div className="app-range" role="group" aria-label={tt('target')}>
           <Button
             size="sm"
             variant={kind === 'server' ? 'secondary' : 'ghost'}
             aria-pressed={kind === 'server'}
             onClick={() => setTargetKind('server')}
           >
-            Öffentliche IP eines Servers
+            {tt('publicIpOfA')}
           </Button>
           <Button
             size="sm"
@@ -661,7 +658,7 @@ export function RecordForm({
             aria-pressed={kind === 'static'}
             onClick={() => setTargetKind('static')}
           >
-            Fester Wert
+            {tt('fixedValue')}
           </Button>
         </div>
       )}
@@ -671,16 +668,18 @@ export function RecordForm({
           value={serverId}
           options={serverOptions}
           onChange={(e) => setServerId(e.target.value)}
-          hint="Ändert sich die IP (DynDNS), zieht der Eintrag nach, höchstens einmal pro Minute."
+          hint={tt('ifTheIpChanges')}
           error={errors.target}
         />
       ) : (
         <Field
-          label={cname ? 'Ziel-Name' : 'Wert'}
+          label={cname ? tt('targetName') : tt('value')}
           mono
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder={cname ? 'ziel.example.net' : type === 'AAAA' ? '2001:db8::1' : '203.0.113.7'}
+          placeholder={
+            cname ? tt('targetExampleNet') : type === 'AAAA' ? '2001:db8::1' : '203.0.113.7'
+          }
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -689,7 +688,7 @@ export function RecordForm({
       )}
       <div className="app-form-row">
         <Field
-          label="TTL in s"
+          label={tt('ttlInS')}
           mono
           inputMode="numeric"
           value={ttl}
@@ -698,8 +697,8 @@ export function RecordForm({
         />
         {provider?.kind === 'cloudflare' ? (
           <Toggle
-            label="Cloudflare-Proxy"
-            hint="Nur für Websites. Gameserver und andere Ports brauchen ihn aus."
+            label={tt('cloudflareProxy')}
+            hint={tt('websitesOnlyGameServers')}
             checked={proxied}
             onChange={setProxied}
           />
@@ -708,15 +707,17 @@ export function RecordForm({
       {exists ? (
         <Alert
           tone="warn"
-          title={`${name.trim()} gibt es bei ${provider?.label ?? 'dem Anbieter'} schon.`}
+          title={tt('alreadyExistsAt', {
+            trim: name.trim(),
+            v: provider?.label ?? tt('theProvider'),
+          })}
         >
-          Die Zentrale ändert nur eigene Einträge. Übernehmen ersetzt den vorhandenen Wert und
-          braucht einen Code.
+          {tt('theHubOnlyChanges')}
         </Alert>
       ) : null}
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{tt('cancel')}</Button>
         {exists ? (
           <Button
             variant="danger"
@@ -727,11 +728,11 @@ export function RecordForm({
               if (b) save.mutate({ body: b });
             }}
           >
-            Mit Code übernehmen
+            {tt('takeOverWithCode')}
           </Button>
         ) : (
           <Button variant="primary" type="submit" disabled={save.isPending}>
-            {save.isPending ? 'Speichert …' : 'Speichern'}
+            {save.isPending ? tt('saving') : tt('save')}
           </Button>
         )}
       </div>

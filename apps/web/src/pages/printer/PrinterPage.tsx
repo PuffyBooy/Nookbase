@@ -14,14 +14,17 @@ import { PrinterFilesTile } from './PrinterFilesTile.js';
 import { PrinterJobsTile } from './PrinterJobsTile.js';
 import { PrinterSettingsTile } from './PrinterSettingsTile.js';
 import { PrinterTile } from './PrinterTile.js';
+import { useT } from '../../i18n/dict.js';
+import { printerDict } from './i18n.js';
 
 const OUTCOME = {
-  finished: { status: 'ok', text: 'Fertig' },
-  failed: { status: 'crit', text: 'Fehler' },
-  cancelled: { status: 'off', text: 'Abgebrochen' },
+  finished: { status: 'ok', text: 'outcomeFinished' },
+  failed: { status: 'crit', text: 'outcomeFailed' },
+  cancelled: { status: 'off', text: 'outcomeCancelled' },
 } as const;
 
 function HistoryTile({ p }: { p: PrinterView }): ReactElement {
+  const t = useT(printerDict);
   const h = useQuery({
     queryKey: printerHistoryKey(p.id),
     queryFn: ({ signal }) => fetchPrinterHistory(p.id, signal),
@@ -29,30 +32,32 @@ function HistoryTile({ p }: { p: PrinterView }): ReactElement {
   });
   const s = h.data?.stats;
   return (
-    <Tile title="Verlauf" icon="refresh" span={2}>
+    <Tile title={t('history')} icon="refresh" span={2}>
       {s ? (
         <div className="app-printer-metrics">
           <Metric
-            label="Drucke"
+            label={t('prints')}
             value={String(s.prints)}
-            hint={`${s.finished} fertig · ${s.failed} Fehler · ${s.cancelled} abgebrochen`}
+            hint={t('printsHint', {
+              finished: s.finished,
+              failed: s.failed,
+              cancelled: s.cancelled,
+            })}
           />
-          <Metric label="Druckzeit" value={formatMinutes(s.totalMin)} />
+          <Metric label={t('printTime')} value={formatMinutes(s.totalMin)} />
         </div>
       ) : null}
       <div className="app-rows">
         {(h.data?.entries ?? []).slice(0, 20).map((e) => (
           <ServiceRow
             key={`${e.startedAt}-${e.endedAt}`}
-            name={e.fileName ?? 'Druck'}
-            host={`${formatDateTime(new Date(e.endedAt))} · ${formatMinutes(e.durationMin)}${e.layers ? ` · ${e.layers} Schichten` : ''}`}
+            name={e.fileName ?? t('printFallback')}
+            host={`${formatDateTime(new Date(e.endedAt))} · ${formatMinutes(e.durationMin)}${e.layers ? t('layers', { n: e.layers }) : ''}`}
             status={OUTCOME[e.outcome].status}
-            meta={OUTCOME[e.outcome].text}
+            meta={t(OUTCOME[e.outcome].text)}
           />
         ))}
-        {h.data && h.data.entries.length === 0 ? (
-          <p className="app-text">Noch keine Drucke.</p>
-        ) : null}
+        {h.data && h.data.entries.length === 0 ? <p className="app-text">{t('noPrints')}</p> : null}
       </div>
     </Tile>
   );
@@ -63,6 +68,7 @@ function HistoryTile({ p }: { p: PrinterView }): ReactElement {
  * files, history, settings). Without a printer only the setup form.
  */
 export function PrinterPage(): ReactElement {
+  const t = useT(printerDict);
   const q = useQuery({
     queryKey: printersKey,
     queryFn: ({ signal }) => fetchPrinters(signal),
@@ -71,7 +77,7 @@ export function PrinterPage(): ReactElement {
   if (!q.data) {
     return (
       <p className="app-empty" role="status">
-        {q.isError ? 'Drucker konnten nicht geladen werden.' : 'Lade …'}
+        {q.isError ? t('loadFailed') : t('loading')}
       </p>
     );
   }

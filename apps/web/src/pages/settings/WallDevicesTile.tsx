@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsAccessDict } from './i18n-access.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { Alert, Badge, Button, Tile } from '@hz/ui';
@@ -28,6 +30,7 @@ function shownError(err: unknown): string | null {
 
 /** Settings → Wandmodus-Geräte (SPEC 12/13): read-only device links for tablets. */
 export function WallDevicesTile(): ReactElement {
+  const t = useT(settingsAccessDict);
   const qc = useQueryClient();
   const devices = useQuery({
     queryKey: wallDevicesKey,
@@ -57,7 +60,7 @@ export function WallDevicesTile(): ReactElement {
     },
     onError: (err, d) => {
       const text = shownError(err);
-      if (text) setRelinkError(`${d.name}: ${text}`);
+      if (text) setRelinkError(t('nameError', { name: d.name, text }));
     },
   });
 
@@ -65,7 +68,7 @@ export function WallDevicesTile(): ReactElement {
     e.preventDefault();
     const n = name.trim();
     if (!n || n.length > 40 || !NAME_RE.test(n)) {
-      setNameError('1 bis 40 Zeichen: Buchstaben, Ziffern, Leerzeichen, Punkt, - und _.');
+      setNameError(t('wallNameErr'));
       return;
     }
     setNameError(null);
@@ -75,11 +78,8 @@ export function WallDevicesTile(): ReactElement {
   const list = devices.data ?? [];
   return (
     <>
-      <Tile title="Wandmodus-Geräte" icon="wifi" count={devices.data ? list.length : undefined}>
-        <p className="app-text">
-          Ein Tablet an der Wand bekommt einen eigenen Link, der nur den Wandmodus lesen darf. Kein
-          Admin-Login auf dem Gerät.
-        </p>
+      <Tile title={t('wallDevices')} icon="wifi" count={devices.data ? list.length : undefined}>
+        <p className="app-text">{t('wallText')}</p>
         {devices.isError ? <FormError title={errorText(devices.error)} /> : null}
         {list.length ? (
           <div className="app-rows">
@@ -88,49 +88,49 @@ export function WallDevicesTile(): ReactElement {
                 <div className="hz-row-main">
                   <span className="hz-row-name">{d.name}</span>
                   <span className="hz-row-sub">
-                    seit {formatDateTime(new Date(d.createdAt))} ·{' '}
+                    {t('wallSince', { when: formatDateTime(new Date(d.createdAt)) })}{' '}
                     {d.lastSeenAt
-                      ? `zuletzt ${formatAgo(new Date(d.lastSeenAt))}`
-                      : 'noch nie verbunden'}
+                      ? t('wallLast', { ago: formatAgo(new Date(d.lastSeenAt)) })
+                      : t('neverConnected')}
                   </span>
                 </div>
                 <div className="hz-row-meta">
                   <Badge tone={d.paired ? 'ok' : 'neutral'}>
-                    {d.paired ? 'gekoppelt' : 'noch nicht gekoppelt'}
+                    {d.paired ? t('paired') : t('notPaired')}
                   </Badge>
                 </div>
                 <div className="hz-row-actions">
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={`Neuen Link für ${d.name}`}
+                    aria-label={t('newLinkFor', { name: d.name })}
                     disabled={relink.isPending}
                     onClick={() => relink.mutate(d)}
                   >
-                    Neuen Link
+                    {t('newLink')}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={`${d.name} widerrufen`}
+                    aria-label={t('revokeName', { name: d.name })}
                     onClick={() => setRemove(d)}
                   >
-                    Widerrufen
+                    {t('revoke')}
                   </Button>
                 </div>
               </div>
             ))}
           </div>
         ) : devices.data ? (
-          <p className="app-empty">Noch kein Gerät.</p>
+          <p className="app-empty">{t('noDevice')}</p>
         ) : null}
         {relinkError ? <FormError title={relinkError} /> : null}
         <form className="hz-form" onSubmit={submit} noValidate>
           <Field
-            label="Gerätename"
+            label={t('deviceName')}
             value={name}
             maxLength={40}
-            placeholder="Tablet Flur"
+            placeholder={t('deviceNamePh')}
             onChange={(e) => {
               setName(e.target.value);
               setNameError(null);
@@ -140,7 +140,7 @@ export function WallDevicesTile(): ReactElement {
           {shownError(create.error) ? <FormError title={shownError(create.error) ?? ''} /> : null}
           <div className="hz-form-actions">
             <Button type="submit" icon="plus" disabled={create.isPending}>
-              Gerät hinzufügen
+              {t('addDevice')}
             </Button>
           </div>
         </form>
@@ -166,6 +166,7 @@ function CreatedDialog({
   relinked: boolean;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsAccessDict);
   const qr = useMemo(() => {
     try {
       return encodeQr(created.url);
@@ -175,17 +176,19 @@ function CreatedDialog({
   }, [created.url]);
   const box = qr ? qr.size + 8 : 0;
   return (
-    <Dialog open onClose={onClose} title={`Link für ${created.device.name}`} dismissable={false}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('linkFor', { name: created.device.name })}
+      dismissable={false}
+    >
       <div className="hz-dialog-body">
-        <Alert tone="warn" title="Der Link wird nur jetzt angezeigt und funktioniert einmal.">
-          Auf dem Tablet öffnen oder den QR-Code scannen. Danach merkt sich das Gerät die Kopplung,
-          der Link selbst gilt nicht mehr. Wer den Link vorher hat, sieht den Wandmodus, sonst
-          nichts. Widerrufen geht jederzeit hier.
+        <Alert tone="warn" title={t('linkOnce')}>
+          {t('linkOnceText')}
         </Alert>
         {relinked ? (
-          <Alert tone="info" title="Alter Link und alte Kopplung gelten nicht mehr.">
-            {created.device.name} zeigt „Gerät nicht verbunden.“, bis der neue Link dort geöffnet
-            ist.
+          <Alert tone="info" title={t('oldLinkGone')}>
+            {t('relinkedText', { name: created.device.name })}
           </Alert>
         ) : null}
         {qr ? (
@@ -194,7 +197,7 @@ function CreatedDialog({
               className="app-qr-svg"
               viewBox={`0 0 ${box} ${box}`}
               role="img"
-              aria-label={`QR-Code für den Link von ${created.device.name}`}
+              aria-label={t('qrFor', { name: created.device.name })}
               shapeRendering="crispEdges"
             >
               <rect className="app-qr-light" width={box} height={box} />
@@ -202,10 +205,10 @@ function CreatedDialog({
             </svg>
           </div>
         ) : null}
-        <CopyBlock label="Link für das Gerät" text={created.url} inline className="app-wall-url" />
+        <CopyBlock label={t('linkForDevice')} text={created.url} inline className="app-wall-url" />
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>
@@ -214,6 +217,7 @@ function CreatedDialog({
 }
 
 function RemoveDialog({ device, onClose }: { device: WallDevice; onClose: () => void }) {
+  const t = useT(settingsAccessDict);
   const qc = useQueryClient();
   const del = useMutation({
     mutationFn: () => deleteWallDevice(device.id),
@@ -223,18 +227,16 @@ function RemoveDialog({ device, onClose }: { device: WallDevice; onClose: () => 
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`${device.name} widerrufen`}>
+    <Dialog open onClose={onClose} title={t('revokeName', { name: device.name })}>
       <div className="hz-dialog-body">
-        <p className="hz-dialog-text">
-          Das Gerät zeigt danach „Gerät nicht verbunden.“ und braucht einen neuen Link.
-        </p>
+        <p className="hz-dialog-text">{t('revokeText')}</p>
         {shownError(del.error) ? <FormError title={shownError(del.error) ?? ''} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={del.isPending} onClick={() => del.mutate()}>
-            Widerrufen
+            {t('revoke')}
           </Button>
         </div>
       </div>

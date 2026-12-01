@@ -19,6 +19,15 @@ import {
 import { api, isApiError } from './api.js';
 import { errorText } from './errors.js';
 import { formatBytes, formatNumber, plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { getLang, localeOf } from '../i18n/lang.js';
+import { trRecord } from '../i18n/record.js';
+import { containersLibDict } from '../pages/containers/i18n.js';
+
+const tl = tr(containersLibDict);
+const loc = (): string => localeOf(getLang());
+const usedBy = (n: number): string =>
+  tl('usedBy', { n: plural(n, tl('containerOne'), tl('containerMany')) });
 
 /**
  * M23 Docker komplett (SPEC 6.1b, packages/shared api/docker.ts): container details,
@@ -149,23 +158,18 @@ export async function removeNetwork(serverId: string, networkId: string): Promis
 /** Client-side check of "Image ziehen"; null when the reference is fine. */
 export function pullRefError(ref: string): string | null {
   const v = ref.trim();
-  if (!v) return 'Image-Referenz fehlt, z. B. nginx:1.27.';
-  return imagePullRefSchema.safeParse(v).success
-    ? null
-    : 'Ungültige Referenz. Form: [registry/]name[:tag], klein geschrieben, ohne https://.';
+  if (!v) return tl('refMissing');
+  return imagePullRefSchema.safeParse(v).success ? null : tl('refInvalid');
 }
 
 /** Error text for the M23 routes: old agents and the refusals of the core first. */
 export function dockerErrorText(err: unknown): string {
   // The core's fixed hints win (409 conflict "Agent zu alt, bitte aktualisieren", game, running).
   if (isApiError(err) && err.hint) return err.hint;
-  if (isApiError(err, 'agent_outdated')) return 'Agent zu alt, bitte aktualisieren.';
-  if (isApiError(err, 'forbidden')) {
-    return 'Geschützt: Zentrale, Agent und Updater werden nie verändert.';
-  }
-  if (isApiError(err, 'confirm_mismatch')) return 'Name stimmt nicht. Genau so eintippen.';
-  if (isApiError(err, 'busy'))
-    return 'Noch in Benutzung. Erst den Container stoppen oder entfernen.';
+  if (isApiError(err, 'agent_outdated')) return tl('agentOld');
+  if (isApiError(err, 'forbidden')) return tl('forbidden');
+  if (isApiError(err, 'confirm_mismatch')) return tl('confirmMismatch');
+  if (isApiError(err, 'busy')) return tl('busy');
   return errorText(err);
 }
 
@@ -180,10 +184,12 @@ export function isGameContainer(c: Pick<ContainerSummary, 'game' | 'gameId'>): b
 
 /** Why "Entfernen" is not offered; null when it is. */
 export function removeBlocked(c: GuardedContainer): string | null {
-  if (c.protected) return 'geschützt';
-  if (isGameContainer(c)) return 'über die Gameserver-Seite';
-  if (c.state === 'running' || c.state === 'restarting' || c.state === 'paused') return 'läuft';
-  if (c.state === 'removing') return 'wird schon entfernt';
+  if (c.protected) return tl('protected');
+  if (isGameContainer(c)) return tl('viaGames');
+  if (c.state === 'running' || c.state === 'restarting' || c.state === 'paused') {
+    return tl('running');
+  }
+  if (c.state === 'removing') return tl('alreadyRemoving');
   return null;
 }
 
@@ -204,34 +210,34 @@ export function shellHref(c: Pick<ContainerSummary, 'serverId' | 'id'>): string 
 
 /** Why the stack actions of a compose project are not offered; null when they are. */
 export function stackBlocked(list: readonly GuardedContainer[]): string | null {
-  if (list.some((c) => c.protected)) return 'enthält Zentrale oder Agent, nur einzeln steuerbar';
-  if (list.some(isGameContainer)) return 'Gameserver, über die Gameserver-Seite';
+  if (list.some((c) => c.protected)) return tl('stackProtected');
+  if (list.some(isGameContainer)) return tl('stackGames');
   return null;
 }
 
-export const STACK_LABEL: Record<StackAction, string> = {
-  start: 'Start',
-  stop: 'Stopp',
-  restart: 'Neustart',
-  update: 'Aktualisieren',
-  down: 'Entfernen',
-};
+export const STACK_LABEL: Readonly<Record<StackAction, string>> = trRecord(containersLibDict, {
+  start: 'stackStart',
+  stop: 'stackStop',
+  restart: 'stackRestart',
+  update: 'stackUpdate',
+  down: 'stackDown',
+});
 
-export const STACK_PENDING: Record<StackAction, string> = {
-  start: 'startet …',
-  stop: 'stoppt …',
-  restart: 'startet neu …',
-  update: 'zieht Images und startet neu …',
-  down: 'wird entfernt …',
-};
+export const STACK_PENDING: Readonly<Record<StackAction, string>> = trRecord(containersLibDict, {
+  start: 'stackPendStart',
+  stop: 'stackPendStop',
+  restart: 'stackPendRestart',
+  update: 'stackPendUpdate',
+  down: 'stackPendDown',
+});
 
-export const STACK_DONE: Record<StackAction, string> = {
-  start: 'gestartet',
-  stop: 'gestoppt',
-  restart: 'neu gestartet',
-  update: 'aktualisiert',
-  down: 'entfernt, Volumes bleiben erhalten',
-};
+export const STACK_DONE: Readonly<Record<StackAction, string>> = trRecord(containersLibDict, {
+  start: 'stackDoneStart',
+  stop: 'stackDoneStop',
+  restart: 'stackDoneRestart',
+  update: 'stackDoneUpdate',
+  down: 'stackDoneDown',
+});
 
 /**
  * Replaces the project's containers in the cached list with the ones the core
@@ -247,13 +253,13 @@ export function mergeStack(
   return [...rest, ...next];
 }
 
-const RESTART_POLICY: Record<string, string> = {
-  no: 'keine',
-  '': 'keine',
-  always: 'immer',
-  'unless-stopped': 'immer, außer gestoppt',
-  'on-failure': 'bei Fehler',
-};
+const RESTART_POLICY: Readonly<Record<string, string>> = trRecord(containersLibDict, {
+  no: 'policyNone',
+  '': 'policyNone',
+  always: 'policyAlways',
+  'unless-stopped': 'policyUnlessStopped',
+  'on-failure': 'policyOnFailure',
+});
 
 export function restartPolicyText(p: string): string {
   return RESTART_POLICY[p] ?? p;
@@ -266,7 +272,7 @@ export function mountText(m: MountInfo): string {
 
 export function portText(p: ContainerDetailsData['ports'][number]): string {
   const proto = p.protocol === 'tcp' ? '' : `/${p.protocol}`;
-  if (p.publicPort == null) return `${p.privatePort}${proto} (nicht veröffentlicht)`;
+  if (p.publicPort == null) return tl('notPublished', { port: `${p.privatePort}${proto}` });
   const ip = p.ip && p.ip !== '0.0.0.0' && p.ip !== '::' ? p.ip : '';
   return `${ip}:${p.publicPort} → ${p.privatePort}${proto}`;
 }
@@ -274,8 +280,8 @@ export function portText(p: ContainerDetailsData['ports'][number]): string {
 /** "RAM 312 MB von 1 GB" or "RAM 312 MB · ohne Limit". */
 export function memText(s: NonNullable<ContainerDetailsData['stats']>): string {
   return s.memLimitBytes == null
-    ? `${formatBytes(s.memBytes)} · ohne Limit`
-    : `${formatBytes(s.memBytes)} von ${formatBytes(s.memLimitBytes)}`;
+    ? tl('noLimit', { mem: formatBytes(s.memBytes) })
+    : tl('memOf', { mem: formatBytes(s.memBytes), limit: formatBytes(s.memLimitBytes) });
 }
 
 export function cpuText(pct: number): string {
@@ -284,36 +290,32 @@ export function cpuText(pct: number): string {
 
 /** Image name of a row: the first tag, or the short id for dangling images. */
 export function imageName(i: Pick<DockerImage, 'id' | 'tags'>): string {
-  return i.tags[0] ?? `<ohne Tag> ${imageHex(i.id).slice(0, 12)}`;
+  return i.tags[0] ?? tl('noTag', { id: imageHex(i.id).slice(0, 12) });
 }
 
 /** Why an image cannot be removed; null when it can. */
 export function imageRemoveBlocked(
   i: Pick<DockerImage, 'protected' | 'containers'>,
 ): string | null {
-  if (i.protected) return 'geschützt';
-  if (i.containers > 0) return `benutzt von ${plural(i.containers, 'Container', 'Containern')}`;
+  if (i.protected) return tl('protected');
+  if (i.containers > 0) return usedBy(i.containers);
   return null;
 }
 
 export function volumeRemoveBlocked(
   v: Pick<DockerVolume, 'protected' | 'containers'>,
 ): string | null {
-  if (v.protected) return 'geschützt';
-  if (v.containers.length > 0) {
-    return `benutzt von ${plural(v.containers.length, 'Container', 'Containern')}`;
-  }
+  if (v.protected) return tl('protected');
+  if (v.containers.length > 0) return usedBy(v.containers.length);
   return null;
 }
 
 export function networkRemoveBlocked(
   n: Pick<DockerNetwork, 'builtin' | 'protected' | 'containers'>,
 ): string | null {
-  if (n.builtin) return 'eingebaut';
-  if (n.protected) return 'geschützt';
-  if (n.containers.length > 0) {
-    return `benutzt von ${plural(n.containers.length, 'Container', 'Containern')}`;
-  }
+  if (n.builtin) return tl('builtin');
+  if (n.protected) return tl('protected');
+  if (n.containers.length > 0) return usedBy(n.containers.length);
   return null;
 }
 
@@ -321,12 +323,12 @@ export function networkRemoveBlocked(
 export function sortImages(list: readonly DockerImage[]): DockerImage[] {
   return [...list].sort(
     (a, b) =>
-      Number(a.dangling) - Number(b.dangling) || imageName(a).localeCompare(imageName(b), 'de-AT'),
+      Number(a.dangling) - Number(b.dangling) || imageName(a).localeCompare(imageName(b), loc()),
   );
 }
 
 export function sortByName<T extends { name: string }>(list: readonly T[]): T[] {
-  return [...list].sort((a, b) => a.name.localeCompare(b.name, 'de-AT'));
+  return [...list].sort((a, b) => a.name.localeCompare(b.name, loc()));
 }
 
 /** Server for the Docker resources: the filter, else the first connected one, else the first. */

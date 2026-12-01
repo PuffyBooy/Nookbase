@@ -28,6 +28,8 @@ docker compose -f deploy/docker-compose.core.yml -f deploy/docker-compose.core.b
 curl http://127.0.0.1:8080/api/health   # {"ok":true}
 ```
 
+Optional (M42, siehe `.env.example`): `HZ_DEFAULT_LANGUAGE` (`en`/`de`) für die Sprache einer neuen Installation, `HZ_SETUP_WIZARD=0` ohne Einrichtungsassistent.
+
 - Der Core-Container nutzt das Host-Netz (`network_mode: host`) und lauscht nur auf `127.0.0.1:8080`. `tailscale serve` erreicht ihn über Loopback, dadurch stimmen auch die Client-IPs (X-Forwarded-For) fürs Login-Rate-Limit.
 - Die SQLite-Daten liegen im Volume `hz-data` (im Container `/data`).
 - Der Container läuft als Benutzer `node`, mit schreibgeschütztem Dateisystem, ohne Capabilities und mit `no-new-privileges`.

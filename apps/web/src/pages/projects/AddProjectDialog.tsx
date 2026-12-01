@@ -26,10 +26,14 @@ import {
   projectErrorText,
   projectsKey,
 } from '../../lib/projects.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { projectsDict } from './i18n.js';
+
+const t = tr(projectsDict);
 
 const text = (err: unknown): string => projectErrorText(err, errorText);
 const detectText = (err: unknown): string =>
-  isApiError(err, 'busy') ? 'Auf diesem Server wird gerade schon ein Repo gelesen.' : text(err);
+  isApiError(err, 'busy') ? t('aRepoIsAlready') : text(err);
 
 interface Form {
   kind: ProjectKind;
@@ -58,10 +62,10 @@ function formFrom(d: ProjectDetectResponse): Form {
 export function configFrom(f: Form): ProjectConfigInput | string {
   const port = f.worker ? null : Number(f.port);
   if (!f.worker && (!Number.isInteger(port) || (port ?? 0) < 1 || (port ?? 0) > 65535))
-    return 'Port 1–65535 angeben';
-  if (!/^\/[A-Za-z0-9._~/-]*$/.test(f.healthPath)) return 'Prüfpfad beginnt mit /';
+    return t('enterAPort1');
+  if (!/^\/[A-Za-z0-9._~/-]*$/.test(f.healthPath)) return t('checkPathStartsWith');
   const domain = f.domain.trim().toLowerCase();
-  if (domain !== '' && f.worker) return 'Hintergrunddienste haben keine Domain';
+  if (domain !== '' && f.worker) return t('backgroundServicesHaveNo');
   return {
     kind: f.kind,
     worker: f.worker,
@@ -84,6 +88,7 @@ export function AddProjectDialog({
   servers: readonly ServerSummary[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(projectsDict);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const online = servers.filter((s) => s.connected);
@@ -132,18 +137,15 @@ export function AddProjectDialog({
     <Dialog
       open
       onClose={onClose}
-      title="Projekt hinzufügen"
+      title={t('addProject')}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
       <form className="hz-dialog-body hz-form" onSubmit={form ? onCreate : onDetect}>
-        <p className="hz-dialog-text">
-          Repo-Link einfügen. Die Zentrale liest das Repo auf dem Zielserver, erkennt die Art und
-          baut mit festen Vorlagen. Standard: nur im Tailnet erreichbar.
-        </p>
+        <p className="hz-dialog-text">{t('pasteARepoLink')}</p>
         <div className="app-fields">
           <Field
-            label="Repo-Link"
+            label={t('repoLink')}
             mono
             placeholder="https://github.com/name/repo"
             value={repoUrl}
@@ -154,10 +156,10 @@ export function AddProjectDialog({
               if (name === '' || name === nameFromRepo(repoUrl))
                 setName(nameFromRepo(e.target.value));
             }}
-            hint="Öffentlich per https (jeder Git-Server) oder git@github.com:… mit Deploy-Key"
+            hint={t('publicViaHttpsAny')}
           />
           <Field
-            label="Branch"
+            label={t('branch')}
             mono
             value={branch}
             required
@@ -165,7 +167,7 @@ export function AddProjectDialog({
             onChange={(e) => setBranch(e.target.value)}
           />
           <SelectField
-            label="Zielserver"
+            label={t('targetServer')}
             value={serverId}
             disabled={form !== null}
             onChange={(e) => setServerId(e.target.value)}
@@ -176,17 +178,17 @@ export function AddProjectDialog({
             }))}
           />
           <Field
-            label="Projektname"
+            label={t('projectName')}
             mono
             value={name}
             required
             disabled={form !== null}
             onChange={(e) => setName(e.target.value)}
-            hint="a–z, 0–9 und -, wird Ordner, Container und Subdomain"
+            hint={t('aZ09')}
           />
         </div>
         {d && d.problems.length > 0 ? (
-          <Alert tone={d.detection ? 'warn' : 'crit'} title="Das passt noch nicht">
+          <Alert tone={d.detection ? 'warn' : 'crit'} title={t('thatDoesNotFit')}>
             {d.problems.map((p) => (
               <p key={p} className="app-alert-line">
                 {p}
@@ -196,16 +198,16 @@ export function AddProjectDialog({
         ) : null}
         {d?.deployKey ? (
           <div className="app-stack">
-            <p className="app-text">
-              Diesen Deploy-Key im Repo unter Settings → Deploy keys eintragen (nur lesen), dann
-              erneut erkennen:
-            </p>
-            <CopyBlock text={d.deployKey} label="Deploy-Key" />
+            <p className="app-text">{t('addThisDeployKey')}</p>
+            <CopyBlock text={d.deployKey} label={t('deployKey')} />
           </div>
         ) : null}
         {form && d?.detection ? (
           <>
-            <Alert tone="info" title={`Erkannt: ${PROJECT_KIND_LABELS[d.detection.kind]}`}>
+            <Alert
+              tone="info"
+              title={t('detected', { PROJECT_KIND_LABELS: PROJECT_KIND_LABELS[d.detection.kind] })}
+            >
               {[...d.detection.reasons, ...d.detection.warnings].map((r) => (
                 <p key={r} className="app-alert-line">
                   {r}
@@ -214,13 +216,13 @@ export function AddProjectDialog({
             </Alert>
             <div className="app-fields">
               <SelectField
-                label="Art"
+                label={t('kind')}
                 value={form.kind}
                 onChange={(e) => set({ kind: e.target.value as ProjectKind })}
                 options={PROJECT_KINDS.map((k) => ({ value: k, label: PROJECT_KIND_LABELS[k] }))}
               />
               <Field
-                label="Port im Container"
+                label={t('portInTheContainer')}
                 inputMode="numeric"
                 mono
                 value={form.port}
@@ -228,36 +230,36 @@ export function AddProjectDialog({
                 onChange={(e) => set({ port: e.target.value })}
               />
               <Field
-                label="Prüfpfad"
+                label={t('checkPath')}
                 mono
                 value={form.healthPath}
                 disabled={form.worker}
                 onChange={(e) => set({ healthPath: e.target.value })}
-                hint="Neue Revision geht erst live, wenn hier 2xx/3xx kommt"
+                hint={t('aNewRevisionOnly')}
               />
               <Field
-                label="Domain (optional)"
+                label={t('domainOptional')}
                 mono
                 placeholder="app.example.com"
                 value={form.domain}
                 disabled={form.worker}
                 onChange={(e) => set({ domain: e.target.value })}
-                hint="Braucht das Modul Domains mit einem DNS-Anbieter dieser Zone"
+                hint={t('needsTheDomainsModule')}
               />
             </div>
             <Toggle
-              label="Hintergrunddienst (Bot, ohne Port und Domain)"
+              label={t('backgroundServiceBotNo')}
               checked={form.worker}
               onChange={(v) => set({ worker: v, ...(v ? { domain: '' } : {}) })}
             />
             <Toggle
-              label="Neue Commits automatisch deployen"
+              label={t('deployNewCommitsAutomatically')}
               checked={form.autoDeploy}
               onChange={(v) => set({ autoDeploy: v })}
             />
             <Toggle
-              label="Öffentlich im Internet"
-              hint="Standard aus: nur im Tailnet. Einschalten verlangt den Code."
+              label={t('publicOnTheInternet')}
+              hint={t('offByDefaultTailnet')}
               checked={form.public}
               disabled={form.worker || form.domain.trim() === ''}
               onChange={(v) => set({ public: v })}
@@ -273,15 +275,15 @@ export function AddProjectDialog({
         ) : null}
         <div className="hz-dialog-foot">
           <Button type="button" onClick={onClose}>
-            Abbrechen
+            {t('cancel')}
           </Button>
           {form ? (
             <>
               <Button type="button" onClick={() => setForm(null)}>
-                Zurück
+                {t('back')}
               </Button>
               <Button type="submit" variant="primary" disabled={create.isPending}>
-                {create.isPending ? 'Legt an …' : 'Anlegen und deployen'}
+                {create.isPending ? t('adding') : t('addAndDeploy')}
               </Button>
             </>
           ) : (
@@ -290,7 +292,7 @@ export function AddProjectDialog({
               variant="primary"
               disabled={detect.isPending || !repoUrl.trim() || !serverId || !name}
             >
-              {detect.isPending ? 'Liest Repo …' : 'Erkennen'}
+              {detect.isPending ? t('readingRepo') : t('detect')}
             </Button>
           )}
         </div>

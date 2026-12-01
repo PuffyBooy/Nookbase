@@ -13,22 +13,25 @@ import {
   itemUsable,
   metricParts,
   pressHaEntity,
+  pressKind,
   pressLabel,
   replaceItem,
   toggleHint,
 } from '../../lib/ha.js';
 import { pendingToggles, runToggle } from '../../lib/haActions.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { common } from '../../i18n/common.js';
+import { homeDict } from './i18n.js';
+
+const tx = tr(homeDict);
 
 /** Error text for a failed HA action; a closed step-up dialog is no error. */
 export function haActionError(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
   // ha_error carries a fixed German hint from the core ("Home Assistant nicht erreichbar").
-  if (isApiError(err, 'ha_error') && !err.hint)
-    return 'Home Assistant nicht erreichbar oder hat abgelehnt. Schalten geht wieder, sobald die Verbindung steht.';
-  if (isApiError(err, 'conflict') && !err.hint)
-    return 'Gerät in Home Assistant gerade nicht verfügbar.';
-  if (isApiError(err, 'not_found') && !err.hint)
-    return 'Gerät ist nicht mehr ausgewählt. Seite neu laden.';
+  if (isApiError(err, 'ha_error') && !err.hint) return tx('haError');
+  if (isApiError(err, 'conflict') && !err.hint) return tx('haConflict');
+  if (isApiError(err, 'not_found') && !err.hint) return tx('haNotFound');
   return errorText(err);
 }
 
@@ -45,7 +48,7 @@ export function useHaToggle(): {
       if (item.pending || pendingToggles.get(item.entityId)?.inFlight) return;
       setError(null);
       runToggle(qc, item.entityId, on).catch((err: unknown) =>
-        setError(`${item.label}: ${haActionError(err) ?? 'nicht geschaltet'}`),
+        setError(`${item.label}: ${haActionError(err) ?? tx('notSwitched')}`),
       );
     },
     [qc],
@@ -92,6 +95,7 @@ export function HaMetric({
   item: HaItem;
   wall?: boolean | undefined;
 }): ReactElement {
+  const t = useT(homeDict);
   const stale = state.status !== 'connected';
   const { value, unit } = metricParts(item, stale);
   return (
@@ -101,7 +105,7 @@ export function HaMetric({
         value={value}
         unit={unit}
         size={wall ? 'wall' : 'default'}
-        hint={stale ? 'letzter Stand' : !item.available ? 'nicht verfügbar' : undefined}
+        hint={stale ? t('lastKnown') : !item.available ? t('unavailable') : undefined}
         className={cx(stale && 'app-ha-stale')}
       />
     </div>
@@ -113,6 +117,8 @@ export function HaMetric({
  * Toggle. The press route needs step-up; api() asks for the code after "Tür öffnen".
  */
 export function PressRow({ state, item }: { state: HaState; item: HaItem }): ReactElement {
+  const t = useT(homeDict);
+  const tc = useT(common);
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -140,13 +146,13 @@ export function PressRow({ state, item }: { state: HaState; item: HaItem }): Rea
 
   const hint = !usable
     ? state.status !== 'connected'
-      ? 'Home Assistant nicht erreichbar'
-      : 'nicht verfügbar'
+      ? t('unreachable')
+      : t('unavailable')
     : item.pending || busy
-      ? 'wird ausgelöst …'
+      ? t('triggering')
       : doneAt
-        ? `ausgelöst ${formatTime(doneAt)}`
-        : 'nur mit Bestätigung';
+        ? t('triggeredAt', { time: formatTime(doneAt) })
+        : t('confirmOnly');
 
   return (
     <div
@@ -174,14 +180,14 @@ export function PressRow({ state, item }: { state: HaState; item: HaItem }): Rea
         <Dialog open onClose={() => !busy && setConfirm(false)} title={`${item.label}: ${verb}?`}>
           <div className="hz-dialog-body">
             <p className="hz-dialog-text">
-              {verb === 'Tür öffnen'
-                ? `${item.label} öffnet sofort. Das geht nur mit einem frischen Code aus der App.`
-                : `${item.label} wird sofort ausgelöst. Das geht nur mit einem frischen Code aus der App.`}
+              {pressKind(item) === 'door'
+                ? t('opensNow', { name: item.label })
+                : t('triggersNow', { name: item.label })}
             </p>
             {error ? <FormError title={error} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setConfirm(false)} disabled={busy} data-autofocus="">
-                Abbrechen
+                {tc('cancel')}
               </Button>
               <Button variant="danger" icon="door" disabled={busy} onClick={() => void press()}>
                 {verb}

@@ -9,6 +9,11 @@ import {
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { networkDict } from '../pages/network/i18n.js';
+
+const t = tr(networkDict);
 
 /**
  * M32 "Offene Ports" (api/portforward.ts): port mappings the hub opens on the
@@ -71,15 +76,18 @@ export function runPortForwardCheck(): Promise<PortForwardCheck> {
   });
 }
 
-export const GAME_STATE_TEXT: Record<PortForwardGame['state'], string> = {
-  open: 'offen',
-  closed: 'zu',
-  off: 'aus',
-  needs_approval: 'Freigabe nötig',
-  not_eligible: 'nicht möglich',
-  conflict: 'Port belegt',
-  error: 'Fehler',
-};
+export const GAME_STATE_TEXT: Readonly<Record<PortForwardGame['state'], string>> = trRecord(
+  networkDict,
+  {
+    open: 'gsOpen',
+    closed: 'gsClosed',
+    off: 'gsOff',
+    needs_approval: 'gsNeedsApproval',
+    not_eligible: 'gsNotEligible',
+    conflict: 'gsConflict',
+    error: 'gsError',
+  },
+);
 
 export function gameStateStatus(s: PortForwardGame['state']): Status {
   switch (s) {
@@ -104,14 +112,16 @@ export const CHECK_RESULT_STATUS: Record<PortForwardCheck['servers'][number]['re
   error: 'crit',
 };
 
-export const CHECK_RESULT_TEXT: Record<PortForwardCheck['servers'][number]['result'], string> = {
-  ok: 'geht',
-  refused: 'abgelehnt',
-  conflict: 'Port belegt',
-  no_ip: 'LAN-IP fehlt',
-  no_game: 'nicht prüfbar',
-  error: 'Fehler',
-};
+export const CHECK_RESULT_TEXT: Readonly<
+  Record<PortForwardCheck['servers'][number]['result'], string>
+> = trRecord(networkDict, {
+  ok: 'crOk',
+  refused: 'crRefused',
+  conflict: 'crConflict',
+  no_ip: 'crNoIp',
+  no_game: 'crNoGame',
+  error: 'crError',
+});
 
 /** "25565/TCP, 25566/UDP". */
 export function portsText(ports: PortForwardGame['ports']): string {
@@ -120,10 +130,10 @@ export function portsText(ports: PortForwardGame['ports']): string {
 
 /** Lease in words: "dauerhaft", "1 h", "20 Min", "unbekannt". */
 export function leaseText(s: number | null): string {
-  if (s === null) return 'unbekannt';
-  if (s === 0) return 'dauerhaft';
+  if (s === null) return t('leaseUnknown');
+  if (s === 0) return t('leasePermanent');
   if (s >= 3600 && s % 3600 === 0) return `${s / 3600} h`;
-  return `${Math.max(1, Math.round(s / 60))} Min`;
+  return t('min', { n: Math.max(1, Math.round(s / 60)) });
 }
 
 /** Hub's own mappings first, then by port. */

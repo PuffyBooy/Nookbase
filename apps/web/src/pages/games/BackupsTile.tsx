@@ -15,12 +15,15 @@ import {
 } from '../../lib/games.js';
 import { RestoreDialog } from './RestoreDialog.js';
 import { gameErrorText, useGameAction } from './useGameAction.js';
+import { useT } from '../../i18n/dict.js';
+import { gameTabsDict } from './i18n.js';
 
 /**
  * Backups (SPEC 6.3): world folder as tar.zst in /opt/homelab/backups/, the last 7 stay.
  * M12: "Wiederherstellen" per backup (name + step-up), progress from topic game:<id>.
  */
 export function BackupsTile({ game, now }: { game: GameSummary; now: Date }): ReactElement {
+  const t = useT(gameTabsDict);
   const backups = useQuery({
     queryKey: backupsKey(game.id),
     queryFn: ({ signal }) => fetchBackups(game.id, signal),
@@ -46,7 +49,7 @@ export function BackupsTile({ game, now }: { game: GameSummary; now: Date }): Re
 
   return (
     <Tile
-      title="Backups"
+      title={t('backups')}
       icon="cloud"
       count={backups.data ? String(list.length) : undefined}
       span={2}
@@ -57,15 +60,10 @@ export function BackupsTile({ game, now }: { game: GameSummary; now: Date }): Re
           disabled={busy}
           onClick={() => act.mutate({ id: game.id, action: 'backup' })}
         >
-          {act.isPending ? 'Backup läuft …' : 'Backup jetzt'}
+          {act.isPending ? t('backupRunning') : t('backupNow')}
         </Button>
       }
-      footer={
-        <span className="app-foot-text">
-          /opt/homelab/backups/ · die letzten 7 bleiben · vor dem Löschen und Wiederherstellen
-          automatisch
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('backupsFoot')}</span>}
     >
       {act.error ? (
         <div className="app-pad">
@@ -76,16 +74,15 @@ export function BackupsTile({ game, now }: { game: GameSummary; now: Date }): Re
         <div className="app-pad" aria-live="polite">
           {progress.state === 'running' ? (
             <p className="app-text">
-              <StatusDot status="busy" label="Stellt wieder her" />{' '}
-              {progress.text ?? 'Warte auf den Agent …'}
+              <StatusDot status="busy" label={t('restoring')} /> {progress.text ?? t('waitAgent')}
             </p>
           ) : progress.state === 'ready' ? (
-            <Alert tone="ok" title="Backup wiederhergestellt.">
-              {progress.text ?? `${game.name} hat wieder die Welt aus dem Backup.`}
+            <Alert tone="ok" title={t('restored')}>
+              {progress.text ?? t('restoredText', { name: game.name })}
             </Alert>
           ) : (
-            <Alert tone="crit" title="Wiederherstellen fehlgeschlagen.">
-              {progress.text ?? 'Grund im Log der Konsole.'}
+            <Alert tone="crit" title={t('restoreFailed')}>
+              {progress.text ?? t('reasonInLog')}
             </Alert>
           )}
         </div>
@@ -96,7 +93,7 @@ export function BackupsTile({ game, now }: { game: GameSummary; now: Date }): Re
         </div>
       ) : null}
       {backups.data && list.length === 0 ? (
-        <p className="app-empty app-pad">Noch kein Backup.</p>
+        <p className="app-empty app-pad">{t('noBackup')}</p>
       ) : null}
       {list.map((b) => (
         <div key={b.id} className="hz-row" data-testid="backup-row">
@@ -111,14 +108,14 @@ export function BackupsTile({ game, now }: { game: GameSummary; now: Date }): Re
               size="sm"
               variant="ghost"
               disabled={busy}
-              aria-label={`Backup von ${formatWhen(new Date(b.createdAt), now)} wiederherstellen`}
+              aria-label={t('restoreAria', { when: formatWhen(new Date(b.createdAt), now) })}
               onClick={() => {
                 const ev = events.data?.events ?? [];
                 setMark(ev[ev.length - 1]?.id ?? null);
                 setRestoring(b);
               }}
             >
-              Wiederherstellen
+              {t('restore')}
             </Button>
           </div>
         </div>

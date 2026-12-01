@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsAiDict } from './i18n-ai.js';
 import {
   AI_PROVIDERS,
   aiKeySchema,
@@ -37,9 +39,9 @@ import {
 
 /** "5", "2,50" -> number; null when not a valid amount 0..1000. */
 export function parseBudget(raw: string): number | null {
-  const t = raw.trim().replace(/\s*€$/, '').replace(',', '.');
-  if (!/^\d{1,4}(?:\.\d{1,2})?$/.test(t)) return null;
-  const v = Number(t);
+  const s = raw.trim().replace(/\s*€$/, '').replace(',', '.');
+  if (!/^\d{1,4}(?:\.\d{1,2})?$/.test(s)) return null;
+  const v = Number(s);
   return v >= 0 && v <= 1000 ? v : null;
 }
 
@@ -72,6 +74,7 @@ export function settingsPatch(
 
 /** Einstellungen → KI (module ai). The key is write-only, shown as "gesetzt" afterwards. */
 export function AiTile(): ReactElement {
+  const t = useT(settingsAiDict);
   const settings = useQuery({
     queryKey: aiSettingsKey,
     queryFn: ({ signal }) => fetchAiSettings(signal),
@@ -91,11 +94,11 @@ export function AiTile(): ReactElement {
           s={settings.data}
         />
       ) : (
-        <Tile title="KI" icon="check">
+        <Tile title={t('ai')} icon="check">
           {settings.isError ? (
             <FormError title={errorText(settings.error)} />
           ) : (
-            <p className="app-empty">Lade …</p>
+            <p className="app-empty">{t('loading')}</p>
           )}
         </Tile>
       )}
@@ -104,6 +107,7 @@ export function AiTile(): ReactElement {
 }
 
 function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
+  const t = useT(settingsAiDict);
   const qc = useQueryClient();
   const usage = useQuery({ queryKey: aiUsageKey, queryFn: ({ signal }) => fetchAiUsage(signal) });
   const [provider, setProvider] = useState<AiProvider>(s.provider);
@@ -154,12 +158,10 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
     e.preventDefault();
     const next: Record<string, string> = {};
     const budgetEur = parseBudget(budget);
-    if (budgetEur === null) next.budget = 'Betrag von 0 bis 1.000 € eintragen, z. B. 5.';
-    if (!aiModelSchema.safeParse(model.trim()).success) next.model = 'Modell-Id ungültig.';
-    if (!aiTimeSchema.safeParse(autoTime.trim()).success)
-      next.time = 'Uhrzeit wie 03:30 eintragen.';
-    if (provider === 'ollama' && !ollamaUrl.trim())
-      next.ollama = 'Adresse eintragen, z. B. http://100.64.0.9:11434.';
+    if (budgetEur === null) next.budget = t('budgetErr');
+    if (!aiModelSchema.safeParse(model.trim()).success) next.model = t('modelErr');
+    if (!aiTimeSchema.safeParse(autoTime.trim()).success) next.time = t('timeErr');
+    if (provider === 'ollama' && !ollamaUrl.trim()) next.ollama = t('ollamaErr');
     setErrors(next);
     if (Object.keys(next).length || budgetEur === null) return;
     const patch = settingsPatch(s, {
@@ -177,7 +179,7 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
   function submitKey(e: FormEvent): void {
     e.preventDefault();
     if (!aiKeySchema.safeParse(key.trim()).success) {
-      setKeyError('Key ungültig: 10 bis 400 Zeichen ohne Leerzeichen.');
+      setKeyError(t('keyErr'));
       return;
     }
     setKeyError(null);
@@ -191,20 +193,17 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
   const keySaveError = shownError(saveKey.error);
   return (
     <Tile
-      title="KI"
+      title={t('ai')}
       icon="check"
       status={needsKey && !s.keySet ? 'off' : us?.status}
-      statusLabel={needsKey && !s.keySet ? 'kein Key' : us?.label}
+      statusLabel={needsKey && !s.keySet ? t('noKey') : us?.label}
     >
       <div className="app-stack">
-        <p className="app-text">
-          Optional. Die Regel-Vorschläge laufen ohne Key. Mit Key sortiert und erklärt ein
-          Sprachmodell sie und beantwortet Fragen. Gesendet wird ein Schnappschuss ohne Secrets.
-        </p>
+        <p className="app-text">{t('aiText')}</p>
         <form className="hz-form" onSubmit={submit} noValidate>
           <div className="app-fields">
             <SelectField
-              label="Anbieter"
+              label={t('provider')}
               value={provider}
               onChange={(e) => {
                 const v = AI_PROVIDERS.find((p) => p === e.target.value);
@@ -212,10 +211,10 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
                 setSaved(false);
               }}
               options={AI_PROVIDERS.map((p) => ({ value: p, label: PROVIDER_LABEL[p] }))}
-              hint="Wechsel braucht eine Bestätigung mit Code."
+              hint={t('switchNeedsCode')}
             />
             <Field
-              label="Modell"
+              label={t('model')}
               mono
               value={provider === s.provider ? model : 'Standard des Anbieters'}
               disabled={provider !== s.provider}
@@ -227,7 +226,7 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
             />
             {provider === 'ollama' ? (
               <Field
-                label="Ollama-Adresse"
+                label={t('ollamaUrl')}
                 mono
                 value={ollamaUrl}
                 onChange={(e) => {
@@ -235,12 +234,12 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
                   setSaved(false);
                 }}
                 placeholder="http://100.64.0.9:11434"
-                hint="Nur 127.0.0.1 oder im Tailnet (100.64.0.0/10, *.ts.net)."
+                hint={t('ollamaHint')}
                 error={errors.ollama}
               />
             ) : null}
             <Field
-              label="Budget pro Monat (€)"
+              label={t('budget')}
               mono
               inputMode="decimal"
               value={budget}
@@ -248,13 +247,13 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
                 setBudget(e.target.value);
                 setSaved(false);
               }}
-              hint="Ab 80 % Warnung, bei 100 % nur noch Regel-Vorschläge."
+              hint={t('budgetHint')}
               error={errors.budget}
             />
           </div>
           <Toggle
-            label="Namen pseudonymisieren"
-            hint="Server und Container gehen als server-1, container-1 raus."
+            label={t('pseudonymize')}
+            hint={t('pseudonymizeHint')}
             checked={pseudonymize}
             onChange={(v) => {
               setPseudonymize(v);
@@ -262,8 +261,8 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
             }}
           />
           <Toggle
-            label="Tägliche KI-Analyse"
-            hint="Einmal am Tag automatisch, kostet Budget."
+            label={t('daily')}
+            hint={t('dailyHint')}
             checked={autoEnabled}
             onChange={(v) => {
               setAutoEnabled(v);
@@ -272,7 +271,7 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
           />
           {autoEnabled ? (
             <Field
-              label="Uhrzeit"
+              label={t('time')}
               mono
               inputMode="numeric"
               maxLength={5}
@@ -287,15 +286,15 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
           {saveError ? <FormError title={saveError} /> : null}
           {saved ? (
             <p className="app-text" role="status">
-              Gespeichert.
+              {t('saved')}
             </p>
           ) : null}
           <div className="hz-form-actions">
             <Button type="button" variant="ghost" onClick={() => setPreview(true)}>
-              Was geht raus?
+              {t('whatGoesOut')}
             </Button>
             <Button type="submit" disabled={save.isPending}>
-              Speichern
+              {t('save')}
             </Button>
           </div>
         </form>
@@ -303,11 +302,11 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
         {needsKey ? (
           <form className="hz-form" onSubmit={submitKey} noValidate>
             <dl className="app-kv">
-              <dt>API-Key</dt>
-              <dd>{s.keySet ? 'gesetzt' : 'kein Key'}</dd>
+              <dt>{t('apiKey')}</dt>
+              <dd>{s.keySet ? 'gesetzt' : t('noKey')}</dd>
             </dl>
             <Field
-              label={s.keySet ? 'Neuer API-Key' : 'API-Key'}
+              label={s.keySet ? t('newApiKey') : t('apiKey')}
               mono
               type="password"
               autoComplete="off"
@@ -318,18 +317,18 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
                 setKey(e.target.value);
                 setKeyError(null);
               }}
-              hint="Wird verschlüsselt gespeichert und nie wieder angezeigt."
+              hint={t('keyHint')}
               error={keyError}
             />
             {keySaveError ? <FormError title={keySaveError} /> : null}
             <div className="hz-form-actions">
               {s.keySet ? (
                 <Button type="button" variant="ghost" onClick={() => setRemoving(true)}>
-                  Key entfernen
+                  {t('removeKey')}
                 </Button>
               ) : null}
               <Button type="submit" disabled={saveKey.isPending || !key}>
-                Key speichern
+                {t('saveKey')}
               </Button>
             </div>
           </form>
@@ -337,15 +336,14 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
 
         {u && us ? (
           <div className="app-stack">
-            <UsageBar
-              label="Verbrauch diesen Monat"
-              value={Math.min(u.percent, 100)}
-              detail={usageLine(u)}
-            />
+            <UsageBar label={t('usage')} value={Math.min(u.percent, 100)} detail={usageLine(u)} />
             <p className="app-cost-budget">
               <StatusDot status={us.status} label={us.label} pulse={false} />
-              {formatNumber(u.requests, 0)} Anfragen · {formatNumber(u.requestsLastHour, 0)} von{' '}
-              {formatNumber(u.maxRequestsPerHour, 0)} in der letzten Stunde
+              {t('requestsLine', {
+                n: formatNumber(u.requests, 0),
+                hour: formatNumber(u.requestsLastHour, 0),
+                max: formatNumber(u.maxRequestsPerHour, 0),
+              })}
             </p>
           </div>
         ) : null}
@@ -365,14 +363,14 @@ function AiSettingsForm({ s }: { s: AiSettings }): ReactElement {
       </div>
       {removing ? (
         <ConfirmDialog
-          title="API-Key entfernen?"
-          action="Entfernen"
+          title={t('removeKeyQ')}
+          action={t('remove')}
           busy={removeKey.isPending}
           error={removeKey.error}
           onConfirm={() => removeKey.mutate()}
           onClose={() => setRemoving(false)}
         >
-          Danach laufen nur noch die Regel-Vorschläge.
+          {t('removeKeyText')}
         </ConfirmDialog>
       ) : null}
       {preview ? <AiPreviewDialog onClose={() => setPreview(false)} /> : null}
@@ -388,24 +386,25 @@ export function AiPreviewDialog({
   question?: string | undefined;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsAiDict);
   const p = useQuery({
     queryKey: ['ai', 'preview', question ?? ''],
     queryFn: () => previewAi(question),
     staleTime: 0,
   });
   return (
-    <Dialog open onClose={onClose} title="Was geht raus?">
+    <Dialog open onClose={onClose} title={t('whatGoesOut')}>
       <div className="hz-dialog-body app-stack">
         {p.isError ? <FormError title={errorText(p.error)} /> : null}
         {!p.data && !p.isError ? (
           <p className="app-empty" role="status">
-            Lade …
+            {t('loading')}
           </p>
         ) : null}
         {p.data ? <AiPreviewBody p={p.data} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Schließen
+            {t('close')}
           </Button>
         </div>
       </div>
@@ -415,39 +414,40 @@ export function AiPreviewDialog({
 
 /** The preview itself: target, model, redactions and the exact text. */
 export function AiPreviewBody({ p }: { p: AiPreview }): ReactElement {
+  const t = useT(settingsAiDict);
   return (
     <>
       <dl className="app-kv">
-        <dt>Ziel</dt>
+        <dt>{t('target')}</dt>
         <dd className="hz-mono">{p.host}</dd>
         {p.scope === 'home' ? (
           <>
-            <dt>Wohin</dt>
-            <dd>bleibt im Heimnetz</dd>
+            <dt>{t('where')}</dt>
+            <dd>{t('staysHome')}</dd>
           </>
         ) : null}
         {p.fallback ? (
           <>
-            <dt>Rückfall</dt>
+            <dt>{t('fallback')}</dt>
             <dd>
-              <span className="hz-mono">{p.fallback.host}</span>, nur wenn die lokale KI nicht
-              antwortet
+              <span className="hz-mono">{p.fallback.host}</span>
+              {t('fallbackOnly')}
             </dd>
           </>
         ) : null}
-        <dt>Modell</dt>
+        <dt>{t('model')}</dt>
         <dd className="hz-mono">{p.model}</dd>
-        <dt>Namen</dt>
-        <dd>{p.pseudonymized ? 'pseudonymisiert' : 'echte Namen'}</dd>
-        <dt>Geschwärzt</dt>
-        <dd>{formatNumber(p.redactions, 0)} Werte</dd>
-        <dt>Länge</dt>
-        <dd>{formatNumber(p.chars, 0)} Zeichen</dd>
+        <dt>{t('names')}</dt>
+        <dd>{p.pseudonymized ? t('pseudonymized') : t('realNames')}</dd>
+        <dt>{t('redacted')}</dt>
+        <dd>{t('values', { n: formatNumber(p.redactions, 0) })}</dd>
+        <dt>{t('length')}</dt>
+        <dd>{t('chars', { n: formatNumber(p.chars, 0) })}</dd>
       </dl>
-      <pre className="app-copy-code app-ai-preview" aria-label="Anweisung">
+      <pre className="app-copy-code app-ai-preview" aria-label={t('instruction')}>
         {p.system}
       </pre>
-      <pre className="app-copy-code app-ai-preview" aria-label="Gesendeter Text">
+      <pre className="app-copy-code app-ai-preview" aria-label={t('sentText')}>
         {p.input}
       </pre>
     </>

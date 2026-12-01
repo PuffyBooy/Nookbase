@@ -29,6 +29,8 @@ import { DepositDialog } from './DepositDialog.js';
 import { FinanceSetupTile } from './FinanceSetupTile.js';
 import { GoalDialog } from './GoalDialog.js';
 import { GoalsTile } from './GoalsTile.js';
+import { useT } from '../../i18n/dict.js';
+import { financeDict } from './i18n.js';
 
 type GoalEdit = { kind: 'new' } | { kind: 'edit'; goal: GoalView } | null;
 
@@ -122,16 +124,18 @@ export function FinancePage(): ReactElement | null {
 
 /** Firefly or Ghostfolio not reachable: a crit line on top, the numbers below are older. */
 function ConnectionAlerts({ overview: ov }: { overview: FinanceOverview }): ReactElement | null {
+  const t = useT(financeDict);
   const lines: string[] = [];
-  if (!ov.firefly.ok) lines.push(`Firefly III: ${financeErrorText(ov.firefly.error)}`);
+  if (!ov.firefly.ok)
+    lines.push(t('fireflyIii', { financeErrorText: financeErrorText(ov.firefly.error) }));
   if (!ov.ghostfolio.ok && ov.ghostfolio.error && ov.ghostfolio.error !== 'not_configured')
-    lines.push(`Ghostfolio: ${financeErrorText(ov.ghostfolio.error)}`);
+    lines.push(t('ghostfolio', { financeErrorText: financeErrorText(ov.ghostfolio.error) }));
   if (!lines.length) return null;
   return (
     <div className="hz-span-4 app-stack" data-testid="finance-problems">
       {lines.map((l) => (
         <Alert key={l} tone="crit" title={l}>
-          Die Zahlen unten sind vom letzten erfolgreichen Abruf. Zugang unten prüfen.
+          {t('theNumbersBelowAre')}
         </Alert>
       ))}
     </div>
@@ -147,12 +151,13 @@ function MonthSwitch({
   canNext: boolean;
   onMonth: (m: string) => void;
 }): ReactElement {
+  const t = useT(financeDict);
   return (
-    <div className="app-month" role="group" aria-label="Monat wählen">
+    <div className="app-month" role="group" aria-label={t('chooseMonth')}>
       <Button
         size="sm"
         variant="ghost"
-        aria-label={`Vormonat: ${monthTitle(shiftMonth(month, -1))}`}
+        aria-label={t('previousMonth', { monthTitle: monthTitle(shiftMonth(month, -1)) })}
         onClick={() => onMonth(shiftMonth(month, -1))}
       >
         ←
@@ -163,7 +168,7 @@ function MonthSwitch({
       <Button
         size="sm"
         variant="ghost"
-        aria-label={`Nächster Monat: ${monthTitle(shiftMonth(month, 1))}`}
+        aria-label={t('nextMonth', { monthTitle: monthTitle(shiftMonth(month, 1)) })}
         disabled={!canNext}
         onClick={() => onMonth(shiftMonth(month, 1))}
       >
@@ -184,6 +189,7 @@ function MonthTile({
   canNext: boolean;
   onMonth: (m: string) => void;
 }): ReactElement {
+  const t = useT(financeDict);
   const cur = ov?.currency ?? 'EUR';
   const unit = moneyUnit(cur);
   const rateTone =
@@ -202,33 +208,33 @@ function MonthTile({
       actions={<MonthSwitch month={month} canNext={canNext} onMonth={onMonth} />}
       footer={
         ov?.fetchedAt ? (
-          <span>Stand {formatTime(new Date(ov.fetchedAt))} · Firefly III, nur lesend</span>
+          <span>{t('asOfFireflyIii', { time: formatTime(new Date(ov.fetchedAt)) })}</span>
         ) : undefined
       }
     >
       {ov ? (
         <div className="app-finance-metrics" data-testid="finance-metrics">
-          <Metric label="Kontostand" value={moneyValue(ov.balanceCents)} unit={unit} />
-          <Metric label="Einnahmen" value={moneyValue(ov.incomeCents)} unit={unit} />
-          <Metric label="Ausgaben" value={moneyValue(ov.expenseCents)} unit={unit} />
+          <Metric label={t('balance')} value={moneyValue(ov.balanceCents)} unit={unit} />
+          <Metric label={t('income')} value={moneyValue(ov.incomeCents)} unit={unit} />
+          <Metric label={t('expenses')} value={moneyValue(ov.expenseCents)} unit={unit} />
           <Metric
-            label="Sparquote"
+            label={t('savingsRate')}
             value={formatRate(ov.savingsRate)}
             delta={`${ov.netCents >= 0 ? '+' : ''}${formatMoney(ov.netCents, cur)}`}
             deltaTone={rateTone}
-            hint={ov.netCents >= 0 ? 'übrig' : 'Minus'}
+            hint={ov.netCents >= 0 ? t('left') : t('deficit')}
           />
           {ov.portfolio ? (
             <Metric
-              label="Vermögen"
+              label={t('netWorth')}
               value={moneyValue(ov.netWorthCents)}
               unit={unit}
-              hint="Konten + Depot"
+              hint={t('accountsPortfolio')}
             />
           ) : null}
         </div>
       ) : (
-        <p className="app-empty">Lade Zahlen aus Firefly III …</p>
+        <p className="app-empty">{t('loadingNumbersFromFirefly')}</p>
       )}
     </Tile>
   );
@@ -241,9 +247,10 @@ function YearTile({
   overview: FinanceOverview;
   onMonth: (m: string) => void;
 }): ReactElement {
+  const t = useT(financeDict);
   const idx = ov.months.findIndex((m) => m.month === ov.month);
   return (
-    <Tile title="12 Monate" icon="cpu" span={2}>
+    <Tile title={t('n12Months')} icon="cpu" span={2}>
       {ov.months.length ? (
         <MonthBars
           months={ov.months.map((m) => ({
@@ -260,16 +267,17 @@ function YearTile({
           formatValue={(c) => formatMoney(c, ov.currency)}
         />
       ) : (
-        <p className="app-empty">Noch keine Buchungen.</p>
+        <p className="app-empty">{t('noTransactionsYet')}</p>
       )}
     </Tile>
   );
 }
 
 function CategoriesTile({ overview: ov }: { overview: FinanceOverview }): ReactElement {
+  const t = useT(financeDict);
   const max = Math.max(1, ...ov.categories.map((c) => c.expenseCents));
   return (
-    <Tile title="Ausgaben nach Kategorie" icon="cpu" span={2} count={ov.categories.length}>
+    <Tile title={t('expensesByCategory')} icon="cpu" span={2} count={ov.categories.length}>
       {ov.categories.length ? (
         <ul className="app-cats" data-testid="finance-categories">
           {ov.categories.map((c) => {
@@ -295,7 +303,7 @@ function CategoriesTile({ overview: ov }: { overview: FinanceOverview }): ReactE
           })}
         </ul>
       ) : (
-        <p className="app-empty">Keine Ausgaben im {monthTitle(ov.month)}.</p>
+        <p className="app-empty">{t('noExpensesIn', { monthTitle: monthTitle(ov.month) })}</p>
       )}
     </Tile>
   );
@@ -308,15 +316,16 @@ function AccountsTile({
   overview: FinanceOverview;
   now: Date;
 }): ReactElement {
+  const t = useT(financeDict);
   const stale = ov.accounts.filter((a) => a.stale).length;
   return (
     <Tile
-      title="Konten"
+      title={t('accounts')}
       icon="lock"
       span={2}
       count={ov.accounts.length}
       status={stale ? 'warn' : undefined}
-      statusLabel={stale ? `${stale} Abgleich prüfen` : undefined}
+      statusLabel={stale ? t('checkSync', { stale }) : undefined}
     >
       {ov.accounts.length ? (
         <ul className="app-accounts" data-testid="finance-accounts">
@@ -329,7 +338,7 @@ function AccountsTile({
                   <span className="app-account-name">{a.name}</span>
                   <span className="app-account-sub">{accountSub(a, now)}</span>
                 </span>
-                {a.stale ? <Badge tone="warn">Abgleich prüfen</Badge> : null}
+                {a.stale ? <Badge tone="warn">{t('checkSync2')}</Badge> : null}
                 <span className="app-account-val hz-mono">
                   {formatMoney(a.balanceCents, a.currency)}
                 </span>
@@ -338,15 +347,16 @@ function AccountsTile({
           })}
         </ul>
       ) : (
-        <p className="app-empty">Keine Konten in Firefly III.</p>
+        <p className="app-empty">{t('noAccountsInFirefly')}</p>
       )}
     </Tile>
   );
 }
 
 function HintsTile({ overview: ov }: { overview: FinanceOverview }): ReactElement {
+  const t = useT(financeDict);
   return (
-    <Tile title="Hinweise" icon="bell" span={2} count={ov.hints.length || undefined}>
+    <Tile title={t('hints')} icon="bell" span={2} count={ov.hints.length || undefined}>
       {ov.hints.length ? (
         <ul className="app-hints" data-testid="finance-hints">
           {ov.hints.map((h, i) => {
@@ -360,34 +370,39 @@ function HintsTile({ overview: ov }: { overview: FinanceOverview }): ReactElemen
           })}
         </ul>
       ) : (
-        <p className="app-empty">Keine Auffälligkeiten im {monthTitle(ov.month)}.</p>
+        <p className="app-empty">{t('nothingUnusualIn', { monthTitle: monthTitle(ov.month) })}</p>
       )}
     </Tile>
   );
 }
 
 function PortfolioTile({ overview: ov }: { overview: FinanceOverview }): ReactElement | null {
+  const t = useT(financeDict);
   const p = ov.portfolio;
   if (!p) return null;
   const gain = p.valueCents - p.investedCents;
   return (
     <Tile
-      title="Depot"
+      title={t('portfolio')}
       icon="cpu"
       span={2}
       status={ov.ghostfolio.ok ? undefined : 'off'}
-      statusLabel={ov.ghostfolio.ok ? undefined : 'Stand veraltet'}
-      footer={<span>Ghostfolio · Kurse über Yahoo Finance</span>}
+      statusLabel={ov.ghostfolio.ok ? undefined : t('stateOutdated')}
+      footer={<span>{t('ghostfolioPricesViaYahoo')}</span>}
     >
       <div className="app-metrics" data-testid="finance-portfolio">
-        <Metric label="Depotwert" value={moneyValue(p.valueCents)} unit={moneyUnit(p.currency)} />
         <Metric
-          label="Eingezahlt"
+          label={t('portfolioValue')}
+          value={moneyValue(p.valueCents)}
+          unit={moneyUnit(p.currency)}
+        />
+        <Metric
+          label={t('paidIn')}
           value={moneyValue(p.investedCents)}
           unit={moneyUnit(p.currency)}
         />
         <Metric
-          label="Entwicklung"
+          label={t('performance')}
           value={p.performance === null ? '—' : formatSignedPercent(p.performance)}
           delta={`${gain >= 0 ? '+' : ''}${formatMoney(gain, p.currency)}`}
           deltaTone={gain >= 0 ? 'ok' : 'crit'}

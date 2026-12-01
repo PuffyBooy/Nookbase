@@ -9,6 +9,8 @@ import { explainAi, fetchAlertExplain, previewExplain, usageLine } from '../../l
 import { AiPreviewBody } from '../settings/AiTile.js';
 import { ApplyDialog } from '../suggestions/SuggestionRow.js';
 import { aiErrorText } from '../suggestions/SuggestionsPage.js';
+import { useT } from '../../i18n/dict.js';
+import { alertsDict } from './i18n.js';
 
 type Step = 'hints' | 'preview' | 'answer';
 
@@ -24,6 +26,7 @@ export function ExplainDialog({
   alert: AlertData;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(alertsDict);
   const [step, setStep] = useState<Step>('hints');
   const [applying, setApplying] = useState<Suggestion | null>(null);
   const stage1 = useQuery({
@@ -48,18 +51,18 @@ export function ExplainDialog({
   const a = ask.data;
   const sug = (step === 'answer' ? a?.suggestion : null) ?? d?.suggestion ?? null;
   return (
-    <Dialog open onClose={onClose} title={`Warum? ${alert.title}`}>
+    <Dialog open onClose={onClose} title={t('whyTitle', { title: alert.title })}>
       <div className="hz-dialog-body app-stack" data-testid="explain-dialog">
         {stage1.isError ? <FormError title={errorText(stage1.error)} /> : null}
         {!d && !stage1.isError ? (
           <p className="app-empty" role="status">
-            Lade …
+            {t('loadingShort')}
           </p>
         ) : null}
         {d && step === 'hints' ? (
           <>
             {d.hints.length ? (
-              <ul className="app-suggestion-evidence" aria-label="Hinweise">
+              <ul className="app-suggestion-evidence" aria-label={t('hints')}>
                 {d.hints.map((h) => (
                   <li key={h.cause} data-testid="explain-hint">
                     <strong>{h.cause}</strong> <Badge>{EXPLAIN_CERTAINTY_LABEL[h.certainty]}</Badge>
@@ -68,11 +71,11 @@ export function ExplainDialog({
                 ))}
               </ul>
             ) : (
-              <p className="app-text">Keine eindeutige Ursache aus den festen Regeln.</p>
+              <p className="app-text">{t('noCause')}</p>
             )}
             {d.nextStep ? (
               <p className="app-text" data-testid="explain-next">
-                Nächster Schritt: {d.nextStep}
+                {t('nextStep', { step: d.nextStep })}
               </p>
             ) : null}
           </>
@@ -82,7 +85,7 @@ export function ExplainDialog({
             {preview.isError ? <FormError title={aiErrorText(preview.error)} /> : null}
             {!preview.data && !preview.isError ? (
               <p className="app-empty" role="status">
-                Lade …
+                {t('loadingShort')}
               </p>
             ) : null}
             {preview.data ? <AiPreviewBody p={preview.data} /> : null}
@@ -96,20 +99,18 @@ export function ExplainDialog({
             </p>
             <p className="app-text">{a.text}</p>
             <p className="app-alert-meta">
-              {a.cached ? 'aus dem Zwischenspeicher · ' : ''}
+              {a.cached ? t('fromCache') : ''}
               {usageLine(a.usage)}
             </p>
           </div>
         ) : null}
-        {step === 'hints' && d && !d.ai ? (
-          <Alert tone="info" title="Mit dem KI-Modul kann die KI zusätzlich gefragt werden." />
-        ) : null}
+        {step === 'hints' && d && !d.ai ? <Alert tone="info" title={t('aiHint')} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Schließen
+            {t('close')}
           </Button>
           {step === 'hints' && d?.ai ? (
-            <Button onClick={() => setStep('preview')}>KI fragen …</Button>
+            <Button onClick={() => setStep('preview')}>{t('askAi')}</Button>
           ) : null}
           {step === 'preview' ? (
             <Button
@@ -117,12 +118,12 @@ export function ExplainDialog({
               disabled={!preview.data || ask.isPending}
               onClick={() => ask.mutate()}
             >
-              {ask.isPending ? 'Läuft …' : 'Senden'}
+              {ask.isPending ? t('running') : t('send')}
             </Button>
           ) : null}
           {step !== 'preview' && sug ? (
             <Button variant="primary" onClick={() => setApplying(sug)}>
-              Anwenden …
+              {t('apply')}
             </Button>
           ) : null}
         </div>

@@ -25,6 +25,7 @@ Der Assistent macht dann:
    - `HZ_BASE_URL`: automatisch aus `tailscale status`, z. B. `https://heimserver.<tailnet>.ts.net`.
    - `HZ_TIMEZONE`: Zeitzone des Servers (Standard `Europe/Vienna`).
    - `HZ_INITIAL_MODULES`: welche Module beim ersten Start an sind (GitHub, Home Assistant, Gameserver, NAS und Speicher). Gilt nur bis zum ersten Login, danach entscheidet Einstellungen → Module.
+   - Optional von Hand in `core.env` (M42): `HZ_DEFAULT_LANGUAGE` (`en` oder `de`, Standard `en`) legt die Sprache einer neuen Installation fest, `HZ_SETUP_WIZARD=0` überspringt den Einrichtungsassistenten. Beides wirkt nur, bis der erste Admin angelegt ist; danach gelten Einstellungen → Darstellung. Installationen mit Admin aus der Zeit vor M42 bleiben Deutsch und sehen den Assistenten nicht.
 4. **Image** fertig aus der GitHub Container Registry laden oder auf Wunsch lokal aus dem Checkout bauen (`--build-local`, dann braucht die Zentrale GitHub gar nicht).
 5. **Starten** mit Docker Compose. Der Core lauscht nur auf `127.0.0.1:8080`.
 6. **Health-Check** auf `/api/health`.

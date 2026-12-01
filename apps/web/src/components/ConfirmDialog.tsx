@@ -1,3 +1,5 @@
+import { useT } from '../i18n/dict.js';
+import { componentsDict } from './i18n.js';
 import type { ReactElement, ReactNode } from 'react';
 import { Button } from '@hz/ui';
 import { isApiError } from '../lib/api.js';
@@ -33,6 +35,7 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
 }: ConfirmDialogProps): ReactElement {
+  const t = useT(componentsDict);
   const shown = error && !isApiError(error, 'step_up_required') ? errorTextOf(error) : null;
   return (
     <Dialog open onClose={onClose} title={title} dismissable={false}>
@@ -41,10 +44,10 @@ export function ConfirmDialog({
         {shown ? <FormError title={shown} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={busy} onClick={onConfirm}>
-            {busy ? 'Läuft …' : action}
+            {busy ? t('running') : action}
           </Button>
         </div>
       </div>

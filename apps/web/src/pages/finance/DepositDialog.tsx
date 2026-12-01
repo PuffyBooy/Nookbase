@@ -17,6 +17,8 @@ import {
 } from '../../lib/finance.js';
 import { formatWhen } from '../../lib/format.js';
 import { useImageVersion } from './imageVersion.js';
+import { useT } from '../../i18n/dict.js';
+import { financeDict } from './i18n.js';
 
 /** Einzahlung (or, with a minus, a withdrawal) of a manual goal, with the last entries. */
 export function DepositDialog({
@@ -26,6 +28,7 @@ export function DepositDialog({
   goal: GoalView;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(financeDict);
   const qc = useQueryClient();
   const version = useImageVersion(g.id);
   const [amount, setAmount] = useState('');
@@ -46,11 +49,11 @@ export function DepositDialog({
     e.preventDefault();
     const c = parseEuro(amount);
     if (c === null || c <= 0) {
-      setError('Betrag in €, z. B. 150 oder 49,90');
+      setError(t('amountInEG'));
       return;
     }
     if (/[<>]/.test(note)) {
-      setError('Notiz ohne spitze Klammern');
+      setError(t('noteWithoutAngleBrackets'));
       return;
     }
     setError(null);
@@ -63,7 +66,7 @@ export function DepositDialog({
       : null;
 
   return (
-    <Dialog open onClose={onClose} title={`${g.name}: ${withdraw ? 'Abheben' : 'Einzahlen'}`}>
+    <Dialog open onClose={onClose} title={`${g.name}: ${withdraw ? t('withdraw') : t('deposit')}`}>
       <form className="hz-dialog-body hz-form" onSubmit={submit} noValidate>
         <div className="app-deposit-top">
           <GoalFill
@@ -74,14 +77,14 @@ export function DepositDialog({
           />
           <p className="app-goal-amount hz-mono">{goalAmountText(g)}</p>
         </div>
-        <div className="app-seg" role="group" aria-label="Richtung">
+        <div className="app-seg" role="group" aria-label={t('direction')}>
           <Button
             size="sm"
             variant={withdraw ? 'ghost' : 'secondary'}
             aria-pressed={!withdraw}
             onClick={() => setWithdraw(false)}
           >
-            Einzahlen
+            {t('deposit')}
           </Button>
           <Button
             size="sm"
@@ -89,11 +92,11 @@ export function DepositDialog({
             aria-pressed={withdraw}
             onClick={() => setWithdraw(true)}
           >
-            Abheben
+            {t('withdraw')}
           </Button>
         </div>
         <Field
-          label="Betrag €"
+          label={t('amount')}
           mono
           inputMode="decimal"
           value={amount}
@@ -107,23 +110,23 @@ export function DepositDialog({
           data-autofocus=""
         />
         <Field
-          label="Notiz (optional)"
+          label={t('noteOptional')}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Weihnachtsgeld"
+          placeholder={t('christmasBonus')}
           maxLength={80}
           autoComplete="off"
         />
         {err ? <FormError title={err} /> : null}
         {g.deposits.length ? (
           <div className="app-stack">
-            <span className="hz-label">Letzte Einträge</span>
+            <span className="hz-label">{t('latestEntries')}</span>
             <ul className="app-deposits">
               {g.deposits.slice(0, 5).map((d) => (
                 <li key={`${d.at}-${d.amountCents}`} className="app-deposit">
                   <span className="hz-mono app-deposit-at">{formatWhen(new Date(d.at))}</span>
                   <span className="app-deposit-note">
-                    {d.note ?? (d.amountCents < 0 ? 'Abhebung' : 'Einzahlung')}
+                    {d.note ?? (d.amountCents < 0 ? t('withdrawal') : t('deposit2'))}
                   </span>
                   <span className="hz-mono">
                     {d.amountCents > 0 ? '+' : ''}
@@ -135,9 +138,9 @@ export function DepositDialog({
           </div>
         ) : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button type="submit" variant="primary" disabled={save.isPending}>
-            {save.isPending ? 'Wird gebucht …' : withdraw ? 'Abheben' : 'Einzahlen'}
+            {save.isPending ? t('booking') : withdraw ? t('withdraw') : t('deposit')}
           </Button>
         </div>
       </form>

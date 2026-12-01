@@ -5,6 +5,8 @@ import { Tile } from '@hz/ui';
 import { sortGames } from '../../lib/games.js';
 import { stoppedText } from '../../lib/gameFeatures.js';
 import { GameTile } from './GameTile.js';
+import { useT } from '../../i18n/dict.js';
+import { gamesDict } from './i18n.js';
 
 const MAX_TILES = 2;
 
@@ -20,6 +22,7 @@ export function GamesTile({
   games: GameSummary[];
   serverId?: string | undefined;
 }): ReactElement {
+  const t = useT(gamesDict);
   const navigate = useNavigate();
   const active = sortGames(games.filter((g) => g.status !== 'off'));
   const shown = active.slice(0, MAX_TILES);
@@ -29,13 +32,13 @@ export function GamesTile({
   if (shown.length === 0) {
     return (
       <Tile
-        title="Gameserver"
+        title={t('tileTitle')}
         icon="gamepad"
         count={String(games.length)}
         span={2}
         footer={
           <Link className="app-more" to={games.length ? href : '/games/new'}>
-            {games.length ? 'Alle Gameserver' : 'Neuer Gameserver'}
+            {games.length ? t('all') : t('create')}
           </Link>
         }
       >
@@ -52,7 +55,7 @@ export function GamesTile({
         </div>
       ))}
       <Link className="app-more" to={href}>
-        {more > 0 ? `+${more} weitere · alle Gameserver` : 'Alle Gameserver'}
+        {more > 0 ? t('more', { n: more }) : t('all')}
       </Link>
     </div>
   );

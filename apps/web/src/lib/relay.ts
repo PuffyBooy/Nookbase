@@ -12,6 +12,10 @@ import {
 import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { errorText } from './errors.js';
+import { tr } from '../i18n/dict.js';
+import { shareLibDict } from '../pages/games/i18n.js';
+
+const st = tr(shareLibDict);
 
 /** Inferred from the shared schemas, so web needs no direct zod import. */
 export type IngressUpdate = ReturnType<typeof ingressUpdateRequestSchema.parse>;
@@ -71,23 +75,27 @@ export async function saveGameRelay(
 // ---------------------------------------------------------------------------
 // Ingress (Settings → Eingänge)
 
-export const RELAY_ENV_HINT = 'Am Server HZ_AGENT_ALLOW_RELAY=1 setzen und Agent neu starten.';
+/** Follows the current language; RELAY_ENV_HINT keeps the language at load time. */
+export function relayEnvHint(): string {
+  return st('relayEnvHint');
+}
+export const RELAY_ENV_HINT = relayEnvHint();
 
 /** Status dot of one ingress row: always shape and text. */
 export function ingressStatus(i: Ingress): { status: Status; label: string } {
-  if (!i.enabled) return { status: 'off', label: 'Aus' };
-  if (!i.connected) return { status: 'crit', label: 'Getrennt' };
-  if (!i.capable) return { status: 'warn', label: 'Relay nicht erlaubt' };
-  return { status: 'ok', label: 'Bereit' };
+  if (!i.enabled) return { status: 'off', label: st('ingOff') };
+  if (!i.connected) return { status: 'crit', label: st('ingDisconnected') };
+  if (!i.capable) return { status: 'warn', label: st('ingNotAllowed') };
+  return { status: 'ok', label: st('ingReady') };
 }
 
 /** "Bereit 2 · Aus 1" style summary for the tile head. */
 export function ingressSummary(list: readonly Ingress[]): { status: Status; label: string } {
   const on = list.filter((i) => i.enabled);
-  if (on.length === 0) return { status: 'off', label: 'KEINER' };
+  if (on.length === 0) return { status: 'off', label: st('ingNone') };
   const bad = on.filter((i) => !i.connected || !i.capable).length;
-  if (bad > 0) return { status: 'warn', label: `${bad} PRÜFEN` };
-  return { status: 'ok', label: `${on.length} BEREIT` };
+  if (bad > 0) return { status: 'warn', label: st('ingCheck', { n: bad }) };
+  return { status: 'ok', label: st('ingReadyN', { n: on.length }) };
 }
 
 export interface IngressDraft {
@@ -129,15 +137,15 @@ export function parseIngressDraft(
   const errors: IngressDraftErrors = {};
   const ip = d.publicIp.trim();
   if (ip && !publicIpv4Schema.safeParse(ip).success) {
-    errors.publicIp = 'Keine öffentliche IPv4-Adresse (z. B. 203.0.113.7).';
+    errors.publicIp = st('errPublicIp');
   }
   const from = parsePort(d.portFrom);
   const to = parsePort(d.portTo);
-  if (from == null || from < 1024 || from > 65535) errors.portFrom = 'Port 1024 bis 65535.';
-  if (to == null || to < 1024 || to > 65535) errors.portTo = 'Port 1024 bis 65535.';
+  if (from == null || from < 1024 || from > 65535) errors.portFrom = st('errPort');
+  if (to == null || to < 1024 || to > 65535) errors.portTo = st('errPort');
   if (from != null && to != null && !errors.portFrom && !errors.portTo) {
-    if (from > to) errors.portTo = 'Muss größer oder gleich „von“ sein.';
-    else if (to - from > 5000) errors.portTo = 'Höchstens 5000 Ports.';
+    if (from > to) errors.portTo = st('errPortOrder');
+    else if (to - from > 5000) errors.portTo = st('errPortMax');
   }
   if (Object.keys(errors).length > 0 || from == null || to == null) return { ok: false, errors };
   const parsed = ingressUpdateRequestSchema.safeParse({
@@ -146,7 +154,7 @@ export function parseIngressDraft(
     portFrom: from,
     portTo: to,
   });
-  if (!parsed.success) return { ok: false, errors: { portTo: 'Portbereich ungültig.' } };
+  if (!parsed.success) return { ok: false, errors: { portTo: st('errPortRange') } };
   return { ok: true, body: parsed.data };
 }
 
@@ -163,13 +171,13 @@ export function ingressDirty(i: Ingress, d: IngressDraft): boolean {
 export function ingressErrorText(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
   if (isApiError(err) && err.status === 409 && !err.hint) {
-    return 'Über diesen Eingang laufen noch Spiele. Stell sie zuerst auf einen anderen Eingang oder auf direkt um.';
+    return st('errIngressInUse');
   }
   return errorText(err);
 }
 
 export function relayedGamesText(i: Ingress): string {
-  if (i.games.length === 0) return 'keine';
+  if (i.games.length === 0) return st('none');
   return i.games.map((g) => g.name).join(', ');
 }
 
@@ -189,23 +197,24 @@ export function relayChoices(
 }
 
 export function relayChoiceLabel(i: Ingress): string {
-  const ip = i.publicIp ?? 'IP aus Inventar fehlt';
-  return `${i.serverName} · ${ip}${i.connected ? '' : ' · getrennt'}`;
+  const ip = i.publicIp ?? st('ipMissing');
+  return `${i.serverName} · ${ip}${i.connected ? '' : st('disconnectedSuffix')}`;
 }
 
 /** Small hint under a game tile: "über oracle-a1". */
 export function relayVia(r: Pick<GameRelay, 'ingressName'>): string {
-  return `über ${r.ingressName}`;
+  return st('via', { name: r.ingressName });
 }
 
-const RELAY_STATE: Record<GameRelay['state'], { status: Status; label: string }> = {
-  ok: { status: 'ok', label: 'Weiterleitung aktiv' },
-  pending: { status: 'busy', label: 'Wartet auf den Eingang' },
-  error: { status: 'crit', label: 'Fehler am Eingang' },
+const RELAY_STATE: Record<GameRelay['state'], Status> = {
+  ok: 'ok',
+  pending: 'busy',
+  error: 'crit',
 };
+const RELAY_LABEL = { ok: 'relayOk', pending: 'relayPending', error: 'relayError' } as const;
 
 export function relayStatus(r: GameRelay): { status: Status; label: string } {
-  return RELAY_STATE[r.state];
+  return { status: RELAY_STATE[r.state], label: st(RELAY_LABEL[r.state]) };
 }
 
 /** Where the DNS names come from (M20 domains module). */
@@ -214,15 +223,15 @@ export const DOMAINS_PATH = '/internet';
 /** DNS line of a relay: always shape and text. null: the game has no DNS name. */
 export function relayDnsStatus(r: GameRelay): { status: Status; label: string } | null {
   if (!r.dnsName || r.dnsOk === null) return null;
-  if (r.dnsOk) return { status: 'ok', label: 'Zeigt auf den Eingang' };
-  return { status: 'warn', label: 'Zeigt nicht auf den Eingang' };
+  if (r.dnsOk) return { status: 'ok', label: st('dnsOk') };
+  return { status: 'warn', label: st('dnsNot') };
 }
 
 export function dnsOkText(r: GameRelay): string {
-  const st = relayDnsStatus(r);
-  if (!st) return 'kein Name';
-  if (st.status === 'ok') return 'zeigt auf den Eingang';
-  return r.dnsError ?? 'zeigt noch nicht auf den Eingang';
+  const dns = relayDnsStatus(r);
+  if (!dns) return st('noName');
+  if (dns.status === 'ok') return st('dnsOkLower');
+  return r.dnsError ?? st('dnsNotYet');
 }
 
 /** Validates the optional DNS name; empty means none. */
@@ -232,14 +241,14 @@ export function parseDnsName(
   const t = raw.trim();
   if (!t) return { ok: true, name: null };
   const parsed = dnsNameSchema.safeParse(t);
-  if (!parsed.success) return { ok: false, error: 'Ungültiger Name (z. B. mc.example.org).' };
+  if (!parsed.success) return { ok: false, error: st('dnsInvalid') };
   return { ok: true, name: parsed.data };
 }
 
 export function gameRelayErrorText(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
   if (isApiError(err) && err.status === 409 && !err.hint) {
-    return 'Ein Port ist am Eingang schon belegt oder liegt außerhalb seines Bereichs.';
+    return st('portTaken');
   }
   return errorText(err);
 }

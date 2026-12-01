@@ -6,6 +6,7 @@ import {
   type GameSummary,
   type HaState,
   type ServerSummary,
+  type Language,
   type WallBriefing,
   type WallState,
 } from '@hz/shared';
@@ -64,6 +65,8 @@ interface Sources {
   ha: () => HaState;
   /** M35 compact briefing (since 22:00, counts only). */
   briefing?: () => WallBriefing;
+  /** M42: the installation's language. */
+  language?: () => Language;
 }
 
 /**
@@ -300,6 +303,7 @@ export class WallService {
       updatedAt: new Date(now).toISOString(),
       briefing: this.briefing(),
       door: mods.door === true,
+      language: this.deps.sources.language?.(),
     });
   }
 }

@@ -6,6 +6,8 @@ import {
   type AlertSource,
 } from '@hz/shared';
 import { api } from './api.js';
+import { trLabels } from './labels.js';
+import { alertsDict } from '../pages/alerts/i18n.js';
 
 /** Active alerts (open + acked), kept live by the `alerts` topic. */
 export const alertsKey = ['alerts'] as const;
@@ -77,13 +79,13 @@ export function filterFromParams(p: URLSearchParams, serverId?: string): AlertFi
   };
 }
 
-export const STATE_FILTER_LABEL: Record<AlertStateFilter, string> = {
-  active: 'aktiv (offen + bestätigt)',
-  open: 'offen',
-  acked: 'bestätigt',
-  resolved: 'erledigt',
-  all: 'alle',
-};
+export const STATE_FILTER_LABEL: Record<AlertStateFilter, string> = trLabels(alertsDict, {
+  active: 'filterActive',
+  open: 'stateOpen',
+  acked: 'stateAcked',
+  resolved: 'stateResolved',
+  all: 'filterAll',
+});
 
 export const LEVEL_LABEL: Record<AlertLevel, string> = {
   crit: 'CRIT',
@@ -92,15 +94,15 @@ export const LEVEL_LABEL: Record<AlertLevel, string> = {
   ok: 'OK',
 };
 
-export const SOURCE_LABEL: Record<AlertSource, string> = {
-  server: 'Server',
-  container: 'Container',
-  check: 'Websites',
-  github: 'GitHub',
-  game: 'Gameserver',
-  ha: 'Wohnung',
-  system: 'Zentrale',
-};
+export const SOURCE_LABEL: Record<AlertSource, string> = trLabels(alertsDict, {
+  server: 'srcServer',
+  container: 'srcContainer',
+  check: 'srcCheck',
+  github: 'srcGithub',
+  game: 'srcGame',
+  ha: 'srcHa',
+  system: 'srcSystem',
+});
 
 export const ALERT_LEVELS = LEVELS;
 export const ALERT_SOURCES = SOURCES;

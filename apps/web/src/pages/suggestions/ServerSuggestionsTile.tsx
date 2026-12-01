@@ -12,9 +12,12 @@ import {
   worstStatus,
 } from '../../lib/suggestions.js';
 import { SuggestionRow } from './SuggestionRow.js';
+import { useT } from '../../i18n/dict.js';
+import { suggestionsDict } from './i18n.js';
 
 /** Server detail: the open suggestions of this server (M24). */
 export function ServerSuggestionsTile({ serverId }: { serverId: string }): ReactElement {
+  const t = useT(suggestionsDict);
   const list = useQuery({
     queryKey: suggestionsKey(serverId),
     queryFn: ({ signal }) => fetchSuggestions({ serverId }, signal),
@@ -22,7 +25,7 @@ export function ServerSuggestionsTile({ serverId }: { serverId: string }): React
   const data = list.data;
   return (
     <Tile
-      title="Vorschläge"
+      title={t('title')}
       icon="check"
       span={4}
       count={data ? formatNumber(data.suggestions.length, 0) : undefined}
@@ -30,7 +33,7 @@ export function ServerSuggestionsTile({ serverId }: { serverId: string }): React
       statusLabel={data ? countsLine(data.counts) : undefined}
       actions={
         <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/suggestions">
-          Alle Vorschläge
+          {t('all')}
         </Link>
       }
       flush
@@ -41,10 +44,10 @@ export function ServerSuggestionsTile({ serverId }: { serverId: string }): React
         </div>
       ) : !data ? (
         <p className="app-empty app-pad" role="status">
-          Lade Vorschläge …
+          {t('loading')}
         </p>
       ) : data.suggestions.length === 0 ? (
-        <p className="app-empty app-pad">Keine offenen Vorschläge für diesen Server.</p>
+        <p className="app-empty app-pad">{t('noneServer')}</p>
       ) : (
         data.suggestions.map((s) => <SuggestionRow key={s.id} s={s} />)
       )}

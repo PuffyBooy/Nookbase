@@ -1,6 +1,8 @@
 import { modulesResponseSchema, type ModuleId, type Modules } from '@hz/shared';
 import type { IconName, NavItem } from '@hz/ui';
 import { api } from './api.js';
+import { getLang } from '../i18n/lang.js';
+import { MODULE_HINT_EN, MODULE_LABEL_EN, MODULE_PAGE_EN } from '../i18n/modules.js';
 
 /**
  * Optional modules (decision 2026-11-26): github, homeassistant, games, the M14
@@ -260,9 +262,22 @@ export function anyModuleOn(modules: Modules | undefined, ids: readonly ModuleId
   return ids.length === 0 || ids.some((id) => isModuleOn(modules, id));
 }
 
-/** "GitHub", "Schwachstellen-Scan und Fail2ban". */
+/** Name of a module in the current language (M42). */
+export function moduleLabel(id: ModuleId): string {
+  return getLang() === 'de' ? MODULE_LABEL[id] : MODULE_LABEL_EN[id];
+}
+
+export function moduleHint(id: ModuleId): string {
+  return getLang() === 'de' ? MODULE_HINT[id] : MODULE_HINT_EN[id];
+}
+
+export function modulePage(id: ModuleId): string {
+  return getLang() === 'de' ? MODULE_PAGE[id] : MODULE_PAGE_EN[id];
+}
+
+/** "GitHub", "Schwachstellen-Scan und Fail2ban" / "Vulnerability scan and Fail2ban". */
 export function moduleLabels(ids: readonly ModuleId[]): string {
-  return ids.map((id) => MODULE_LABEL[id]).join(' und ');
+  return ids.map(moduleLabel).join(getLang() === 'de' ? ' und ' : ' and ');
 }
 
 /** "Netzwerk" page and the overview tile "Heimnetz": FRITZ!Box or DNS-Filter is on. */

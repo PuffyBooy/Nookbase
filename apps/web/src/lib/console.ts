@@ -11,6 +11,10 @@ import {
 } from '@hz/shared';
 import { api } from './api.js';
 import { plural } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { consoleDict } from '../pages/console/i18n.js';
+
+const t = tr(consoleDict);
 
 /**
  * Web console (SPEC 11): wss://<host>/console?serverId=<id>[&container=<core container id>],
@@ -53,13 +57,13 @@ export function containerTargets(
   if (!serverId) return [];
   return containers
     .filter((c) => c.serverId === serverId && c.state === 'running' && !c.protected)
-    .sort((a, b) => a.name.localeCompare(b.name, 'de-AT'));
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface ConsoleTarget {
   server: ServerSummary;
   usable: boolean;
-  /** Why the server cannot be picked (German, shown next to the disabled entry). */
+  /** Why the server cannot be picked (shown next to the disabled entry). */
   reason: string | null;
 }
 
@@ -67,9 +71,9 @@ export interface ConsoleTarget {
 export function consoleTargets(servers: readonly ServerSummary[]): ConsoleTarget[] {
   const list = servers.map((server): ConsoleTarget => {
     if (!server.allowTerminal) {
-      return { server, usable: false, reason: 'Konsole nicht erlaubt (Einstellungen → Server)' };
+      return { server, usable: false, reason: t('notAllowedSettings') };
     }
-    if (!server.connected) return { server, usable: false, reason: 'Agent offline' };
+    if (!server.connected) return { server, usable: false, reason: t('agentOffline') };
     return { server, usable: true, reason: null };
   });
   return list.sort(
@@ -81,31 +85,29 @@ export function consoleTargets(servers: readonly ServerSummary[]): ConsoleTarget
 export function closeReasonText(reason: ConsoleCloseReason, exitCode: number | null): string {
   switch (reason) {
     case 'exit':
-      return exitCode === null || exitCode === 0
-        ? 'Shell beendet.'
-        : `Shell beendet mit Code ${exitCode}.`;
+      return exitCode === null || exitCode === 0 ? t('exit') : t('exitCode', { code: exitCode });
     case 'closed':
-      return 'Sitzung geschlossen.';
+      return t('closed');
     case 'idle_timeout':
-      return `Nach ${CONSOLE_IDLE_MINUTES} Min ohne Eingabe getrennt.`;
+      return t('idleTimeout', { n: CONSOLE_IDLE_MINUTES });
     case 'max_duration':
-      return `Nach ${CONSOLE_MAX_MINUTES} Min getrennt. Neu verbinden startet eine neue Sitzung.`;
+      return t('maxDuration', { n: CONSOLE_MAX_MINUTES });
     case 'busy':
-      return `Auf diesem Server sind schon ${CONSOLE_MAX_PER_SERVER} Konsolen offen. Eine davon schließen.`;
+      return t('busy', { n: CONSOLE_MAX_PER_SERVER });
     case 'rate_limited':
-      return 'Zu viel Eingabe auf einmal. Kurz warten und neu verbinden.';
+      return t('rateLimited');
     case 'agent_offline':
-      return 'Agent offline. Verbindung zum Server verloren.';
+      return t('agentLost');
     case 'terminal_disabled':
-      return 'Konsole auf dem Agent aus. HZ_AGENT_ALLOW_TERMINAL=1 setzen und Agent neu starten.';
+      return t('terminalDisabled');
     case 'step_up_required':
-      return 'Bestätigung mit Code nötig.';
+      return t('stepUpRequired');
     case 'not_allowed':
-      return 'Konsole für diesen Server nicht erlaubt (Einstellungen → Server).';
+      return t('notAllowed');
     case 'agent_outdated':
-      return 'Agent zu alt für eine Shell im Container, bitte aktualisieren.';
+      return t('agentOutdated');
     default:
-      return 'Fehler in der Verbindung. Erneut verbinden.';
+      return t('error');
   }
 }
 
@@ -116,12 +118,12 @@ export function containerCloseText(
   name: string,
 ): string {
   if (reason === 'not_allowed') {
-    return `Shell in ${name} nicht erlaubt. Zentrale, Agent und Updater sind geschützt, sonst Konsole des Servers freigeben (Einstellungen → Server).`;
+    return t('ctrNotAllowed', { name });
   }
   if (reason === 'exit') {
     return exitCode === null || exitCode === 0
-      ? `Shell in ${name} beendet.`
-      : `Shell in ${name} beendet mit Code ${exitCode}.`;
+      ? t('ctrExit', { name })
+      : t('ctrExitCode', { name, code: exitCode });
   }
   return closeReasonText(reason, exitCode);
 }
@@ -129,16 +131,16 @@ export function containerCloseText(
 /** "12 Min", "1 Std 4 Min", "40 s". */
 export function formatSessionDuration(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
-  if (s < 60) return `${s} s`;
+  if (s < 60) return t('durSec', { s });
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} Min`;
+  if (m < 60) return t('durMin', { m });
   const h = Math.floor(m / 60);
   const rest = m % 60;
-  return rest ? `${h} Std ${rest} Min` : `${h} Std`;
+  return rest ? t('durHMin', { h, m: rest }) : t('durH', { h });
 }
 
 export function sessionSummary(n: number): string {
-  return plural(n, 'Sitzung', 'Sitzungen');
+  return plural(n, t('sessionOne'), t('sessionMany'));
 }
 
 export type ConsoleEvent =

@@ -34,16 +34,19 @@ import {
   trafficText,
   type SpeedtestDays,
 } from '../../lib/speedtest.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { internetDict } from './i18n.js';
+
+const t = tr(internetDict);
 
 const TABLE_ROWS = 10;
 
 function runErrorText(err: unknown): string {
   if (isApiError(err, 'rate_limited')) {
-    return 'Letzte Messung vor weniger als 5 Min. Kurz warten, dann erneut messen.';
+    return t('lastMeasurementLessThan');
   }
-  if (isApiError(err, 'busy')) return 'Eine Messung läuft gerade.';
-  if (isApiError(err, 'conflict'))
-    return err.hint ?? 'Kein Server gewählt oder der Server ist offline.';
+  if (isApiError(err, 'busy')) return t('aMeasurementIsRunning');
+  if (isApiError(err, 'conflict')) return err.hint ?? t('noServerChosenOr');
   return errorText(err);
 }
 
@@ -59,6 +62,7 @@ export function SpeedtestSummaryTile({
   onDays: (d: SpeedtestDays) => void;
   now: Date;
 }): ReactElement {
+  const t = useT(internetDict);
   const qc = useQueryClient();
   const run = useMutation({
     mutationFn: runSpeedtest,
@@ -75,12 +79,12 @@ export function SpeedtestSummaryTile({
 
   return (
     <Tile
-      title="Speedtest"
+      title={t('speedTest')}
       icon="wifi"
-      count={plural(s.count, 'Messung', 'Messungen')}
+      count={plural(s.count, t('measurement'), t('measurements'))}
       span={2}
       actions={
-        <div className="app-range" role="group" aria-label="Zeitraum">
+        <div className="app-range" role="group" aria-label={t('period')}>
           {SPEEDTEST_RANGES.map((r) => (
             <Button
               key={r}
@@ -89,7 +93,7 @@ export function SpeedtestSummaryTile({
               aria-pressed={r === days}
               onClick={() => onDays(r)}
             >
-              {r} Tage
+              {t('days', { r })}
             </Button>
           ))}
         </div>
@@ -98,17 +102,17 @@ export function SpeedtestSummaryTile({
         <span className="app-foot-text">
           {engineFooter(data)} ·{' '}
           {data.nextRunAt
-            ? `nächste Messung ${formatWhen(new Date(data.nextRunAt), now)}`
-            : 'keine Messung geplant'}
+            ? t('nextMeasurement', { when: formatWhen(new Date(data.nextRunAt), now) })
+            : t('noMeasurementPlanned')}
         </span>
       }
     >
       <div className="hz-form">
         <div className="app-metrics">
-          <Metric label="Ø Download" value={down.value} unit={down.unit} />
-          <Metric label="Ø Upload" value={up.value} unit={up.unit} />
+          <Metric label={t('download')} value={down.value} unit={down.unit} />
+          <Metric label={t('upload')} value={up.value} unit={up.unit} />
           <Metric
-            label="Ø Ping"
+            label={t('ping')}
             value={s.avgLatencyMs == null ? '—' : formatMs(s.avgLatencyMs).replace(' ms', '')}
             unit={s.avgLatencyMs == null ? undefined : 'ms'}
           />
@@ -120,20 +124,21 @@ export function SpeedtestSummaryTile({
             <span className="hz-label">Upload</span>
             <Sparkline data={upBars} width={280} height={24} tone="muted" />
             <span className="hz-sr">
-              Download zwischen {formatMbps(s.minDownMbps)} und {formatMbps(s.maxDownMbps)} in den
-              letzten {days} Tagen.
+              {t('downloadBetweenAndIn', {
+                mbps: formatMbps(s.minDownMbps),
+                mbps2: formatMbps(s.maxDownMbps),
+                days,
+              })}
             </span>
           </div>
         ) : (
           <p className="app-empty">
-            {noServer
-              ? 'Noch kein Server gewählt. Unten den Server wählen, der misst.'
-              : 'Noch zu wenige Messungen für einen Verlauf.'}
+            {noServer ? t('noServerChosenYet') : t('tooFewMeasurementsFor')}
           </p>
         )}
         {s.slowShare != null ? (
           <p className="app-text">
-            {formatPercent(s.slowShare * 100)} der Messungen unter der Schwelle.
+            {t('ofTheMeasurementsBelow', { percent: formatPercent(s.slowShare * 100) })}
           </p>
         ) : null}
         {err ? <FormError title={err} /> : null}
@@ -144,7 +149,7 @@ export function SpeedtestSummaryTile({
             disabled={running || noServer}
             onClick={() => run.mutate()}
           >
-            {running ? 'Misst …' : 'Jetzt messen'}
+            {running ? t('measuring') : t('measureNow')}
           </Button>
         </div>
       </div>
@@ -182,6 +187,7 @@ export function SpeedtestSettingsTile({
   data: SpeedtestResponse;
   servers: readonly ServerSummary[];
 }): ReactElement {
+  const t = useT(internetDict);
   const qc = useQueryClient();
   const [edited, setEdited] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({});
@@ -213,10 +219,10 @@ export function SpeedtestSettingsTile({
     if (!Number.isInteger(mb) || mb < 10 || mb > 1024) errs.maxMb = '10 bis 1024 MB';
     const down = parseThreshold(d.minDown);
     const up = parseThreshold(d.minUp);
-    if (!down.ok) errs.minDown = 'Zahl in Mbit/s oder leer';
-    if (!up.ok) errs.minUp = 'Zahl in Mbit/s oder leer';
+    if (!down.ok) errs.minDown = t('numberInMbitS');
+    if (!up.ok) errs.minUp = t('numberInMbitS');
     const ooklaId = parseOoklaServerId(d.ooklaServerId);
-    if (!ooklaId.ok) errs.ooklaServerId = 'Ganze Zahl (Ookla-Server-ID) oder leer';
+    if (!ooklaId.ok) errs.ooklaServerId = t('wholeNumberOoklaServer');
     if (Object.keys(errs).length || !down.ok || !up.ok || !ooklaId.ok) {
       setErrors(errs);
       return;
@@ -233,7 +239,7 @@ export function SpeedtestSettingsTile({
   }
 
   const serverOptions: SelectOption[] = [
-    { value: '', label: 'kein Server (Speedtest aus)' },
+    { value: '', label: t('noServerSpeedTest') },
     ...servers.map((s) => ({ value: s.id, label: s.connected ? s.name : `${s.name} · offline` })),
   ];
   const engineOptions: SelectOption[] = (['ookla', 'cloudflare'] as const).map((e) => ({
@@ -246,82 +252,78 @@ export function SpeedtestSettingsTile({
   }));
 
   return (
-    <Tile title="Messung" icon="wifi" span={2}>
+    <Tile title={t('measurement2')} icon="wifi" span={2}>
       <form className="hz-form" onSubmit={submit} noValidate>
         <div className="app-fields">
           <SelectField
-            label="Server, der misst"
+            label={t('measuringServer')}
             value={d.serverId}
             options={serverOptions}
             onChange={(e) => set('serverId', e.target.value)}
-            hint="Meist der Heimserver, dann misst du deinen Anschluss."
+            hint={t('usuallyTheHomeServer')}
           />
           <SelectField
-            label="Intervall"
+            label={t('interval')}
             value={d.intervalHours}
             options={intervalOptions}
             onChange={(e) => set('intervalHours', e.target.value)}
           />
           <SelectField
-            label="Messung mit"
+            label={t('measureWith')}
             value={d.engine}
             options={engineOptions}
             onChange={(e) => set('engine', e.target.value)}
-            hint="Ookla misst erst, wenn es unten aktiviert ist. Bis dahin und wenn Ookla fehlschlägt, misst Cloudflare."
+            hint={t('ooklaOnlyMeasuresOnce')}
           />
           <Field
-            label="Ookla-Server-ID (optional)"
+            label={t('ooklaServerIdOptional')}
             mono
             inputMode="numeric"
             value={d.ooklaServerId}
             onChange={(e) => set('ooklaServerId', e.target.value)}
-            placeholder="leer = nächster Server"
+            placeholder={t('emptyNearestServer')}
             error={errors.ooklaServerId}
           />
           <Field
-            label="Datenmenge pro Richtung in MB"
+            label={t('dataPerDirectionIn')}
             mono
             inputMode="numeric"
             value={d.maxMb}
             onChange={(e) => set('maxMb', e.target.value)}
             error={errors.maxMb}
-            hint="Mehr Daten messen schnelle Leitungen genauer."
+            hint={t('moreDataMeasuresFast')}
           />
           <div />
           <Field
-            label="Download mindestens (Mbit/s)"
+            label={t('downloadAtLeastMbit')}
             mono
             inputMode="decimal"
             value={d.minDown}
             onChange={(e) => set('minDown', e.target.value)}
-            placeholder="leer = keine Meldung"
+            placeholder={t('emptyNoAlert')}
             error={errors.minDown}
           />
           <Field
-            label="Upload mindestens (Mbit/s)"
+            label={t('uploadAtLeastMbit')}
             mono
             inputMode="decimal"
             value={d.minUp}
             onChange={(e) => set('minUp', e.target.value)}
-            placeholder="leer = keine Meldung"
+            placeholder={t('emptyNoAlert')}
             error={errors.minUp}
           />
         </div>
         {traffic ? (
-          <Alert tone="info" title="Verbraucht Datenvolumen.">
-            {traffic} (Cloudflare). Ookla hat kein Datenlimit und braucht je nach Leitung mehr. Bei
-            Volumentarif oder LTE-Router lieber selten und mit wenig Daten messen.
+          <Alert tone="info" title={t('usesDataVolume')}>
+            {t('cloudflareOoklaHasNo', { traffic })}
           </Alert>
         ) : null}
-        <p className="app-text">
-          Meldung nach {SPEEDTEST_SLOW_STREAK} langsamen Messungen in Folge, die nächste gute
-          schließt sie. Verlauf 90 Tage.
-        </p>
+        <p className="app-text">{t('alertAfterSlowMeasurements', { SPEEDTEST_SLOW_STREAK })}</p>
         {shownError(save.error) ? <FormError title={shownError(save.error) ?? ''} /> : null}
-        {save.isSuccess && !edited ? <Alert tone="ok" title="Gespeichert." /> : null}
+        {save.isSuccess && !edited ? <Alert tone="ok" title={t('saved')} /> : null}
         <div className="hz-form-actions">
           <Button type="submit" disabled={save.isPending || !edited}>
-            {save.isPending ? 'Speichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
@@ -343,6 +345,7 @@ export function SpeedtestOoklaTile({
   servers: readonly ServerSummary[];
   now: Date;
 }): ReactElement {
+  const t = useT(internetDict);
   const qc = useQueryClient();
   const [license, setLicense] = useState(false);
   const [gdpr, setGdpr] = useState(false);
@@ -356,37 +359,27 @@ export function SpeedtestOoklaTile({
   const busy = installing || data.running;
   const err = shownError(install.error) ?? shownError(withdraw.error);
   const accepted = s.ookla.acceptedAt !== null;
-  const label = installing
-    ? 'Installiert …'
-    : accepted
-      ? 'Neu installieren'
-      : 'Akzeptieren und installieren';
+  const label = installing ? t('installing') : accepted ? t('reinstall') : t('acceptAndInstall');
 
   return (
     <Tile title="Ookla Speedtest" icon="lock" span={2}>
       <div className="hz-form">
         <Alert tone={status.tone} title={status.text} />
-        <p className="app-text">
-          Die offizielle Speedtest-CLI von Ookla (speedtest.net) ist nicht in der Zentrale
-          enthalten. Der gewählte Server lädt sie erst nach deiner Zustimmung von
-          install.speedtest.net und prüft die Prüfsumme. Bei jeder Messung erhält Ookla deine
-          IP-Adresse und die Messwerte. Die CLI läuft auf dem Server ohne Root-Rechte. Ziehst du die
-          Zustimmung zurück, löscht der Server sie wieder.
-        </p>
+        <p className="app-text">{t('theOfficialSpeedtestCli')}</p>
         <ul className="app-text">
           <li>
             <a href={OOKLA_LICENSE_URLS.eula} target="_blank" rel="noopener noreferrer">
-              Ookla-Lizenz (EULA)
+              {t('ooklaLicenceEula')}
             </a>
           </li>
           <li>
             <a href={OOKLA_LICENSE_URLS.terms} target="_blank" rel="noopener noreferrer">
-              Nutzungsbedingungen
+              {t('termsOfUse')}
             </a>
           </li>
           <li>
             <a href={OOKLA_LICENSE_URLS.privacy} target="_blank" rel="noopener noreferrer">
-              Datenschutz (DSGVO)
+              {t('privacyGdpr')}
             </a>
           </li>
         </ul>
@@ -397,19 +390,18 @@ export function SpeedtestOoklaTile({
               checked={license}
               onChange={(e) => setLicense(e.target.checked)}
             />
-            <span>Ookla-Lizenz und Nutzungsbedingungen akzeptieren</span>
+            <span>{t('acceptTheOoklaLicence')}</span>
           </label>
           <label className="app-check app-check-line">
             <input type="checkbox" checked={gdpr} onChange={(e) => setGdpr(e.target.checked)} />
-            <span>Datenschutzbedingungen (DSGVO) akzeptieren</span>
+            <span>{t('acceptThePrivacyTerms')}</span>
           </label>
         </div>
-        {noServer ? <p className="app-text">Zuerst den Server wählen, der misst.</p> : null}
+        {noServer ? <p className="app-text">{t('chooseTheMeasuringServer')}</p> : null}
         {err ? <FormError title={err} /> : null}
         {withdraw.data && !withdraw.data.removed ? (
-          <Alert tone="warn" title="Zustimmung zurückgezogen, die CLI liegt noch am Server.">
-            Der Server war nicht erreichbar. Ookla misst nicht mehr; eine neue Installation
-            überschreibt die Datei.
+          <Alert tone="warn" title={t('consentWithdrawnTheCli')}>
+            {t('theServerWasNot')}
           </Alert>
         ) : null}
         <div className="hz-form-actions">
@@ -422,7 +414,7 @@ export function SpeedtestOoklaTile({
               disabled={withdraw.isPending || busy}
               onClick={() => withdraw.mutate()}
             >
-              Zustimmung zurückziehen
+              {t('withdrawConsent')}
             </Button>
           ) : null}
         </div>
@@ -439,23 +431,24 @@ export function SpeedtestTableTile({
   data: SpeedtestResponse;
   now: Date;
 }): ReactElement {
+  const t = useT(internetDict);
   const rows = [...data.results].sort((a, b) => b.at - a.at).slice(0, TABLE_ROWS);
   return (
-    <Tile title="Letzte Messungen" icon="wifi" count={String(data.results.length)} span={4}>
+    <Tile title={t('latestMeasurements')} icon="wifi" count={String(data.results.length)} span={4}>
       {rows.length === 0 ? (
-        <p className="app-empty">Noch keine Messung.</p>
+        <p className="app-empty">{t('noMeasurementYet')}</p>
       ) : (
         <div className="app-scroll-x">
-          <table className="app-table app-table-cols" aria-label="Letzte Messungen">
+          <table className="app-table app-table-cols" aria-label={t('latestMeasurements')}>
             <thead>
               <tr>
-                <th scope="col">Zeit</th>
-                <th scope="col">Status</th>
+                <th scope="col">{t('time')}</th>
+                <th scope="col">{t('status')}</th>
                 <th scope="col">Download</th>
                 <th scope="col">Upload</th>
                 <th scope="col">Ping</th>
                 <th scope="col">Jitter</th>
-                <th scope="col">Daten</th>
+                <th scope="col">{t('data')}</th>
               </tr>
             </thead>
             <tbody>

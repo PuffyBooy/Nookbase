@@ -129,6 +129,8 @@ import { setTimeZone } from './timezone.js';
 import { throttleRoutes } from './throttle/routes.js';
 import { ThrottleService } from './throttle/service.js';
 import { moduleRoutes } from './modules/routes.js';
+import { appearanceRoutes } from './appearance/routes.js';
+import { AppearanceService } from './appearance/service.js';
 import { installModuleGate, ModuleService } from './modules/service.js';
 import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
@@ -485,6 +487,17 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   }
   installModuleGate(app, modules);
   auth.bootstrap = () => ({ modules: modules.get(), timeZone: config.timeZone });
+  // M42: look and language of the installation.
+  const appearance = new AppearanceService(db.db, now, {
+    language: config.defaultLanguage,
+    wizard: config.setupWizard,
+  });
+  appearance.migrateLegacyInstall(auth.hasUser());
+  auth.appearance = {
+    publicPart: () => appearance.publicPart(),
+    full: () => appearance.get(),
+    pinDefaults: () => appearance.pinDefaults(),
+  };
 
   await app.register(healthRoutes, { prefix: '/api' });
 
@@ -823,6 +836,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       games: () => games.list(),
       ha: () => ha.state(),
       briefing: () => briefing.wall(),
+      language: () => appearance.get().language,
     },
     // Only the error class: a message could carry data.
     onError: (err) =>
@@ -1410,6 +1424,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(installScriptRoutes, { onboarding });
   await app.register(portRoutes, { prefix: '/api', db: db.db, now, servers, ports });
   await app.register(moduleRoutes, { prefix: '/api', db: db.db, now, modules });
+  await app.register(appearanceRoutes, { prefix: '/api', db: db.db, now, appearance });
   await app.register(briefingRoutes, { prefix: '/api', briefing });
   await app.register(storageRoutes, { prefix: '/api', storage });
   await registerFeatureRoutes(app, features);

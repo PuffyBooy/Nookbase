@@ -20,6 +20,8 @@ import {
 } from '../../lib/checks.js';
 import { errorText } from '../../lib/errors.js';
 import { mergeById } from '../../lib/live.js';
+import { useT } from '../../i18n/dict.js';
+import { websitesDict } from './i18n.js';
 
 export interface CheckDialogProps {
   open: boolean;
@@ -32,11 +34,12 @@ export interface CheckDialogProps {
 
 /** Create or edit an http/tcp/ping check (SPEC 8). */
 export function CheckDialog(props: CheckDialogProps): ReactElement {
+  const t = useT(websitesDict);
   return (
     <Dialog
       open={props.open}
       onClose={props.onClose}
-      title={props.check ? `${props.check.def.name} bearbeiten` : 'Check anlegen'}
+      title={props.check ? `${props.check.def.name} bearbeiten` : t('addCheck')}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
@@ -48,6 +51,7 @@ export function CheckDialog(props: CheckDialogProps): ReactElement {
 const KINDS: readonly CheckKind[] = ['http', 'tcp', 'ping'];
 
 function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): ReactElement {
+  const t = useT(websitesDict);
   const qc = useQueryClient();
   const [form, setForm] = useState<CheckForm>(() =>
     check ? checkToForm(check.def) : emptyCheckForm(),
@@ -86,11 +90,11 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
   }
 
   const runFromOptions: SelectOption[] = [
-    ...(form.kind === 'ping' ? [] : [{ value: 'core', label: 'Zentrale' }]),
+    ...(form.kind === 'ping' ? [] : [{ value: 'core', label: t('hub') }]),
     ...servers.map((s) => ({ value: s.id, label: `${s.name} (Agent)` })),
   ];
   const serverOptions: SelectOption[] = [
-    { value: '', label: 'keinem Server' },
+    { value: '', label: t('noServer') },
     ...servers.map((s) => ({ value: s.id, label: s.name })),
   ];
 
@@ -98,25 +102,21 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <div className="app-form-row">
         <SelectField
-          label="Art"
+          label={t('kind')}
           value={form.kind}
           onChange={(e) => set('kind', e.target.value as CheckKind)}
           options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))}
           disabled={!!check}
-          hint={check ? 'Die Art lässt sich nachträglich nicht ändern.' : undefined}
+          hint={check ? t('theKindCannotBe') : undefined}
           data-autofocus=""
         />
         <SelectField
-          label="Prüft von"
+          label={t('checkedFrom')}
           value={form.runFrom}
           onChange={(e) => set('runFrom', e.target.value)}
           options={runFromOptions}
           error={errors.runFrom}
-          hint={
-            form.kind === 'ping'
-              ? 'Ping (ICMP) läuft immer über einen Agent.'
-              : 'Ein Agent prüft von außen, z. B. oracle-a1 auf die Heim-IP.'
-          }
+          hint={form.kind === 'ping' ? t('pingIcmpAlwaysRuns') : t('anAgentChecksFrom')}
         />
       </div>
 
@@ -136,7 +136,7 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
       ) : (
         <div className="app-form-row">
           <Field
-            label="Host"
+            label={t('host')}
             mono
             value={form.host}
             onChange={(e) => set('host', e.target.value)}
@@ -163,22 +163,22 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
 
       <div className="app-form-row">
         <Field
-          label="Name"
+          label={t('name')}
           value={form.name}
           onChange={(e) => set('name', e.target.value)}
           placeholder={defaultName(form) || 'example.at'}
-          hint="Leer lassen, dann gilt der Host."
+          hint={t('leaveEmptyToUse')}
           maxLength={80}
           autoComplete="off"
           error={errors.name}
         />
         <Field
-          label="Intervall in s"
+          label={t('intervalInS')}
           mono
           inputMode="numeric"
           value={form.intervalS}
           onChange={(e) => set('intervalS', e.target.value)}
-          hint="30 bis 3600, Standard 60"
+          hint={t('n30To3600Default')}
           error={errors.intervalS}
         />
       </div>
@@ -187,7 +187,7 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
         <>
           <div className="app-form-row">
             <Field
-              label="Erwarteter Status von"
+              label={t('expectedStatusFrom')}
               mono
               inputMode="numeric"
               value={form.expectStatusMin}
@@ -195,7 +195,7 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
               error={errors.expectStatusMin}
             />
             <Field
-              label="bis"
+              label={t('to')}
               mono
               inputMode="numeric"
               value={form.expectStatusMax}
@@ -204,17 +204,17 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
             />
           </div>
           <Field
-            label="Text, der vorkommen muss"
+            label={t('textThatMustAppear')}
             value={form.contains}
             onChange={(e) => set('contains', e.target.value)}
-            hint="Optional, z. B. ein Wort aus dem Seitentitel."
+            hint={t('optionalEGA')}
             maxLength={200}
             autoComplete="off"
             error={errors.contains}
           />
           <Toggle
-            label="SSL- und Domain-Ablauf prüfen"
-            hint="Warnung unter 14 Tagen SSL bzw. 30 Tagen Domain"
+            label={t('checkSslAndDomain')}
+            hint={t('warningBelow14Days')}
             checked={form.certCheck}
             onChange={(v) => set('certCheck', v)}
           />
@@ -222,25 +222,25 @@ function CheckFormBody({ onClose, servers, check, onSaved }: CheckDialogProps): 
       ) : null}
 
       <SelectField
-        label="Gehört zu"
+        label={t('belongsTo')}
         value={form.serverId}
         onChange={(e) => set('serverId', e.target.value)}
         options={serverOptions}
-        hint="Für den Server-Filter und den Text der Meldung."
+        hint={t('forTheServerFilter')}
         error={errors.serverId}
       />
       <Toggle
-        label="Check aktiv"
-        hint="Pausierte Checks melden nichts"
+        label={t('checkActive')}
+        hint={t('pausedChecksReportNothing')}
         checked={form.enabled}
         onChange={(v) => set('enabled', v)}
       />
 
       {save.error ? <FormError title={errorText(save.error)} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" disabled={save.isPending}>
-          {check ? 'Speichern' : 'Anlegen'}
+          {check ? t('save') : t('add')}
         </Button>
       </div>
     </form>

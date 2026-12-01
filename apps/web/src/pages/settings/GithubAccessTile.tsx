@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsMiscDict } from './i18n-misc.js';
 import type { RepoSummary } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -23,6 +25,7 @@ import {
  * and write access per repo (switching on asks for the code).
  */
 export function GithubAccessTile(): ReactElement | null {
+  const t = useT(settingsMiscDict);
   const qc = useQueryClient();
   const settings = useGithubSettings();
   const repos = useRepos();
@@ -51,7 +54,7 @@ export function GithubAccessTile(): ReactElement | null {
     write.error && !isApiError(write.error, 'step_up_required') ? write.error : null;
   return (
     <Tile
-      title="GitHub-Rechte"
+      title={t('ghRights')}
       icon="lock"
       status={
         r
@@ -64,7 +67,7 @@ export function GithubAccessTile(): ReactElement | null {
       }
       actions={
         <Button size="sm" icon="refresh" disabled={check.isPending} onClick={() => check.mutate()}>
-          Rechte prüfen
+          {t('checkRights')}
         </Button>
       }
     >
@@ -73,26 +76,26 @@ export function GithubAccessTile(): ReactElement | null {
       {r ? (
         <>
           <dl className="app-kv">
-            <dt>Token-Art</dt>
+            <dt>{t('tokenKind')}</dt>
             <dd>
               {r.tokenKind === 'classic'
-                ? 'klassisch'
+                ? t('classic')
                 : r.tokenKind === 'fine_grained'
                   ? 'Fine-grained'
-                  : 'unbekannt'}
+                  : t('unknown')}
             </dd>
-            <dt>Ablauf</dt>
-            <dd>{r.expiresAt ? formatWhen(new Date(r.expiresAt)) : 'kein Ablaufdatum'}</dd>
-            <dt>Geprüft</dt>
+            <dt>{t('expiry')}</dt>
+            <dd>{r.expiresAt ? formatWhen(new Date(r.expiresAt)) : t('noExpiry')}</dd>
+            <dt>{t('checked')}</dt>
             <dd>
               {r.checkedAt ? formatWhen(new Date(r.checkedAt)) : '—'}
-              {r.probeRepo ? ` an ${r.probeRepo}` : ''}
+              {r.probeRepo ? t('probedOn', { repo: r.probeRepo }) : ''}
             </dd>
           </dl>
           {r.warnings.map((w) => (
             <Alert key={w} tone="warn" title={w} />
           ))}
-          <div role="table" aria-label="Rechte des Tokens">
+          <div role="table" aria-label={t('tokenRights')}>
             {r.rows.map((row) => (
               <div className="hz-row" role="row" key={row.key}>
                 <div className="hz-row-main" role="cell">
@@ -100,7 +103,7 @@ export function GithubAccessTile(): ReactElement | null {
                   <span className="hz-row-sub">{row.purpose}</span>
                 </div>
                 <span className="hz-row-meta" role="cell">
-                  gebraucht {NEED_TEXT[row.need]} · vorhanden {LEVEL_TEXT[row.have]}
+                  {t('needHave', { need: NEED_TEXT[row.need], have: LEVEL_TEXT[row.have] })}
                 </span>
                 <span role="cell">
                   <StatusDot
@@ -113,26 +116,19 @@ export function GithubAccessTile(): ReactElement | null {
           </div>
         </>
       ) : report.isPending ? (
-        <p className="app-empty">Lade Rechte …</p>
+        <p className="app-empty">{t('loadingRights')}</p>
       ) : (
-        <p className="app-text">Noch nicht geprüft.</p>
+        <p className="app-text">{t('notChecked')}</p>
       )}
-      <p className="app-text">
-        Empfohlen: Fine-grained Token, nur ausgewählte Repos, 90 Tage. Metadata lesen; Contents,
-        Pull requests, Actions, Commit statuses lesen und schreiben. Administration, Secrets,
-        Variables, Webhooks und Members nie geben.
-      </p>
-      <h3 className="hz-label">Schreibzugriff pro Repo</h3>
-      <p className="app-text">
-        Ohne Schreibzugriff ruft die Zentrale für das Repo nichts Schreibendes auf, auch wenn das
-        Token es dürfte. Mergen, Releases und Rollbacks fragen zusätzlich nach dem Code.
-      </p>
+      <p className="app-text">{t('recommended')}</p>
+      <h3 className="hz-label">{t('writePerRepo')}</h3>
+      <p className="app-text">{t('writeText')}</p>
       {writeError ? <FormError title={errorText(writeError)} /> : null}
       {(repos.data ?? []).map((repo) => (
         <Toggle
           key={repo.id}
           label={repo.fullName}
-          hint={repo.writeEnabled ? 'Mergen, Neustarten, Workflows, Releases erlaubt' : 'nur lesen'}
+          hint={repo.writeEnabled ? t('writeOn') : t('readOnly')}
           checked={repo.writeEnabled}
           disabled={write.isPending}
           onChange={(on) => write.mutate({ id: repo.id, on })}

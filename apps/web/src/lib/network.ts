@@ -13,6 +13,12 @@ import { api } from './api.js';
 import { useIntegrationSettings } from './integrations.js';
 import { formatGrouped, formatNumber, formatPercent, formatTime, plural } from './format.js';
 import type { StatusSentence } from './servers.js';
+import { tr } from '../i18n/dict.js';
+import { getLang } from '../i18n/lang.js';
+import { trRecord } from '../i18n/record.js';
+import { networkDict } from '../pages/network/i18n.js';
+
+const t = tr(networkDict);
 
 /**
  * Page "Netzwerk" (SPEC 16): FRITZ!Box over TR-064 and the DNS filter (Pi-hole v6 or
@@ -127,25 +133,25 @@ export function internetStatus(state: InternetState): Status {
   return 'warn';
 }
 
-export const INTERNET_TEXT: Record<InternetState, string> = {
-  up: 'Internet verbunden',
-  down: 'Internet getrennt',
-  unknown: 'Internet-Status unbekannt',
-};
+export const INTERNET_TEXT: Readonly<Record<InternetState, string>> = trRecord(networkDict, {
+  up: 'inetUp',
+  down: 'inetDown',
+  unknown: 'inetUnknown',
+});
 
-export const INTERFACE_LABEL: Record<FritzDevice['interface'], string> = {
-  lan: 'LAN',
-  wlan: 'WLAN',
-  other: 'andere',
-};
+export const INTERFACE_LABEL: Readonly<Record<FritzDevice['interface'], string>> = trRecord(
+  networkDict,
+  { lan: 'ifLan', wlan: 'ifWlan', other: 'ifOther' },
+);
 
 /** Active first, then by name. */
 export function sortDevices(list: readonly FritzDevice[]): FritzDevice[] {
+  const loc = getLang() === 'de' ? 'de' : 'en';
   return [...list].sort(
     (a, b) =>
       Number(b.active) - Number(a.active) ||
-      a.name.localeCompare(b.name, 'de', { numeric: true }) ||
-      (a.ip ?? '').localeCompare(b.ip ?? '', 'de', { numeric: true }),
+      a.name.localeCompare(b.name, loc, { numeric: true }) ||
+      (a.ip ?? '').localeCompare(b.ip ?? '', loc, { numeric: true }),
   );
 }
 
@@ -175,11 +181,11 @@ export function blockingStatus(state: BlockingState): Status {
 /** "blockt", "pausiert bis 23:04", "blockt nicht", "Status unbekannt". */
 export function blockingText(d: DnsFilterStatus | undefined): string {
   const state = blockingState(d);
-  if (state === 'on') return 'blockt';
+  if (state === 'on') return t('blocks');
   if (state === 'paused' && d?.pausedUntil)
-    return `pausiert bis ${formatTime(new Date(d.pausedUntil))}`;
-  if (state === 'off') return 'blockt nicht';
-  return 'Status unbekannt';
+    return t('pausedUntil', { time: formatTime(new Date(d.pausedUntil)) });
+  if (state === 'off') return t('notBlocking');
+  return t('statusUnknown');
 }
 
 /** "12.345" or "—". */
@@ -211,19 +217,20 @@ export function networkSentence(d: NetworkData): StatusSentence {
   const fine: string[] = [];
   if (d.fritzOn && d.fritz) {
     const s = internetState(d.fritz);
-    if (s === 'down') problems.push('Internet getrennt');
-    else if (d.fritz.error) problems.push(`FRITZ!Box nicht erreichbar: ${d.fritz.error}`);
-    else if (s === 'up') fine.push('Internet verbunden');
+    if (s === 'down') problems.push(t('inetDown'));
+    else if (d.fritz.error) problems.push(t('fritzUnreachable', { error: d.fritz.error }));
+    else if (s === 'up') fine.push(t('inetUp'));
   }
   if (d.dnsOn && d.dns) {
     const b = blockingState(d.dns);
-    if (d.dns.error) problems.push(`DNS-Filter nicht erreichbar: ${d.dns.error}`);
-    else if (b === 'paused' || b === 'off') problems.push(`DNS-Filter ${blockingText(d.dns)}`);
+    if (d.dns.error) problems.push(t('dnsUnreachable', { error: d.dns.error }));
+    else if (b === 'paused' || b === 'off')
+      problems.push(t('dnsState', { state: blockingText(d.dns) }));
     else if (b === 'on') {
       fine.push(
         d.dns.percentBlocked != null
-          ? `${formatBlockedPct(d.dns.percentBlocked)} blockiert heute`
-          : 'DNS-Filter blockt',
+          ? t('blockedPctToday', { pct: formatBlockedPct(d.dns.percentBlocked) })
+          : t('dnsBlocks'),
       );
     }
   }
@@ -233,18 +240,18 @@ export function networkSentence(d: NetworkData): StatusSentence {
     return { em: first, rest: tail.length ? ` · ${tail.join(' · ')}` : '' };
   }
   if (fine.length) return { em: null, rest: `${fine.join(' · ')}.` };
-  return { em: null, rest: 'Netzwerk' };
+  return { em: null, rest: t('network') };
 }
 
 /** Sub line under the Statussatz: device count when known. */
 export function networkSub(d: NetworkData): string {
-  const parts = ['Netzwerk'];
+  const parts = [t('network')];
   if (d.fritzOn && d.fritz && !d.fritz.error) {
     const active = d.fritz.devices.filter((x) => x.active).length;
-    parts.push(`${plural(active, 'Gerät', 'Geräte')} aktiv`);
+    parts.push(t('devicesActive', { n: plural(active, t('deviceOne'), t('deviceMany')) }));
   }
   if (d.dnsOn && d.dns?.variant)
     parts.push(d.dns.variant === 'pihole' ? 'Pi-hole' : 'AdGuard Home');
-  parts.push(`alle ${NETWORK_REFRESH_MS / 1000} s aktualisiert`);
+  parts.push(t('refreshed', { n: NETWORK_REFRESH_MS / 1000 }));
   return parts.join(' · ');
 }

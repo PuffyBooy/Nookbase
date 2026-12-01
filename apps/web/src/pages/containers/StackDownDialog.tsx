@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 import { NameConfirmDialog } from '../../components/NameConfirmDialog.js';
 import { containersKey } from '../../lib/containers.js';
 import { dockerErrorText, mergeStack, runStackAction } from '../../lib/docker.js';
+import { useT } from '../../i18n/dict.js';
+import { containerPagesDict } from './i18n.js';
 
 export interface StackDownDialogProps {
   serverId: string;
@@ -19,6 +21,7 @@ export function StackDownDialog({
   project,
   onClose,
 }: StackDownDialogProps): ReactElement {
+  const t = useT(containerPagesDict);
   const qc = useQueryClient();
   const run = useMutation({
     mutationFn: () => runStackAction(serverId, project, 'down', project),
@@ -36,19 +39,18 @@ export function StackDownDialog({
 
   return (
     <NameConfirmDialog
-      title={`Stack ${project} entfernen`}
+      title={t('stackRemoveTitle', { project })}
       name={project}
-      label="Projektname"
-      action="Entfernen"
+      label={t('projectName')}
+      action={t('remove')}
       busy={run.isPending}
       error={run.error}
       errorTextOf={dockerErrorText}
-      done={run.isSuccess ? `Stack ${project} ist entfernt. Volumes bleiben erhalten.` : null}
+      done={run.isSuccess ? t('stackRemoved', { project }) : null}
       onConfirm={() => run.mutate()}
       onClose={close}
     >
-      Stoppt und entfernt alle Container und Netzwerke des Projekts {project} auf {serverName}{' '}
-      (docker compose down). Volumes bleiben erhalten. Zum Bestätigen den Projektnamen eintippen.
+      {t('stackRemoveText', { project, server: serverName })}
     </NameConfirmDialog>
   );
 }
