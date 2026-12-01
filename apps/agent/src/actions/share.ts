@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, realpath, rename } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename } from 'node:fs/promises';
 import path from 'node:path';
 import {
   SHARE_NODE_HOSTNAME,
@@ -229,6 +229,29 @@ export async function shareInstall(
     }
     ctx.log.info('share gateway installed', { project: SHARE_PROJECT });
     return { ok: true as const };
+  });
+}
+
+/**
+ * The gateway image is the one of this agent's build. After an agent update the installed
+ * stack would keep the old gateway (old share page, old API routes): on start, an
+ * installed stack whose compose file differs from this build's is rewritten and started
+ * again. Env files and the node state stay. Never installs anything that is not there.
+ */
+export async function shareRefresh(ctx: ActionContext): Promise<'refreshed' | 'current' | 'none'> {
+  if (ctx.allowShare !== true) return 'none';
+  const dir = await shareDir(ctx.homelabRoot, false).catch(() => null);
+  if (dir === null) return 'none';
+  return withDirLock(dir, async () => {
+    const file = path.join(dir, SHARE_COMPOSE_FILE);
+    const cur = await readFile(file, 'utf8').catch(() => null);
+    if (cur === null) return 'none';
+    const want = shareCompose(shareGatewayImage(ctx.imageVersion));
+    if (cur === want) return 'current';
+    await writeFileAtomic(dir, SHARE_COMPOSE_FILE, want, 0o640);
+    await compose(ctx, dir, 'up');
+    ctx.log.info('share gateway updated to this build', { project: SHARE_PROJECT });
+    return 'refreshed' as const;
   });
 }
 

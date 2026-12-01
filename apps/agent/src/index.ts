@@ -238,6 +238,8 @@ async function main(): Promise<void> {
     },
   });
   const flushTimer = setInterval(flushUpdates, RESULT_FLUSH_MS);
+  // After an agent update the installed share gateway follows to the same build.
+  void dispatcher.refreshShare();
   flushTimer.unref();
 
   // Docker events: report state changes at once and push a fresh inventory
