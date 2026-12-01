@@ -9,6 +9,7 @@ import { sortGames } from '../../lib/games.js';
 import { useLiveTopic } from '../../lib/live.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { GameTile } from './GameTile.js';
+import { GameCover } from '../../components/GameCover.js';
 import { useT } from '../../i18n/dict.js';
 import { gameUiDict } from './i18n.js';
 
@@ -62,7 +63,15 @@ export function GamesPage(): ReactElement | null {
       </div>
       <div className="hz-grid app-grid">
         {list.map((g) => (
-          <div key={g.id} className="hz-span-2 app-game">
+          <div key={g.id} className="hz-span-2 app-game app-game-store">
+            <Link
+              to={`/games/${g.id}`}
+              className="app-game-cover-link"
+              tabIndex={-1}
+              aria-hidden={true}
+            >
+              <GameCover id={g.templateId} className="app-game-cover" />
+            </Link>
             <GameTile game={g} onConsole={() => void navigate(`/games/${g.id}#konsole`)} />
             <Link className="app-more" to={`/games/${g.id}`}>
               {t('moreLink', { name: g.name })}

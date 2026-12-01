@@ -7,7 +7,8 @@ import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import { ramAdvice } from '../../lib/gamePlus.js';
 import { parseNumber, type TemplateInfo } from '../../lib/games.js';
-import { CatalogArt, runsOnText } from './CatalogGrid.js';
+import { runsOnText } from './CatalogGrid.js';
+import { GameCover } from '../../components/GameCover.js';
 import { useT } from '../../i18n/dict.js';
 import { gameTabsDict } from './i18n.js';
 
@@ -79,7 +80,7 @@ export function QuickOrderTile({
     <Tile title={entry.name} icon="gamepad" span={4} count={t('players', { n: entry.players })}>
       <div className="app-order" data-testid="quick-order">
         <div className="app-order-head">
-          <CatalogArt id={entry.id} name={entry.name} />
+          <GameCover id={entry.id} title={entry.name} className="app-order-cover" />
           <div className="app-stack">
             <p className="app-text">{entry.summary}</p>
             <p className={runs.fits ? 'app-text' : 'app-order-warn'}>
