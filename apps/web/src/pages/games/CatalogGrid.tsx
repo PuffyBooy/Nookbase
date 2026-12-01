@@ -1,4 +1,4 @@
-import type { CatalogEntry } from '@hz/shared';
+import { STEAM_APP_IDS, type CatalogEntry } from '@hz/shared';
 import { useState, type ReactElement } from 'react';
 import { Toggle } from '@hz/ui';
 import { GameCover } from '../../components/GameCover.js';
@@ -21,6 +21,17 @@ export function CatalogArt({ id, name }: { id: string; name: string }): ReactEle
       <span className="app-gcat-art-mono">{art.mono}</span>
     </span>
   );
+}
+
+/** The game at the top of the store: one with official art that fits a server, rotating daily. */
+export function featuredGame(
+  entries: readonly CatalogEntry[],
+  day = Math.floor(Date.now() / 86_400_000),
+): CatalogEntry | undefined {
+  const withArt = entries.filter((e) => STEAM_APP_IDS[e.id] !== undefined);
+  const fitting = withArt.filter((e) => bestPlacement(e)?.fits);
+  const pool = fitting.length ? fitting : withArt.length ? withArt : entries;
+  return pool.length ? pool[day % pool.length] : undefined;
 }
 
 /** "läuft auf Heimserver, Azure" or why it fits nowhere. */
@@ -60,8 +71,22 @@ export function CatalogGrid({
   const [query, setQuery] = useState('');
   const [fitsOnly, setFitsOnly] = useState(false);
   const shown = filterCatalog(entries, query, fitsOnly);
+  const featured = featuredGame(entries);
   return (
     <div className="app-store">
+      {featured && !query ? (
+        <button type="button" className="app-store-hero" onClick={() => onPick(featured.id)}>
+          <GameCover id={featured.id} photo="hero" className="app-store-hero-art" />
+          <span className="app-store-hero-text">
+            <span className="app-store-hero-kicker">{t('storeFeatured')}</span>
+            <span className="app-store-hero-name">{featured.name}</span>
+            <span className="app-store-hero-sum">{featured.summary}</span>
+            <span className="hz-btn hz-btn-primary hz-btn-md app-store-hero-btn">
+              {t('storeOpen')}
+            </span>
+          </span>
+        </button>
+      ) : null}
       <div className="app-store-bar">
         <input
           className="hz-input app-store-search"

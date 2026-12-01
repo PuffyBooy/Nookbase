@@ -82,7 +82,12 @@ test('module switch hides and shows GitHub in nav, palette and overview', async 
   await answerStepUp(page, totp);
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   await expect(githubLink).toBeVisible();
+  // Settings in categories: GitHub sits under "Anbindungen", which appears with the module.
+  const cats = page.getByRole('navigation', { name: 'Bereiche der Einstellungen' });
+  await expect(cats.getByRole('link', { name: /Anbindungen/ })).toBeVisible();
+  await page.goto('/settings#github');
   await expect(page.locator('#github')).toBeVisible();
+  await page.goto('/settings#module');
 
   // Off again needs no code, on again uses the step-up that is still active.
   await sw.click();

@@ -38,7 +38,12 @@ test('catalog: a tile per game, no publisher artwork', async () => {
   const catalog = page.getByTestId('catalog');
   await expect(catalog).toBeVisible();
   await expect(catalog.locator('.hz-tpl')).toHaveCount(body.entries.length);
-  await expect(catalog.locator('img')).toHaveCount(0);
+  // Pictures only through the core (/api/media), never a foreign host.
+  for (const src of await catalog
+    .locator('img')
+    .evaluateAll((l) => l.map((i) => i.getAttribute('src')))) {
+    expect(src).toMatch(/^\/api\/media\/game\//);
+  }
   const mc = catalog.locator('.hz-tpl').filter({ hasText: 'Minecraft Java' });
   // Generated cover (colours and pattern per game), never a publisher image.
   await expect(mc.locator('.app-cover')).toHaveCount(1);

@@ -90,7 +90,10 @@ describe('M27 catalog', () => {
     expect(out).toContain('RAM 6 GB');
     expect(out).toContain('10 Spieler');
     expect(out).toContain('läuft auf Heimserver, Pi');
-    expect(out).not.toMatch(/<img|https?:/);
+    // Official pictures only through the core, never a foreign host.
+    expect(out).not.toMatch(/https?:/);
+    for (const m of out.matchAll(/<img[^>]*src="([^"]*)"/g))
+      expect(m[1]).toMatch(/^\/api\/media\//);
   });
 
   it('best placement is the first fitting server', () => {

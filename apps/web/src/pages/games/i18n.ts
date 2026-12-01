@@ -685,6 +685,8 @@ export const gameUiDict = defineDict({
     // CatalogGrid
     runsOn: 'runs on {list}',
     storeSearch: 'Search games',
+    storeFeatured: 'Featured today',
+    storeOpen: 'View game',
     fitsOnly: 'Only what fits my servers',
     noMatch: 'No game matches.',
     storeCount: '{n} games',
@@ -774,6 +776,8 @@ export const gameUiDict = defineDict({
     errConfirm: 'Der Name stimmt nicht. Genau so eintippen.',
     runsOn: 'läuft auf {list}',
     storeSearch: 'Spiele suchen',
+    storeFeatured: 'Heute im Fokus',
+    storeOpen: 'Spiel ansehen',
     fitsOnly: 'Nur was auf meine Server passt',
     noMatch: 'Kein Spiel passt.',
     storeCount: '{n} Spiele',

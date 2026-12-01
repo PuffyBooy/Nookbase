@@ -258,7 +258,7 @@ test('Wake-on-LAN: a server that is off is woken through another server', async 
 });
 
 test('alert channel ntfy: test message arrives, addresses masked', async () => {
-  await page.goto('/settings');
+  await page.goto('/settings#meldungskanaele');
   const ch = page.getByTestId('channel-ntfy');
   await ch.scrollIntoViewIfNeeded();
   await ch.getByLabel('Server').fill(ntfy.url);

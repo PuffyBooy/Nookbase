@@ -134,6 +134,8 @@ import { ThrottleService } from './throttle/service.js';
 import { moduleRoutes } from './modules/routes.js';
 import { appearanceRoutes } from './appearance/routes.js';
 import { AppearanceService } from './appearance/service.js';
+import { mediaRoutes } from './media/routes.js';
+import { MediaService, type MediaFetch } from './media/service.js';
 import { installModuleGate, ModuleService } from './modules/service.js';
 import { BackupTargetService } from './storage/backup-target.js';
 import { backupTargetRoutes } from './storage/backup-target-routes.js';
@@ -237,6 +239,8 @@ export interface AppDeps {
   shareSetupOptions?: Pick<ShareSetupDeps, 'resolveCoreIp' | 'probe' | 'sleep' | 'statusTries'>;
   /** M24: transport to the image registries (tests: a fake registry). */
   registryFetch?: FetchLike;
+  /** Store pictures from Steam and dashboard-icons (tests: a fake). */
+  mediaFetch?: MediaFetch;
   /** M41: SSH to the NAS (tests: a fake). */
   nasSsh?: SshClient;
   /** M27: pauses of long game jobs (modpack start check, autoscale waits); tests: none. */
@@ -1500,6 +1504,12 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   await app.register(portRoutes, { prefix: '/api', db: db.db, now, servers, ports });
   await app.register(moduleRoutes, { prefix: '/api', db: db.db, now, modules });
   await app.register(appearanceRoutes, { prefix: '/api', db: db.db, now, appearance });
+  // Store pictures: off in tests (no outside requests), on by default otherwise.
+  const media = new MediaService(db.db, now, {
+    defaultOnline: config.env !== 'test',
+    ...(deps.mediaFetch ? { fetch: deps.mediaFetch } : {}),
+  });
+  await app.register(mediaRoutes, { prefix: '/api', db: db.db, now, media });
   await app.register(briefingRoutes, { prefix: '/api', briefing });
   await app.register(storageRoutes, { prefix: '/api', storage });
   await registerFeatureRoutes(app, features);

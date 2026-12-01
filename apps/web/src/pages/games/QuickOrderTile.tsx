@@ -8,7 +8,7 @@ import { errorText } from '../../lib/errors.js';
 import { ramAdvice } from '../../lib/gamePlus.js';
 import { parseNumber, type TemplateInfo } from '../../lib/games.js';
 import { runsOnText } from './CatalogGrid.js';
-import { GameCover } from '../../components/GameCover.js';
+import { GameCover, GameShots } from '../../components/GameCover.js';
 import { useT } from '../../i18n/dict.js';
 import { gameTabsDict } from './i18n.js';
 
@@ -88,6 +88,7 @@ export function QuickOrderTile({
             </p>
           </div>
         </div>
+        <GameShots id={entry.id} />
 
         {entry.presets.length ? (
           <div className="app-profiles" role="radiogroup" aria-label={t('profile')}>

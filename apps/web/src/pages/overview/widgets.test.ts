@@ -13,7 +13,7 @@ describe('start page widgets', () => {
   it('fall back to the default layout, which fills the four-column grid', () => {
     expect(parseWidgets(null)).toEqual(DEFAULT_WIDGETS);
     expect(parseWidgets('not json')).toEqual(DEFAULT_WIDGETS);
-    const cells = DEFAULT_WIDGETS.reduce(
+    const cells = DEFAULT_WIDGETS.filter((w) => !w.hidden).reduce(
       (n, w) => n + (w.size === 'l' ? 4 : w.size === 'w' ? 2 : 1),
       0,
     );
@@ -34,8 +34,8 @@ describe('start page widgets', () => {
   });
 
   it('move, resize and hide', () => {
-    const moved = moveWidget(DEFAULT_WIDGETS, 'map', -1);
-    expect(moved.slice(0, 2).map((w) => w.id)).toEqual(['map', 'games']);
+    const moved = moveWidget(DEFAULT_WIDGETS, 'alerts', -1);
+    expect(moved.slice(0, 2).map((w) => w.id)).toEqual(['alerts', 'games']);
     expect(moveWidget(DEFAULT_WIDGETS, 'games', -1)).toEqual(DEFAULT_WIDGETS);
     expect([nextSize('s'), nextSize('w'), nextSize('l')]).toEqual(['w', 'l', 's']);
     expect(

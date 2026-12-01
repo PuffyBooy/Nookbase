@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resetLanguageForTests } from '../../i18n/lang.js';
 import { alert, check, container, game, server } from '../../test-fixtures.js';
 import { WidgetBoard } from './WidgetBoard.js';
+import { WIDGET_IDS } from './widgets.js';
 
 const html = (el: React.ReactElement): string =>
   renderToStaticMarkup(<MemoryRouter>{el}</MemoryRouter>).replace(/<!-- -->/g, '');
@@ -17,6 +18,11 @@ describe('start page widget board', () => {
   ];
 
   it('shows games with cover, address and the new-server action, map, rack and counters', () => {
+    // Map and rack are hidden by default; this device shows every widget.
+    const all = WIDGET_IDS.map((id) => ({ id, size: 'w', hidden: false }));
+    const g = globalThis as { window?: unknown };
+    const before = g.window;
+    g.window = { localStorage: { getItem: () => JSON.stringify(all) } };
     const out = html(
       <WidgetBoard
         servers={servers}
@@ -37,6 +43,15 @@ describe('start page widget board', () => {
     expect(out).toContain('oracle-a1');
     expect(out).toContain('Layout bearbeiten');
     expect(out).toContain('1 braucht dich.');
+    g.window = before;
+  });
+
+  it('starts calm: map and rack only on request', () => {
+    const out = html(
+      <WidgetBoard servers={servers} games={[]} checks={[]} containers={[]} alerts={[]} />,
+    );
+    expect(out).not.toContain('Live-Karte');
+    expect(out).toContain('Meldungen');
   });
 
   it('leaves the games widget out when the module is off, and speaks English', () => {
