@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HARD_STOP_TEXT } from '../../lib/cloud.js';
+import { hardStopText } from '../../lib/cloud.js';
 import { providerPricesKey } from '../../lib/cloud-providers.js';
 import { setDisplayTimeZone } from '../../lib/format.js';
 import { budget, machine, overview, provider, providerPrices } from '../../test-cloud.js';
@@ -55,7 +55,7 @@ describe('M33 budget tile', () => {
     const out = html(
       <BudgetTile budget={budget({ state: 'over', percent: 104, monthEur: 20.8 })} />,
     );
-    expect(out).toContain(HARD_STOP_TEXT);
+    expect(out).toContain(hardStopText());
     expect(out).toContain('hz-status-crit');
     expect(out).not.toContain('Budget speichern');
   });

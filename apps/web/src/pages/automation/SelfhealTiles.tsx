@@ -36,6 +36,8 @@ import {
   type SettingsDraft,
   type SettingsErrors,
 } from '../../lib/selfheal.js';
+import { useT } from '../../i18n/dict.js';
+import { automationDict } from './i18n.js';
 
 const MODE_OPTIONS: SelectOption[] = SELFHEAL_MODES.map((m) => ({
   value: m,
@@ -57,6 +59,7 @@ export function SelfhealSettingsTile({
   data: SelfhealResponse;
   span?: 2 | 4;
 }): ReactElement {
+  const t = useT(automationDict);
   const qc = useQueryClient();
   const [edited, setEdited] = useState<SettingsDraft | null>(null);
   const [errors, setErrors] = useState<SettingsErrors>({});
@@ -87,18 +90,15 @@ export function SelfhealSettingsTile({
   };
 
   return (
-    <Tile title="Selbstheilung" icon="refresh" span={span}>
+    <Tile title={t('selfHealing')} icon="refresh" span={span}>
       <form className="hz-form" onSubmit={submit} noValidate>
-        <p className="app-text">
-          Startet Container neu, die hängen. Nie Zentrale und Agent, nie von dir oder M10 gestoppte
-          Container. Abgestürzte „wichtig“-Container startet schon die Priorität neu.
-        </p>
+        <p className="app-text">{t('restartsContainersThatHang')}</p>
         <SelectField
-          label="Standard für alle Container"
+          label={t('defaultForAllContainers')}
           value={draft.defaultMode}
           options={MODE_OPTIONS}
           onChange={(e) => set('defaultMode', e.target.value as SelfhealMode)}
-          hint="„unhealthy“ braucht einen Docker-Healthcheck im Container."
+          hint={t('unhealthyNeedsADocker')}
         />
         <div className="app-threshold-grid">
           {SETTINGS_FIELDS.map((f) => (
@@ -113,15 +113,12 @@ export function SelfhealSettingsTile({
             />
           ))}
         </div>
-        <p className="app-text">
-          Danach „aufgegeben“ mit CRIT-Meldung, bis der Container 10 Min gesund ist oder du ihn
-          zurücksetzt.
-        </p>
+        <p className="app-text">{t('afterwardsGivenUpWith')}</p>
         {shownError(save.error) ? <FormError title={shownError(save.error) ?? ''} /> : null}
-        {save.isSuccess && !edited ? <Alert tone="ok" title="Gespeichert." /> : null}
+        {save.isSuccess && !edited ? <Alert tone="ok" title={t('saved')} /> : null}
         <div className="hz-form-actions">
           <Button type="submit" disabled={save.isPending || !edited}>
-            {save.isPending ? 'Speichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
@@ -139,11 +136,12 @@ export function SelfhealStateTile({
   now: Date;
   span?: 2 | 4;
 }): ReactElement {
+  const t = useT(automationDict);
   const list = sortStates(data.state);
   const gaveUp = list.filter((s) => s.phase === 'gave_up').length;
   return (
     <Tile
-      title="Zustand"
+      title={t('state')}
       className="app-wrap-tile"
       icon="container"
       count={gaveUp ? `${list.length} · ${gaveUp} aufgegeben` : String(list.length)}
@@ -153,7 +151,7 @@ export function SelfhealStateTile({
       flush
     >
       {list.length === 0 ? (
-        <p className="app-empty app-pad">Kein Container auffällig.</p>
+        <p className="app-empty app-pad">{t('noContainerStandsOut')}</p>
       ) : (
         list.map((s) => (
           <StateRow key={`${s.serverId}/${s.container}`} s={s} data={data} now={now} />
@@ -172,6 +170,7 @@ export function StateRow({
   data: SelfhealResponse;
   now: Date;
 }): ReactElement {
+  const t = useT(automationDict);
   const qc = useQueryClient();
   const reset = useMutation({
     mutationFn: () => resetSelfheal(s.serverId, s.container),
@@ -187,8 +186,10 @@ export function StateRow({
       void qc.invalidateQueries({ queryKey: selfhealKey });
     },
   });
-  const why = s.lastReason ? REASON_TEXT[s.lastReason] : 'auffällig';
-  const last = s.lastRestartAt ? ` · zuletzt ${formatWhen(new Date(s.lastRestartAt), now)}` : '';
+  const why = s.lastReason ? REASON_TEXT[s.lastReason] : t('conspicuous');
+  const last = s.lastRestartAt
+    ? t('lastRestart', { when: formatWhen(new Date(s.lastRestartAt), now) })
+    : '';
   const err = shownError(reset.error);
   return (
     <>
@@ -198,7 +199,7 @@ export function StateRow({
         status={PHASE_STATUS[s.phase]}
         meta={
           <span title={attemptsText(s.attempts, data.settings)}>
-            {s.attempts}/{data.settings.maxRestarts} Neustarts
+            {t('restarts', { attempts: s.attempts, maxRestarts: data.settings.maxRestarts })}
           </span>
         }
         actions={
@@ -206,10 +207,10 @@ export function StateRow({
             <Button
               size="sm"
               disabled={reset.isPending}
-              aria-label={`${s.container} auf ${s.serverName} zurücksetzen`}
+              aria-label={t('resetOn', { container: s.container, serverName: s.serverName })}
               onClick={() => reset.mutate()}
             >
-              Zurücksetzen
+              {t('reset')}
             </Button>
           ) : undefined
         }
@@ -236,6 +237,7 @@ export function SelfhealRulesTile({
   containers: readonly ContainerSummary[];
   checks: readonly CheckSummary[];
 }): ReactElement {
+  const t = useT(automationDict);
   const qc = useQueryClient();
   const [ctr, setCtr] = useState('');
   const [mode, setMode] = useState<SelfhealMode>('unhealthy_or_exited');
@@ -269,20 +271,20 @@ export function SelfhealRulesTile({
         a.serverName.localeCompare(b.serverName, 'de') || a.name.localeCompare(b.name, 'de'),
     );
   const ctrOptions: SelectOption[] = [
-    { value: '', label: candidates.length ? 'Container wählen' : 'Kein Container ohne Regel' },
+    { value: '', label: candidates.length ? t('chooseContainer') : t('noContainerWithoutA') },
     ...candidates.map((c) => ({
       value: `${c.serverId}/${c.name}`,
       label: `${c.serverName} · ${c.name}`,
     })),
   ];
   const checkOptions: SelectOption[] = [
-    { value: '', label: 'kein Website-Check' },
+    { value: '', label: t('noWebsiteCheck') },
     ...checks.map((c) => ({ value: c.id, label: checkTarget(c.def) })),
   ];
   const checkName = (id: string | null): string | null => {
     if (!id) return null;
     const c = checks.find((x) => x.id === id);
-    return c ? checkTarget(c.def) : 'Check gelöscht';
+    return c ? checkTarget(c.def) : t('checkDeleted');
   };
   const rules = [...data.rules].sort((a, b) => ruleKey(a).localeCompare(ruleKey(b), 'de'));
   const serverName = (id: string): string =>
@@ -301,21 +303,16 @@ export function SelfhealRulesTile({
 
   return (
     <Tile
-      title="Regeln pro Container"
+      title={t('rulesPerContainer')}
       className="app-wrap-tile"
       icon="container"
       count={String(rules.length)}
       span={4}
       flush
-      footer={
-        <span className="app-foot-text">
-          Ohne Regel gilt der Standard · ein verknüpfter Check startet den Container neu, wenn die
-          Website DOWN ist
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('withoutARuleThe')}</span>}
     >
       {rules.length === 0 ? (
-        <p className="app-empty app-pad">Keine eigene Regel. Alle Container nutzen den Standard.</p>
+        <p className="app-empty app-pad">{t('noRuleOfIts')}</p>
       ) : (
         rules.map((r) => {
           const check = checkName(r.checkId);
@@ -330,11 +327,11 @@ export function SelfhealRulesTile({
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`Regel für ${r.container} entfernen`}
+                  aria-label={t('removeRuleFor', { container: r.container })}
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(r)}
                 >
-                  Standard
+                  {t('default')}
                 </Button>
               }
             />
@@ -344,30 +341,30 @@ export function SelfhealRulesTile({
       <form className="app-pad hz-form" onSubmit={add} noValidate>
         <div className="app-fields">
           <SelectField
-            label="Container"
+            label={t('container')}
             value={ctr}
             options={ctrOptions}
             onChange={(e) => setCtr(e.target.value)}
           />
           <SelectField
-            label="Neustart"
+            label={t('restart')}
             value={mode}
             options={MODE_OPTIONS}
             onChange={(e) => setMode(e.target.value as SelfhealMode)}
           />
           <SelectField
-            label="Website-Check"
+            label={t('websiteCheck')}
             value={mode === 'off' ? '' : checkId}
             options={checkOptions}
             disabled={mode === 'off'}
             onChange={(e) => setCheckId(e.target.value)}
-            hint="Neustart, wenn dieser Check DOWN ist."
+            hint={t('restartWhenThisCheck')}
           />
         </div>
         {err ? <FormError title={err} /> : null}
         <div className="hz-form-actions">
           <Button type="submit" icon="plus" disabled={!ctr || save.isPending}>
-            Regel speichern
+            {t('saveRule')}
           </Button>
         </div>
       </form>
@@ -383,19 +380,20 @@ export function SelfhealEventsTile({
   data: SelfhealResponse;
   now: Date;
 }): ReactElement {
+  const t = useT(automationDict);
   const events = [...data.events].sort((a, b) => b.at - a.at).slice(0, 50);
   return (
     <Tile
-      title="Verlauf"
+      title={t('history')}
       className="app-wrap-tile"
       icon="bell"
       count={String(data.events.length)}
       span={4}
       flush
-      footer={<span className="app-foot-text">Neustarts als INFO im Meldungs-Feed, ohne Push</span>}
+      footer={<span className="app-foot-text">{t('restartsAsInfoIn')}</span>}
     >
       {events.length === 0 ? (
-        <p className="app-empty app-pad">Noch kein Neustart durch die Selbstheilung.</p>
+        <p className="app-empty app-pad">{t('noRestartBySelf')}</p>
       ) : (
         events.map((e) => (
           <div key={e.id} className="hz-row" data-testid="selfheal-event">

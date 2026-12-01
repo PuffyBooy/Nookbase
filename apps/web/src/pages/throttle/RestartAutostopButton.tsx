@@ -6,6 +6,8 @@ import { containersKey, runContainerAction } from '../../lib/containers.js';
 import { gameAction, gamesKey } from '../../lib/games.js';
 import { mergeById } from '../../lib/live.js';
 import { autostopTarget } from '../../lib/throttle.js';
+import { useT } from '../../i18n/dict.js';
+import { throttleDict } from './i18n.js';
 
 /**
  * "Wieder starten" on an autostop alert (SPEC 6a: the core does not restart them on
@@ -22,6 +24,7 @@ export function RestartAutostopButton({
   /** Called with the error, or with null when a new start begins. */
   onError: (err: unknown) => void;
 }): ReactElement | null {
+  const tt = useT(throttleDict);
   const qc = useQueryClient();
   const target = autostopTarget(alertKey, containers);
   const start = useMutation({
@@ -47,13 +50,13 @@ export function RestartAutostopButton({
       size="sm"
       icon="play"
       disabled={start.isPending}
-      aria-label={`${target.name} wieder starten`}
+      aria-label={tt('restartLabel', { name: target.name })}
       onClick={() => {
         onError(null);
         start.mutate(target);
       }}
     >
-      {start.isPending ? 'Startet …' : 'Wieder starten'}
+      {start.isPending ? tt('starting') : tt('restart')}
     </Button>
   );
 }

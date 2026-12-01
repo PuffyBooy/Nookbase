@@ -16,6 +16,8 @@ import { RecoveryCodes } from '../../components/RecoveryCodes.js';
 import { isApiError } from '../../lib/api.js';
 import { authStateKey, fetchAuthState, setupConfirm, setupStart } from '../../lib/auth.js';
 import { errorText } from '../../lib/errors.js';
+import { useT } from '../../i18n/dict.js';
+import { setupDict } from './i18n.js';
 import { groupSecret, setupTokenFromHash, svgDataUrl } from './token.js';
 
 type Step = { n: 1 } | { n: 2; totp: SetupStartResponse } | { n: 3; codes: string[] };
@@ -23,6 +25,7 @@ type Step = { n: 1 } | { n: 2; totp: SetupStartResponse } | { n: 3; codes: strin
 export function SetupPage(): ReactElement {
   const [token] = useState(() => setupTokenFromHash(window.location.hash));
   const [step, setStep] = useState<Step>({ n: 1 });
+  const t = useT(setupDict);
 
   useEffect(() => {
     // Keep the one-time token out of the address bar and history.
@@ -36,20 +39,13 @@ export function SetupPage(): ReactElement {
       <div className="app-auth-col app-auth-wide">
         <Brand />
         <div>
-          <div className="app-steps">Einrichtung · Schritt {step.n} von 3</div>
+          <div className="app-steps">{t('steps', { n: step.n })}</div>
           <h1 className="hz-page-title app-auth-title">
-            {step.n === 1
-              ? 'Admin-Konto anlegen.'
-              : step.n === 2
-                ? 'Zweiten Faktor einrichten.'
-                : 'Wiederherstellungscodes sichern.'}
+            {step.n === 1 ? t('titleAccount') : step.n === 2 ? t('titleTotp') : t('titleCodes')}
           </h1>
         </div>
         {!token ? (
-          <FormError
-            title="Setup-Link fehlt oder ist unvollständig."
-            text="Den vollständigen Link mit #token=… findest du im Log des Core-Containers."
-          />
+          <FormError title={t('linkMissing')} text={t('linkMissingText')} />
         ) : step.n === 1 ? (
           <AccountStep token={token} onDone={(totp) => setStep({ n: 2, totp })} />
         ) : step.n === 2 ? (
@@ -79,15 +75,16 @@ function AccountStep({
   }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useT(setupDict);
 
   async function submit(e: FormEvent): Promise<void> {
     e.preventDefault();
     const u = usernameSchema.safeParse(username);
     const p = passwordSchema.safeParse(password);
     const next = {
-      username: u.success ? undefined : 'Klein, 2–32 Zeichen: a–z, 0–9, Punkt, Strich.',
-      password: p.success ? undefined : `Zu kurz: mindestens ${PASSWORD_MIN} Zeichen.`,
-      repeat: password === repeat ? undefined : 'Passwörter stimmen nicht überein.',
+      username: u.success ? undefined : t('usernameRule'),
+      password: p.success ? undefined : t('passwordShort', { min: PASSWORD_MIN }),
+      repeat: password === repeat ? undefined : t('passwordMismatch'),
     };
     setErrors(next);
     if (!u.success || !p.success || next.repeat) return;
@@ -102,10 +99,10 @@ function AccountStep({
   }
 
   return (
-    <Tile title="Konto">
+    <Tile title={t('account')}>
       <form className="hz-form" onSubmit={(e) => void submit(e)} noValidate>
         <Field
-          label="Benutzername"
+          label={t('username')}
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
@@ -115,17 +112,17 @@ function AccountStep({
           required
         />
         <Field
-          label="Passwort"
+          label={t('password')}
           type="password"
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          hint={`Mindestens ${PASSWORD_MIN} Zeichen. Ein Satz aus mehreren Wörtern ist ideal.`}
+          hint={t('passwordHint', { min: PASSWORD_MIN })}
           error={errors.password}
           required
         />
         <Field
-          label="Passwort wiederholen"
+          label={t('passwordRepeat')}
           type="password"
           autoComplete="new-password"
           value={repeat}
@@ -136,7 +133,7 @@ function AccountStep({
         {failure ? <FormError title={failure} /> : null}
         <div className="hz-form-actions">
           <Button variant="primary" type="submit" disabled={busy}>
-            Weiter
+            {t('next')}
           </Button>
         </div>
       </form>
@@ -156,12 +153,13 @@ function TotpStep({
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useT(setupDict);
 
   async function submit(e: FormEvent): Promise<void> {
     e.preventDefault();
     const c = totpCodeSchema.safeParse(code.replace(/\s/g, ''));
     if (!c.success) {
-      setError('Code hat 6 Ziffern.');
+      setError(t('codeSixDigits'));
       return;
     }
     setBusy(true);
@@ -172,7 +170,7 @@ function TotpStep({
     } catch (err) {
       setError(
         isApiError(err, 'invalid_credentials') || isApiError(err, 'invalid_input')
-          ? 'Code stimmt nicht. Uhrzeit am Handy prüfen und den nächsten Code nehmen.'
+          ? t('codeWrong')
           : errorText(err),
       );
       setBusy(false);
@@ -180,16 +178,13 @@ function TotpStep({
   }
 
   return (
-    <Tile title="Authenticator-App">
-      <p className="app-text">
-        QR-Code mit der Authenticator-App scannen (z. B. Aegis, 2FAS, 1Password). Ohne Kamera den
-        Schlüssel von Hand eingeben.
-      </p>
+    <Tile title={t('totpTile')}>
+      <p className="app-text">{t('totpText')}</p>
       <div className="app-qr" data-theme="light">
-        <img src={svgDataUrl(totp.qrSvg)} alt="QR-Code für die Authenticator-App" />
+        <img src={svgDataUrl(totp.qrSvg)} alt={t('qrAlt')} />
       </div>
       <div className="hz-field">
-        <span className="hz-field-label">Schlüssel</span>
+        <span className="hz-field-label">{t('key')}</span>
         <div className="app-secret">
           <code data-testid="totp-secret" data-secret={totp.secret}>
             {groupSecret(totp.secret)}
@@ -198,7 +193,7 @@ function TotpStep({
       </div>
       <form className="hz-form" onSubmit={(e) => void submit(e)} noValidate>
         <Field
-          label="Code aus der App"
+          label={t('codeFromApp')}
           mono
           inputMode="numeric"
           autoComplete="one-time-code"
@@ -210,7 +205,7 @@ function TotpStep({
         />
         <div className="hz-form-actions">
           <Button variant="primary" type="submit" disabled={busy}>
-            Bestätigen
+            {t('confirm')}
           </Button>
         </div>
       </form>
@@ -222,6 +217,7 @@ function CodesStep({ codes }: { codes: string[] }): ReactElement {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const t = useT(setupDict);
 
   async function done(): Promise<void> {
     setBusy(true);
@@ -234,15 +230,12 @@ function CodesStep({ codes }: { codes: string[] }): ReactElement {
   }
 
   return (
-    <Tile title="Wiederherstellungscodes" count={codes.length}>
-      <p className="app-text">
-        Jeder Code funktioniert einmal statt des Codes aus der App. Sie werden nur jetzt angezeigt.
-        Speichere sie im Passwortmanager oder drucke sie aus.
-      </p>
+    <Tile title={t('codesTile')} count={codes.length}>
+      <p className="app-text">{t('codesText')}</p>
       <RecoveryCodes codes={codes} />
       <div className="hz-form-actions">
         <Button variant="primary" onClick={() => void done()} disabled={busy}>
-          Ich habe sie gesichert
+          {t('codesSaved')}
         </Button>
       </div>
     </Tile>

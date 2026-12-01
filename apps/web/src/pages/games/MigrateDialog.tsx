@@ -18,6 +18,9 @@ import {
   migrationTargets,
   startMigration,
 } from '../../lib/migrate.js';
+import { common } from '../../i18n/common.js';
+import { useT } from '../../i18n/dict.js';
+import { gameMoveDict } from './i18n.js';
 
 export interface MigrateDialogProps {
   game: GameSummary;
@@ -29,6 +32,8 @@ export interface MigrateDialogProps {
  * confirm (step-up via api()). Progress is shown by MigrationTile on the game page.
  */
 export function MigrateDialog({ game, onClose }: MigrateDialogProps): ReactElement {
+  const t = useT(gameMoveDict);
+  const tc = useT(common);
   const servers = useServers();
   const targets = migrationTargets(servers.data ?? [], game);
   const [targetId, setTargetId] = useState('');
@@ -57,33 +62,32 @@ export function MigrateDialog({ game, onClose }: MigrateDialogProps): ReactEleme
     <Dialog
       open
       onClose={onClose}
-      title={`${game.name} umziehen`}
+      title={t('moveTitle', { name: game.name })}
       className="app-dialog-wide"
       dismissable={false}
     >
       <form className="hz-dialog-body" onSubmit={submit} noValidate data-testid="migrate-dialog">
         <MigrateIntro game={game} />
         {servers.data && targets.length === 0 ? (
-          <p className="app-empty">
-            Kein anderer Server ist gerade verbunden. Ein Umzug braucht einen zweiten Server mit
-            laufendem Agent.
-          </p>
+          <p className="app-empty">{t('noOtherServer')}</p>
         ) : (
           <SelectField
-            label="Zielserver"
+            label={t('targetServer')}
             value={targetId}
             onChange={(e) => {
               setTargetId(e.target.value);
               migrate.reset();
             }}
             options={[
-              { value: '', label: 'Server wählen …' },
+              { value: '', label: t('pickServer') },
               ...targets.map((s) => ({ value: s.id, label: targetLabel(s) })),
             ]}
             data-autofocus=""
           />
         )}
-        {target && suggest.isPending ? <p className="app-empty">Prüft {target.name} …</p> : null}
+        {target && suggest.isPending ? (
+          <p className="app-empty">{t('checking', { name: target.name })}</p>
+        ) : null}
         {suggest.error ? <FormError title={errorText(suggest.error)} /> : null}
         {target && suggest.data ? (
           <SuggestView game={game} target={target} s={suggest.data} />
@@ -92,13 +96,17 @@ export function MigrateDialog({ game, onClose }: MigrateDialogProps): ReactEleme
           <FormError title={migrateErrorText(migrate.error) ?? ''} />
         ) : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{tc('cancel')}</Button>
           <Button
             variant="primary"
             type="submit"
             disabled={!target || !suggest.data || migrate.isPending}
           >
-            {migrate.isPending ? 'Startet …' : target ? `Nach ${target.name} umziehen` : 'Umziehen'}
+            {migrate.isPending
+              ? t('starting')
+              : target
+                ? t('moveTo', { name: target.name })
+                : t('move')}
           </Button>
         </div>
       </form>
@@ -111,12 +119,9 @@ function targetLabel(s: ServerSummary): string {
 }
 
 export function MigrateIntro({ game }: { game: Pick<GameSummary, 'name' | 'serverName'> }) {
+  const t = useT(gameMoveDict);
   return (
-    <p className="hz-dialog-text">
-      Die Zentrale speichert und stoppt {game.name} auf {game.serverName}, überträgt die Welt und
-      startet sie am Ziel. Bricht etwas ab, bleibt {game.name} auf {game.serverName}. Braucht einen
-      Code aus der Authenticator-App.
-    </p>
+    <p className="hz-dialog-text">{t('intro', { name: game.name, server: game.serverName })}</p>
   );
 }
 
@@ -132,10 +137,11 @@ export function SuggestView({
 }): ReactElement {
   const protocols = new Map(game.ports.map((p) => [p.name, p]));
   const changed = changedPortLines(s.changed);
+  const t = useT(gameMoveDict);
   return (
     <div className="app-stack" data-testid="migrate-suggest">
       <dl className="app-kv">
-        <dt>Ports am Ziel</dt>
+        <dt>{t('portsOnTarget')}</dt>
         <dd>
           {Object.entries(s.ports)
             .map(([name, port]) => {
@@ -144,26 +150,26 @@ export function SuggestView({
             })
             .join(' · ') || '—'}
         </dd>
-        <dt>Geändert</dt>
-        <dd>{changed.length ? changed.join(' · ') : 'keine, gleiche Ports wie jetzt'}</dd>
-        <dt>RAM frei</dt>
+        <dt>{t('changed')}</dt>
+        <dd>{changed.length ? changed.join(' · ') : t('noneSame')}</dd>
+        <dt>{t('ramFree')}</dt>
         <dd>
-          {s.freeRamBytes == null ? '—' : `${formatBytes(s.freeRamBytes)} auf ${target.name}`}
+          {s.freeRamBytes == null
+            ? '—'
+            : t('onServer', { size: formatBytes(s.freeRamBytes), name: target.name })}
         </dd>
       </dl>
       {s.ramWarning ? <Alert tone="warn" title={s.ramWarning} /> : null}
       {game.relay ? (
-        <Alert tone="info" title={`Adresse bleibt gleich (über ${game.relay.ingressName}).`}>
-          Die Zentrale stellt die Weiterleitung am Eingang auf {target.name} um. Keine
-          Portweiterleitung nötig.
+        <Alert tone="info" title={t('addressSame', { name: game.relay.ingressName })}>
+          {t('addressSameText', { target: target.name })}
         </Alert>
       ) : s.forwardingHint ? (
         <Alert tone="warn" title={s.forwardingHint}>
-          Freunde ohne Tailscale erreichen {game.name} erst wieder, wenn die Weiterleitung am Router
-          (bzw. die Security List in der Cloud) für {target.name} eingerichtet ist.
+          {t('forwardText', { name: game.name, target: target.name })}
         </Alert>
       ) : (
-        <Alert tone="info" title="Keine neue Portweiterleitung nötig." />
+        <Alert tone="info" title={t('noNewForward')} />
       )}
     </div>
   );

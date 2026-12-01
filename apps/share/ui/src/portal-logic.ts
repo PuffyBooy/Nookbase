@@ -8,6 +8,11 @@ import {
   type Failure,
   type GameStatus,
 } from './logic.js';
+import { lazyRecord, tr } from './i18n.js';
+import { friendOwnDict, portalDict } from './texts.js';
+
+const tp = tr(portalDict);
+const tf = tr(friendOwnDict);
 
 /**
  * M38 Freunde-Portal: pure logic of the friend's page (no DOM). The core checks every
@@ -84,24 +89,24 @@ export function safeProjectUrl(url: string): string | null {
   }
 }
 
-const RIGHT_TEXT: Partial<Record<SharePerm, string>> = {
-  power: 'Starten und Stoppen',
-  restart: 'Neu starten',
-  console_read: 'Konsole lesen',
-  console_write: 'Konsole',
-  whitelist: 'Whitelist',
-  whitelist_request: 'Whitelist-Anfrage',
-  world_download: 'Welt herunterladen',
-  print: '3D-Druck',
-  wish: 'Wünsche',
-};
+const RIGHT_TEXT: Partial<Record<SharePerm, string>> = lazyRecord(() => ({
+  power: tp('power'),
+  restart: tp('restart'),
+  console_read: tp('consoleRead'),
+  console_write: tp('console'),
+  whitelist: tp('whitelist'),
+  whitelist_request: tp('whitelistRequest'),
+  world_download: tp('world'),
+  print: tp('print'),
+  wish: tp('wish'),
+}));
 
 /** "Starten und Stoppen · Konsole · Wünsche" (console_write hides console_read). */
 export function rightsText(perms: readonly SharePerm[]): string {
   const set = new Set(perms);
   if (set.has('console_write')) set.delete('console_read');
   const parts = [...set].flatMap((p) => RIGHT_TEXT[p] ?? []);
-  return parts.length ? parts.join(' · ') : 'Nur ansehen';
+  return parts.length ? parts.join(' · ') : tp('viewOnly');
 }
 
 /** The portal offers "Starten" right on the tile when the friend may and the game is off. */
@@ -121,16 +126,17 @@ export const PROJECT_DOT: Record<FriendPortal['projects'][number]['status'], Gam
   off: 'off',
 };
 
-export const INVITE_KIND_TEXT: Record<FriendPortal['invitations'][number]['kind'], string> = {
-  game: 'Gameserver',
-  print: '3D-Drucker',
-  project: 'Projekt',
-};
+export const INVITE_KIND_TEXT: Record<FriendPortal['invitations'][number]['kind'], string> =
+  lazyRecord(() => ({
+    game: tp('kindGame'),
+    print: tp('kindPrint'),
+    project: tp('kindProject'),
+  }));
 
 /** "Diese Woche 1 von 3 Aufträgen." */
 export function quotaText(p: NonNullable<FriendPortal['print']>): string {
-  if (!p.available) return 'Der 3D-Drucker nimmt gerade keine Aufträge an.';
-  return `Diese Woche ${p.usedThisWeek} von ${p.perWeek} Aufträgen.`;
+  if (!p.available) return tp('printOff');
+  return tp('quota', { used: p.usedThisWeek, max: p.perWeek });
 }
 
 /** "bis 05.12., 18:00" / "ohne Ende" / "abgelaufen". */
@@ -139,9 +145,9 @@ export function untilText(
   active: boolean,
   now: Date = new Date(),
 ): string {
-  if (!active) return 'beendet';
-  if (expiresAt === null) return 'ohne Ende';
-  return `bis ${formatWhen(new Date(expiresAt), now)}`;
+  if (!active) return tp('ended');
+  if (expiresAt === null) return tp('noEnd');
+  return tp('until', { when: formatWhen(new Date(expiresAt), now) });
 }
 
 // ---- M39 Teil 2: invitation page -------------------------------------------------------
@@ -177,31 +183,31 @@ export function isInviteAccepted(x: unknown): x is { token: string } {
   return isObj(x) && isStr(x.token) && /^[A-Za-z0-9_-]{43}$/.test(x.token);
 }
 
-const ACCESS_TEXT: Record<InviteInfo['access'], string> = {
-  '1d': '1 Tag',
-  '7d': '7 Tage',
-  '14d': '14 Tage',
-  '30d': '30 Tage',
-  never: 'ohne Ende',
-};
+const ACCESS_TEXT: Record<InviteInfo['access'], string> = lazyRecord(() => ({
+  '1d': tp('day1'),
+  '7d': tp('days7'),
+  '14d': tp('days14'),
+  '30d': tp('days30'),
+  never: tp('noEnd'),
+}));
 
 /** "Gameserver survival: Starten und Stoppen · Wünsche" */
 export function inviteWhat(i: InviteInfo): string {
-  if (i.kind === 'game') return `Gameserver ${i.target}: ${rightsText(i.perms)}`;
-  if (i.kind === 'print') return 'Druckaufträge an den 3D-Drucker (der Admin gibt jeden frei).';
-  return `Projekt ${i.target}: Status ansehen.`;
+  if (i.kind === 'game') return tp('whatGame', { target: i.target, rights: rightsText(i.perms) });
+  if (i.kind === 'print') return tp('whatPrint');
+  return tp('whatProject', { target: i.target });
 }
 
 export function inviteTerms(i: InviteInfo, now: Date = new Date()): string {
-  const dur = i.access === 'never' ? 'ohne Ende' : `für ${ACCESS_TEXT[i.access]}`;
-  return `Einlösbar einmal, bis ${formatWhen(new Date(i.expiresAt), now)}. Das Recht gilt ${dur}.`;
+  const dur = i.access === 'never' ? tp('noEnd') : tp('forDur', { dur: ACCESS_TEXT[i.access] });
+  return tp('terms', { when: formatWhen(new Date(i.expiresAt), now), dur });
 }
 
 /** Same rule as the core (sharePersonSchema). */
 export function personError(name: string): string | null {
-  if (!name) return 'Name eingeben.';
+  if (!name) return tp('nameEnter');
   if (name.length > 40 || !/^[\p{L}\p{N} ._'-]+$/u.test(name)) {
-    return "Höchstens 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und . _ ' -";
+    return tp('nameRule');
   }
   return null;
 }
@@ -217,28 +223,28 @@ export function inviteFailure(f: Failure): InviteMessage {
     case 'not_found':
       return {
         final: true,
-        title: 'Einladung ungültig.',
-        text: 'Prüf, ob der Link vollständig ist.',
+        title: tp('invalidTitle'),
+        text: tp('invalidText'),
       };
     case 'expired':
     case 'revoked':
       return {
         final: true,
-        title: 'Diese Einladung gilt nicht mehr.',
-        text: 'Sie wurde schon eingelöst, ist abgelaufen oder wurde widerrufen.',
+        title: tp('goneTitle'),
+        text: tp('goneText'),
       };
     case 'busy':
       return {
         final: false,
-        title: 'Das ging gerade nicht.',
-        text: 'Vielleicht gibt es schon zu viele Freunde. Frag den Admin.',
+        title: tp('failTitle'),
+        text: tp('busyText'),
       };
     case 'invalid_input':
-      return { final: false, title: 'Eingabe ungültig.', text: 'Bitte prüfen.' };
+      return { final: false, title: tp('inputTitle'), text: tp('inputText') };
     case 'rate_limited':
-      return { final: false, title: 'Bitte kurz warten.', text: errorLine(f) };
+      return { final: false, title: tp('waitTitle'), text: errorLine(f) };
     default:
-      return { final: false, title: 'Das ging gerade nicht.', text: errorLine(f) };
+      return { final: false, title: tp('failTitle'), text: errorLine(f) };
   }
 }
 
@@ -277,7 +283,12 @@ export function isFriendCreateInfo(x: unknown): x is FriendCreateInfo {
 
 /** "1 von 1 Server, 2 von 4 GB" */
 export function createQuotaText(q: FriendCreateInfo['quota']): string {
-  return `${q.usedServers} von ${q.maxServers} Server, ${q.usedRamGb} von ${q.maxRamGb} GB`;
+  return tf('quotaLine', {
+    usedServers: q.usedServers,
+    maxServers: q.maxServers,
+    usedRam: q.usedRamGb,
+    maxRam: q.maxRamGb,
+  });
 }
 
 /** GB still free for a new server (0 when no server slot is left). */
@@ -286,12 +297,17 @@ export function freeRamGb(q: FriendCreateInfo['quota']): number {
   return Math.max(0, q.maxRamGb - q.usedRamGb);
 }
 
-export const QUOTA_FULL = 'Kein Platz frei, frag den Admin.';
+/** Language at load time; the page uses quotaFull(). Kept for tests. */
+export const QUOTA_FULL = tf('quotaFull');
+
+export function quotaFull(): string {
+  return tf('quotaFull');
+}
 
 /** What the friend can still pick; null when nothing is possible. */
 export function createBlocked(info: FriendCreateInfo): string | null {
-  if (info.templates.length === 0) return 'Noch kein Spiel freigegeben. Frag den Admin.';
-  return freeRamGb(info.quota) < 1 ? QUOTA_FULL : null;
+  if (info.templates.length === 0) return tf('noTemplates');
+  return freeRamGb(info.quota) < 1 ? quotaFull() : null;
 }
 
 /** Suggested RAM for a template: its recommendation, at most what is free, at least 1. */
@@ -300,18 +316,19 @@ export function suggestRamGb(info: FriendCreateInfo, templateId: string): number
   return Math.max(1, Math.min(t?.ramGb ?? 1, freeRamGb(info.quota)));
 }
 
-export const CREATE_STATE_TEXT: Record<FriendCreateState, { status: GameStatus; text: string }> = {
-  pending: { status: 'warn', text: 'Wartet' },
-  approved: { status: 'ok', text: 'Angenommen' },
-  rejected: { status: 'off', text: 'Abgelehnt' },
-  failed: { status: 'crit', text: 'Fehlgeschlagen' },
-};
+export const CREATE_STATE_TEXT: Record<FriendCreateState, { status: GameStatus; text: string }> =
+  lazyRecord(() => ({
+    pending: { status: 'warn', text: tf('statePending') },
+    approved: { status: 'ok', text: tf('stateApproved') },
+    rejected: { status: 'off', text: tf('stateRejected') },
+    failed: { status: 'crit', text: tf('stateFailed') },
+  }));
 
 /** Same rule as the core (gameNameSchema): a-z, 0-9 and -, 2 to 32, not starting or ending with -. */
 export function gameNameError(name: string): string | null {
-  if (!name) return 'Name eingeben.';
+  if (!name) return tf('nameEnter');
   if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/.test(name)) {
-    return 'Nur a–z, 0–9 und -, 2 bis 32 Zeichen, nicht mit - am Anfang oder Ende.';
+    return tf('nameRule');
   }
   return null;
 }
@@ -332,24 +349,24 @@ export function validateCreateForm(
   body: { templateId: string; name: string; memoryGb: number } | null;
 } {
   const errors: CreateFormErrors = {};
-  if (!info.templates.some((t) => t.id === input.templateId)) errors.templateId = 'Spiel wählen.';
+  if (!info.templates.some((t) => t.id === input.templateId)) errors.templateId = tf('pickGame');
   const name = input.name.trim().toLowerCase();
   const nameErr = gameNameError(name);
   if (nameErr) errors.name = nameErr;
   const free = freeRamGb(info.quota);
   const raw = input.memoryGb.trim();
   const ram = Number(raw);
-  if (!/^\d+$/.test(raw) || ram < 1) errors.memoryGb = 'Ganze Zahl ab 1.';
-  else if (ram > free) errors.memoryGb = `Höchstens ${free} GB frei.`;
+  if (!/^\d+$/.test(raw) || ram < 1) errors.memoryGb = tf('wholeNumber');
+  else if (ram > free) errors.memoryGb = tf('ramFree', { n: free });
   if (Object.keys(errors).length) return { errors, body: null };
   return { errors, body: { templateId: input.templateId, name, memoryGb: ram } };
 }
 
 /** Errors of POST friend/create: the core says busy (no slot) or insufficient_ram (quota). */
 export function createErrorLine(f: Failure): string {
-  if (f.error === 'busy') return QUOTA_FULL;
-  if (f.error === 'insufficient_ram') return 'Nicht so viel RAM frei im Kontingent.';
-  if (f.error === 'invalid_input') return 'Eingabe ungültig. Spiel, Name und RAM prüfen.';
+  if (f.error === 'busy') return quotaFull();
+  if (f.error === 'insufficient_ram') return tf('ramQuota');
+  if (f.error === 'invalid_input') return tf('createInvalid');
   return errorLine(f);
 }
 
@@ -361,15 +378,15 @@ export function portalQuotaText(q: NonNullable<FriendPortal['quota']>): string {
   const ram = Math.max(0, q.maxRamGb - q.usedRamGb);
   const servers =
     free === 0
-      ? 'Kein Server mehr frei'
-      : `Noch ${free} von ${q.maxServers} ${q.maxServers === 1 ? 'Server' : 'Servern'} frei`;
-  return `${servers}, ${ram} von ${q.maxRamGb} GB RAM frei.`;
+      ? tf('noServerFree')
+      : tf(q.maxServers === 1 ? 'serversFreeOne' : 'serversFree', { free, max: q.maxServers });
+  return tf('portalQuota', { servers, ram, maxRam: q.maxRamGb });
 }
 
 /** "Komm auf meinen Minecraft-Server: spiele.example.at:25565" */
 export function inviteShareText(g: PortalGame): string | null {
   if (!g.game.address) return null;
-  return `Komm auf meinen ${g.game.game}-Server: ${g.game.address}`;
+  return tf('shareText', { game: g.game.game, address: g.game.address });
 }
 
 /** Own Minecraft server with whitelist: the friend adds players directly. */

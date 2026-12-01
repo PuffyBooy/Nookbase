@@ -17,6 +17,10 @@ import {
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { api } from './api.js';
 import { formatBytes, formatNumber, formatWhen } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { internetDict } from '../pages/internet/i18n.js';
+
+const tt = tr(internetDict);
 
 /** M20 "Speedtest-Verlauf" (packages/shared/src/api/speedtest.ts). */
 
@@ -89,8 +93,10 @@ export function engineName(e: SpeedtestEngine): string {
 
 /** Second line of a table row: "Zeitplan · Ookla · Magenta · Wien", "von Hand · Cloudflare · VIE". */
 export function resultSource(r: SpeedtestResult): string {
-  const parts = [r.trigger === 'manual' ? 'von Hand' : 'Zeitplan'];
-  parts.push(r.fallback ? `${engineName(r.engine)} (Ookla fehlgeschlagen)` : engineName(r.engine));
+  const parts = [r.trigger === 'manual' ? tt('manual') : tt('schedule')];
+  parts.push(
+    r.fallback ? tt('ooklaFailed', { engineName: engineName(r.engine) }) : engineName(r.engine),
+  );
   const where = r.engine === 'ookla' ? r.location : r.colo;
   if (where) parts.push(where);
   return parts.join(' · ');
@@ -98,9 +104,7 @@ export function resultSource(r: SpeedtestResult): string {
 
 /** Footer of the summary tile. */
 export function engineFooter(r: Pick<SpeedtestResponse, 'engine'>): string {
-  return r.engine === 'ookla'
-    ? 'mit Ookla Speedtest (speedtest.net)'
-    : 'gegen speed.cloudflare.com';
+  return r.engine === 'ookla' ? tt('withOoklaSpeedtestSpeedtest') : tt('againstSpeedCloudflareCom');
 }
 
 /** State of the Ookla engine in one sentence. */
@@ -109,36 +113,40 @@ export function ooklaStatus(
   servers: readonly Pick<ServerSummary, 'id' | 'name'>[],
   now: Date,
 ): { tone: 'ok' | 'info' | 'warn'; text: string } {
-  const name = (id: string) => servers.find((x) => x.id === id)?.name ?? 'unbekannter Server';
+  const name = (id: string) => servers.find((x) => x.id === id)?.name ?? tt('unknownServer');
   const { acceptedAt, installed } = s.ookla;
   if (acceptedAt === null) {
-    return { tone: 'info', text: 'Nicht aktiviert. Bis dahin misst Cloudflare.' };
+    return { tone: 'info', text: tt('notActivatedUntilThen') };
   }
-  const accepted = `Bedingungen akzeptiert ${formatWhen(new Date(acceptedAt), now)}`;
+  const accepted = tt('termsAccepted', { when: formatWhen(new Date(acceptedAt), now) });
   if (installed === null) {
     return {
       tone: 'warn',
-      text: `${accepted}, aber nicht installiert. Bis dahin misst Cloudflare.`,
+      text: tt('butNotInstalledUntil', { accepted }),
     };
   }
   if (installed.version !== OOKLA_CLI_VERSION) {
     return {
       tone: 'warn',
-      text: `${accepted}. Version ${installed.version} veraltet, bitte neu installieren.`,
+      text: tt('versionIsOutdatedPlease', { accepted, version: installed.version }),
     };
   }
   if (s.serverId !== null && installed.serverId !== s.serverId) {
     return {
       tone: 'warn',
-      text: `${accepted}. Installiert auf ${name(installed.serverId)}, nicht auf dem gewählten Server. Bis zur Installation misst Cloudflare.`,
+      text: tt('installedOnNotOn', { accepted, name: name(installed.serverId) }),
     };
   }
   if (s.engine !== 'ookla') {
-    return { tone: 'info', text: `${accepted}. Installiert, aber Cloudflare ist gewählt.` };
+    return { tone: 'info', text: tt('installedButCloudflareIs', { accepted }) };
   }
   return {
     tone: 'ok',
-    text: `${accepted}. Version ${installed.version} auf ${name(installed.serverId)} installiert.`,
+    text: tt('versionInstalledOn', {
+      accepted,
+      version: installed.version,
+      name: name(installed.serverId),
+    }),
   };
 }
 
@@ -175,14 +183,18 @@ export function formatMs(v: number | null | undefined): string {
 }
 
 export function intervalLabel(h: number): string {
-  return h === 1 ? 'jede Stunde' : `alle ${h} Std`;
+  return h === 1 ? tt('everyHour') : tt('everyH', { h });
 }
 
 /** "bis zu 200 MB pro Messung · bei alle 6 Std bis zu 23,4 GB im Monat". */
 export function trafficText(s: Pick<SpeedtestSettings, 'maxMb' | 'intervalHours'>): string {
   const perTest = 2 * s.maxMb * MB;
   const perMonth = perTest * (24 / s.intervalHours) * 30;
-  return `bis zu ${formatBytes(perTest)} pro Messung · ${intervalLabel(s.intervalHours)} bis zu ${formatBytes(perMonth)} im Monat`;
+  return tt('upToPerMeasurement', {
+    bytes: formatBytes(perTest),
+    intervalLabel: intervalLabel(s.intervalHours),
+    bytes2: formatBytes(perMonth),
+  });
 }
 
 /** At most `max` bars: averages neighbouring ok results; failed results are left out. */
@@ -221,17 +233,20 @@ export function speedtestSentence(r: SpeedtestResponse | undefined): {
   em: string | null;
   rest: string;
 } {
-  if (!r) return { em: null, rest: 'Speedtest' };
-  if (!r.settings.serverId) return { em: null, rest: 'Speedtest: kein Server gewählt.' };
+  if (!r) return { em: null, rest: tt('speedTest') };
+  if (!r.settings.serverId) return { em: null, rest: tt('speedTestNoServer') };
   const last = r.results[r.results.length - 1];
-  if (!last) return { em: null, rest: 'Noch keine Messung.' };
+  if (!last) return { em: null, rest: tt('noMeasurementYet') };
   if (!last.ok)
-    return { em: `Letzte Messung fehlgeschlagen`, rest: last.error ? ` · ${last.error}` : '' };
+    return { em: tt('lastMeasurementFailed'), rest: last.error ? ` · ${last.error}` : '' };
   const text = `${formatMbps(last.downloadMbps)} Download, ${formatMbps(last.uploadMbps)} Upload`;
   if (isSlow(last, r.settings)) {
     const want = r.settings.minDownMbps;
     return {
-      em: `Internet langsam: ${formatMbps(last.downloadMbps)}${want != null ? ` statt ${formatNumber(want, 1)}` : ''}`,
+      em: tt('internetSlow', {
+        mbps: formatMbps(last.downloadMbps),
+        v: want != null ? tt('insteadOf', { number: formatNumber(want, 1) }) : '',
+      }),
       rest: '',
     };
   }

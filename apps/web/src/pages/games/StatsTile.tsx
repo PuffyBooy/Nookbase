@@ -16,6 +16,8 @@ import {
   sortPlayers,
   statsKey,
 } from '../../lib/gameFeatures.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 const RANGES = [7, 30] as const;
 const MAX_ROWS = 20;
@@ -26,6 +28,7 @@ const MAX_ROWS = 20;
  * the peak. 7 or 30 days.
  */
 export function StatsTile({ game, now }: { game: GameSummary; now: Date }): ReactElement {
+  const t = useT(gameUiDict);
   const [days, setDays] = useState<7 | 30>(7);
   const q = useQuery({
     queryKey: statsKey(game.id, days),
@@ -39,13 +42,13 @@ export function StatsTile({ game, now }: { game: GameSummary; now: Date }): Reac
 
   return (
     <Tile
-      title="Statistik"
+      title={t('stats')}
       icon="users"
       count={data ? String(data.players.length) : undefined}
       span={2}
       flush
       actions={
-        <div className="app-range" role="group" aria-label="Zeitraum">
+        <div className="app-range" role="group" aria-label={t('range')}>
           {RANGES.map((r) => (
             <Button
               key={r}
@@ -54,14 +57,12 @@ export function StatsTile({ game, now }: { game: GameSummary; now: Date }): Reac
               aria-pressed={r === days}
               onClick={() => setDays(r)}
             >
-              {r} Tage
+              {t('days', { n: r })}
             </Button>
           ))}
         </div>
       }
-      footer={
-        <span className="app-foot-text">Daten der letzten 90 Tage · Abfrage jede Minute</span>
-      }
+      footer={<span className="app-foot-text">{t('statsFoot')}</span>}
     >
       {q.error && !data ? (
         <div className="app-pad">
@@ -71,44 +72,44 @@ export function StatsTile({ game, now }: { game: GameSummary; now: Date }): Reac
       {data && bars ? (
         <div className="app-pad hz-form">
           <div className="app-stats-hours">
-            <span className="hz-label">Ø Spieler pro Stunde</span>
+            <span className="hz-label">{t('perHour')}</span>
             <Sparkline data={bars.data} width={240} height={40} tone="muted" />
             <span className="app-stats-axis">
-              <span>{String(bars.first).padStart(2, '0')} Uhr</span>
-              <span>jetzt</span>
+              <span>{t('hourShort', { h: String(bars.first).padStart(2, '0') })}</span>
+              <span>{t('now')}</span>
             </span>
             <span className="hz-sr">{hoursSummary(data.hours)}</span>
           </div>
           <dl className="app-kv">
-            <dt>Spitzenzeit</dt>
-            <dd>{peakHour ?? 'noch keine Spieler'}</dd>
-            <dt>Höchststand</dt>
+            <dt>{t('peakTime')}</dt>
+            <dd>{peakHour ?? t('noPlayersYet')}</dd>
+            <dt>{t('peak')}</dt>
             <dd>{peakText(data.peak, now)}</dd>
           </dl>
         </div>
       ) : null}
       {data && !data.names ? (
-        <p className="app-empty app-pad">
-          {game.game} meldet keine Spielernamen, nur die Zahl. Deshalb keine Liste pro Spieler.
-        </p>
+        <p className="app-empty app-pad">{t('noNames', { game: game.game })}</p>
       ) : null}
       {data && data.names && players.length === 0 ? (
-        <p className="app-empty app-pad">In den letzten {days} Tagen hat niemand gespielt.</p>
+        <p className="app-empty app-pad">{t('nobody', { n: days })}</p>
       ) : null}
       {players.slice(0, MAX_ROWS).map((p) => (
         <div key={p.name} className="hz-row" data-testid="stats-player">
           <div className="hz-row-main">
             <span className="hz-row-name app-break">{p.name}</span>
             <span className="hz-row-sub">
-              {plural(p.sessions, 'Sitzung', 'Sitzungen')} · zuletzt{' '}
-              {formatWhen(new Date(p.lastSeen), now)}
+              {t('lastSeen', {
+                sessions: plural(p.sessions, t('sessionOne'), t('sessionMany')),
+                when: formatWhen(new Date(p.lastSeen), now),
+              })}
             </span>
           </div>
           <div className="hz-row-meta">{playtimeText(p.seconds)}</div>
         </div>
       ))}
       {players.length > MAX_ROWS ? (
-        <p className="app-empty app-pad">+{players.length - MAX_ROWS} weitere Spieler</p>
+        <p className="app-empty app-pad">{t('morePlayers', { n: players.length - MAX_ROWS })}</p>
       ) : null}
     </Tile>
   );

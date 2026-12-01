@@ -4,6 +4,8 @@ import { Alert, Button, StatusDot } from '@hz/ui';
 import { Dialog } from '../../components/Dialog.js';
 import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
+import { useT } from '../../i18n/dict.js';
+import { containerPagesDict } from './i18n.js';
 import { useContainerAction } from './useContainerAction.js';
 
 export interface UpdateDialogProps {
@@ -18,11 +20,12 @@ export interface UpdateDialogProps {
  * with the same config. The core picks the agent action; the dialog only explains it.
  */
 export function UpdateDialog({ open, container, onClose }: UpdateDialogProps): ReactElement {
+  const t = useT(containerPagesDict);
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={`${container.name} aktualisieren`}
+      title={t('updateTitle', { name: container.name })}
       dismissable={false}
     >
       <UpdateBody container={container} onClose={onClose} />
@@ -31,6 +34,7 @@ export function UpdateDialog({ open, container, onClose }: UpdateDialogProps): R
 }
 
 function UpdateBody({ container: c, onClose }: Omit<UpdateDialogProps, 'open'>): ReactElement {
+  const t = useT(containerPagesDict);
   const run = useContainerAction(c);
   const compose = c.composeManaged && c.composeProject;
 
@@ -38,12 +42,12 @@ function UpdateBody({ container: c, onClose }: Omit<UpdateDialogProps, 'open'>):
     const image = run.data.container?.image ?? c.image;
     return (
       <div className="hz-dialog-body">
-        <Alert tone="ok" title={`${c.name} läuft mit dem neuen Image.`}>
+        <Alert tone="ok" title={t('updatedOk', { name: c.name })}>
           {image}
         </Alert>
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>
@@ -54,12 +58,12 @@ function UpdateBody({ container: c, onClose }: Omit<UpdateDialogProps, 'open'>):
     <div className="hz-dialog-body">
       <p className="hz-dialog-text">
         {compose
-          ? `Zieht die neuen Images für das Compose-Projekt ${c.composeProject} und startet geänderte Container neu (docker compose pull && up -d).`
-          : `Zieht ${c.image} neu und erstellt ${c.name} mit derselben Konfiguration neu.`}{' '}
-        {c.name} ist dabei kurz nicht erreichbar.
+          ? t('updateCompose', { project: c.composeProject ?? '' })
+          : t('updateSingle', { image: c.image, name: c.name })}{' '}
+        {t('briefDown', { name: c.name })}
       </p>
       <dl className="app-kv">
-        <dt>Server</dt>
+        <dt>{t('server')}</dt>
         <dd>{c.serverName}</dd>
         <dt>Image</dt>
         <dd>{c.image}</dd>
@@ -72,16 +76,13 @@ function UpdateBody({ container: c, onClose }: Omit<UpdateDialogProps, 'open'>):
       </dl>
       <div className="app-line" aria-live="polite">
         {run.isPending ? (
-          <StatusDot
-            status="busy"
-            label={compose ? 'Pull und Neustart laufen …' : 'Pull und Neuaufbau laufen …'}
-          />
+          <StatusDot status="busy" label={compose ? t('pullRestart') : t('pullRebuild')} />
         ) : null}
       </div>
       {run.error ? <FormError title={errorText(run.error)} /> : null}
       <div className="hz-dialog-foot">
         <Button onClick={onClose} disabled={run.isPending}>
-          Abbrechen
+          {t('cancel')}
         </Button>
         <Button
           variant="primary"
@@ -89,7 +90,7 @@ function UpdateBody({ container: c, onClose }: Omit<UpdateDialogProps, 'open'>):
           disabled={run.isPending}
           onClick={() => run.mutate('update')}
         >
-          Image aktualisieren
+          {t('updateImage')}
         </Button>
       </div>
     </div>

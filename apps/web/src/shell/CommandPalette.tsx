@@ -29,6 +29,28 @@ import { ApplyDialog } from '../pages/suggestions/SuggestionRow.js';
 import { aiErrorText } from '../pages/suggestions/SuggestionsPage.js';
 import { showErrorToast } from './AlertToasts.js';
 import { navItems, settingsItem, shortcutLabel } from '../nav.js';
+import { tr, useT } from '../i18n/dict.js';
+import { navDict } from '../i18n/shell.js';
+import { pageMetaDict, paletteDict } from './i18n.js';
+
+const t = tr(paletteDict);
+const pm = tr(pageMetaDict);
+const nav = tr(navDict);
+
+/** A fixed page action whose label follows the language (getters, read when listed). */
+function pageAction(id: string, label: () => string, to: string, icon: IconName): PaletteCommand {
+  return {
+    id,
+    get label() {
+      return label();
+    },
+    to,
+    icon,
+    get hint() {
+      return t('page');
+    },
+  };
+}
 
 export interface PaletteConfirm {
   /** Question in the confirm view, status first: "minecraft neu starten?" */
@@ -70,17 +92,11 @@ export const paletteCommands: PaletteCommand[] = pageCommands();
 
 /** Fixed actions that only show up while searching. */
 export const staticActions: PaletteCommand[] = [
-  { id: 'wall', label: 'Wandmodus öffnen', to: '/wall', icon: 'wifi', hint: 'Seite' },
+  pageAction('wall', () => t('openWall'), '/wall', 'wifi'),
   // M39 Komfort (pages without a nav entry).
-  { id: 'problems', label: 'Was ist kaputt?', to: '/problems', icon: 'bell', hint: 'Seite' },
-  { id: 'cleanup', label: 'Aufräumen', to: '/cleanup', icon: 'container', hint: 'Seite' },
-  {
-    id: 'update-assistant',
-    label: 'Update-Assistent',
-    to: '/update-assistant',
-    icon: 'refresh',
-    hint: 'Seite',
-  },
+  pageAction('problems', () => pm('problems'), '/problems', 'bell'),
+  pageAction('cleanup', () => pm('cleanup'), '/cleanup', 'container'),
+  pageAction('update-assistant', () => pm('updateAssistant'), '/update-assistant', 'refresh'),
 ];
 
 /**
@@ -96,14 +112,14 @@ export function haCommands(qc: QueryClient, state: HaState | undefined): Palette
       const on = isOn(i);
       return {
         id: `ha:${i.entityId}`,
-        label: `${i.label} ${on ? 'ausschalten' : 'einschalten'}`,
+        label: t(on ? 'switchOff' : 'switchOn', { name: i.label }),
         to: '/home',
         icon: 'power' as const,
-        hint: on ? 'AN' : 'AUS',
+        hint: on ? t('on') : t('off'),
         // Errors revert the switch and show a short toast.
         run: () =>
           runToggle(qc, i.entityId, !on).catch((err: unknown) =>
-            showErrorToast(`${i.label} nicht geschaltet`, errorText(err)),
+            showErrorToast(t('notSwitched', { name: i.label }), errorText(err)),
           ),
       };
     });
@@ -118,16 +134,16 @@ export function serverCommands(servers: readonly ServerSummary[]): PaletteComman
         label: s.name,
         to: `/servers/${encodeURIComponent(s.id)}`,
         icon: 'server',
-        hint: 'Server',
+        hint: pm('server'),
       },
     ];
     if (s.allowTerminal && s.connected) {
       out.push({
         id: `console:${s.id}`,
-        label: `Konsole ${s.name}`,
+        label: t('console', { name: s.name }),
         to: `/console?server=${encodeURIComponent(s.id)}`,
         icon: 'terminal',
-        hint: 'Konsole',
+        hint: t('consoleHint'),
       });
     }
     return out;
@@ -142,21 +158,21 @@ export function containerCommands(
   return containers.flatMap((c) => [
     {
       id: `container-logs:${c.id}`,
-      label: `${c.name} Logs`,
+      label: t('containerLogs', { name: c.name }),
       to: `/containers/${encodeURIComponent(c.id)}/logs`,
       icon: 'container' as const,
       hint: c.serverName,
     },
     {
       id: `container-restart:${c.id}`,
-      label: `${c.name} neu starten`,
+      label: t('restart', { name: c.name }),
       to: '/containers',
       icon: 'refresh' as const,
       hint: c.serverName,
       confirm: {
-        title: `${c.name} auf ${c.serverName} neu starten?`,
-        text: 'Der Container ist für einige Sekunden weg.',
-        action: 'Neu starten',
+        title: t('restartContainerQ', { name: c.name, server: c.serverName }),
+        text: t('restartContainerText'),
+        action: t('restartAction'),
       },
       run: async () => {
         await runContainerAction(c.id, 'restart');
@@ -178,14 +194,14 @@ export function gameCommands(qc: QueryClient, games: readonly GameSummary[]): Pa
       label: g.name,
       to: `/games/${encodeURIComponent(g.id)}`,
       icon: 'gamepad',
-      hint: 'Gameserver',
+      hint: nav('games'),
     };
     if (!isGameRunning(g)) {
       return [
         page,
         {
           id: `game-start:${g.id}`,
-          label: `${g.name} starten`,
+          label: t('start', { name: g.name }),
           to: '/games',
           icon: 'play',
           hint: g.serverName,
@@ -197,27 +213,27 @@ export function gameCommands(qc: QueryClient, games: readonly GameSummary[]): Pa
       page,
       {
         id: `game-restart:${g.id}`,
-        label: `${g.name} neu starten`,
+        label: t('restart', { name: g.name }),
         to: '/games',
         icon: 'refresh',
         hint: g.serverName,
         confirm: {
-          title: `${g.name} neu starten?`,
-          text: 'Alle Spieler fliegen kurz raus.',
-          action: 'Neu starten',
+          title: t('restartQ', { name: g.name }),
+          text: t('restartGameText'),
+          action: t('restartAction'),
         },
         run: act('restart'),
       },
       {
         id: `game-stop:${g.id}`,
-        label: `${g.name} stoppen`,
+        label: t('stop', { name: g.name }),
         to: '/games',
         icon: 'stop',
         hint: g.serverName,
         confirm: {
-          title: `${g.name} stoppen?`,
-          text: 'Alle Spieler werden getrennt.',
-          action: 'Stoppen',
+          title: t('stopQ', { name: g.name }),
+          text: t('stopGameText'),
+          action: t('stopAction'),
         },
         run: act('stop'),
       },
@@ -238,25 +254,31 @@ export function repoCommands(qc: QueryClient, repos: readonly RepoSummary[]): Pa
       label: name,
       to: `/github/${encodeURIComponent(r.id)}`,
       icon: 'git',
-      hint: 'Repo',
+      hint: pm('repo'),
     };
     const deploys = r.targets
-      .filter((t) => t.headSha && !t.deploying)
-      .map((t): PaletteCommand => ({
-        id: `deploy:${t.id}`,
-        label: r.targets.length > 1 ? `${name} auf ${t.serverName} deployen` : `${name} deployen`,
+      .filter((tg) => tg.headSha && !tg.deploying)
+      .map((tg): PaletteCommand => ({
+        id: `deploy:${tg.id}`,
+        label:
+          r.targets.length > 1
+            ? t('deployOn', { name, server: tg.serverName })
+            : t('deploy', { name }),
         to: `/github/${encodeURIComponent(r.id)}`,
         icon: 'git',
-        hint: t.serverName,
+        hint: tg.serverName,
         confirm: {
-          title: `${name} auf ${t.serverName} deployen?`,
-          text: `Commit ${t.headSha?.slice(0, 7) ?? ''} von ${t.branch} nach ${t.path}.${
-            t.behind ? ` ${t.behind} neue Commits.` : ''
-          }`,
-          action: 'Deployen',
+          title: t('deployQ', { name, server: tg.serverName }),
+          text:
+            t('deployText', {
+              sha: tg.headSha?.slice(0, 7) ?? '',
+              branch: tg.branch,
+              path: tg.path,
+            }) + (tg.behind ? t('deployBehind', { n: tg.behind }) : ''),
+          action: t('deployAction'),
         },
         run: async () => {
-          await startDeploy(t.id, { sha: t.headSha ?? undefined });
+          await startDeploy(tg.id, { sha: tg.headSha ?? undefined });
           await qc.invalidateQueries({ queryKey: reposKey });
         },
       }));
@@ -341,7 +363,7 @@ export function CommandPalette({
   modules = ALL_MODULES_ON,
 }: CommandPaletteProps): ReactElement {
   return (
-    <Dialog open={open} onClose={onClose} label="Befehlspalette" className="hz-palette">
+    <Dialog open={open} onClose={onClose} label={t('palette')} className="hz-palette">
       <PaletteBody onClose={onClose} onRun={onRun} modules={modules} />
     </Dialog>
   );
@@ -354,6 +376,7 @@ function PaletteBody({
   onRun,
   modules,
 }: Omit<CommandPaletteProps, 'open' | 'modules'> & { modules: Modules }): ReactElement {
+  const t = useT(paletteDict);
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const [confirm, setConfirm] = useState<PaletteCommand | null>(null);
@@ -393,9 +416,9 @@ function PaletteBody({
     if (!showAiRow(query, hits.length, modules.ai)) return hits;
     const ai: PaletteCommand = {
       id: AI_ASK_ID,
-      label: `KI fragen: „${query.trim()}“`,
+      label: t('askAi', { q: query.trim() }),
       to: '',
-      hint: 'KI',
+      hint: t('ai'),
     };
     // A question goes first, otherwise the AI row is the last resort.
     return isPaletteQuestion(query) ? [ai, ...hits] : [...hits, ai];
@@ -473,10 +496,10 @@ function PaletteBody({
         {error ? <FormError title={error} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={() => setConfirm(null)} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={busy} onClick={() => void execute(confirm)}>
-            {busy ? 'Läuft …' : c.action}
+            {busy ? t('running') : c.action}
           </Button>
         </div>
       </div>
@@ -492,13 +515,13 @@ function PaletteBody({
         <h2 className="hz-dialog-head">{asked}</h2>
         {ask.isPending ? (
           <p className="app-empty" role="status">
-            Die KI denkt nach …
+            {t('thinking')}
           </p>
         ) : null}
         {ask.error ? <FormError title={aiErrorText(ask.error)} /> : null}
         {a ? <p className="app-text">{a.answer}</p> : null}
         {a?.suggestions.length ? (
-          <div className="app-actions" aria-label="Vorgeschlagene Aktionen">
+          <div className="app-actions" aria-label={t('suggested')}>
             {a.suggestions.map((sug) => (
               <Button key={sug.id} size="sm" onClick={() => setApplying(sug)}>
                 {sug.title} …
@@ -514,7 +537,7 @@ function PaletteBody({
             }}
             data-autofocus=""
           >
-            Zurück
+            {t('back')}
           </Button>
         </div>
       </div>
@@ -529,12 +552,12 @@ function PaletteBody({
         className="hz-palette-input"
         type="text"
         role="combobox"
-        aria-label="Wohin?"
+        aria-label={t('whereTo')}
         aria-expanded={true}
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={active ? optionId(active) : undefined}
-        placeholder="Wohin? Seite, Server oder Aktion suchen …"
+        placeholder={t('placeholder')}
         autoComplete="off"
         spellCheck={false}
         value={query}
@@ -546,7 +569,7 @@ function PaletteBody({
         data-autofocus=""
       />
       {results.length ? (
-        <ul className="hz-palette-list" role="listbox" id={listId} aria-label="Ziele">
+        <ul className="hz-palette-list" role="listbox" id={listId} aria-label={t('targets')}>
           {results.map((c, i) => (
             <li
               key={c.id}
@@ -569,13 +592,13 @@ function PaletteBody({
         </ul>
       ) : (
         <div className="hz-palette-empty" role="status" id={listId}>
-          Kein Treffer für „{query.trim()}“.
+          {t('noHit', { q: query.trim() })}
         </div>
       )}
       <div className="hz-palette-foot" aria-hidden={true}>
-        <span>↑↓ wählen</span>
-        <span>Enter öffnen</span>
-        <span>Esc schließen</span>
+        <span>{t('keyPick')}</span>
+        <span>{t('keyOpen')}</span>
+        <span>{t('keyClose')}</span>
       </div>
     </>
   );

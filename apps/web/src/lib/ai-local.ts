@@ -12,6 +12,8 @@ import {
 import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatBytes, formatNumber } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { settingsAiDict } from '../pages/settings/i18n-ai.js';
 
 /** M36 Lokale KI (docs/M36-LOKALE-KI-PLAN.md): fetchers and pure helpers. */
 
@@ -70,26 +72,28 @@ export function removeLocalAi(confirmName: string): Promise<LocalAiStatus> {
 
 /** Status dot with text (form and text, never only colour). */
 export function localStateStatus(state: LocalAiState): { status: Status; label: string } {
+  const t = tr(settingsAiDict);
   switch (state) {
     case 'ready':
-      return { status: 'ok', label: 'BEREIT' };
+      return { status: 'ok', label: t('stReady') };
     case 'installing':
-      return { status: 'busy', label: 'INSTALLIERT' };
+      return { status: 'busy', label: t('stInstalling') };
     case 'pulling':
-      return { status: 'busy', label: 'LÄDT MODELL' };
+      return { status: 'busy', label: t('stPulling') };
     case 'removing':
-      return { status: 'busy', label: 'ENTFERNT' };
+      return { status: 'busy', label: t('stRemoving') };
     case 'error':
-      return { status: 'crit', label: 'FEHLER' };
+      return { status: 'crit', label: t('stError') };
     case 'none':
-      return { status: 'off', label: 'AUS' };
+      return { status: 'off', label: t('stOff') };
   }
 }
 
 export function verdictStatus(v: LocalAiCheck['verdict']): { status: Status; label: string } {
-  if (v === 'ok') return { status: 'ok', label: 'GEEIGNET' };
-  if (v === 'weak') return { status: 'warn', label: 'KNAPP' };
-  return { status: 'crit', label: 'ZU SCHWACH' };
+  const t = tr(settingsAiDict);
+  if (v === 'ok') return { status: 'ok', label: t('vOk') };
+  if (v === 'weak') return { status: 'warn', label: t('vWeak') };
+  return { status: 'crit', label: t('vTooWeak') };
 }
 
 export function benchStatus(v: LocalAiBenchmark['verdict']): Status {
@@ -103,7 +107,7 @@ export function modelLine(m: LocalAiStatus['models'][number]): string {
 
 /** "6,0 GB" from MiB, "unbekannt" for null. */
 export function mbText(mb: number | null): string {
-  return mb === null ? 'unbekannt' : `${formatNumber(mb / 1024, 1)} GB`;
+  return mb === null ? tr(settingsAiDict)('unknown') : `${formatNumber(mb / 1024, 1)} GB`;
 }
 
 /**
@@ -111,11 +115,12 @@ export function mbText(mb: number | null): string {
  * never get it (local_only, or no cloud key).
  */
 export function dataLine(s: Pick<LocalAiStatus, 'routing' | 'cloudReady' | 'cloudHost'>): string {
-  if (s.routing === 'cloud_only') return `an die Cloud (${s.cloudHost ?? 'kein Key'})`;
+  const t = tr(settingsAiDict);
+  if (s.routing === 'cloud_only') return t('toCloud', { host: s.cloudHost ?? t('noKey') });
   if (s.routing === 'local_then_cloud' && s.cloudReady) {
-    return `im Heimnetz, bei Ausfall an die Cloud (${s.cloudHost ?? '—'})`;
+    return t('homeThenCloud', { host: s.cloudHost ?? '—' });
   }
-  return 'bleiben im Heimnetz';
+  return t('stayHome');
 }
 
 /** True while the core works in the background (poll the status). */

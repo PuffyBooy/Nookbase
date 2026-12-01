@@ -23,6 +23,8 @@ import {
 import { useNow } from '../../lib/useNow.js';
 import { GuestActionDialog } from './GuestActionDialog.js';
 import { GuestRow } from './GuestRow.js';
+import { useT } from '../../i18n/dict.js';
+import { vmsDict } from './i18n.js';
 
 export const PROXMOX_SETTINGS_HREF = '/settings#anbindung-proxmox';
 
@@ -115,12 +117,13 @@ export function VmsPage(): ReactElement | null {
 }
 
 export function VmsNotConfigured(): ReactElement {
+  const t = useT(vmsDict);
   return (
     <NotConfigured
       integration="proxmox"
-      title="VMs"
+      title={t('title')}
       icon="cloud"
-      text="Proxmox ist noch nicht eingerichtet. Trag Adresse und API-Token ein, dann erscheinen hier alle VMs und LXC-Container."
+      text={t('notConfigured')}
     />
   );
 }
@@ -134,6 +137,7 @@ export interface VmsViewProps {
 }
 
 export function VmsView({ data, now, pending, rowError, onAction }: VmsViewProps): ReactElement {
+  const t = useT(vmsDict);
   const list = useMemo(() => sortGuests(data.guests), [data.guests]);
   const real = list.filter((g) => !g.template);
   const running = real.filter(isGuestRunning).length;
@@ -146,22 +150,20 @@ export function VmsView({ data, now, pending, rowError, onAction }: VmsViewProps
         <div className="app-stack">
           <Alert
             tone="crit"
-            title={`Proxmox nicht erreichbar: ${data.error}`}
+            title={t('unreachable', { error: data.error })}
             action={
               <Link className="hz-btn hz-btn-secondary hz-btn-sm" to={PROXMOX_SETTINGS_HREF}>
-                <span>Einstellungen</span>
+                <span>{t('settings')}</span>
               </Link>
             }
           >
-            {fetched
-              ? `Die Liste zeigt den Stand von ${formatAgo(fetched, now)}. Die Zentrale versucht es weiter.`
-              : 'Adresse, API-Token und Zertifikat prüfen. Die Zentrale versucht es weiter.'}
+            {fetched ? t('staleSince', { ago: formatAgo(fetched, now) }) : t('checkSettings')}
           </Alert>
         </div>
       ) : null}
       <div className="hz-grid app-grid">
         {data.nodes.length ? (
-          <Tile title="Knoten" icon="server" count={String(data.nodes.length)} span={4}>
+          <Tile title={t('nodes')} icon="server" count={String(data.nodes.length)} span={4}>
             <div className="app-nodes">
               {data.nodes.map((n) => {
                 const cpu = nodeCpuPct(n);
@@ -172,7 +174,7 @@ export function VmsView({ data, now, pending, rowError, onAction }: VmsViewProps
                       <span className="hz-row-name">{n.node}</span>
                       <StatusDot
                         status={n.online ? 'ok' : 'crit'}
-                        label={n.online ? 'online' : 'offline'}
+                        label={n.online ? t('online') : t('offline')}
                       />
                     </div>
                     {n.online ? (
@@ -197,7 +199,7 @@ export function VmsView({ data, now, pending, rowError, onAction }: VmsViewProps
                         />
                       </div>
                     ) : (
-                      <p className="app-empty">Knoten antwortet nicht.</p>
+                      <p className="app-empty">{t('nodeDown')}</p>
                     )}
                   </div>
                 );
@@ -206,20 +208,20 @@ export function VmsView({ data, now, pending, rowError, onAction }: VmsViewProps
           </Tile>
         ) : null}
         <Tile
-          title="VMs und Container"
+          title={t('guests')}
           icon="cloud"
-          count={`${running} von ${real.length} laufen${templates ? ` · ${plural(templates, 'Vorlage', 'Vorlagen')}` : ''}`}
+          count={`${t('guestCount', { running, total: real.length })}${templates ? ` · ${plural(templates, t('templateOne'), t('templateMany'))}` : ''}`}
           span={4}
           flush
           footer={
             <span className="app-foot-text">
-              {fetched ? `abgefragt ${formatAgo(fetched, now)} · ` : ''}alle 15 s aktualisiert ·
-              Herunterfahren, Stoppen und Neustart brauchen einen Code
+              {fetched ? t('fetched', { ago: formatAgo(fetched, now) }) : ''}
+              {t('footer')}
             </span>
           }
         >
           {list.length === 0 ? (
-            <p className="app-empty app-pad">Keine VMs oder Container auf Proxmox.</p>
+            <p className="app-empty app-pad">{t('noGuests')}</p>
           ) : (
             list.map((g) => {
               const k = keyOf(g);
@@ -235,7 +237,11 @@ export function VmsView({ data, now, pending, rowError, onAction }: VmsViewProps
                     <div className="app-ctr-error">
                       <Alert
                         tone="crit"
-                        title={`${g.name}: ${ACTION_LABEL.start} fehlgeschlagen. ${rowError.text}`}
+                        title={t('rowFailed', {
+                          name: g.name,
+                          action: ACTION_LABEL.start,
+                          error: rowError.text,
+                        })}
                       />
                     </div>
                   ) : null}

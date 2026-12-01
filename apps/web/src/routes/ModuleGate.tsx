@@ -2,7 +2,9 @@ import type { ModuleId } from '@hz/shared';
 import type { ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Tile } from '@hz/ui';
-import { anyModuleOn, MODULE_ICON, MODULE_PAGE, moduleLabels } from '../lib/modules.js';
+import { anyModuleOn, MODULE_ICON, moduleLabels, modulePage } from '../lib/modules.js';
+import { common } from '../i18n/common.js';
+import { useT } from '../i18n/dict.js';
 import { useModules } from '../lib/useModules.js';
 
 type ModuleRef = ModuleId | readonly ModuleId[];
@@ -35,16 +37,15 @@ export function ModuleOff({
 }): ReactElement {
   const list = asList(module);
   const first = list[0] ?? 'games';
-  const verb = list.length > 1 ? 'sind' : 'ist';
+  const t = useT(common);
+  const verb = t(list.length > 1 ? 'moduleOffVerbMany' : 'moduleOffVerbOne');
   return (
-    <Tile title={title ?? MODULE_PAGE[first]} icon={MODULE_ICON[first]}>
+    <Tile title={title ?? modulePage(first)} icon={MODULE_ICON[first]}>
       <div className="app-empty-block" data-testid="module-off">
-        <p className="app-empty">
-          Modul ausgeschaltet. {moduleLabels(list)} {verb} in dieser Zentrale nicht aktiv.
-        </p>
+        <p className="app-empty">{t('moduleOff', { names: moduleLabels(list), verb })}</p>
         <div>
           <Link className="hz-btn hz-btn-secondary hz-btn-sm" to="/settings#module">
-            <span>Einstellungen → Module</span>
+            <span>{t('moduleOffLink')}</span>
           </Link>
         </div>
       </div>

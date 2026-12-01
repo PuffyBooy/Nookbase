@@ -20,6 +20,8 @@ import {
 import { mergeById } from '../../lib/live.js';
 import { TargetDialog } from './TargetDialog.js';
 import type { DeployVars } from './useDeploy.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 export interface TargetsTileProps {
   repo: RepoSummary;
@@ -35,6 +37,7 @@ export function TargetsTile({
   deploying,
   onDeploy,
 }: TargetsTileProps): ReactElement {
+  const tt = useT(githubDict);
   const [editing, setEditing] = useState<DeployTarget | 'new' | null>(null);
   const [deleting, setDeleting] = useState<DeployTarget | null>(null);
   const block = repo.targets[0]
@@ -43,22 +46,19 @@ export function TargetsTile({
 
   return (
     <Tile
-      title="Deploy-Ziele"
+      title={tt('deployTargets')}
       icon="server"
       count={repo.targets.length || undefined}
       span={2}
       flush
       actions={
         <Button size="sm" icon="plus" onClick={() => setEditing('new')}>
-          Ziel anlegen
+          {tt('addTarget')}
         </Button>
       }
     >
       {repo.targets.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch kein Ziel. Leg fest, auf welchem Server und in welchem Ordner {repo.fullName} laufen
-          soll.
-        </p>
+        <p className="app-empty app-pad">{tt('noTargetYetChoose', { fullName: repo.fullName })}</p>
       ) : (
         <>
           {block !== 'ok' && block !== 'deploying' ? (
@@ -108,6 +108,7 @@ function TargetBlock({
   onEdit: () => void;
   onDelete: () => void;
 }): ReactElement {
+  const tt = useT(githubDict);
   const ok = deployBlock(repo, t) === 'ok';
   const outdated = needsDeploy(t);
   const behind = t.behind >= MAX_BEHIND ? `${MAX_BEHIND}+` : String(t.behind);
@@ -115,7 +116,7 @@ function TargetBlock({
     t.path,
     t.method,
     t.autoDeploy ? 'automatisch' : null,
-    t.liveSha ? `live ${shortSha(t.liveSha)}` : 'nicht deployt',
+    t.liveSha ? `live ${shortSha(t.liveSha)}` : tt('notDeployed'),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -131,11 +132,11 @@ function TargetBlock({
           <span className="hz-row-sub">{sub}</span>
         </div>
         {t.deploying ? (
-          <Badge tone="info">Deploy läuft</Badge>
+          <Badge tone="info">{tt('deployRunning')}</Badge>
         ) : t.liveSha && t.behind > 0 ? (
-          <Badge tone="accent">{behind} neu</Badge>
+          <Badge tone="accent">{tt('new', { behind })}</Badge>
         ) : t.liveSha ? (
-          <Badge tone="ok">aktuell</Badge>
+          <Badge tone="ok">{tt('upToDate')}</Badge>
         ) : null}
         <div className="hz-row-actions">
           {ok ? (
@@ -144,26 +145,29 @@ function TargetBlock({
               variant={outdated ? 'primary' : 'secondary'}
               disabled={deploying}
               onClick={onDeploy}
-              aria-label={`${outdated ? 'Deploy' : 'Neu deployen'} auf ${t.serverName}`}
+              aria-label={tt('actionOn', {
+                action: outdated ? tt('deploy2') : tt('deployAgain'),
+                server: t.serverName,
+              })}
             >
-              {outdated ? 'Deploy' : 'Neu deployen'}
+              {outdated ? tt('deploy2') : tt('deployAgain')}
             </Button>
           ) : null}
           <Button
             size="sm"
             variant="ghost"
             onClick={onEdit}
-            aria-label={`Ziel ${t.serverName} bearbeiten`}
+            aria-label={tt('editTarget', { serverName: t.serverName })}
           >
-            Bearbeiten
+            {tt('edit')}
           </Button>
           <Button
             size="sm"
             variant="ghost"
             onClick={onDelete}
-            aria-label={`Ziel ${t.serverName} löschen`}
+            aria-label={tt('deleteTarget', { serverName: t.serverName })}
           >
-            Löschen
+            {tt('delete')}
           </Button>
         </div>
       </div>
@@ -183,6 +187,7 @@ export function DeployKeyStep({
   repo: RepoSummary;
   target: DeployTarget;
 }): ReactElement {
+  const tt = useT(githubDict);
   const qc = useQueryClient();
   const create = useMutation({
     mutationFn: () => createDeployKey(t.id),
@@ -196,17 +201,21 @@ export function DeployKeyStep({
   if (t.publicKey) {
     return (
       <div className="app-pad app-stack">
-        <CopyBlock label={`Deploy-Key von ${t.serverName}`} text={t.publicKey} inline />
+        <CopyBlock
+          label={tt('deployKeyOf', { serverName: t.serverName })}
+          text={t.publicKey}
+          inline
+        />
         <ol className="app-howto">
           <li>
-            Bei GitHub{' '}
+            {tt('onGithubOpen')}{' '}
             <a href={deployKeyUrl(repo.fullName)} target="_blank" rel="noopener noreferrer">
               Settings → Deploy keys → Add deploy key
             </a>{' '}
-            öffnen.
+            {tt('text')}
           </li>
-          <li>Titel z. B. „homelab {t.serverName}“, den Key oben einfügen.</li>
-          <li>„Allow write access“ aus lassen. Der Key darf nur lesen.</li>
+          <li>{tt('titleEGHomelab', { serverName: t.serverName })}</li>
+          <li>{tt('leaveAllowWriteAccess')}</li>
         </ol>
       </div>
     );
@@ -216,13 +225,13 @@ export function DeployKeyStep({
     <div className="app-pad app-stack">
       <p className="app-text">
         {repo.private
-          ? `Privates Repo: ${t.serverName} braucht einen Deploy-Key, um zu klonen.`
-          : 'Öffentliches Repo: Klonen geht ohne Key. Ein Deploy-Key ist optional.'}
+          ? tt('privateRepoNeedsA', { serverName: t.serverName })
+          : tt('publicRepoCloningWorks')}
       </p>
       {create.error ? <FormError title={errorText(create.error)} /> : null}
       <div className="hz-form-actions">
         <Button size="sm" icon="lock" disabled={create.isPending} onClick={() => create.mutate()}>
-          Deploy-Key erzeugen
+          {tt('createDeployKey')}
         </Button>
       </div>
     </div>
@@ -238,6 +247,7 @@ function DeleteTargetDialog({
   target: DeployTarget;
   onClose: () => void;
 }): ReactElement {
+  const tt = useT(githubDict);
   const qc = useQueryClient();
   const del = useMutation({
     mutationFn: () => deleteTarget(target.id),
@@ -251,19 +261,18 @@ function DeleteTargetDialog({
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`Ziel auf ${target.serverName} löschen`}>
+    <Dialog open onClose={onClose} title={tt('deleteTargetOn', { serverName: target.serverName })}>
       <div className="hz-dialog-body">
         <p className="hz-dialog-text">
-          Die Zentrale deployt {repo.fullName} nicht mehr nach {target.path}. Was dort läuft, läuft
-          weiter, und der Ordner bleibt auf dem Server.
+          {tt('theHubNoLonger2', { fullName: repo.fullName, path: target.path })}
         </p>
         {del.error ? <FormError title={errorText(del.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {tt('cancel')}
           </Button>
           <Button variant="danger" disabled={del.isPending} onClick={() => del.mutate()}>
-            Löschen
+            {tt('delete')}
           </Button>
         </div>
       </div>

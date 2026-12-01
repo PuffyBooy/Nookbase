@@ -16,6 +16,8 @@ import {
   type WhitelistRequest,
 } from '../../lib/gameFeatures.js';
 import { gameErrorText } from './useGameAction.js';
+import { useT } from '../../i18n/dict.js';
+import { gameAdminDict } from './i18n.js';
 
 /**
  * Whitelist-Anfragen (M12): friends with the right "Whitelist-Anfrage" enter their
@@ -29,6 +31,7 @@ export function WhitelistRequestsTile({
   game: GameSummary;
   now: Date;
 }): ReactElement {
+  const t = useT(gameAdminDict);
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: whitelistRequestsKey(game.id),
@@ -49,16 +52,14 @@ export function WhitelistRequestsTile({
 
   return (
     <Tile
-      title="Whitelist-Anfragen"
+      title={t('wlTitle')}
       icon="lock"
-      count={q.data ? (open ? `${open} offen` : String(list.length)) : undefined}
+      count={q.data ? (open ? t('nOpen', { n: open }) : String(list.length)) : undefined}
       span={2}
       flush
       footer={
         <span className="app-foot-text">
-          {running
-            ? 'Bestätigen trägt den Namen per RCON in die Whitelist ein'
-            : `Bestätigen geht, sobald ${game.name} läuft`}
+          {running ? t('wlRunning') : t('wlStopped', { name: game.name })}
         </span>
       }
     >
@@ -72,18 +73,13 @@ export function WhitelistRequestsTile({
           <FormError
             title={
               isApiError(decide.error, 'conflict') && !running
-                ? `${game.name} läuft nicht. Erst starten, dann bestätigen.`
+                ? t('wlNotRunning', { name: game.name })
                 : gameErrorText(decide.error)
             }
           />
         </div>
       ) : null}
-      {q.data && list.length === 0 ? (
-        <p className="app-empty app-pad">
-          Keine Anfragen. Freunde stellen sie über einen Benutzerlink mit dem Recht
-          „Whitelist-Anfrage“.
-        </p>
-      ) : null}
+      {q.data && list.length === 0 ? <p className="app-empty app-pad">{t('wlNone')}</p> : null}
       {list.map((r) => {
         const st = REQUEST_STATE[r.state];
         const pending = decide.isPending && decide.variables?.id === r.id;
@@ -94,7 +90,7 @@ export function WhitelistRequestsTile({
               <span className="hz-row-name">{r.player}</span>
               <span className="hz-row-sub">
                 {r.person} · {formatWhen(new Date(r.createdAt), now)}
-                {r.decidedAt ? ` · entschieden ${formatWhen(new Date(r.decidedAt), now)}` : ''}
+                {r.decidedAt ? t('decided', { when: formatWhen(new Date(r.decidedAt), now) }) : ''}
               </span>
             </div>
             {r.state === 'pending' ? (
@@ -103,21 +99,19 @@ export function WhitelistRequestsTile({
                   size="sm"
                   variant="ghost"
                   disabled={decide.isPending}
-                  aria-label={`Anfrage von ${r.player} ablehnen`}
+                  aria-label={t('rejectAria', { name: r.player })}
                   onClick={() => decide.mutate({ id: r.id, decision: 'reject' })}
                 >
-                  Ablehnen
+                  {t('reject')}
                 </Button>
                 <Button
                   size="sm"
                   icon="check"
                   disabled={decide.isPending}
-                  aria-label={`${r.player} auf die Whitelist`}
+                  aria-label={t('approveAria', { name: r.player })}
                   onClick={() => decide.mutate({ id: r.id, decision: 'approve' })}
                 >
-                  {pending && decide.variables?.decision === 'approve'
-                    ? 'Trägt ein …'
-                    : 'Bestätigen'}
+                  {pending && decide.variables?.decision === 'approve' ? t('adding') : t('approve')}
                 </Button>
               </div>
             ) : null}

@@ -13,19 +13,23 @@ import {
   unbanIp,
   type UnbanTarget,
 } from '../../lib/ops.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { trLabels } from '../../lib/labels.js';
+import { securityDict } from './i18n.js';
 
 /** Banned IPs shown per jail before "Alle zeigen". */
 const IP_PREVIEW = 20;
 
-const STATE_TEXT: Record<Exclude<Fail2banServer['state'], 'ok'>, string> = {
-  not_installed: 'fail2ban ist auf diesem Server nicht installiert oder läuft nicht.',
-  offline: 'Server offline. Die Sperren erscheinen, sobald sich der Agent meldet.',
-  unsupported: 'Agent zu alt für Fail2ban. Agent aktualisieren.',
-  failed: 'Abfrage fehlgeschlagen. Log des Agents prüfen.',
-};
+const STATE_TEXT: Record<Exclude<Fail2banServer['state'], 'ok'>, string> = trLabels(securityDict, {
+  not_installed: 'f2bNotInstalled',
+  offline: 'f2bOffline',
+  unsupported: 'f2bUnsupported',
+  failed: 'f2bFailed',
+});
 
 /** Sicherheit → Fail2ban (module fail2ban): jails and banned IPs per server, unban. */
 export function Fail2banSection(): ReactElement {
+  const t = useT(securityDict);
   const list = useQuery({
     queryKey: fail2banKey,
     queryFn: ({ signal }) => fetchFail2ban(signal),
@@ -43,14 +47,14 @@ export function Fail2banSection(): ReactElement {
   if (!list.data) {
     return (
       <Tile title="Fail2ban" icon="lock" span={4}>
-        <p className="app-empty">Lade Fail2ban …</p>
+        <p className="app-empty">{t('f2bLoading')}</p>
       </Tile>
     );
   }
   if (list.data.servers.length === 0) {
     return (
       <Tile title="Fail2ban" icon="lock" span={4}>
-        <p className="app-empty">Noch kein Server verbunden.</p>
+        <p className="app-empty">{t('noServer')}</p>
       </Tile>
     );
   }
@@ -75,11 +79,12 @@ export function Fail2banTile({
   server: Fail2banServer;
   onUnban: (jail: string, ip: string) => void;
 }): ReactElement {
+  const t = useT(securityDict);
   const st = FAIL2BAN_STATE[server.state];
   const banned = server.jails.reduce((n, j) => n + j.currentlyBanned, 0);
   return (
     <Tile
-      title={`Fail2ban · ${server.name}`}
+      title={t('f2bTitle', { name: server.name })}
       icon="lock"
       span={2}
       status={st.status}
@@ -91,13 +96,15 @@ export function Fail2banTile({
         {server.state !== 'ok' ? (
           <p className="app-empty app-pad">{STATE_TEXT[server.state]}</p>
         ) : server.jails.length === 0 ? (
-          <p className="app-empty app-pad">Keine Jails aktiv.</p>
+          <p className="app-empty app-pad">{t('noJails')}</p>
         ) : (
           server.jails.map((j) => (
             <JailBlock key={j.name} jail={j} onUnban={(ip) => onUnban(j.name, ip)} />
           ))
         )}
-        <p className="app-text app-pad">Stand {formatAgo(new Date(server.fetchedAt))}</p>
+        <p className="app-text app-pad">
+          {t('asOf', { ago: formatAgo(new Date(server.fetchedAt)) })}
+        </p>
       </div>
     </Tile>
   );
@@ -110,6 +117,7 @@ function JailBlock({
   jail: Fail2banServer['jails'][number];
   onUnban: (ip: string) => void;
 }): ReactElement {
+  const t = useT(securityDict);
   const [all, setAll] = useState(false);
   const ips = all ? jail.bannedIps : jail.bannedIps.slice(0, IP_PREVIEW);
   return (
@@ -118,9 +126,12 @@ function JailBlock({
         <div className="hz-row-main">
           <span className="hz-row-name hz-mono">{jail.name}</span>
           <span className="hz-row-sub">
-            {formatNumber(jail.currentlyBanned, 0)} gesperrt (gesamt{' '}
-            {formatNumber(jail.totalBanned, 0)}) · {formatNumber(jail.currentlyFailed, 0)}{' '}
-            Fehlversuche (gesamt {formatNumber(jail.totalFailed, 0)})
+            {t('jailLine', {
+              banned: formatNumber(jail.currentlyBanned, 0),
+              totalBanned: formatNumber(jail.totalBanned, 0),
+              failed: formatNumber(jail.currentlyFailed, 0),
+              totalFailed: formatNumber(jail.totalFailed, 0),
+            })}
           </span>
         </div>
       </div>
@@ -130,7 +141,7 @@ function JailBlock({
       {jail.bannedIps.length > IP_PREVIEW ? (
         <div className="app-pad">
           <button type="button" className="app-more" onClick={() => setAll((a) => !a)}>
-            {all ? 'Weniger zeigen' : `Alle ${formatNumber(jail.bannedIps.length, 0)} zeigen`}
+            {all ? t('showLess') : t('showAll', { n: formatNumber(jail.bannedIps.length, 0) })}
           </button>
         </div>
       ) : null}
@@ -148,6 +159,8 @@ export function BannedIpRow({
   jail: string;
   onUnban: () => void;
 }): ReactElement {
+  // No hook here: tests call this row as a plain function (the App re-renders on a switch).
+  const t = tr(securityDict);
   return (
     <div className="hz-row" data-testid="banned-ip">
       <div className="hz-row-main">
@@ -158,10 +171,10 @@ export function BannedIpRow({
           size="sm"
           variant="ghost"
           aria-haspopup="dialog"
-          aria-label={`${ip} in ${jail} entsperren`}
+          aria-label={t('unbanLabel', { ip, jail })}
           onClick={onUnban}
         >
-          Entsperren
+          {t('unban')}
         </Button>
       </div>
     </div>
@@ -176,6 +189,7 @@ export function UnbanDialog({
   target: UnbanTarget & { serverName: string };
   onClose: () => void;
 }): ReactElement {
+  const t = useT(securityDict);
   const qc = useQueryClient();
   const act = useMutation({
     mutationFn: () => unbanIp({ serverId: target.serverId, jail: target.jail, ip: target.ip }),
@@ -187,19 +201,18 @@ export function UnbanDialog({
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`${target.ip} entsperren?`}>
+    <Dialog open onClose={onClose} title={t('unbanQ', { ip: target.ip })}>
       <div className="hz-dialog-body">
         <p className="hz-dialog-text">
-          {target.ip} darf sich auf {target.serverName} wieder bei {target.jail} anmelden. Bei
-          weiteren Fehlversuchen sperrt Fail2ban die Adresse erneut. Wird protokolliert.
+          {t('unbanText', { ip: target.ip, server: target.serverName, jail: target.jail })}
         </p>
         {act.error ? <FormError title={errorText(act.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={act.isPending} onClick={() => act.mutate()}>
-            {act.isPending ? 'Entsperrt …' : 'Entsperren'}
+            {act.isPending ? t('unbanning') : t('unban')}
           </Button>
         </div>
       </div>

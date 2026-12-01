@@ -1,3 +1,6 @@
+import { useT } from '../../i18n/dict.js';
+import { tr } from '../../i18n/dict.js';
+import { settingsGithubDict } from './i18n-github.js';
 import type { GithubSettings, RepoSummary } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
@@ -26,8 +29,7 @@ import { mergeById } from '../../lib/live.js';
 /** The user closed the step-up dialog: no error line for that. */
 function shownError(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
-  if (isApiError(err, 'invalid_input'))
-    return 'GitHub hat den Token abgelehnt. Rechte und Ablauf prüfen.';
+  if (isApiError(err, 'invalid_input')) return tr(settingsGithubDict)('tokenRejected');
   return errorText(err);
 }
 
@@ -36,6 +38,7 @@ function shownError(err: unknown): string | null {
  * The token is write-only: the field is cleared after saving and never shown again.
  */
 export function GithubTile(): ReactElement {
+  const t = useT(settingsGithubDict);
   const qc = useQueryClient();
   const settings = useGithubSettings();
   const repos = useRepos();
@@ -51,7 +54,7 @@ export function GithubTile(): ReactElement {
   }, [hash, settings.data]);
 
   const save = useMutation({
-    mutationFn: (t: string) => setGithubToken(t),
+    mutationFn: (tok: string) => setGithubToken(tok),
     onSuccess: (s) => {
       setToken('');
       qc.setQueryData<GithubSettings>(githubSettingsKey, s);
@@ -81,7 +84,7 @@ export function GithubTile(): ReactElement {
   return (
     <div id="github" ref={anchor} className="app-anchor">
       <Tile
-        title="GitHub"
+        title={t('github')}
         icon="git"
         count={s?.login ?? undefined}
         status={s ? (s.error ? 'warn' : s.tokenSet ? 'ok' : 'off') : undefined}
@@ -90,39 +93,39 @@ export function GithubTile(): ReactElement {
         {s ? (
           <>
             <dl className="app-kv">
-              <dt>Token</dt>
-              <dd>{s.tokenSet ? 'hinterlegt' : 'kein Token'}</dd>
-              <dt>Konto</dt>
+              <dt>{t('token')}</dt>
+              <dd>{s.tokenSet ? t('stored') : t('noToken')}</dd>
+              <dt>{t('account')}</dt>
               <dd>{s.login ?? '—'}</dd>
-              <dt>Abgleich</dt>
+              <dt>{t('sync')}</dt>
               <dd>
                 {s.lastPollAt
                   ? `${formatWhen(new Date(s.lastPollAt))} · ${formatAgo(new Date(s.lastPollAt))}`
-                  : 'noch keiner'}
+                  : t('noneYet')}
               </dd>
-              <dt>Rate-Limit</dt>
+              <dt>{t('rateLimit')}</dt>
               <dd>
                 {s.rateRemaining != null
-                  ? `${formatNumber(s.rateRemaining, 0)} Anfragen übrig`
+                  ? t('requestsLeft', { n: formatNumber(s.rateRemaining, 0) })
                   : '—'}
               </dd>
-              <dt>Repos</dt>
+              <dt>{t('repos')}</dt>
               <dd>
                 {repos.data ? (
-                  <Link to="/github">{plural(repos.data.length, 'Repo', 'Repos')}</Link>
+                  <Link to="/github">{plural(repos.data.length, t('repoOne'), t('repoMany'))}</Link>
                 ) : (
                   '—'
                 )}
               </dd>
             </dl>
             {s.error ? (
-              <Alert tone="warn" title={`GitHub-Abgleich gestört: ${s.error}`}>
-                Token prüfen oder ersetzen. Repos zeigen bis dahin den letzten Stand.
+              <Alert tone="warn" title={t('syncBroken', { error: s.error })}>
+                {t('syncHint')}
               </Alert>
             ) : null}
             <form className="hz-form" onSubmit={submit} noValidate>
               <Field
-                label={s.tokenSet ? 'Neuer Token' : 'Token'}
+                label={s.tokenSet ? t('newToken') : t('token')}
                 mono
                 type="password"
                 autoComplete="off"
@@ -134,21 +137,19 @@ export function GithubTile(): ReactElement {
                   setFieldError(null);
                 }}
                 placeholder="github_pat_…"
-                hint="Fine-grained Token, nur ausgewählte Repos (Rechte siehe GitHub-Rechte). Er wird verschlüsselt gespeichert und nie wieder angezeigt."
+                hint={t('tokenHint')}
                 error={fieldError}
               />
               {saveError ? <FormError title={saveError} /> : null}
               {save.isSuccess && !token ? (
-                <Alert tone="ok" title="Token gespeichert.">
-                  {save.data.login
-                    ? `Angemeldet als ${save.data.login}.`
-                    : 'Erster Abgleich läuft.'}
+                <Alert tone="ok" title={t('tokenSaved')}>
+                  {save.data.login ? t('signedInAs', { login: save.data.login }) : t('firstSync')}
                 </Alert>
               ) : null}
               <div className="hz-form-actions">
                 {s.tokenSet ? (
                   <Button variant="danger" onClick={() => setRemoving(true)}>
-                    Token entfernen
+                    {t('removeToken')}
                   </Button>
                 ) : null}
                 <Button
@@ -156,34 +157,31 @@ export function GithubTile(): ReactElement {
                   variant={s.tokenSet ? 'secondary' : 'primary'}
                   disabled={save.isPending}
                 >
-                  {s.tokenSet ? 'Token ersetzen' : 'Token speichern'}
+                  {s.tokenSet ? t('replaceToken') : t('saveToken')}
                 </Button>
                 {s.tokenSet ? (
                   <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
-                    Repo hinzufügen
+                    {t('addRepo')}
                   </Button>
                 ) : null}
               </div>
             </form>
           </>
         ) : settings.isPending ? (
-          <p className="app-empty">Lade GitHub …</p>
+          <p className="app-empty">{t('loadingGithub')}</p>
         ) : null}
       </Tile>
       {removing ? (
-        <Dialog open onClose={() => setRemoving(false)} title="GitHub-Token entfernen">
+        <Dialog open onClose={() => setRemoving(false)} title={t('removeTokenTitle')}>
           <div className="hz-dialog-body">
-            <p className="hz-dialog-text">
-              Die Zentrale gleicht dann keine Repos mehr ab. Repos, Ziele und Verlauf bleiben
-              gespeichert, Deploys per Knopf gehen erst mit neuem Token wieder.
-            </p>
+            <p className="hz-dialog-text">{t('removeTokenText')}</p>
             {shownError(remove.error) ? <FormError title={shownError(remove.error) ?? ''} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setRemoving(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                Entfernen
+                {t('remove')}
               </Button>
             </div>
           </div>
@@ -198,6 +196,7 @@ const MAX_LIST = 50;
 
 /** "Repo hinzufügen": repos the token can see, from /api/github/available. */
 function AddRepoDialog({ onClose }: { onClose: () => void }): ReactElement {
+  const t = useT(settingsGithubDict);
   const qc = useQueryClient();
   const [query, setQuery] = useState('');
   const available = useQuery({
@@ -225,15 +224,10 @@ function AddRepoDialog({ onClose }: { onClose: () => void }): ReactElement {
   const shown = list.slice(0, MAX_LIST);
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title="Repo hinzufügen"
-      className="app-dialog-wide hz-dialog-sheet"
-    >
+    <Dialog open onClose={onClose} title={t('addRepo')} className="app-dialog-wide hz-dialog-sheet">
       <div className="hz-dialog-body">
         <Field
-          label="Suchen"
+          label={t('search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="my-app"
@@ -244,39 +238,33 @@ function AddRepoDialog({ onClose }: { onClose: () => void }): ReactElement {
         {available.isError ? <FormError title={errorText(available.error)} /> : null}
         {add.error ? (
           <FormError
-            title={
-              isApiError(add.error, 'conflict')
-                ? 'Das Repo verfolgt die Zentrale schon.'
-                : errorText(add.error)
-            }
+            title={isApiError(add.error, 'conflict') ? t('tracked') : errorText(add.error)}
           />
         ) : null}
         <div className="app-pick-list" aria-live="polite">
           {available.isPending ? (
-            <p className="app-empty">Lade Repos von GitHub …</p>
+            <p className="app-empty">{t('loadingRepos')}</p>
           ) : shown.length === 0 ? (
-            <p className="app-empty">
-              {query ? `Kein Repo passt zu „${query}“.` : 'Der Token sieht keine Repos.'}
-            </p>
+            <p className="app-empty">{query ? t('noMatch', { query }) : t('noRepos')}</p>
           ) : (
             shown.map((r) => (
               <div className="hz-row" key={r.fullName} data-testid="available-repo">
                 <div className="hz-row-main">
                   <span className="hz-row-name">{r.fullName}</span>
-                  <span className="hz-row-sub">{r.private ? 'privat' : 'öffentlich'}</span>
+                  <span className="hz-row-sub">{r.private ? t('private') : t('public')}</span>
                 </div>
                 <div className="hz-row-actions">
                   {r.tracked ? (
-                    <Badge tone="ok">verfolgt</Badge>
+                    <Badge tone="ok">{t('trackedBadge')}</Badge>
                   ) : (
                     <Button
                       size="sm"
                       icon="plus"
                       disabled={add.isPending}
-                      aria-label={`${r.fullName} hinzufügen`}
+                      aria-label={t('addName', { name: r.fullName })}
                       onClick={() => add.mutate(r.fullName)}
                     >
-                      Hinzufügen
+                      {t('add')}
                     </Button>
                   )}
                 </div>
@@ -284,12 +272,12 @@ function AddRepoDialog({ onClose }: { onClose: () => void }): ReactElement {
             ))
           )}
           {list.length > shown.length ? (
-            <p className="app-empty">+{list.length - shown.length} weitere, Suche eingrenzen.</p>
+            <p className="app-empty">{t('more', { n: list.length - shown.length })}</p>
           ) : null}
         </div>
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose}>
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>

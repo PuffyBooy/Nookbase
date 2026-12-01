@@ -21,6 +21,8 @@ import {
   sortMappings,
   usePortForward,
 } from '../../lib/portforward.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { networkDict } from './i18n.js';
 
 const shown = (err: unknown): string | null =>
   err && !isApiError(err, 'step_up_required') ? errorText(err) : null;
@@ -38,14 +40,17 @@ export interface PortForwardTileProps {
 }
 
 function tileStatus(v: PortForwardView): { status: 'ok' | 'crit' | 'warn' | 'off'; label: string } {
-  if (!v.enabled) return { status: 'off', label: 'AUS' };
-  if (!v.fritzReady) return { status: 'off', label: 'FRITZ!Box nicht eingerichtet' };
-  if (v.error) return { status: 'crit', label: 'FRITZ!Box nicht erreichbar' };
+  const t = tr(networkDict);
+  if (!v.enabled) return { status: 'off', label: t('pfOff') };
+  if (!v.fritzReady) return { status: 'off', label: t('pfNoFritz') };
+  if (v.error) return { status: 'crit', label: t('pfUnreachable') };
   if (v.games.some((g) => g.state === 'error' || g.state === 'conflict')) {
-    return { status: 'crit', label: 'Freigabe fehlgeschlagen' };
+    return { status: 'crit', label: t('pfFailed') };
   }
   const open = v.mappings.filter((m) => m.owner === 'zentrale').length;
-  return open > 0 ? { status: 'ok', label: `${open} offen` } : { status: 'off', label: 'alles zu' };
+  return open > 0
+    ? { status: 'ok', label: t('pfOpen', { n: open }) }
+    : { status: 'off', label: t('pfAllClosed') };
 }
 
 function LanIpRow({
@@ -57,6 +62,7 @@ function LanIpRow({
   busy: boolean;
   onSave: (ip: string | null) => void;
 }): ReactElement {
+  const t = useT(networkDict);
   const [value, setValue] = useState(server.lanIp ?? '');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -67,21 +73,21 @@ function LanIpRow({
     <li className="hz-row">
       <StatusDot
         status={server.lanIp ? 'ok' : 'warn'}
-        label={server.lanIp ? 'LAN-IP gesetzt' : 'LAN-IP fehlt'}
+        label={server.lanIp ? t('lanSet') : t('lanMissing')}
       />
       <div className="hz-row-main">
         <span className="hz-row-name">{server.name}</span>
         <span className="hz-row-sub">
-          {server.lanIp ? `LAN-IP ${server.lanIp}` : 'LAN-IP fehlt'}
+          {server.lanIp ? t('lanIs', { ip: server.lanIp }) : t('lanMissing')}
           {server.suggestion && server.suggestion !== server.lanIp
-            ? ` · FRITZ!Box kennt ${server.suggestion}`
+            ? t('fritzKnows', { ip: server.suggestion })
             : ''}
         </span>
       </div>
       <form className="app-inline-field" onSubmit={submit} noValidate>
         <input
           className="hz-input hz-input-mono"
-          aria-label={`LAN-IP von ${server.name}`}
+          aria-label={t('lanOf', { name: server.name })}
           inputMode="decimal"
           maxLength={15}
           placeholder={server.suggestion ?? '192.168.178.20'}
@@ -90,11 +96,11 @@ function LanIpRow({
         />
         {server.suggestion && value !== server.suggestion ? (
           <Button size="sm" variant="ghost" onClick={() => setValue(server.suggestion ?? '')}>
-            Übernehmen
+            {t('take')}
           </Button>
         ) : null}
         <Button size="sm" type="submit" disabled={busy}>
-          Speichern
+          {t('save')}
         </Button>
       </form>
     </li>
@@ -117,34 +123,31 @@ export function PortForwardTile({
   onClose,
   onCheck,
 }: PortForwardTileProps): ReactElement {
+  const t = useT(networkDict);
   const st = tileStatus(v);
   const home = v.servers.filter((s) => s.home);
   const mappings = sortMappings(v.mappings);
   const games = v.games.filter((g) => home.some((s) => s.serverId === g.serverId) || g.enabled);
   return (
     <Tile
-      title="Offene Ports"
+      title={t('ports')}
       icon="globe"
       status={st.status}
       statusLabel={st.label}
       span={4}
-      count={`${mappings.length} in der FRITZ!Box`}
-      footer={
-        <span className="app-foot-text">
-          Nur Ports von Gameservern. Core, Agent und Tailscale werden nie freigegeben.
-        </span>
-      }
+      count={t('inFritz', { n: mappings.length })}
+      footer={<span className="app-foot-text">{t('pfFooter')}</span>}
     >
       <Toggle
-        label="Automatische Portfreigabe"
-        hint="Beim Start eines freigegebenen Gameservers auf, beim Stopp wieder zu"
+        label={t('autoForward')}
+        hint={t('autoForwardHint')}
         checked={v.enabled}
         disabled={busy}
         onChange={onEnabled}
       />
       {!v.fritzReady ? (
-        <Alert tone="info" title="FRITZ!Box ist nicht eingerichtet">
-          Portfreigaben brauchen die FRITZ!Box-Anbindung unter Einstellungen → Anbindungen.
+        <Alert tone="info" title={t('fritzMissingTitle')}>
+          {t('fritzMissingText')}
         </Alert>
       ) : v.error && v.enabled ? (
         <FormError title={v.error} />
@@ -153,19 +156,18 @@ export function PortForwardTile({
 
       <Alert
         tone="info"
-        title="In der FRITZ!Box „Selbstständige Portfreigaben“ erlauben"
+        title={t('allowTitle')}
         action={
           <Button size="sm" icon="refresh" disabled={checking || !v.fritzReady} onClick={onCheck}>
-            Prüfen
+            {t('check')}
           </Button>
         }
       >
-        Heimnetz → Netzwerk → Heimserver bearbeiten → „Selbstständige Portfreigaben für dieses Gerät
-        erlauben“. Der FRITZ!Box-Benutzer der Zentrale braucht das Recht „FRITZ!Box Einstellungen“.
+        {t('allowText')}
       </Alert>
       {v.check && v.check.servers.length === 0 ? <p className="app-empty">{v.check.text}</p> : null}
       {v.check && v.check.servers.length > 0 ? (
-        <ul className="app-devices" aria-label="Ergebnis der Prüfung">
+        <ul className="app-devices" aria-label={t('checkResult')}>
           {v.check.servers.map((c) => (
             <li key={c.serverId} className="hz-row">
               <StatusDot
@@ -181,13 +183,11 @@ export function PortForwardTile({
         </ul>
       ) : null}
 
-      <span className="hz-label">LAN-IP der Heimserver</span>
+      <span className="hz-label">{t('lanHead')}</span>
       {home.length === 0 ? (
-        <p className="app-empty">
-          Kein Server mit Netzwerk „Zuhause“. Das Netzwerk stellst du im Serverdetail ein.
-        </p>
+        <p className="app-empty">{t('noHome')}</p>
       ) : (
-        <ul className="app-devices" aria-label="Heimserver">
+        <ul className="app-devices" aria-label={t('homeServers')}>
           {home.map((s) => (
             <LanIpRow
               key={`${s.serverId}-${s.lanIp ?? ''}`}
@@ -199,11 +199,11 @@ export function PortForwardTile({
         </ul>
       )}
 
-      <span className="hz-label">Gameserver</span>
+      <span className="hz-label">{t('games')}</span>
       {games.length === 0 ? (
-        <p className="app-empty">Auf den Heimservern läuft noch kein Gameserver.</p>
+        <p className="app-empty">{t('noGames')}</p>
       ) : (
-        <ul className="app-devices" aria-label="Gameserver">
+        <ul className="app-devices" aria-label={t('games')}>
           {games.map((g) => (
             <li key={g.gameId} className="hz-row">
               <StatusDot status={gameStateStatus(g.state)} label={GAME_STATE_TEXT[g.state]} />
@@ -217,7 +217,7 @@ export function PortForwardTile({
               <div className="hz-row-actions">
                 {g.enabled && g.state !== 'needs_approval' ? (
                   <Button size="sm" disabled={busy} onClick={() => onGame(g.gameId, false)}>
-                    Ausschalten
+                    {t('switchOff')}
                   </Button>
                 ) : (
                   <Button
@@ -225,7 +225,7 @@ export function PortForwardTile({
                     disabled={busy || g.state === 'not_eligible'}
                     onClick={() => onGame(g.gameId, true)}
                   >
-                    {g.approved ? 'Einschalten' : 'Freigeben'}
+                    {g.approved ? t('switchOn') : t('approve')}
                   </Button>
                 )}
               </div>
@@ -234,42 +234,39 @@ export function PortForwardTile({
         </ul>
       )}
 
-      <span className="hz-label">Freigaben in der FRITZ!Box</span>
-      {v.mappingsFromStore ? (
-        <p className="app-empty">
-          FRITZ!Box gerade nicht lesbar, die Liste zeigt den letzten Stand der Zentrale.
-        </p>
-      ) : null}
+      <span className="hz-label">{t('mappingsHead')}</span>
+      {v.mappingsFromStore ? <p className="app-empty">{t('fromStore')}</p> : null}
       {mappings.length === 0 ? (
-        <p className="app-empty">Keine Portfreigaben.</p>
+        <p className="app-empty">{t('noMappings')}</p>
       ) : (
-        <ul className="app-devices" aria-label="Portfreigaben">
+        <ul className="app-devices" aria-label={t('mappings')}>
           {mappings.map((m) => (
             <li key={`${m.proto}-${m.externalPort}`} className="hz-row">
               <StatusDot
                 status={m.enabled ? 'ok' : 'off'}
-                label={m.enabled ? 'aktiv' : 'inaktiv'}
+                label={m.enabled ? t('active') : t('inactive')}
               />
               <div className="hz-row-main">
                 <span className="hz-row-name">
                   {m.externalPort}/{m.proto.toUpperCase()} → {m.internalClient}:{m.internalPort}
                 </span>
                 <span className="hz-row-sub">
-                  {m.gameName ?? (m.description || 'ohne Beschreibung')} · Lease{' '}
+                  {m.gameName ?? (m.description || t('noDescription'))}
+                  {t('lease')}
                   {leaseText(m.leaseS)}
                 </span>
               </div>
               <div className="hz-row-meta">
                 {m.owner === 'zentrale' ? (
-                  <Badge tone="neutral">Zentrale</Badge>
+                  <Badge tone="neutral">{t('hub')}</Badge>
                 ) : (
-                  <Badge tone="neutral">fremd · nur lesen</Badge>
+                  <Badge tone="neutral">{t('foreign')}</Badge>
                 )}
               </div>
               {m.owner === 'zentrale' ? (
                 <div className="hz-row-actions">
                   <Button size="sm" variant="danger" disabled={busy} onClick={() => onClose(m)}>
-                    Schließen
+                    {t('close')}
                   </Button>
                 </div>
               ) : null}
@@ -283,6 +280,7 @@ export function PortForwardTile({
 
 /** Data and actions of the tile (shown once the FRITZ!Box is set up). */
 export function PortForwardSection(): ReactElement | null {
+  const t = useT(networkDict);
   const qc = useQueryClient();
   const q = usePortForward();
   const onView = (next: PortForwardView) => qc.setQueryData(portForwardKey, next);
@@ -302,7 +300,7 @@ export function PortForwardSection(): ReactElement | null {
   });
   if (q.isError && !q.data) {
     return (
-      <Tile title="Offene Ports" icon="globe" span={4}>
+      <Tile title={t('ports')} icon="globe" span={4}>
         <FormError title={errorText(q.error)} />
       </Tile>
     );

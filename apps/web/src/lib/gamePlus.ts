@@ -20,6 +20,9 @@ import {
   type WorldType,
 } from '@hz/shared';
 import { api } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { gameExtrasDict } from '../pages/games/i18n.js';
+import { lazyLabels } from './lazyLabels.js';
 
 /** M27 Gameserver Plus: catalog, presets, modpack import, worlds, console blocks, autoscale. */
 
@@ -104,13 +107,13 @@ export function saveCurseforgeKey(key: string | null): Promise<{ keySet: boolean
       });
 }
 
-export const PACK_STATE_TEXT: Record<ModpackJob['state'], string> = {
-  idle: 'Noch kein Pack installiert',
-  running: 'Läuft',
-  ok: 'Installiert',
-  rolled_back: 'Zurückgesetzt',
-  failed: 'Fehlgeschlagen',
-};
+export const PACK_STATE_TEXT: Record<ModpackJob['state'], string> = lazyLabels(tr(gameExtrasDict), {
+  idle: 'packIdle',
+  running: 'packRunning',
+  ok: 'packOk',
+  rolled_back: 'packRolledBack',
+  failed: 'packFailed',
+});
 
 /** "Fabric 0.16.5 · Minecraft 1.21.1" */
 export function packLine(

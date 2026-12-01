@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { cx } from './cx.js';
+import { uiText } from './i18n.js';
 import type { IconName } from './types.js';
 
 export interface NavItem {
@@ -24,7 +25,7 @@ export interface NavRailProps {
 /** 1:1 port of NavRail from design/reference/bundle.js. */
 export function NavRail({ items, active, title }: NavRailProps): ReactElement {
   return (
-    <nav className="hz-nav" aria-label="Hauptnavigation">
+    <nav className="hz-nav" aria-label={uiText().mainNav}>
       <div className="hz-nav-brand">
         <span className="hz-mark" aria-hidden={true}>
           <span />

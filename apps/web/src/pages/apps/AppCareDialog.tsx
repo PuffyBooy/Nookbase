@@ -22,6 +22,8 @@ import {
 } from '../../lib/appstore.js';
 import { errorText } from '../../lib/errors.js';
 import { formatDateTime } from '../../lib/format.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { extrasDict } from './i18n.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
 
@@ -29,7 +31,10 @@ const HOURS = Array.from({ length: 24 }, (_, h) => ({
   value: String(h),
   label: `${String(h).padStart(2, '0')}:00`,
 }));
-const KEEP = [3, 7, 14, 30].map((n) => ({ value: String(n), label: `${n} behalten` }));
+const keepOption = (n: number): { value: string; label: string } => ({
+  value: String(n),
+  label: tr(extrasDict)('keep', { n }),
+});
 
 /**
  * M29 "Versionen und Backups" of an installed app: earlier versions with
@@ -43,11 +48,12 @@ export function AppCareDialog({
   app: InstalledApp;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(extrasDict);
   return (
     <Dialog
       open
       onClose={onClose}
-      title={`${app.name}: Versionen und Backups`}
+      title={t('careTitle', { name: app.name })}
       className="app-dialog-wide"
     >
       <AppCareBody app={app} onClose={onClose} />
@@ -62,6 +68,8 @@ export function AppCareBody({
   app: InstalledApp;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(extrasDict);
+  const KEEP = [3, 7, 14, 30].map(keepOption);
   const qc = useQueryClient();
   const versions = useQuery({
     queryKey: appVersionsKey(app.id),
@@ -115,33 +123,35 @@ export function AppCareBody({
   return (
     <div className="hz-dialog-body">
       {loadErr ? <FormError title={text(loadErr)} /> : null}
-      <section className="app-stack" aria-label="Versionen">
-        <h3 className="hz-label app-catalog-head">Versionen</h3>
+      <section className="app-stack" aria-label={t('versions')}>
+        <h3 className="hz-label app-catalog-head">{t('versions')}</h3>
         {versions.data ? (
           <>
             <p className="app-text">
-              Läuft mit {versions.data.current}
+              {t('runsWith', { version: versions.data.current })}
               {versions.data.available && versions.data.available !== versions.data.current
-                ? `, Vorlage hat ${versions.data.available} (Aktualisieren lädt sie)`
+                ? t('templateHas', { version: versions.data.available })
                 : ''}
               .
             </p>
             {versions.data.history.length === 0 ? (
-              <p className="app-empty">Noch keine frühere Version gespeichert.</p>
+              <p className="app-empty">{t('noHistory')}</p>
             ) : (
               versions.data.history.map((h) => (
                 <div key={h.index} className="app-list-row">
                   <span>
                     {h.version}{' '}
-                    <span className="app-text">bis {formatDateTime(new Date(h.replacedAt))}</span>
+                    <span className="app-text">
+                      {t('until', { when: formatDateTime(new Date(h.replacedAt)) })}
+                    </span>
                   </span>
                   <Button
                     size="sm"
                     disabled={!match || busy || (h.exceptions.length > 0 && !accept)}
-                    aria-label={`Zurück auf ${h.version} (mit Code)`}
+                    aria-label={t('rollbackLabel', { version: h.version })}
                     onClick={() => rollback.mutate(h.index)}
                   >
-                    Zurück auf diese Version
+                    {t('rollback')}
                   </Button>
                 </div>
               ))
@@ -149,7 +159,7 @@ export function AppCareBody({
             <ExceptionsNotice
               exceptions={rollbackExceptions}
               accept={accept}
-              doing="Zum Zurücksetzen"
+              doing={t('doingRollback')}
               onAccept={(v) => {
                 setAccept(v);
                 rollback.reset();
@@ -159,46 +169,43 @@ export function AppCareBody({
         ) : null}
       </section>
 
-      <section className="app-stack" aria-label="Backups">
-        <h3 className="hz-label app-catalog-head">Backups von data/</h3>
+      <section className="app-stack" aria-label={t('backups')}>
+        <h3 className="hz-label app-catalog-head">{t('backupsHead')}</h3>
         {backups.data ? (
           <>
             <div className="app-list-row">
               <span className="app-text">
                 {backups.data.lastBackupAt
-                  ? `Letztes Backup ${formatDateTime(new Date(backups.data.lastBackupAt))}`
-                  : 'Noch kein Backup.'}
+                  ? t('lastBackup', { when: formatDateTime(new Date(backups.data.lastBackupAt)) })
+                  : t('noBackup')}
               </span>
               <Button size="sm" disabled={busy || now.isPending} onClick={() => now.mutate()}>
-                {backups.data.running ? 'Läuft …' : 'Jetzt sichern'}
+                {backups.data.running ? t('running') : t('backupNow')}
               </Button>
             </div>
             {backups.data.lastError ? (
-              <Alert
-                tone="crit"
-                title={`Letztes Backup fehlgeschlagen: ${backups.data.lastError}`}
-              />
+              <Alert tone="crit" title={t('backupFailed', { error: backups.data.lastError })} />
             ) : null}
             {s ? (
               <div className="app-filter-row">
                 <Toggle
-                  label="Täglich sichern"
+                  label={t('daily')}
                   checked={s.enabled}
                   onChange={(enabled) => schedule.mutate({ ...s, enabled })}
                 />
                 <SelectField
-                  label="Uhrzeit"
+                  label={t('time')}
                   value={String(s.hour)}
                   options={HOURS}
                   onChange={(e) => schedule.mutate({ ...s, hour: Number(e.target.value) })}
                 />
                 <SelectField
-                  label="Aufbewahren"
+                  label={t('retention')}
                   value={String(s.keep)}
                   options={
                     KEEP.some((k) => k.value === String(s.keep))
                       ? KEEP
-                      : [...KEEP, { value: String(s.keep), label: `${s.keep} behalten` }]
+                      : [...KEEP, keepOption(s.keep)]
                   }
                   onChange={(e) => schedule.mutate({ ...s, keep: Number(e.target.value) })}
                 />
@@ -211,17 +218,14 @@ export function AppCareBody({
                   <Button
                     size="sm"
                     disabled={!match || busy}
-                    aria-label={`${b.fileName} wiederherstellen (mit Code)`}
+                    aria-label={t('restoreLabel', { name: b.fileName })}
                     onClick={() => restore.mutate(b.fileName)}
                   >
-                    Wiederherstellen
+                    {t('restore')}
                   </Button>
                 ) : (
-                  <span
-                    className="app-text"
-                    title="Das Backup enthält Verknüpfungen (Symlinks oder Hardlinks)."
-                  >
-                    nicht wiederherstellbar
+                  <span className="app-text" title={t('linksTitle')}>
+                    {t('notRestorable')}
                   </span>
                 )}
               </div>
@@ -231,7 +235,7 @@ export function AppCareBody({
       </section>
 
       <Field
-        label="Zum Zurücksetzen oder Wiederherstellen den Ordnernamen eintippen"
+        label={t('typeFolder')}
         mono
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
@@ -239,12 +243,12 @@ export function AppCareBody({
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
-        hint="Zurücksetzen tauscht nur die Images, die Daten bleiben. Wiederherstellen stoppt die App und ersetzt data/ (die alten Daten bleiben einmal als .data-before-restore)."
+        hint={t('typeFolderHint')}
       />
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
         <Button onClick={onClose} data-autofocus="">
-          Schließen
+          {t('close')}
         </Button>
       </div>
     </div>

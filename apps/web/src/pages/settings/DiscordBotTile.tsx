@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsOpsDict } from './i18n-ops.js';
 import type { DiscordBinding, DiscordBotState } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
@@ -24,13 +26,12 @@ import {
   type DiscordBotPatch,
 } from '../../lib/ops.js';
 
-const ID_ERROR = '17 bis 20 Ziffern.';
-
 /**
  * Settings → Discord-Bot (module discordbot): token (write-only), application and guild id,
  * invite link and the Discord user id per share link. Saving the bot settings needs step-up.
  */
 export function DiscordBotTile(): ReactElement {
+  const t = useT(settingsOpsDict);
   const bot = useQuery({
     queryKey: discordBotKey,
     queryFn: ({ signal }) => fetchDiscordBot(signal),
@@ -47,11 +48,11 @@ export function DiscordBotTile(): ReactElement {
       {bot.data ? (
         <DiscordBotBody state={bot.data} />
       ) : (
-        <Tile title="Discord-Bot" icon="users">
+        <Tile title={t('discordBot')} icon="users">
           {bot.isError ? (
-            <FormError title={shownError(bot.error) ?? 'Fehler.'} />
+            <FormError title={shownError(bot.error) ?? t('error')} />
           ) : (
-            <p className="app-empty">Lade Discord-Bot …</p>
+            <p className="app-empty">{t('loadingBot')}</p>
           )}
         </Tile>
       )}
@@ -69,6 +70,7 @@ export function DiscordBotBody({ state }: { state: DiscordBotState }): ReactElem
 }
 
 function DiscordSettings({ state }: { state: DiscordBotState }): ReactElement {
+  const t = useT(settingsOpsDict);
   const qc = useQueryClient();
   const [appId, setAppId] = useState(state.applicationId ?? '');
   const [guildId, setGuildId] = useState(state.guildId ?? '');
@@ -91,8 +93,8 @@ function DiscordSettings({ state }: { state: DiscordBotState }): ReactElement {
     const next: typeof errors = {};
     const a = appId.trim();
     const g = guildId.trim();
-    if (a && !isSnowflake(a)) next.appId = ID_ERROR;
-    if (g && !isSnowflake(g)) next.guildId = ID_ERROR;
+    if (a && !isSnowflake(a)) next.appId = t('idError');
+    if (g && !isSnowflake(g)) next.guildId = t('idError');
     setErrors(next);
     if (Object.keys(next).length) return null;
     return { applicationId: a || null, guildId: g || null };
@@ -102,12 +104,12 @@ function DiscordSettings({ state }: { state: DiscordBotState }): ReactElement {
     e.preventDefault();
     const base = ids();
     if (!base) return;
-    const t = token.trim();
-    if (t && !DISCORD_TOKEN_RE.test(t)) {
-      setErrors({ token: 'Das ist kein Bot-Token (Developer Portal → Bot → Reset Token).' });
+    const tok = token.trim();
+    if (tok && !DISCORD_TOKEN_RE.test(tok)) {
+      setErrors({ token: t('notAToken') });
       return;
     }
-    save.mutate(t ? { ...base, token: t } : base);
+    save.mutate(tok ? { ...base, token: tok } : base);
   }
 
   const invite = discordInviteUrl(appId);
@@ -115,32 +117,26 @@ function DiscordSettings({ state }: { state: DiscordBotState }): ReactElement {
 
   return (
     <Tile
-      title="Discord-Bot"
+      title={t('discordBot')}
       icon="users"
       status={DISCORD_STATUS[state.status]}
       statusLabel={DISCORD_STATUS_TAG[state.status]}
     >
       <dl className="app-kv">
-        <dt>Status</dt>
+        <dt>{t('status')}</dt>
         <dd data-testid="discord-status">{state.statusText}</dd>
-        <dt>Token</dt>
-        <dd data-testid="discord-token-state">{state.tokenSet ? 'gespeichert' : 'kein Token'}</dd>
+        <dt>{t('token')}</dt>
+        <dd data-testid="discord-token-state">{state.tokenSet ? t('tokenSaved') : t('noToken')}</dd>
       </dl>
       <ol className="app-howto">
-        <li>
-          Im Discord Developer Portal eine Application anlegen. Die Application-ID steht unter
-          General Information.
-        </li>
-        <li>Unter Bot einen Token erzeugen (Reset Token) und unten eintragen.</li>
-        <li>
-          Den Bot mit dem Einladungslink auf deinen Server holen. Die Server-ID bekommst du per
-          Rechtsklick auf den Servernamen → Server-ID kopieren (Entwicklermodus nötig).
-        </li>
+        <li>{t('howto1')}</li>
+        <li>{t('howto2')}</li>
+        <li>{t('howto3')}</li>
       </ol>
       <form className="hz-form" onSubmit={submit} noValidate>
         <div className="app-fields">
           <Field
-            label="Application-ID"
+            label={t('appId')}
             mono
             inputMode="numeric"
             autoComplete="off"
@@ -150,69 +146,63 @@ function DiscordSettings({ state }: { state: DiscordBotState }): ReactElement {
             error={errors.appId}
           />
           <Field
-            label="Server-ID (Guild)"
+            label={t('guildId')}
             mono
             inputMode="numeric"
             autoComplete="off"
             maxLength={20}
             value={guildId}
             onChange={(e) => setGuildId(e.target.value)}
-            hint="Befehle gelten nur auf diesem Server."
+            hint={t('guildHint')}
             error={errors.guildId}
           />
           <Field
             className="app-fields-wide"
-            label={state.tokenSet ? 'Neuer Bot-Token' : 'Bot-Token'}
+            label={state.tokenSet ? t('newBotToken') : t('botToken')}
             mono
             type="password"
             autoComplete="new-password"
             spellCheck={false}
             maxLength={120}
             value={token}
-            placeholder={state.tokenSet ? 'gespeichert' : ''}
+            placeholder={state.tokenSet ? t('tokenSaved') : ''}
             onChange={(e) => setToken(e.target.value)}
-            hint={
-              state.tokenSet
-                ? 'Gespeichert. Leer lassen, um ihn zu behalten. Er wird nie wieder angezeigt.'
-                : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.'
-            }
+            hint={state.tokenSet ? t('tokenKeepHint') : t('tokenNewHint')}
             error={errors.token}
           />
         </div>
-        {invite ? <CopyBlock label="Einladungslink" text={invite} inline /> : null}
+        {invite ? <CopyBlock label={t('inviteLink')} text={invite} inline /> : null}
         {err && !removing ? <FormError title={err} /> : null}
         {save.isSuccess && !save.isPending ? (
-          <Alert tone="ok" title="Gespeichert.">
-            Der Bot verbindet sich mit den neuen Einstellungen.
+          <Alert tone="ok" title={t('saved')}>
+            {t('reconnects')}
           </Alert>
         ) : null}
         <div className="hz-form-actions">
           {state.tokenSet ? (
             <Button variant="danger" onClick={() => setRemoving(true)}>
-              Token löschen
+              {t('deleteToken')}
             </Button>
           ) : null}
           <Button type="submit" variant="primary" disabled={save.isPending}>
-            Speichern
+            {t('save')}
           </Button>
         </div>
       </form>
-      <h3 className="hz-label app-subhead">Befehle</h3>
+      <h3 className="hz-label app-subhead">{t('commands')}</h3>
       <dl className="app-kv" data-testid="discord-commands">
         {DISCORD_COMMAND_HELP.map((c) => (
           <DiscordCommand key={c.cmd} cmd={c.cmd} text={c.text} />
         ))}
       </dl>
       {removing ? (
-        <Dialog open onClose={() => setRemoving(false)} title="Bot-Token löschen">
+        <Dialog open onClose={() => setRemoving(false)} title={t('deleteTokenTitle')}>
           <div className="hz-dialog-body">
-            <p className="hz-dialog-text">
-              Der Bot meldet sich von Discord ab. Gebundene Freunde und IDs bleiben gespeichert.
-            </p>
+            <p className="hz-dialog-text">{t('deleteTokenText')}</p>
             {err ? <FormError title={err} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setRemoving(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button
                 variant="danger"
@@ -225,7 +215,7 @@ function DiscordSettings({ state }: { state: DiscordBotState }): ReactElement {
                   })
                 }
               >
-                Löschen
+                {t('delete')}
               </Button>
             </div>
           </div>
@@ -245,16 +235,12 @@ function DiscordCommand({ cmd, text }: { cmd: string; text: string }): ReactElem
 }
 
 function DiscordBindings({ bindings }: { bindings: DiscordBinding[] }): ReactElement {
+  const t = useT(settingsOpsDict);
   return (
-    <Tile title="Freunde" icon="users" count={formatNumber(bindings.length, 0)} flush>
-      <p className="app-text app-pad">
-        Pro Benutzerlink mit Recht Starten/Stoppen oder Neustart. Der Bot erlaubt einem Freund genau
-        die Rechte seines Links, solange der Link aktiv ist.
-      </p>
+    <Tile title={t('friends')} icon="users" count={formatNumber(bindings.length, 0)} flush>
+      <p className="app-text app-pad">{t('friendsText')}</p>
       {bindings.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch kein passender Benutzerlink. Links legst du beim Gameserver unter „Teilen“ an.
-        </p>
+        <p className="app-empty app-pad">{t('noBinding')}</p>
       ) : (
         bindings.map((b) => (
           // Keyed by the stored id, so a saved value resets the draft.
@@ -266,6 +252,7 @@ function DiscordBindings({ bindings }: { bindings: DiscordBinding[] }): ReactEle
 }
 
 export function BindingRow({ binding }: { binding: DiscordBinding }): ReactElement {
+  const t = useT(settingsOpsDict);
   const qc = useQueryClient();
   const [value, setValue] = useState(binding.discordUserId ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -278,7 +265,7 @@ export function BindingRow({ binding }: { binding: DiscordBinding }): ReactEleme
     e.preventDefault();
     const v = value.trim();
     if (v && !isSnowflake(v)) {
-      setError(ID_ERROR);
+      setError(t('idError'));
       return;
     }
     setError(null);
@@ -292,23 +279,23 @@ export function BindingRow({ binding }: { binding: DiscordBinding }): ReactEleme
       <div className="hz-row-main">
         <span className="hz-row-name">{binding.person}</span>
         <span className="hz-row-sub">
-          {binding.gameName} · Link {SHARE_STATE_TEXT[binding.shareState]}
+          {t('linkState', { game: binding.gameName, state: SHARE_STATE_TEXT[binding.shareState] })}
         </span>
       </div>
       <div className="hz-row-meta">
         {binding.shareState === 'active' ? (
           binding.discordUserId ? (
-            <Badge tone="ok">gebunden</Badge>
+            <Badge tone="ok">{t('linked')}</Badge>
           ) : (
-            <Badge>nicht gebunden</Badge>
+            <Badge>{t('notLinked')}</Badge>
           )
         ) : (
-          <Badge tone="warn">wirkt nicht</Badge>
+          <Badge tone="warn">{t('noEffect')}</Badge>
         )}
       </div>
       <div className="app-binding-field">
         <Field
-          label={`Discord-User-ID von ${binding.person}`}
+          label={t('userIdOf', { person: binding.person })}
           mono
           inputMode="numeric"
           autoComplete="off"
@@ -318,13 +305,13 @@ export function BindingRow({ binding }: { binding: DiscordBinding }): ReactEleme
             setValue(e.target.value);
             setError(null);
           }}
-          hint="Rechtsklick auf den Namen → Benutzer-ID kopieren, Entwicklermodus nötig."
+          hint={t('userIdHint')}
           error={err}
         />
       </div>
       <div className="hz-row-actions">
         <Button size="sm" type="submit" disabled={save.isPending || !dirty}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>

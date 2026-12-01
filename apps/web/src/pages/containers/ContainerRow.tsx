@@ -5,6 +5,8 @@ import { Alert, Button, ServiceRow } from '@hz/ui';
 import { ACTION_PENDING, containerMeta, containerSub, isRunning } from '../../lib/containers.js';
 import { removeBlocked, shellAllowed, shellHref } from '../../lib/docker.js';
 import { errorText } from '../../lib/errors.js';
+import { useT } from '../../i18n/dict.js';
+import { containerPagesDict } from './i18n.js';
 import { ThrottleBadge } from '../throttle/ThrottleBadge.js';
 import { ContainerDetailsDialog } from './ContainerDetailsDialog.js';
 import { useContainerDialogs } from './ContainerDialogs.js';
@@ -39,6 +41,7 @@ export function ContainerRow({
   offline,
   terminal,
 }: ContainerRowProps): ReactElement {
+  const t = useT(containerPagesDict);
   const navigate = useNavigate();
   const action = useContainerAction(c);
   const dialogs = useContainerDialogs();
@@ -58,8 +61,8 @@ export function ContainerRow({
         size="sm"
         variant="ghost"
         icon="terminal"
-        aria-label={`Logs von ${c.name}`}
-        title="Logs"
+        aria-label={t('logsOf', { name: c.name })}
+        title={t('logs')}
         onClick={() => void navigate(`/containers/${c.id}/logs`)}
       />
       {running ? (
@@ -67,8 +70,8 @@ export function ContainerRow({
           size="sm"
           variant="ghost"
           icon="stop"
-          aria-label={`${c.name} stoppen`}
-          title="Stoppen"
+          aria-label={t('stopName', { name: c.name })}
+          title={t('stop')}
           disabled={disabled}
           onClick={() => action.mutate('stop')}
         />
@@ -77,8 +80,8 @@ export function ContainerRow({
           size="sm"
           variant="ghost"
           icon="play"
-          aria-label={`${c.name} starten`}
-          title="Starten"
+          aria-label={t('startName', { name: c.name })}
+          title={t('start')}
           disabled={disabled}
           onClick={() => action.mutate('start')}
         />
@@ -87,8 +90,8 @@ export function ContainerRow({
         size="sm"
         variant="ghost"
         icon="refresh"
-        aria-label={`${c.name} neu starten`}
-        title="Neu starten"
+        aria-label={t('restartName', { name: c.name })}
+        title={t('restart')}
         disabled={disabled || !running}
         onClick={() => action.mutate('restart')}
       />
@@ -96,25 +99,25 @@ export function ContainerRow({
         size="sm"
         variant="ghost"
         icon="cloud"
-        aria-label={`Image von ${c.name} aktualisieren`}
-        title="Image aktualisieren"
+        aria-label={t('updateImageOf', { name: c.name })}
+        title={t('updateImage')}
         disabled={disabled}
         onClick={() => setUpdateOpen(true)}
       />
       <Button
         size="sm"
         variant="ghost"
-        aria-label={`Details von ${c.name}`}
+        aria-label={t('detailsOf', { name: c.name })}
         disabled={offline}
         onClick={() => setDetailsOpen(true)}
       >
-        Details
+        {t('details')}
       </Button>
       {shell ? (
         <Link
           className="hz-btn hz-btn-ghost hz-btn-sm"
           to={shellHref(c)}
-          aria-label={`Shell in ${c.name}`}
+          aria-label={t('shellIn', { name: c.name })}
         >
           Shell
         </Link>
@@ -123,14 +126,14 @@ export function ContainerRow({
         <Button
           size="sm"
           variant="ghost"
-          aria-label={`${c.name} entfernen`}
+          aria-label={t('removeName', { name: c.name })}
           disabled={disabled}
           onClick={() =>
             // The row disappears once the container is gone: the host above keeps the dialog.
             dialogs ? dialogs({ kind: 'remove', container: c }) : setRemoveOpen(true)
           }
         >
-          Entfernen
+          {t('remove')}
         </Button>
       ) : null}
     </>

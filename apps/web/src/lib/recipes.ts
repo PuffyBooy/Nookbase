@@ -9,6 +9,8 @@ import {
 } from '@hz/shared';
 import { api } from './api.js';
 import { formatNumber } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { serverExtrasDict } from '../pages/servers/i18n.js';
 
 /**
  * Server-Rezept (M24 extra 3): export as YAML (no secrets), import with a preview and
@@ -64,18 +66,20 @@ export function recipeTooLarge(text: string): boolean {
 
 /** "3 Apps · 1 Spiel · 2 Aufgaben". */
 export function countsText(c: RecipeExportResponse['counts']): string {
+  const t = tr(serverExtrasDict);
   const part = (n: number, one: string, many: string) =>
     `${formatNumber(n, 0)} ${n === 1 ? one : many}`;
   return [
-    part(c.apps, 'App', 'Apps'),
-    part(c.games, 'Spiel', 'Spiele'),
-    part(c.tasks, 'Aufgabe', 'Aufgaben'),
+    part(c.apps, t('appOne'), t('appMany')),
+    part(c.games, t('gameOne'), t('gameMany')),
+    part(c.tasks, t('taskOne'), t('taskMany')),
   ].join(' · ');
 }
 
 /** "1,5 GB RAM nötig, 3,2 GB frei" (MB in, GB out). */
 export function ramText(p: Pick<RecipePreview, 'ramNeedMb' | 'ramFreeMb'>): string {
+  const t = tr(serverExtrasDict);
   const gb = (mb: number) => `${formatNumber(mb / 1024, 1)} GB`;
-  const need = `${gb(p.ramNeedMb)} RAM nötig`;
-  return p.ramFreeMb == null ? need : `${need}, ${gb(Math.max(p.ramFreeMb, 0))} frei`;
+  const need = t('ramNeed', { gb: gb(p.ramNeedMb) });
+  return p.ramFreeMb == null ? need : t('ramFree', { need, gb: gb(Math.max(p.ramFreeMb, 0)) });
 }

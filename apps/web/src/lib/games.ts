@@ -19,6 +19,10 @@ import { api } from './api.js';
 import type { LogBuffer } from './logs.js';
 import { formatBytes, formatBytesOf, formatNumber, plural } from './format.js';
 import type { StatusSentence } from './servers.js';
+import { tr } from '../i18n/dict.js';
+import { gamesLibDict } from '../pages/games/i18n.js';
+
+const t = tr(gamesLibDict);
 
 // ---------------------------------------------------------------------------
 // Types (inferred from the schemas in packages/shared/src/api/games.ts)
@@ -184,12 +188,12 @@ export function playersOnline(list: readonly Pick<GameSummary, 'players'>[]): nu
 }
 
 function gameCount(n: number): string {
-  return plural(n, 'Gameserver', 'Gameserver');
+  return plural(n, t('countOne'), t('countMany'));
 }
 
 /** Statussatz for /games: problems first, then setups, then what runs. */
 export function gamesSentence(games: readonly GameSummary[]): StatusSentence {
-  if (games.length === 0) return { em: null, rest: 'Noch keine Gameserver.' };
+  if (games.length === 0) return { em: null, rest: t('noneYet') };
   const total = ` · ${gameCount(games.length)}`;
   for (const level of ['crit', 'warn'] as const) {
     const bad = games.filter((g) => g.status === level);
@@ -199,8 +203,8 @@ export function gamesSentence(games: readonly GameSummary[]): StatusSentence {
         bad.length === 1
           ? `${first.name}: ${first.statusText}`
           : level === 'crit'
-            ? `${bad.length} Gameserver ausgefallen`
-            : `${bad.length} Gameserver mit Warnung`;
+            ? t('nDown', { n: bad.length })
+            : t('nWarn', { n: bad.length });
       return { em, rest: total };
     }
   }
@@ -210,7 +214,7 @@ export function gamesSentence(games: readonly GameSummary[]): StatusSentence {
     const what =
       busy.length === 1
         ? `${firstBusy.name}: ${firstBusy.statusText}`
-        : `${busy.map((g) => g.name).join(', ')} beschäftigt`;
+        : t('busyList', { names: busy.map((g) => g.name).join(', ') });
     return { em: null, rest: `${what}${total}` };
   }
   const running = games.filter(isGameRunning);
@@ -219,32 +223,35 @@ export function gamesSentence(games: readonly GameSummary[]): StatusSentence {
     if (asleep === games.length) {
       return {
         em: null,
-        rest:
-          games.length === 1 ? 'Gameserver schläft.' : `Alle ${games.length} Gameserver schlafen.`,
+        rest: games.length === 1 ? t('oneAsleep') : t('allAsleep', { n: games.length }),
       };
     }
-    const sleepNote = asleep ? ` · ${asleep} ${asleep === 1 ? 'schläft' : 'schlafen'}` : '';
+    const sleepNote = asleep
+      ? t(asleep === 1 ? 'sleepNoteOne' : 'sleepNoteMany', { n: asleep })
+      : '';
     return {
       em: null,
       rest:
         games.length === 1
-          ? 'Gameserver gestoppt.'
+          ? t('oneStopped')
           : asleep
-            ? `Alle ${games.length} Gameserver aus${sleepNote}.`
-            : `Alle ${games.length} Gameserver gestoppt.`,
+            ? t('allOff', { n: games.length, note: sleepNote })
+            : t('allStopped', { n: games.length }),
     };
   }
   const players = playersOnline(running);
-  const who = players ? ` · ${plural(players, 'Spieler', 'Spieler')} online` : '';
+  const who = players
+    ? t('whoOnline', { players: plural(players, t('playerOne'), t('playerMany')) })
+    : '';
   if (running.length === games.length) {
     return {
       em: null,
-      rest: `${games.length === 1 ? 'Gameserver läuft' : `Alle ${games.length} Gameserver laufen`}${who}`,
+      rest: `${games.length === 1 ? t('oneRuns') : t('allRun', { n: games.length })}${who}`,
     };
   }
   return {
     em: null,
-    rest: `${running.length} von ${games.length} Gameservern ${running.length === 1 ? 'läuft' : 'laufen'}${who}`,
+    rest: `${t(running.length === 1 ? 'someRunOne' : 'someRunMany', { running: running.length, n: games.length })}${who}`,
   };
 }
 
@@ -258,16 +265,21 @@ export function gameSentence(g: GameSummary): StatusSentence {
     return {
       em: null,
       rest: g.sleeping
-        ? `${g.name} schläft.${g.wakeOnConnect ? ' Verbinden weckt ihn.' : ''}`
-        : `${g.name} ist gestoppt.`,
+        ? `${t('gAsleep', { name: g.name })}${g.wakeOnConnect ? t('gWakes') : ''}`
+        : t('gStopped', { name: g.name }),
     };
   }
   const p = g.players;
   return {
     em: null,
     rest: p
-      ? `${g.name} läuft · ${p.online} von ${p.max} ${p.max === 1 ? 'Spieler' : 'Spielern'} online`
-      : `${g.name} läuft.`,
+      ? t('gRunsPlayers', {
+          name: g.name,
+          online: p.online,
+          max: p.max,
+          players: p.max === 1 ? t('gPlayerOne') : t('gPlayerMany'),
+        })
+      : t('gRuns', { name: g.name }),
   };
 }
 
@@ -328,7 +340,7 @@ export function gameTileProps(
     tpsDetail: tpsText(g.tps),
     online: g.players?.names ?? [],
     host: g.serverName,
-    statusLabel: g.status === 'off' && g.sleeping ? 'Schläft' : undefined,
+    statusLabel: g.status === 'off' && g.sleeping ? t('asleep') : undefined,
   };
 }
 
@@ -342,11 +354,22 @@ export function disabledTileActions(g: Pick<GameSummary, 'status'>): GameServerA
   return out;
 }
 
+type GamesLibKey = keyof typeof gamesLibDict.en;
+const actionText = (verb: GamesLibKey, done: GamesLibKey): { verb: string; done: string } => ({
+  get verb() {
+    return t(verb);
+  },
+  get done() {
+    return t(done);
+  },
+});
+
+/** Getters: the texts follow the current language. */
 export const ACTION_TEXT: Record<GameAction, { verb: string; done: string }> = {
-  start: { verb: 'Starten', done: 'startet' },
-  stop: { verb: 'Stoppen', done: 'wird gestoppt' },
-  restart: { verb: 'Neu starten', done: 'startet neu' },
-  backup: { verb: 'Backup jetzt', done: 'Backup läuft' },
+  start: actionText('actStart', 'actStartDone'),
+  stop: actionText('actStop', 'actStopDone'),
+  restart: actionText('actRestart', 'actRestartDone'),
+  backup: actionText('actBackup', 'actBackupDone'),
 };
 
 // ---------------------------------------------------------------------------
@@ -371,7 +394,9 @@ export function ramRange(ram: TemplateInfo['ram']): string {
 const PROTO_TEXT: Record<Protocol, string> = {
   tcp: 'TCP',
   udp: 'UDP',
-  'tcp+udp': 'TCP und UDP',
+  get 'tcp+udp'() {
+    return t('protoBoth');
+  },
 };
 
 export function protocolText(p: Protocol): string {
@@ -495,10 +520,10 @@ function anchored(pattern: string): RegExp | null {
 /** "1–100", "ab 1", "bis 100". */
 function rangeText(min: number | undefined, max: number | undefined): string {
   const n = (v: number): string => formatNumber(v, 6);
-  if (min != null && max != null) return `Zahl von ${n(min)} bis ${n(max)}.`;
-  if (min != null) return `Zahl ab ${n(min)}.`;
-  if (max != null) return `Zahl bis ${n(max)}.`;
-  return 'Zahl eingeben.';
+  if (min != null && max != null) return t('numRange', { min: n(min), max: n(max) });
+  if (min != null) return t('numMin', { min: n(min) });
+  if (max != null) return t('numMax', { max: n(max) });
+  return t('numEnter');
 }
 
 /** "20", "1,5" or "1.5" -> number; anything else NaN. */
@@ -529,7 +554,7 @@ export function validateFields(
         break;
       case 'select': {
         const v = typeof raw === 'string' ? raw : f.default;
-        if (!f.options.includes(v)) errors[f.key] = 'Bitte einen Eintrag aus der Liste wählen.';
+        if (!f.options.includes(v)) errors[f.key] = t('pickOption');
         else values[f.key] = v;
         break;
       }
@@ -553,11 +578,11 @@ export function validateFields(
           break;
         }
         if (v.length > 200) {
-          errors[f.key] = 'Höchstens 200 Zeichen.';
+          errors[f.key] = t('max200');
           break;
         }
         if (/[\r\n\0]/.test(v)) {
-          errors[f.key] = 'Nur eine Zeile.';
+          errors[f.key] = t('oneLine');
           break;
         }
         // Same rule as the core: a secret (server password) is empty or at least 8 long.
@@ -567,7 +592,7 @@ export function validateFields(
         }
         const re = f.pattern ? anchored(f.pattern) : null;
         if (re && !re.test(v)) {
-          errors[f.key] = 'Format passt nicht.';
+          errors[f.key] = t('badFormat');
           break;
         }
         values[f.key] = v;
@@ -632,14 +657,14 @@ export function externalAddressError(raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
   if (v.length > 253 || !ADDRESS_RE.test(v)) {
-    return 'Hostname oder IP, optional mit :Port, z. B. mc.example.org.';
+    return t('hostError');
   }
   return null;
 }
 
 export function autoStopError(raw: string): string | null {
   const n = parseNumber(raw || '0');
-  if (!Number.isInteger(n) || n < 0 || n > 1440) return 'Ganze Minuten von 0 bis 1440 (0 = nie).';
+  if (!Number.isInteger(n) || n < 0 || n > 1440) return t('minutesError');
   return null;
 }
 
@@ -657,11 +682,11 @@ export function validatePorts(
     const last = n + p.count - 1;
     if (!Number.isInteger(n) || n < 1024 || last > 65535) {
       errors[`port:${p.name}`] =
-        p.count > 1 ? `Port von 1024 bis ${65535 - p.count + 1}.` : 'Port von 1024 bis 65535.';
+        p.count > 1 ? t('portRangeN', { max: 65535 - p.count + 1 }) : t('portRangeAll');
       continue;
     }
     if (used.some((u) => n <= u.to && last >= u.from)) {
-      errors[`port:${p.name}`] = 'Port doppelt belegt.';
+      errors[`port:${p.name}`] = t('portTwice');
       continue;
     }
     used.push({ name: p.name, from: n, to: last });
@@ -678,11 +703,11 @@ export function validateCreate(
 ): { ok: true; body: GameCreateBody } | { ok: false; errors: CreateErrors } {
   const errors: CreateErrors = {};
   const name = draft.name.trim();
-  if (!name) errors.name = 'Name eingeben.';
+  if (!name) errors.name = t('nameEnter');
   else if (!gameNameSchema.safeParse(name).success) {
-    errors.name = 'Nur Kleinbuchstaben, Ziffern und Bindestrich (2–32 Zeichen).';
-  } else if (taken.includes(name)) errors.name = 'Diesen Namen gibt es auf dem Server schon.';
-  if (!draft.serverId) errors.serverId = 'Server auswählen.';
+    errors.name = t('nameRule');
+  } else if (taken.includes(name)) errors.name = t('nameTaken');
+  if (!draft.serverId) errors.serverId = t('serverPick');
   const ports = validatePorts(tpl.ports, draft.ports);
   Object.assign(errors, ports.errors);
   const stop = autoStopError(draft.autoStopMinutes);
@@ -769,7 +794,7 @@ export function deleteConfirmed(typed: string, name: string): boolean {
 
 /** "nach 30 Min ohne Spieler" or "aus" (sleep mode, M12). */
 export function autoStopText(minutes: number): string {
-  return minutes > 0 ? `nach ${minutes} Min ohne Spieler` : 'aus';
+  return minutes > 0 ? t('sleepAfter', { n: minutes }) : t('sleepOff');
 }
 
 // ---------------------------------------------------------------------------
@@ -964,7 +989,7 @@ export function consoleLines(
     const lines: TerminalLine[] = [{ text: c.command, kind: 'cmd' }];
     if (c.error) lines.push({ text: c.error, kind: 'err' });
     else if (c.output === null) lines.push({ text: '…', kind: 'dim' });
-    else if (c.output.trim() === '') lines.push({ text: '(keine Ausgabe)', kind: 'dim' });
+    else if (c.output.trim() === '') lines.push({ text: t('noOutput'), kind: 'dim' });
     else lines.push(...splitLines(c.output).map((text) => ({ text })));
     items.push({ ts: c.ts, order: order++, lines });
   }

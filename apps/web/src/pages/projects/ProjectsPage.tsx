@@ -17,6 +17,8 @@ import {
   type Project,
 } from '../../lib/projects.js';
 import { AddProjectDialog } from './AddProjectDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { projectsDict } from './i18n.js';
 
 export function useProjects() {
   return useQuery({
@@ -31,6 +33,7 @@ export function useProjects() {
 
 /** /projects "Projekte" (M28, module projects): list with status, "Projekt hinzufügen". */
 export function ProjectsPage(): ReactElement {
+  const t = useT(projectsDict);
   const projects = useProjects();
   const servers = useServers();
   const [adding, setAdding] = useState(false);
@@ -40,28 +43,22 @@ export function ProjectsPage(): ReactElement {
     <div className="hz-grid app-grid">
       {projects.error && !projects.data ? <FormError title={errorText(projects.error)} /> : null}
       <Tile
-        title="Projekte"
+        title={t('projects')}
         icon="git"
-        count={bad ? `${list.length} · ${plural(bad, 'Problem', 'Probleme')}` : String(list.length)}
+        count={
+          bad ? `${list.length} · ${plural(bad, t('problem'), t('problems'))}` : String(list.length)
+        }
         span={4}
         flush
         actions={
           <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>
-            Projekt hinzufügen
+            {t('addProject')}
           </Button>
         }
-        footer={
-          <span className="app-foot-text">
-            Liegen unter /opt/homelab/projects/&lt;name&gt;/ · gebaut auf dem Zielserver · Standard
-            nur im Tailnet
-          </span>
-        }
+        footer={<span className="app-foot-text">{t('storedUnderOptHomelab')}</span>}
       >
         {projects.data && list.length === 0 ? (
-          <p className="app-empty app-pad">
-            Noch kein Projekt. Repo-Link einfügen, die Zentrale erkennt Compose, Dockerfile, Node,
-            Python oder eine statische Seite.
-          </p>
+          <p className="app-empty app-pad">{t('noProjectYetPaste')}</p>
         ) : (
           list.map((p) => <ProjectRow key={p.id} project={p} />)
         )}
@@ -74,11 +71,12 @@ export function ProjectsPage(): ReactElement {
 }
 
 function ProjectRow({ project: p }: { project: Project }): ReactElement {
+  const t = useT(projectsDict);
   const host = [
     p.serverName,
     kindText(p.config),
-    p.liveSha ? shortSha(p.liveSha) : 'keine Revision',
-    p.config.domain ? p.config.domain.name : 'nur Tailnet',
+    p.liveSha ? shortSha(p.liveSha) : t('noRevision'),
+    p.config.domain ? p.config.domain.name : t('tailnetOnly'),
   ].join(' · ');
   return (
     <ServiceRow
@@ -88,7 +86,7 @@ function ProjectRow({ project: p }: { project: Project }): ReactElement {
       meta={projectStatusText(p)}
       actions={
         <Link className="hz-btn hz-btn-ghost hz-btn-sm" to={`/projects/${p.id}`}>
-          <span>Details</span>
+          <span>{t('details')}</span>
         </Link>
       }
     />

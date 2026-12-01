@@ -15,6 +15,9 @@ import {
 import { errorText } from '../../lib/errors.js';
 import { formatTime } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
+import { useT } from '../../i18n/dict.js';
+import { common } from '../../i18n/common.js';
+import { wallDict } from './i18n.js';
 
 /**
  * M31 ring tile on the wall: big, with the snapshot, for 60 s after a ring. "Tür
@@ -23,6 +26,7 @@ import { useNow } from '../../lib/useNow.js';
  * module off (404) or without a device (401) it stops and shows nothing.
  */
 export function WallDoor(): ReactElement | null {
+  const t = useT(wallDict);
   const now = useNow(1000);
   const door = useQuery({
     queryKey: wallDoorKey,
@@ -40,14 +44,10 @@ export function WallDoor(): ReactElement | null {
   const left = secondsLeft(ring.until, now);
   return (
     <>
-      <Tile status="warn" className="app-wall-door" title="Es klingelt an der Haustür" icon="bell">
+      <Tile status="warn" className="app-wall-door" title={t('ringing')} icon="bell">
         <div className="app-wall-door-body" data-testid="wall-door">
           {ring.image ? (
-            <img
-              className="app-door-img"
-              src={wallDoorImageUrl(ring.at)}
-              alt="Bild beim Klingeln"
-            />
+            <img className="app-door-img" src={wallDoorImageUrl(ring.at)} alt={t('ringImage')} />
           ) : null}
           <div className="app-stack">
             <p className="app-wall-door-time">{formatTime(new Date(ring.at))}</p>
@@ -59,9 +59,9 @@ export function WallDoor(): ReactElement | null {
                   onClick={() => setAsking(true)}
                   data-testid="wall-door-open"
                 >
-                  Öffnen
+                  {t('open')}
                 </Button>
-                <p className="app-text">noch {left} s</p>
+                <p className="app-text">{t('secondsLeft', { n: left })}</p>
               </>
             ) : null}
           </div>
@@ -73,6 +73,8 @@ export function WallDoor(): ReactElement | null {
 }
 
 function CodeDialog({ onClose }: { onClose: () => void }): ReactElement {
+  const t = useT(wallDict);
+  const tc = useT(common);
   const [code, setCode] = useState('');
   const open = useMutation({ mutationFn: openDoorFromWall, onSuccess: onClose });
   function submit(e: FormEvent): void {
@@ -80,10 +82,10 @@ function CodeDialog({ onClose }: { onClose: () => void }): ReactElement {
     if (/^\d{6}$/.test(code)) open.mutate(code);
   }
   return (
-    <Dialog open onClose={() => !open.isPending && onClose()} title="Tür öffnen?">
+    <Dialog open onClose={() => !open.isPending && onClose()} title={t('openDoorQ')}>
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
         <Field
-          label="Code aus der Authenticator-App"
+          label={t('code')}
           mono
           inputMode="numeric"
           autoComplete="one-time-code"
@@ -95,10 +97,10 @@ function CodeDialog({ onClose }: { onClose: () => void }): ReactElement {
         {open.error ? <FormError title={errorText(open.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button type="button" onClick={onClose} disabled={open.isPending}>
-            Abbrechen
+            {tc('cancel')}
           </Button>
           <Button type="submit" variant="danger" disabled={open.isPending || code.length !== 6}>
-            {open.isPending ? 'Läuft …' : 'Tür öffnen'}
+            {open.isPending ? t('running') : t('openDoor')}
           </Button>
         </div>
       </form>

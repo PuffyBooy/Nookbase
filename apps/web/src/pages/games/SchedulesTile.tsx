@@ -24,8 +24,10 @@ import {
   type ScheduleDraft,
   type ScheduleErrors,
 } from '../../lib/gameFeatures.js';
+import { useT } from '../../i18n/dict.js';
+import { gameAdminDict } from './i18n.js';
 
-const KIND_OPTIONS = [
+const kindOptions = (): { value: string; label: string }[] => [
   { value: 'backup', label: SCHEDULE_KIND_TEXT.backup },
   { value: 'restart', label: SCHEDULE_KIND_TEXT.restart },
 ];
@@ -35,6 +37,7 @@ const KIND_OPTIONS = [
  * The whole list is saved at once (PUT), at most 10 entries.
  */
 export function SchedulesTile({ game, now }: { game: GameSummary; now: Date }): ReactElement {
+  const t = useT(gameAdminDict);
   const q = useQuery({
     queryKey: schedulesKey(game.id),
     queryFn: ({ signal }) => fetchSchedules(game.id, signal),
@@ -42,15 +45,11 @@ export function SchedulesTile({ game, now }: { game: GameSummary; now: Date }): 
   const count = q.data ? String(q.data.schedules.length) : undefined;
   return (
     <Tile
-      title="Zeitpläne"
+      title={t('schedules')}
       icon="refresh"
       count={count}
       span={2}
-      footer={
-        <span className="app-foot-text">
-          Neustart warnt die Spieler 5 und 1 Min vorher · schlafende Server werden nicht geweckt
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('schedFoot')}</span>}
     >
       {q.error && !q.data ? <FormError title={errorText(q.error)} /> : null}
       {q.data ? <SchedulesForm game={game} data={q.data} now={now} /> : null}
@@ -67,6 +66,7 @@ function SchedulesForm({
   data: GameSchedules;
   now: Date;
 }): ReactElement {
+  const t = useT(gameAdminDict);
   const qc = useQueryClient();
   /** Null while untouched: the form shows the saved list (fresh data replaces it). */
   const [edited, setEdited] = useState<ScheduleDraft[] | null>(null);
@@ -104,9 +104,7 @@ function SchedulesForm({
 
   return (
     <form className="hz-form" onSubmit={submit} noValidate>
-      {drafts.length === 0 ? (
-        <p className="app-empty">Kein Zeitplan. Zum Beispiel jede Nacht um 04:00 ein Backup.</p>
-      ) : null}
+      {drafts.length === 0 ? <p className="app-empty">{t('noSchedule')}</p> : null}
       {drafts.map((d, i) => (
         <ScheduleRow
           key={i}
@@ -123,22 +121,22 @@ function SchedulesForm({
         />
       ))}
       {!game.rcon && drafts.some((d) => d.kind === 'restart') ? (
-        <Alert tone="info" title="Ohne RCON keine Warnung an die Spieler.">
-          Der Neustart läuft trotzdem zur eingestellten Zeit.
+        <Alert tone="info" title={t('noRcon')}>
+          {t('noRconText')}
         </Alert>
       ) : null}
       {save.error ? <FormError title={errorText(save.error)} /> : null}
-      {save.isSuccess && !dirty ? <Alert tone="ok" title="Zeitpläne gespeichert." /> : null}
+      {save.isSuccess && !dirty ? <Alert tone="ok" title={t('schedSaved')} /> : null}
       <div className="hz-form-actions">
         <Button
           icon="plus"
           disabled={drafts.length >= MAX_SCHEDULES}
           onClick={() => edit((list) => [...list, emptySchedule()])}
         >
-          {drafts.length >= MAX_SCHEDULES ? `Höchstens ${MAX_SCHEDULES}` : 'Eintrag hinzufügen'}
+          {drafts.length >= MAX_SCHEDULES ? t('atMost', { n: MAX_SCHEDULES }) : t('addEntry')}
         </Button>
         <Button type="submit" disabled={save.isPending || !dirty}>
-          {save.isPending ? 'Speichert …' : 'Speichern'}
+          {save.isPending ? t('saving') : t('save')}
         </Button>
       </div>
     </form>
@@ -163,10 +161,11 @@ function ScheduleRow({
   onChange: (patch: Partial<ScheduleDraft>) => void;
   onRemove: () => void;
 }): ReactElement {
+  const t = useT(gameAdminDict);
   const daysId = useId();
   const n = index + 1;
   return (
-    <div className="app-window" role="group" aria-label={`Zeitplan ${n}`}>
+    <div className="app-window" role="group" aria-label={t('scheduleN', { n })}>
       <div className="app-window-head">
         <span className="hz-label">
           {SCHEDULE_KIND_TEXT[draft.kind]} · {daysText(draft.days)} · {draft.time}
@@ -174,19 +173,19 @@ function ScheduleRow({
         {next !== undefined ? (
           <Badge tone={next ? 'info' : 'neutral'}>{nextRunText(next, now)}</Badge>
         ) : null}
-        <Button size="sm" variant="ghost" aria-label={`Zeitplan ${n} entfernen`} onClick={onRemove}>
-          Entfernen
+        <Button size="sm" variant="ghost" aria-label={t('removeN', { n })} onClick={onRemove}>
+          {t('remove')}
         </Button>
       </div>
       <div className="app-form-row">
         <SelectField
-          label="Art"
+          label={t('kind')}
           value={draft.kind}
-          options={KIND_OPTIONS}
+          options={kindOptions()}
           onChange={(e) => onChange({ kind: e.target.value === 'restart' ? 'restart' : 'backup' })}
         />
         <Field
-          label="Uhrzeit"
+          label={t('time')}
           mono
           inputMode="numeric"
           value={draft.time}
@@ -199,7 +198,7 @@ function ScheduleRow({
       </div>
       <div className="hz-field">
         <span className="hz-field-label" id={daysId}>
-          Wochentage
+          {t('weekdays')}
         </span>
         <div className="app-days" role="group" aria-labelledby={daysId}>
           {DAY_SHORT.map((label, i) => {
@@ -220,7 +219,11 @@ function ScheduleRow({
           })}
         </div>
       </div>
-      <Toggle label="Aktiv" checked={draft.enabled} onChange={(on) => onChange({ enabled: on })} />
+      <Toggle
+        label={t('active')}
+        checked={draft.enabled}
+        onChange={(on) => onChange({ enabled: on })}
+      />
     </div>
   );
 }

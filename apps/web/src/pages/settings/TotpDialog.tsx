@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsMiscDict } from './i18n-misc.js';
 import { totpCodeSchema } from '@hz/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
@@ -16,6 +18,7 @@ import { groupSecret, svgDataUrl } from '../setup/token.js';
  * The old secret stays valid until the confirm. Both steps need step-up (api() asks).
  */
 export function TotpDialog({ onClose }: { onClose: (changed: boolean) => void }): ReactElement {
+  const t = useT(settingsMiscDict);
   const qc = useQueryClient();
   const start = useMutation({ mutationFn: startTotpSetup });
   const [code, setCode] = useState('');
@@ -39,7 +42,7 @@ export function TotpDialog({ onClose }: { onClose: (changed: boolean) => void })
     e.preventDefault();
     const parsed = totpCodeSchema.safeParse(code.replace(/\s/g, ''));
     if (!parsed.success) {
-      setCodeError('Code hat 6 Ziffern.');
+      setCodeError(t('codeSix'));
       return;
     }
     setCodeError(null);
@@ -50,43 +53,38 @@ export function TotpDialog({ onClose }: { onClose: (changed: boolean) => void })
     start.error && !isApiError(start.error, 'step_up_required') ? errorText(start.error) : null;
   const confirmError = confirm.error
     ? isApiError(confirm.error, 'invalid_credentials')
-      ? 'Code stimmt nicht. Den Code des neuen Eintrags in der App nehmen.'
+      ? t('codeWrongNew')
       : isApiError(confirm.error, 'step_up_required')
         ? null
         : errorText(confirm.error)
     : null;
-  const t = start.data;
+  const setup = start.data;
 
   return (
-    <Dialog open onClose={() => onClose(false)} title="TOTP neu einrichten" dismissable={false}>
+    <Dialog open onClose={() => onClose(false)} title={t('renewTotp')} dismissable={false}>
       <div className="hz-dialog-body">
         {startError ? <FormError title={startError} /> : null}
-        {start.isError && !startError ? (
-          <p className="hz-dialog-text">Ohne Code aus der App geht das nicht.</p>
-        ) : null}
-        {!t && start.isPending ? (
+        {start.isError && !startError ? <p className="hz-dialog-text">{t('needsCode')}</p> : null}
+        {!setup && start.isPending ? (
           <p className="hz-dialog-text" role="status">
-            Erzeuge neuen Schlüssel …
+            {t('creatingKey')}
           </p>
         ) : null}
-        {t ? (
+        {setup ? (
           <>
-            <p className="hz-dialog-text">
-              Neuen Eintrag in der Authenticator-App anlegen. Der alte Code gilt, bis du hier
-              bestätigst. Danach sind alle anderen Sitzungen abgemeldet.
-            </p>
+            <p className="hz-dialog-text">{t('totpText')}</p>
             <div className="app-qr" data-theme="light">
-              <img src={svgDataUrl(t.qrSvg)} alt="QR-Code für die Authenticator-App" />
+              <img src={svgDataUrl(setup.qrSvg)} alt={t('qrLabel')} />
             </div>
             <div className="hz-field">
-              <span className="hz-field-label">Schlüssel</span>
+              <span className="hz-field-label">{t('key')}</span>
               <div className="app-secret">
-                <code>{groupSecret(t.secret)}</code>
+                <code>{groupSecret(setup.secret)}</code>
               </div>
             </div>
             <form className="hz-form" onSubmit={submit} noValidate>
               <Field
-                label="Code aus dem neuen Eintrag"
+                label={t('codeFromNew')}
                 mono
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -98,9 +96,9 @@ export function TotpDialog({ onClose }: { onClose: (changed: boolean) => void })
               />
               {confirmError ? <FormError title={confirmError} /> : null}
               <div className="hz-dialog-foot">
-                <Button onClick={() => onClose(false)}>Abbrechen</Button>
+                <Button onClick={() => onClose(false)}>{t('cancel')}</Button>
                 <Button variant="primary" type="submit" disabled={confirm.isPending}>
-                  Bestätigen
+                  {t('confirm')}
                 </Button>
               </div>
             </form>
@@ -108,7 +106,7 @@ export function TotpDialog({ onClose }: { onClose: (changed: boolean) => void })
         ) : (
           <div className="hz-dialog-foot">
             <Button onClick={() => onClose(false)} data-autofocus="">
-              Schließen
+              {t('close')}
             </Button>
           </div>
         )}

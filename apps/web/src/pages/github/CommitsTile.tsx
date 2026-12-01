@@ -18,6 +18,8 @@ import {
   type CommitEntry,
 } from '../../lib/github.js';
 import type { DeployVars } from './useDeploy.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 export interface CommitsTileProps {
   repo: RepoSummary;
@@ -31,6 +33,7 @@ export interface CommitsTileProps {
  * "Rollback" (danger, with confirmation) for commits that were deployed before.
  */
 export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps): ReactElement {
+  const tt = useT(githubDict);
   const branches = repoBranches(repo);
   const [branch, setBranch] = useState(repo.defaultBranch);
   const [confirm, setConfirm] = useState<{ commit: CommitEntry; target: DeployTarget } | null>(
@@ -46,7 +49,7 @@ export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps
 
   return (
     <Tile
-      title="Verlauf"
+      title={tt('history')}
       icon="git"
       count={commits.data ? `${commits.data.length} Commits` : undefined}
       span={2}
@@ -54,7 +57,7 @@ export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps
       actions={
         branches.length > 1 ? (
           <SelectField
-            label="Branch"
+            label={tt('branch')}
             className="app-inline-field"
             value={branch}
             onChange={(e) => setBranch(e.target.value)}
@@ -68,9 +71,9 @@ export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps
           <FormError title={errorText(commits.error)} />
         </div>
       ) : !commits.data ? (
-        <p className="app-empty app-pad">Lade Commits …</p>
+        <p className="app-empty app-pad">{tt('loadingCommits')}</p>
       ) : commits.data.length === 0 ? (
-        <p className="app-empty app-pad">Noch keine Commits auf {branch}.</p>
+        <p className="app-empty app-pad">{tt('noCommitsOnYet', { branch })}</p>
       ) : (
         commits.data.map((c) => {
           const liveNames = repo.targets
@@ -88,7 +91,7 @@ export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps
               time={
                 single || !liveNames.length
                   ? `${time} · ${c.author}`
-                  : `${time} · ${c.author} · live auf ${liveNames.join(', ')}`
+                  : tt('liveOn', { time, author: c.author, join: liveNames.join(', ') })
               }
               status={c.ci}
               statusLabel={CI_ROW_LABEL[c.ci]}
@@ -102,10 +105,13 @@ export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps
                         size="sm"
                         variant="danger"
                         disabled={deploying || t.deploying}
-                        aria-label={`Rollback auf ${shortSha(c.sha)} auf ${t.serverName}`}
+                        aria-label={tt('rollBackToOn', {
+                          shortSha: shortSha(c.sha),
+                          serverName: t.serverName,
+                        })}
                         onClick={() => setConfirm({ commit: c, target: t })}
                       >
-                        {single ? 'Rollback' : `Rollback ${t.serverName}`}
+                        {single ? tt('rollback') : tt('rollback2', { serverName: t.serverName })}
                       </Button>
                     ))}
                   </span>
@@ -119,16 +125,18 @@ export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps
         <Dialog
           open
           onClose={() => setConfirm(null)}
-          title={`Rollback von ${name} auf ${shortSha(confirm.commit.sha)}`}
+          title={tt('rollBackTo', { name, shortSha: shortSha(confirm.commit.sha) })}
         >
           <div className="hz-dialog-body">
             <p className="hz-dialog-text">
-              {confirm.target.serverName} bekommt wieder „{confirm.commit.message}“. Neuere Commits
-              bleiben auf GitHub und lassen sich danach wieder deployen.
+              {tt('getsAgainNewerCommits', {
+                serverName: confirm.target.serverName,
+                message: confirm.commit.message,
+              })}
             </p>
             <div className="hz-dialog-foot">
               <Button onClick={() => setConfirm(null)} data-autofocus="">
-                Abbrechen
+                {tt('cancel')}
               </Button>
               <Button
                 variant="danger"
@@ -142,7 +150,7 @@ export function CommitsTile({ repo, now, deploying, onDeploy }: CommitsTileProps
                   setConfirm(null);
                 }}
               >
-                Rollback
+                {tt('rollback')}
               </Button>
             </div>
           </div>

@@ -15,6 +15,8 @@ import { useActiveAlerts, useServers } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
 import { formatWhen } from '../../lib/format.js';
 import { ExplainDialog } from '../alerts/ExplainDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { comfortDict } from './i18n.js';
 
 /** Polled while the page is open (the sources are live elsewhere, this is a summary). */
 const REFRESH_MS = 30_000;
@@ -26,6 +28,7 @@ const REFRESH_MS = 30_000;
  * "Was geht raus?" preview, and only with module ai.
  */
 export function ProblemsPage(): ReactElement {
+  const t = useT(comfortDict);
   const [params] = useSearchParams();
   const serverId = params.get('server') ?? undefined;
   const servers = useServers();
@@ -45,13 +48,13 @@ export function ProblemsPage(): ReactElement {
       {q.error ? <FormError title={errorText(q.error)} /> : null}
       {!q.data && !q.error ? (
         <p className="app-empty" role="status">
-          Lade …
+          {t('loading')}
         </p>
       ) : null}
       {q.data ? (
         <ProblemsView
           data={q.data}
-          scope={serverName ?? (serverId ? 'Server' : null)}
+          scope={serverName ?? (serverId ? t('server') : null)}
           onWhy={(p) => {
             const a = alertOf(p.alertId);
             if (a) setExplaining(a);
@@ -76,11 +79,12 @@ export function ProblemsView({
   onWhy: (p: Problem) => void;
   canExplain: (p: Problem) => boolean;
 }): ReactElement {
+  const t = useT(comfortDict);
   const worst = data.counts.crit > 0 ? 'crit' : data.counts.warn > 0 ? 'warn' : 'ok';
   return (
     <div className="hz-grid app-grid">
       <Tile
-        title={scope ? `Was ist kaputt? ${scope}` : 'Was ist kaputt?'}
+        title={scope ? t('whatIsBroken', { scope }) : t('whatIsBroken2')}
         icon="bell"
         count={problemsSummary(data)}
         span={4}
@@ -91,10 +95,8 @@ export function ProblemsView({
             <div className="hz-row" data-testid="problems-none">
               <StatusDot status="ok" />
               <div className="hz-row-main">
-                <span className="hz-row-name">Alles in Ordnung.</span>
-                <span className="hz-row-sub">
-                  Keine offenen Meldungen, alle Server, Container und Websites laufen.
-                </span>
+                <span className="hz-row-name">{t('allFine')}</span>
+                <span className="hz-row-sub">{t('noOpenAlertsAll')}</span>
               </div>
             </div>
           ) : (
@@ -109,8 +111,10 @@ export function ProblemsView({
           )}
         </div>
         <p className="app-alert-meta">
-          Stand {formatWhen(new Date(data.checkedAt))}. Erklärung aus festen Regeln
-          {data.ai ? '; „Warum?“ kann zusätzlich die KI fragen.' : '.'}
+          {t('asOfExplanationFrom', {
+            when: formatWhen(new Date(data.checkedAt)),
+            v: data.ai ? t('whyCanAlsoAsk') : '.',
+          })}
         </p>
       </Tile>
     </div>
@@ -126,6 +130,7 @@ function ProblemRow({
   ai: boolean;
   onWhy: (() => void) | null;
 }): ReactElement {
+  const t = useT(comfortDict);
   return (
     <div
       className="hz-row app-problem"
@@ -138,23 +143,19 @@ function ProblemRow({
         <span className="hz-row-name">{p.title}</span>
         <span className="hz-row-sub">
           {p.serverName ? `${p.serverName} · ` : ''}
-          {p.since ? `seit ${formatWhen(new Date(p.since))}` : 'jetzt'}
+          {p.since ? t('sinceWhen', { when: formatWhen(new Date(p.since)) }) : t('nowWord')}
         </span>
         <p className="app-text" data-testid="problem-why">
           {p.why}
         </p>
         <p className="app-text" data-testid="problem-next">
-          Nächster Schritt: {p.nextStep}
+          {t('nextStep', { nextStep: p.nextStep })}
         </p>
       </div>
       <div className="hz-row-actions">
         {onWhy ? (
-          <Button
-            size="sm"
-            onClick={onWhy}
-            title={ai ? 'Feste Hinweise, KI auf Wunsch' : undefined}
-          >
-            Warum?
+          <Button size="sm" onClick={onWhy} title={ai ? t('fixedHintsAiOn') : undefined}>
+            {t('why')}
           </Button>
         ) : null}
         <Link className="hz-btn hz-btn-sm" to={p.href}>

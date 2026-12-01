@@ -24,12 +24,15 @@ import {
   saveGameRelay,
   type GameRelayInput,
 } from '../../lib/relay.js';
+import { useT } from '../../i18n/dict.js';
+import { gameRelayDict } from './i18n.js';
 
 /**
  * Gameserver → "Erreichbar über" (ROADMAP M15): direct, or through an ingress that relays
  * the game ports via Tailscale. Optional fixed DNS name. Changing it needs step-up.
  */
 export function RelayTile({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(gameRelayDict);
   const relayQuery = useQuery({
     queryKey: gameRelayKey(game.id),
     queryFn: ({ signal }) => fetchGameRelay(game.id, signal),
@@ -41,11 +44,11 @@ export function RelayTile({ game }: { game: GameSummary }): ReactElement {
 
   return (
     <Tile
-      title="Erreichbar über"
+      title={t('title')}
       icon="door"
       span={2}
       status={relay ? relayStatus(relay).status : 'off'}
-      statusLabel={relay ? relayStatus(relay).label : 'DIREKT'}
+      statusLabel={relay ? relayStatus(relay).label : t('direct')}
     >
       {relayQuery.isError && relayQuery.data === undefined ? (
         <FormError title={gameRelayErrorText(relayQuery.error) ?? ''} />
@@ -57,11 +60,10 @@ export function RelayTile({ game }: { game: GameSummary }): ReactElement {
 }
 
 function DirectView({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(gameRelayDict);
   return (
     <p className="app-text">
-      Direkt: Freunde verbinden sich mit {game.address}. Ohne Tailscale braucht das eine
-      Portweiterleitung zu {game.serverName}. Mit einem Eingang ist sie nicht nötig, und die Adresse
-      bleibt beim Umzug gleich.
+      {t('directText', { address: game.address, server: game.serverName })}
     </p>
   );
 }
@@ -69,38 +71,36 @@ function DirectView({ game }: { game: GameSummary }): ReactElement {
 function RelayView({ relay }: { relay: GameRelay }): ReactElement {
   const st = relayStatus(relay);
   const dns = relayDnsStatus(relay);
+  const t = useT(gameRelayDict);
   return (
     <div className="app-stack" data-testid="game-relay">
       <dl className="app-kv">
-        <dt>Eingang</dt>
+        <dt>{t('ingress')}</dt>
         <dd>
           <Link to="/settings#eingaenge">{relay.ingressName}</Link>
         </dd>
-        <dt>Zustand</dt>
+        <dt>{t('state')}</dt>
         <dd>
           <StatusDot status={st.status} label={st.label} />
         </dd>
-        <dt>DNS-Name</dt>
-        <dd className="app-break">{relay.dnsName ?? 'keiner'}</dd>
-        <dt>DNS</dt>
-        <dd>{dns ? <StatusDot status={dns.status} label={dns.label} /> : 'kein Name'}</dd>
+        <dt>{t('dnsName')}</dt>
+        <dd className="app-break">{relay.dnsName ?? t('none')}</dd>
+        <dt>{t('dns')}</dt>
+        <dd>{dns ? <StatusDot status={dns.status} label={dns.label} /> : t('noName')}</dd>
       </dl>
       {relay.dnsOk === false ? (
-        <Alert
-          tone="warn"
-          title={relay.dnsError ?? 'DNS-Eintrag zeigt noch nicht auf den Eingang.'}
-        >
-          Anbieter und Einträge unter <Link to={DOMAINS_PATH}>Internet → Domains</Link>.
+        <Alert tone="warn" title={relay.dnsError ?? t('dnsNotYet')}>
+          {t('providersBefore')} <Link to={DOMAINS_PATH}>{t('domainsLink')}</Link>.
         </Alert>
       ) : null}
       {relay.address ? (
-        <CopyBlock label="Adresse für Freunde" text={relay.address} inline />
+        <CopyBlock label={t('addressForFriends')} text={relay.address} inline />
       ) : (
-        <p className="app-empty">Adresse fehlt: Der Eingang hat keine öffentliche IPv4.</p>
+        <p className="app-empty">{t('addressMissing')}</p>
       )}
       {relay.state === 'error' ? (
-        <Alert tone="crit" title="Weiterleitung am Eingang fehlgeschlagen.">
-          {relay.error ?? 'Log des Agents am Eingang prüfen.'}
+        <Alert tone="crit" title={t('forwardFailed')}>
+          {relay.error ?? t('checkLog')}
         </Alert>
       ) : null}
     </div>
@@ -108,6 +108,7 @@ function RelayView({ relay }: { relay: GameRelay }): ReactElement {
 }
 
 function RelayForm({ game, relay }: { game: GameSummary; relay: GameRelay | null }): ReactElement {
+  const t = useT(gameRelayDict);
   const qc = useQueryClient();
   const ingresses = useQuery({
     queryKey: ingressesKey,
@@ -127,12 +128,15 @@ function RelayForm({ game, relay }: { game: GameSummary; relay: GameRelay | null
 
   const choices = relayChoices(ingresses.data ?? [], game);
   const options = [
-    { value: DIRECT, label: 'Direkt (ohne Eingang)' },
+    { value: DIRECT, label: t('directOption') },
     ...choices.map((i) => ({ value: i.serverId, label: relayChoiceLabel(i) })),
   ];
   // Keep the current ingress selectable even if it is no longer capable.
   if (relay && !choices.some((i) => i.serverId === relay.ingressServerId)) {
-    options.push({ value: relay.ingressServerId, label: `${relay.ingressName} · nicht bereit` });
+    options.push({
+      value: relay.ingressServerId,
+      label: t('notReady', { name: relay.ingressName }),
+    });
   }
   const dirty =
     target !== (relay?.ingressServerId ?? DIRECT) ||
@@ -159,25 +163,24 @@ function RelayForm({ game, relay }: { game: GameSummary; relay: GameRelay | null
     <form className="hz-form" onSubmit={submit} noValidate>
       {noChoice ? (
         <p className="app-empty">
-          Kein Eingang bereit. Einen Server mit öffentlicher IPv4 unter{' '}
-          <Link to="/settings#eingaenge">Einstellungen → Eingänge</Link> einschalten.{' '}
-          {game.serverName} selbst geht nicht.
+          {t('noIngressBefore')} <Link to="/settings#eingaenge">{t('ingressesLink')}</Link>
+          {t('noIngressAfter', { server: game.serverName })}
         </p>
       ) : (
         <SelectField
-          label="Eingang"
+          label={t('ingress')}
           value={target}
           onChange={(e) => {
             setTarget(e.target.value);
             save.reset();
           }}
           options={options}
-          hint={`Nur eingeschaltete Eingänge mit erlaubtem Relay, nicht ${game.serverName}.`}
+          hint={t('ingressHint', { server: game.serverName })}
         />
       )}
       {target !== DIRECT ? (
         <Field
-          label="DNS-Name (optional)"
+          label={t('dnsNameOptional')}
           mono
           autoComplete="off"
           spellCheck={false}
@@ -191,8 +194,8 @@ function RelayForm({ game, relay }: { game: GameSummary; relay: GameRelay | null
           }}
           hint={
             <>
-              Die Zentrale setzt den A-Record auf die IPv4 des Eingangs, beim Anbieter aus{' '}
-              <Link to={DOMAINS_PATH}>Internet → Domains</Link>, dessen Zone den Namen enthält.
+              {t('dnsHintBefore')} <Link to={DOMAINS_PATH}>{t('domainsLink')}</Link>
+              {t('dnsHintAfter')}
             </>
           }
           error={nameError}
@@ -200,16 +203,16 @@ function RelayForm({ game, relay }: { game: GameSummary; relay: GameRelay | null
       ) : null}
       {err ? <FormError title={err} /> : null}
       {save.isSuccess && !dirty ? (
-        <Alert tone="ok" title="Gespeichert.">
+        <Alert tone="ok" title={t('saved')}>
           {save.data
-            ? `${game.name} läuft jetzt über ${save.data.ingressName}.`
-            : `${game.name} ist wieder direkt erreichbar.`}
+            ? t('runsVia', { name: game.name, ingress: save.data.ingressName })
+            : t('directAgain', { name: game.name })}
         </Alert>
       ) : null}
       {noChoice ? null : (
         <div className="hz-form-actions">
           <Button type="submit" disabled={!dirty || save.isPending}>
-            {save.isPending ? 'Speichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       )}

@@ -1,5 +1,9 @@
 import type { DoorGuestState } from '@hz/shared';
 import { formatTime, type Failure } from './logic.js';
+import { tr } from './i18n.js';
+import { doorDict } from './texts.js';
+
+const t = tr(doorDict);
 
 /**
  * M39 Teil 2 guest door page (/s/d/<token>): pure logic. The page shows nothing about
@@ -29,10 +33,10 @@ export function isDoorGuestState(x: unknown): x is DoorGuestState {
 /** The line under the button. */
 export function doorStateText(s: DoorGuestState): string {
   if (s.state === 'window' && s.windowUntil !== null) {
-    const opened = s.openedAt ? `Geöffnet um ${formatTime(new Date(s.openedAt))}. ` : '';
-    return `${opened}Du kannst bis ${formatTime(new Date(s.windowUntil))} noch einmal drücken, dann gilt der Link nicht mehr.`;
+    const opened = s.openedAt ? t('openedAt', { time: formatTime(new Date(s.openedAt)) }) : '';
+    return t('window', { opened, time: formatTime(new Date(s.windowUntil)) });
   }
-  return `Gilt einmal, bis ${formatTime(new Date(s.expiresAt))}. Nach dem ersten Drücken noch 5 Minuten.`;
+  return t('once', { time: formatTime(new Date(s.expiresAt)) });
 }
 
 export interface DoorMessage {
@@ -45,23 +49,19 @@ export interface DoorMessage {
 export function doorFailure(f: Failure): DoorMessage {
   switch (f.error) {
     case 'not_found':
-      return { final: true, title: 'Link ungültig.', text: 'Prüf, ob der Link vollständig ist.' };
+      return { final: true, title: t('invalidTitle'), text: t('invalidText') };
     case 'revoked':
     case 'expired':
-      return { final: true, title: 'Dieser Link gilt nicht mehr.', text: 'Frag nach einem neuen.' };
+      return { final: true, title: t('goneTitle'), text: t('goneText') };
     case 'rate_limited':
       return {
         final: false,
-        title: 'Bitte kurz warten.',
-        text: `Noch einmal in ${Math.max(1, f.retryAfter ?? 10)} s.`,
+        title: t('waitTitle'),
+        text: t('waitText', { n: Math.max(1, f.retryAfter ?? 10) }),
       };
     case 'network':
-      return { final: false, title: 'Keine Verbindung.', text: 'Bitte noch einmal versuchen.' };
+      return { final: false, title: t('netTitle'), text: t('netText') };
     default:
-      return {
-        final: false,
-        title: 'Die Tür ist gerade nicht erreichbar.',
-        text: 'Bitte gleich noch einmal versuchen.',
-      };
+      return { final: false, title: t('downTitle'), text: t('downText') };
   }
 }

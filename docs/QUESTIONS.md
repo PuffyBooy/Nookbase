@@ -388,6 +388,13 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - 2026-11-30, M34: **Annahme:** Das Verbindungsziel ist `http://<Tailscale-IP des Servers>:<Web-Port>` (die Zentrale erreicht Server über Tailscale). Nach Review: nur eine Tailscale-IPv4 (100.64.0.0/10, wie M24/Previews), nie LAN, öffentlich oder Loopback; `127.0.0.1` nur mit `HZ_DEMO=1` (Tests, E2E). Passwörter der Rezepte mindestens 16 Zeichen. Apps mit Erreichbarkeit „nur localhost“ werden nicht angeboten. Für die FRITZ!Box muss ein DNS-Filter „Auch im Heimnetz“ erreichbar sein (Standard bei Pi-hole/AdGuard im Assistenten); die Zentrale ändert den Router nie.
 - 2026-11-30, M34: **Offen:** Menüpfad FRITZ!Box für FRITZ!OS 7.5x/8.x (Heimnetz → Netzwerk → Netzwerkeinstellungen → weitere Einstellungen → IPv4-Einstellungen → „Lokaler DNS-Server“). Bei älteren Versionen kann er abweichen.
 
+## M42: Für alle deploybar und anpassbar
+- 2026-11-30, M42: **Entscheidung (Lizenz):** AGPL-3.0-only (Wahl des Eigentümers), `LICENSE` im Repo.
+- 2026-11-30, M42: **Entscheidung (Core-Texte):** Meldungen, Briefing und Onboarding-Hinweise, die der Core erzeugt, bleiben vorerst Deutsch. Später können Schlüssel statt fertiger Texte kommen, die die Oberfläche übersetzt.
+- 2026-11-30, M42: **Entscheidung (Login-Seite):** Name und Logo der Installation erscheinen erst nach dem Login; der öffentliche Auth-State trägt nur Sprache, Akzent und Theme.
+- 2026-11-30, M42: **Annahme (Theme):** Das Theme der Installation folgt standardmäßig dem Gerät (`null`), damit sich bestehende Installationen nicht ändern. Jedes Gerät kann weiter umschalten.
+- 2026-11-30, M42: **Entscheidung (Akzente):** nur Amber (Standard) und Violett. Rosé entfällt, weil es zu nah an `crit` liegt.
+
 ## SwitchBot (2026-11-30)
 
 - Der Gast-Türlink darf zusätzlich ein SwitchBot-Schloss aufsperren (Wunsch über den Koordinator, „Freunde nie, außer über den Gast-Türlink“). Angenommen, sicherste Variante: nur ein vom Admin mit Step-up gewähltes Gast-Schloss, fest pro Link beim Erstellen gespeichert, nie nachträglich erweitert.

@@ -19,16 +19,20 @@ import {
   saveCurseforgeKey,
   uploadPack,
 } from '../../lib/gamePlus.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { gamePackDict } from './i18n.js';
+
+const tx = tr(gamePackDict);
 
 const SOURCE_TEXT = { modrinth: 'Modrinth', curseforge: 'CurseForge' } as const;
 
 /** "40 Mods · 3 neu, 1 entfernt, 2 aktualisiert". */
 export function previewSummary(p: ModpackPreview): string {
-  const parts = [`${p.mods.length} Mods`];
+  const parts = [tx('mods', { n: p.mods.length })];
   const d = [
-    p.diff.added.length ? `${p.diff.added.length} neu` : null,
-    p.diff.removed.length ? `${p.diff.removed.length} entfernt` : null,
-    p.diff.updated.length ? `${p.diff.updated.length} aktualisiert` : null,
+    p.diff.added.length ? tx('added', { n: p.diff.added.length }) : null,
+    p.diff.removed.length ? tx('removed', { n: p.diff.removed.length }) : null,
+    p.diff.updated.length ? tx('updated', { n: p.diff.updated.length }) : null,
   ].filter(Boolean);
   if (d.length) parts.push(d.join(', '));
   parts.push(formatBytes(p.totalBytes));
@@ -38,12 +42,12 @@ export function previewSummary(p: ModpackPreview): string {
 /** "12 Konfigurationsdateien werden übernommen, 3 andere Dateien nicht." */
 export function overridesText(o: ModpackPreview['overrides']): string {
   const rest = o.files - o.configFiles;
-  const head =
-    o.configFiles === 1
-      ? '1 Konfigurationsdatei wird übernommen'
-      : `${o.configFiles} Konfigurationsdateien werden übernommen`;
+  const head = o.configFiles === 1 ? tx('cfgOne') : tx('cfgMany', { n: o.configFiles });
   if (rest <= 0) return `${head}.`;
-  return `${head}, ${rest === 1 ? '1 andere Datei' : `${rest} andere Dateien`} nicht (nur config/ und defaultconfigs/).`;
+  return tx('restNot', {
+    head,
+    rest: rest === 1 ? tx('restOne') : tx('restMany', { n: rest }),
+  });
 }
 
 /**
@@ -52,6 +56,7 @@ export function overridesText(o: ModpackPreview['overrides']): string {
  * Install: backup, swap mods, start; if the start fails, everything goes back.
  */
 export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(gamePackDict);
   const qc = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [link, setLink] = useState('');
@@ -84,13 +89,9 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
   }
 
   return (
-    <Tile title="Modpack importieren" icon="gamepad" span={4}>
+    <Tile title={t('title')} icon="gamepad" span={4}>
       <div className="app-stack" data-testid="pack-import">
-        <p className="app-text">
-          Eine .mrpack-Datei (Modrinth) oder ein CurseForge-ZIP hochladen oder Code/Link einfügen.
-          Mods kommen nur von cdn.modrinth.com und den CurseForge-Servern, jede Datei wird per
-          Prüfsumme geprüft.
-        </p>
+        <p className="app-text">{t('intro')}</p>
         {job.data && job.data.state !== 'idle' ? (
           <Alert
             tone={
@@ -109,7 +110,7 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
         ) : null}
         <div className="app-form-row">
           <label className="hz-field">
-            <span className="hz-field-label">Datei</span>
+            <span className="hz-field-label">{t('file')}</span>
             <input
               className="hz-input"
               type="file"
@@ -126,18 +127,18 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
                 upload.mutate(file);
               }}
             >
-              {upload.isPending ? 'Wird geprüft …' : 'Hochladen und prüfen'}
+              {upload.isPending ? t('checking') : t('uploadCheck')}
             </Button>
           </div>
         </div>
         <form className="app-form-row" onSubmit={submitLink} noValidate>
           <Field
-            label="Code oder Link"
+            label={t('codeOrLink')}
             mono
             value={link}
             maxLength={300}
             placeholder="https://modrinth.com/modpack/…"
-            hint="Modrinth-Link oder -Code, CurseForge-Link (braucht den API-Key unten)"
+            hint={t('linkHint')}
             onChange={(e) => setLink(e.target.value)}
             autoComplete="off"
             autoCapitalize="none"
@@ -145,7 +146,7 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
           />
           <div className="app-actions app-actions-end">
             <Button type="submit" disabled={!link.trim() || byLink.isPending || running}>
-              {byLink.isPending ? 'Wird geprüft …' : 'Prüfen'}
+              {byLink.isPending ? t('checking') : t('check')}
             </Button>
           </div>
         </form>
@@ -167,7 +168,7 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
               </p>
             ) : null}
             {preview.skipped.length ? (
-              <ul className="app-suggestion-evidence" aria-label="Übersprungen">
+              <ul className="app-suggestion-evidence" aria-label={t('skipped')}>
                 {preview.skipped.map((x) => (
                   <li key={`${x.name}-${x.reason}`}>
                     {x.name}: {x.reason}
@@ -181,7 +182,7 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
                 disabled={running || preview.mods.length === 0}
                 onClick={() => setConfirming(true)}
               >
-                Installieren …
+                {t('install')}
               </Button>
             </div>
           </div>
@@ -190,15 +191,14 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
       </div>
       {confirming && preview ? (
         <ConfirmDialog
-          title={`${preview.name} installieren?`}
-          action="Installieren"
+          title={t('installQ', { name: preview.name })}
+          action={t('installAction')}
           busy={install.isPending}
           error={install.error}
           onConfirm={() => install.mutate(preview)}
           onClose={() => setConfirming(false)}
         >
-          {game.name} wird gesichert und gestoppt, die Mods werden getauscht und der Server startet.
-          Startet er nicht, wird das Backup zurückgespielt.
+          {t('installText', { name: game.name })}
         </ConfirmDialog>
       ) : null}
     </Tile>
@@ -206,6 +206,7 @@ export function PackImportTile({ game }: { game: GameSummary }): ReactElement {
 }
 
 function CurseforgeKey(): ReactElement {
+  const t = useT(gamePackDict);
   const qc = useQueryClient();
   const [key, setKey] = useState('');
   const cf = useQuery({
@@ -229,16 +230,12 @@ function CurseforgeKey(): ReactElement {
       noValidate
     >
       <Field
-        label="CurseForge-API-Key"
+        label={t('cfKey')}
         type="password"
         mono
         value={key}
         maxLength={100}
-        hint={
-          cf.data?.keySet
-            ? 'Gespeichert (verschlüsselt). Neu eingeben ersetzt ihn.'
-            : 'Nur für CurseForge-Packs nötig. Wird nur an api.curseforge.com geschickt.'
-        }
+        hint={cf.data?.keySet ? t('keySaved') : t('keyNeeded')}
         error={save.error ? errorText(save.error) : null}
         onChange={(e) => setKey(e.target.value)}
         autoComplete="off"
@@ -251,11 +248,11 @@ function CurseforgeKey(): ReactElement {
             disabled={save.isPending}
             onClick={() => save.mutate(null)}
           >
-            Entfernen
+            {t('remove')}
           </Button>
         ) : null}
         <Button size="sm" type="submit" disabled={!key.trim() || save.isPending}>
-          Speichern
+          {t('save')}
         </Button>
       </div>
     </form>

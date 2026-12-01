@@ -1,44 +1,64 @@
-import type { NavItem } from '@hz/ui';
+import type { IconName, NavItem } from '@hz/ui';
+import { tr } from './i18n/dict.js';
+import { navDict, navGroupDict, type NavId } from './i18n/shell.js';
+
+const navLabel = tr(navDict);
+
+/**
+ * A nav item whose label follows the UI language (M42): `label` is a getter, so every
+ * render (and every spread copy) reads the current language.
+ */
+function item(id: NavId, icon: IconName, href: string, key?: string): NavItem {
+  return {
+    id,
+    icon,
+    href,
+    ...(key !== undefined ? { key } : {}),
+    get label() {
+      return navLabel(id);
+    },
+  };
+}
 
 /** Order from design/reference/components/NavRail.md and docs/SPEC.md section 3. */
 export const navItems: NavItem[] = [
-  { id: 'overview', label: 'Übersicht', icon: 'cpu', href: '/' },
-  { id: 'servers', label: 'Server', icon: 'server', href: '/servers' },
-  { id: 'containers', label: 'Container', icon: 'container', href: '/containers' },
-  { id: 'vms', label: 'VMs', icon: 'cloud', href: '/vms' },
-  { id: 'games', label: 'Gameserver', icon: 'gamepad', href: '/games' },
-  { id: 'github', label: 'GitHub', icon: 'git', href: '/github' },
-  { id: 'websites', label: 'Websites', icon: 'globe', href: '/websites' },
-  { id: 'network', label: 'Netzwerk', icon: 'wifi', href: '/network' },
-  { id: 'home', label: 'Wohnung', icon: 'home', href: '/home' },
-  { id: 'alerts', label: 'Meldungen', icon: 'bell', href: '/alerts' },
+  item('overview', 'cpu', '/'),
+  item('servers', 'server', '/servers'),
+  item('containers', 'container', '/containers'),
+  item('vms', 'cloud', '/vms'),
+  item('games', 'gamepad', '/games'),
+  item('github', 'git', '/github'),
+  item('websites', 'globe', '/websites'),
+  item('network', 'wifi', '/network'),
+  item('home', 'home', '/home'),
+  item('alerts', 'bell', '/alerts'),
   // Optional modules of M20/M21 (off by default). After Meldungen, so 1–8 keep their pages.
-  { id: 'apps', label: 'Apps', icon: 'cloud', href: '/apps' },
-  { id: 'internet', label: 'Internet', icon: 'wifi', href: '/internet' },
-  { id: 'automation', label: 'Automatik', icon: 'refresh', href: '/automation' },
-  { id: 'console', label: 'Konsole', icon: 'terminal', href: '/console', key: '`' },
+  item('apps', 'cloud', '/apps'),
+  item('internet', 'wifi', '/internet'),
+  item('automation', 'refresh', '/automation'),
+  item('console', 'terminal', '/console', '`'),
   // Operations modules (off by default). After the console, with letter keys, so the
   // digits 1–9 keep their places (docs/QUESTIONS.md).
-  { id: 'logs', label: 'Log-Suche', icon: 'terminal', href: '/logs', key: 'l' },
-  { id: 'security', label: 'Sicherheit', icon: 'lock', href: '/security', key: 's' },
+  item('logs', 'terminal', '/logs', 'l'),
+  item('security', 'lock', '/security', 's'),
   // M22, module cloud (off by default).
-  { id: 'cloud', label: 'Cloud', icon: 'cloud', href: '/cloud', key: 'c' },
+  item('cloud', 'cloud', '/cloud', 'c'),
   // M30, module printer (off by default).
-  { id: 'printer', label: '3D-Drucker', icon: 'plug', href: '/printer', key: 'd' },
+  item('printer', 'plug', '/printer', 'd'),
   // M24: stage-1 suggestions need no module (the AI on top is module ai).
-  { id: 'suggestions', label: 'Vorschläge', icon: 'check', href: '/suggestions', key: 'v' },
+  item('suggestions', 'check', '/suggestions', 'v'),
   // M37 live map (always on).
-  { id: 'map', label: 'Karte', icon: 'link', href: '/map', key: 'm' },
+  item('map', 'link', '/map', 'm'),
   // M43, module finance (off by default). No money icon in the set: lock (Tresor).
-  { id: 'finance', label: 'Finanzen', icon: 'lock', href: '/finance', key: 'f' },
+  item('finance', 'lock', '/finance', 'f'),
   // M31, module door (off by default).
-  { id: 'door', label: 'Tür', icon: 'door', href: '/door', key: 't' },
+  item('door', 'door', '/door', 't'),
   // M28, module projects (off by default).
-  { id: 'projects', label: 'Projekte', icon: 'git', href: '/projects', key: 'p' },
+  item('projects', 'git', '/projects', 'p'),
   // M40, module filerequest (off by default).
-  { id: 'files', label: 'Sammel-Links', icon: 'link', href: '/files', key: 'u' },
+  item('files', 'link', '/files', 'u'),
   // Module switchbot (off by default).
-  { id: 'switchbot', label: 'SwitchBot', icon: 'lock', href: '/switchbot', key: 'b' },
+  item('switchbot', 'lock', '/switchbot', 'b'),
 ];
 
 /**
@@ -57,22 +77,31 @@ export interface NavGroup {
   folded?: boolean;
 }
 
+const groupLabel = tr(navGroupDict);
+
+/** A section whose heading follows the UI language (getter, like the nav items). */
+function group(
+  id: 'servers' | 'apps' | 'network' | 'home' | 'tools',
+  items: readonly string[],
+  folded?: boolean,
+): NavGroup {
+  return {
+    id,
+    items,
+    ...(folded ? { folded } : {}),
+    get label() {
+      return groupLabel(id);
+    },
+  };
+}
+
 export const navGroups: readonly NavGroup[] = [
   { id: 'top', label: null, items: ['overview', 'alerts'] },
-  { id: 'servers', label: 'Server', items: ['servers', 'containers', 'vms', 'cloud'] },
-  {
-    id: 'apps',
-    label: 'Apps und Spiele',
-    items: ['apps', 'games', 'projects', 'github', 'files'],
-  },
-  { id: 'network', label: 'Netzwerk und Web', items: ['network', 'internet', 'websites'] },
-  { id: 'home', label: 'Zuhause', items: ['home', 'door', 'switchbot', 'printer', 'finance'] },
-  {
-    id: 'tools',
-    label: 'Werkzeuge',
-    items: ['console', 'logs', 'security', 'automation', 'suggestions', 'map'],
-    folded: true,
-  },
+  group('servers', ['servers', 'containers', 'vms', 'cloud']),
+  group('apps', ['apps', 'games', 'projects', 'github', 'files']),
+  group('network', ['network', 'internet', 'websites']),
+  group('home', ['home', 'door', 'switchbot', 'printer', 'finance']),
+  group('tools', ['console', 'logs', 'security', 'automation', 'suggestions', 'map'], true),
 ];
 
 export interface NavSection<T extends NavItem> {
@@ -124,7 +153,9 @@ export function isSectionOpen(
 /** No gear icon in the design set yet (docs/QUESTIONS.md), so settings is text only. */
 export const settingsItem = {
   id: 'settings',
-  label: 'Einstellungen',
+  get label(): string {
+    return navLabel('settings');
+  },
   href: '/settings',
 } as const;
 

@@ -5,6 +5,8 @@ import { Tile } from '@hz/ui';
 import { isProblem, runningCount, sortContainers } from '../../lib/containers.js';
 import { plural } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
+import { useT } from '../../i18n/dict.js';
+import { containersDict } from './i18n.js';
 import { ContainerRow } from './ContainerRow.js';
 
 const MAX_ROWS = 5;
@@ -21,6 +23,7 @@ export function ContainersTile({
   /** ServerSwitch filter, keeps the link on the same server. */
   serverId?: string | undefined;
 }): ReactElement {
+  const t = useT(containersDict);
   const now = useNow(30_000);
   const rows = useMemo(() => sortContainers(containers), [containers]);
   const problems = containers.filter(isProblem).length;
@@ -29,25 +32,25 @@ export function ContainersTile({
   const href = serverId ? `/containers?server=${encodeURIComponent(serverId)}` : '/containers';
   return (
     <Tile
-      title="Container"
+      title={t('tileTitle')}
       icon="container"
       count={
         problems
-          ? `${runningCount(containers)} · ${plural(problems, 'Problem', 'Probleme')}`
+          ? `${runningCount(containers)} · ${plural(problems, t('problemOne'), t('problemMany'))}`
           : runningCount(containers)
       }
       span={2}
       flush
       footer={
         <Link className="app-more" to={href}>
-          {more > 0 ? `+${more} weitere · alle Container` : 'Alle Container'}
+          {more > 0 ? t('more', { n: more }) : t('all')}
         </Link>
       }
     >
       {shown.length ? (
         shown.map((c) => <ContainerRow key={c.id} c={c} now={now} withServer readOnly />)
       ) : (
-        <p className="app-empty app-pad">Keine Container gemeldet.</p>
+        <p className="app-empty app-pad">{t('none')}</p>
       )}
     </Tile>
   );

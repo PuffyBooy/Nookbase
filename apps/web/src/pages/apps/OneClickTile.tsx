@@ -26,7 +26,7 @@ import {
   fetchOneClickSecrets,
   FRITZ_DNS_STEPS,
   HA_MANUAL_STEPS,
-  MANUAL_WARNING,
+  manualWarning,
   validPort,
   HACS_STEPS,
   installOneClick,
@@ -38,6 +38,8 @@ import {
   TARGET_TEXT,
 } from '../../lib/oneclick.js';
 import { AppCareDialog } from './AppCareDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { oneClickDict } from './i18n.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
 const ACTIVE = new Set(['installing', 'starting', 'connecting']);
@@ -54,6 +56,7 @@ export function OneClickTile({
   servers: readonly ServerSummary[];
   apps: readonly InstalledApp[];
 }): ReactElement | null {
+  const t = useT(oneClickDict);
   const q = useQuery({
     queryKey: oneClickKey,
     queryFn: ({ signal }) => fetchOneClick(signal),
@@ -65,16 +68,11 @@ export function OneClickTile({
   const { recipes, installs } = q.data;
   return (
     <Tile
-      title="Mit einem Klick"
+      title={t('title')}
       icon="home"
       count={installs.length ? String(installs.length) : undefined}
       span={4}
-      footer={
-        <span className="app-foot-text">
-          Installieren, Konto anlegen, verbinden, tägliches Backup an · nur eingebaute Vorlagen ·
-          Router-Einstellungen änderst du selbst
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('footer')}</span>}
     >
       <div className="hz-form">
         <div className="hz-tpl-grid">
@@ -89,10 +87,9 @@ export function OneClickTile({
               <span className="hz-tpl-name">{r.name}</span>
               <span className="app-tpl-desc">{r.description}</span>
               <span className="hz-tpl-meta">
-                {r.mode === 'auto' ? 'verbindet sich selbst' : 'mit einem kurzen Schritt'} ·{' '}
-                {TARGET_TEXT[r.kind]}
+                {r.mode === 'auto' ? t('modeAuto') : t('modeGuided')} · {TARGET_TEXT[r.kind]}
               </span>
-              {r.targetInUse ? <span className="hz-tpl-warn">schon verbunden</span> : null}
+              {r.targetInUse ? <span className="hz-tpl-warn">{t('inUse')}</span> : null}
             </button>
           ))}
         </div>
@@ -127,6 +124,7 @@ export function InstallRow({
   install: OneClickInstall;
   app: InstalledApp | null;
 }): ReactElement {
+  const t = useT(oneClickDict);
   const qc = useQueryClient();
   const [secrets, setSecrets] = useState(false);
   const [caring, setCaring] = useState(false);
@@ -142,17 +140,26 @@ export function InstallRow({
   const dns = i.kind === 'pihole' || i.kind === 'adguard';
   const retry = (i.phase === 'error' || i.phase === 'manual') && i.kind !== 'uptimekuma';
   const backup = i.backup.enabled
-    ? `Backup täglich ${String(i.backup.hour).padStart(2, '0')}:00${
-        i.backup.lastBackupAt ? ` · zuletzt ${formatDateTime(new Date(i.backup.lastBackupAt))}` : ''
+    ? `${t('backupDaily', { time: `${String(i.backup.hour).padStart(2, '0')}:00` })}${
+        i.backup.lastBackupAt
+          ? t('backupLast', { when: formatDateTime(new Date(i.backup.lastBackupAt)) })
+          : ''
       }`
-    : 'Backup aus';
+    : t('backupOff');
   return (
-    <section className="app-stack" aria-label={`${i.appName} auf ${i.serverName}`}>
+    <section
+      className="app-stack"
+      aria-label={t('onServer', { name: i.appName, server: i.serverName })}
+    >
       <ServiceRow
         name={i.appName}
         host={`${i.serverName} · ${TARGET_TEXT[i.kind]} · ${backup}`}
         status={PHASE_STATUS[i.phase]}
-        meta={i.error ? `${PHASE_TEXT[i.phase]}: ${i.error}` : PHASE_TEXT[i.phase]}
+        meta={
+          i.error
+            ? t('phaseError', { phase: PHASE_TEXT[i.phase], error: i.error })
+            : PHASE_TEXT[i.phase]
+        }
         actions={
           <>
             {i.url && i.appStatus === 'running' ? (
@@ -161,9 +168,9 @@ export function InstallRow({
                 href={i.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`${i.appName} öffnen (neuer Tab)`}
+                aria-label={t('openLabel', { name: i.appName })}
               >
-                <span>Öffnen</span>
+                <span>{t('open')}</span>
               </a>
             ) : null}
             {i.hasSecrets ? (
@@ -171,8 +178,8 @@ export function InstallRow({
                 size="sm"
                 variant="ghost"
                 icon="lock"
-                aria-label={`Zugang von ${i.appName} anzeigen (mit Code)`}
-                title="Zugang"
+                aria-label={t('accessLabel', { name: i.appName })}
+                title={t('access')}
                 onClick={() => setSecrets(true)}
               />
             ) : null}
@@ -180,10 +187,10 @@ export function InstallRow({
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={`Backups von ${i.appName}`}
+                aria-label={t('backupsLabel', { name: i.appName })}
                 onClick={() => setCaring(true)}
               >
-                Backups
+                {t('backups')}
               </Button>
             ) : null}
             {retry ? (
@@ -193,7 +200,7 @@ export function InstallRow({
                 disabled={connect.isPending}
                 onClick={() => connect.mutate(undefined)}
               >
-                Erneut verbinden
+                {t('reconnect')}
               </Button>
             ) : null}
           </>
@@ -202,7 +209,7 @@ export function InstallRow({
       {err ? <FormError title={err} /> : null}
       {i.kind === 'uptimekuma' && i.phase === 'guided' ? (
         <>
-          <Steps title="Uptime Kuma verbinden" steps={KUMA_STEPS} />
+          <Steps title={t('kumaTitle')} steps={KUMA_STEPS} />
           <form
             className="hz-form"
             onSubmit={(e) => {
@@ -211,7 +218,7 @@ export function InstallRow({
             }}
           >
             <Field
-              label="API-Schlüssel"
+              label={t('apiKey')}
               type="password"
               autoComplete="off"
               mono
@@ -220,7 +227,7 @@ export function InstallRow({
             />
             <div className="app-filter-row">
               <Button size="sm" type="submit" disabled={!apiKey.trim() || connect.isPending}>
-                {connect.isPending ? 'Verbindet …' : 'Verbinden (mit Code)'}
+                {connect.isPending ? t('connecting') : t('connectCode')}
               </Button>
             </div>
           </form>
@@ -228,40 +235,35 @@ export function InstallRow({
       ) : null}
       {i.kind === 'ntfy' && i.phase === 'guided' ? (
         <>
-          <Steps title="ntfy als Meldungskanal" steps={NTFY_STEPS} />
-          {i.url ? <CopyBlock label="Server" text={i.url} inline /> : null}
+          <Steps title={t('ntfyTitle')} steps={NTFY_STEPS} />
+          {i.url ? <CopyBlock label={t('server')} text={i.url} inline /> : null}
         </>
       ) : null}
       {i.phase === 'manual' ? (
-        <Alert tone="warn" title={`${i.appName} war schon eingerichtet`}>
-          {MANUAL_WARNING}
+        <Alert tone="warn" title={t('wasSetUp', { name: i.appName })}>
+          {manualWarning()}
         </Alert>
       ) : null}
       {i.kind === 'homeassistant' && i.phase === 'manual' ? (
-        <Steps title="Home Assistant von Hand verbinden" steps={HA_MANUAL_STEPS} />
+        <Steps title={t('haManual')} steps={HA_MANUAL_STEPS} />
       ) : null}
       {dns && i.phase === 'manual' ? (
-        <Steps title="DNS-Filter von Hand verbinden" steps={DNS_MANUAL_STEPS} />
+        <Steps title={t('dnsManual')} steps={DNS_MANUAL_STEPS} />
       ) : null}
       {i.kind === 'homeassistant' && i.phase === 'connected' ? (
         <>
-          <Steps title="Optional: HACS" steps={HACS_STEPS} />
-          <Steps title="Optional: BTicino Intercom" steps={BTICINO_STEPS} />
+          <Steps title={t('hacs')} steps={HACS_STEPS} />
+          <Steps title={t('bticino')} steps={BTICINO_STEPS} />
         </>
       ) : null}
       {dns && i.phase === 'connected' ? (
-        <Alert tone="info" title="DNS in der FRITZ!Box umstellen (macht die Zentrale nie selbst)">
+        <Alert tone="info" title={t('fritzTitle')}>
           <ol className="app-howto">
             {FRITZ_DNS_STEPS.map((s) => (
               <li key={s}>{s}</li>
             ))}
           </ol>
-          {!i.homeNetwork ? (
-            <span className="app-alert-line">
-              Diese App ist nur im Tailnet erreichbar. Für die FRITZ!Box mit „Auch im Heimnetz“
-              installieren.
-            </span>
-          ) : null}
+          {!i.homeNetwork ? <span className="app-alert-line">{t('tailnetOnly')}</span> : null}
         </Alert>
       ) : null}
       {secrets ? <OneClickSecretsDialog install={i} onClose={() => setSecrets(false)} /> : null}
@@ -277,31 +279,28 @@ function OneClickSecretsDialog({
   install: OneClickInstall;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(oneClickDict);
   const load = useMutation({ mutationFn: () => fetchOneClickSecrets(install.id) });
   const { mutate } = load;
   useEffect(() => mutate(), [mutate]);
   const cancelled = isApiError(load.error, 'step_up_required');
   const err = shownError(load.error, text);
   return (
-    <Dialog open onClose={onClose} title={`Zugang zu ${install.appName}`}>
+    <Dialog open onClose={onClose} title={t('accessTo', { name: install.appName })}>
       <div className="hz-dialog-body">
-        {load.isPending ? <p className="hz-dialog-text">Wartet auf den Code …</p> : null}
-        {cancelled ? (
-          <p className="hz-dialog-text">Ohne Code bleibt der Zugang verborgen.</p>
-        ) : null}
+        {load.isPending ? <p className="hz-dialog-text">{t('waitingCode')}</p> : null}
+        {cancelled ? <p className="hz-dialog-text">{t('noCode')}</p> : null}
         {err ? <FormError title={err} /> : null}
         {load.data?.username ? (
-          <CopyBlock label="Benutzer" text={load.data.username} inline />
+          <CopyBlock label={t('user')} text={load.data.username} inline />
         ) : null}
         {load.data?.password ? (
-          <CopyBlock label="Passwort" text={load.data.password} inline />
+          <CopyBlock label={t('password')} text={load.data.password} inline />
         ) : null}
-        {load.data ? (
-          <p className="app-text">Nicht weitergeben. Fenster schließen, wenn du fertig bist.</p>
-        ) : null}
+        {load.data ? <p className="app-text">{t('dontShare')}</p> : null}
         <div className="hz-dialog-foot">
           <Button variant="ghost" onClick={onClose}>
-            Schließen
+            {t('close')}
           </Button>
         </div>
       </div>
@@ -321,6 +320,7 @@ export function OneClickDialog({
   servers: readonly ServerSummary[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(oneClickDict);
   const qc = useQueryClient();
   const online = servers.filter((s) => s.connected);
   const dns = r.kind === 'pihole' || r.kind === 'adguard';
@@ -376,54 +376,54 @@ export function OneClickDialog({
     (!r.targetInUse || replace);
 
   return (
-    <Dialog open onClose={onClose} title={`${r.name} mit einem Klick`}>
+    <Dialog open onClose={onClose} title={t('dialogTitle', { name: r.name })}>
       <div className="hz-dialog-body">
         <p className="hz-dialog-text">
-          Schritt {step === 'where' ? 1 : step === 'account' ? 2 : hasAccount ? 3 : 2} von{' '}
-          {hasAccount ? 3 : 2}
+          {t('stepOf', {
+            n: step === 'where' ? 1 : step === 'account' ? 2 : hasAccount ? 3 : 2,
+            total: hasAccount ? 3 : 2,
+          })}
         </p>
         {step === 'where' ? (
           <div className="hz-form">
             <SelectField
-              label="Server"
+              label={t('server')}
               value={serverId}
               options={
                 online.length
                   ? online.map((s) => ({ value: s.id, label: s.name }))
-                  : [{ value: '', label: 'Kein Server verbunden', disabled: true }]
+                  : [{ value: '', label: t('noServer'), disabled: true }]
               }
               onChange={(e) => setServerId(e.target.value)}
             />
             <SelectField
-              label="Erreichbar"
+              label={t('reachable')}
               value={bind}
               options={[
-                { value: 'tailnet', label: 'Nur im Tailnet' },
-                { value: 'all', label: 'Auch im Heimnetz (für die FRITZ!Box)' },
+                { value: 'tailnet', label: t('tailnet') },
+                { value: 'all', label: t('homeNet') },
               ]}
               onChange={(e) => setBind(e.target.value === 'all' ? 'all' : 'tailnet')}
             />
             <Field
-              label="Web-Port"
+              label={t('webPort')}
               inputMode="numeric"
               placeholder={r.webPort === null ? '' : String(r.webPort)}
-              hint="Leer lassen für den Standard"
+              hint={t('webPortHint')}
               value={port}
-              error={portOk ? null : '1024 bis 65535'}
+              error={portOk ? null : t('portRange')}
               onChange={(e) => setPort(e.target.value)}
             />
           </div>
         ) : null}
         {step === 'account' && r.kind === 'homeassistant' ? (
           <div className="hz-form">
-            <p className="app-text">
-              Dein Konto in Home Assistant. Die Zentrale legt es an und holt danach ein Token.
-            </p>
-            <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+            <p className="app-text">{t('haAccount')}</p>
+            <Field label={t('name')} value={name} onChange={(e) => setName(e.target.value)} />
             <Field
-              label="Benutzername"
+              label={t('username')}
               autoComplete="off"
-              hint="Kleinbuchstaben, Ziffern, Punkt, Strich"
+              hint={t('usernameHint')}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
@@ -433,23 +433,19 @@ export function OneClickDialog({
           <div className="hz-form">
             {dns ? (
               <p className="app-text">
-                Admin-Passwort der Web-Oberfläche
-                {r.kind === 'adguard' ? ' (Benutzer „admin“)' : ''}.
+                {t('adminPw')}
+                {r.kind === 'adguard' ? t('adminUser') : ''}.
               </p>
             ) : null}
-            <Toggle
-              label="Passwort selbst wählen (sonst erzeugt, später mit Code lesbar)"
-              checked={ownPassword}
-              onChange={setOwnPassword}
-            />
+            <Toggle label={t('ownPw')} checked={ownPassword} onChange={setOwnPassword} />
             {ownPassword ? (
               <Field
-                label="Passwort"
+                label={t('password')}
                 type="password"
                 autoComplete="new-password"
                 value={password}
-                hint="Mindestens 16 Zeichen, ohne Leerzeichen und $"
-                error={password && password.length < 16 ? 'Zu kurz' : null}
+                hint={t('pwHint')}
+                error={password && password.length < 16 ? t('tooShort') : null}
                 onChange={(e) => setPassword(e.target.value)}
               />
             ) : null}
@@ -458,30 +454,21 @@ export function OneClickDialog({
         {step === 'go' ? (
           <div className="hz-form">
             <p className="app-text">
-              Installiert {r.name}, schaltet das tägliche Backup an
-              {r.mode === 'auto'
-                ? ' und verbindet die App selbst.'
-                : '. Danach fehlt ein kurzer Schritt (Anleitung in der Kachel).'}
+              {t('installs', { name: r.name })}
+              {r.mode === 'auto' ? t('installsAuto') : t('installsGuided')}
             </p>
             {r.exceptions ? (
               <>
-                <Alert tone="warn" title="Ausnahme: Port 53 (DNS)">
-                  <span className="app-alert-line">
-                    DNS-Server antworten nur auf Port 53. Auf dem Server darf kein anderer
-                    DNS-Dienst laufen.
-                  </span>
+                <Alert tone="warn" title={t('port53')}>
+                  <span className="app-alert-line">{t('port53Text')}</span>
                 </Alert>
-                <Toggle label="Ausnahme erlauben" checked={accept} onChange={setAccept} />
+                <Toggle label={t('allowException')} checked={accept} onChange={setAccept} />
               </>
             ) : null}
             {r.targetInUse ? (
               <>
-                <Badge tone="warn">schon verbunden</Badge>
-                <Toggle
-                  label="Bestehende Anbindung ersetzen"
-                  checked={replace}
-                  onChange={setReplace}
-                />
+                <Badge tone="warn">{t('inUse')}</Badge>
+                <Toggle label={t('replace')} checked={replace} onChange={setReplace} />
               </>
             ) : null}
           </div>
@@ -489,14 +476,14 @@ export function OneClickDialog({
         {err ? <FormError title={err} /> : null}
         <div className="hz-dialog-foot">
           <Button variant="ghost" onClick={onClose}>
-            Abbrechen
+            {t('cancel')}
           </Button>
           {step !== 'where' ? (
             <Button
               variant="ghost"
               onClick={() => setStep(step === 'go' && hasAccount ? 'account' : 'where')}
             >
-              Zurück
+              {t('back')}
             </Button>
           ) : null}
           {step !== 'go' ? (
@@ -504,11 +491,11 @@ export function OneClickDialog({
               disabled={step === 'where' ? serverId === '' || !portOk : !pwOk || !accountOk}
               onClick={() => setStep(step === 'where' && hasAccount ? 'account' : 'go')}
             >
-              Weiter
+              {t('next')}
             </Button>
           ) : (
             <Button disabled={!canGo || run.isPending} onClick={() => run.mutate()}>
-              {run.isPending ? 'Startet …' : 'Installieren (mit Code)'}
+              {run.isPending ? t('starting') : t('installCode')}
             </Button>
           )}
         </div>

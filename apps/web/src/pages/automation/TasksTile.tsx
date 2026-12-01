@@ -21,6 +21,8 @@ import {
 } from '../../lib/tasks.js';
 import { TaskDialog } from './TaskDialog.js';
 import { TaskRunsDialog } from './TaskRunsDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { automationDict } from './i18n.js';
 
 /**
  * Geplante Aufgaben (M20): one row per task with server, kind, schedule in German,
@@ -33,6 +35,7 @@ export function TasksTile({
   servers: readonly ServerSummary[];
   now: Date;
 }): ReactElement {
+  const tt = useT(automationDict);
   const q = useTasks();
   const [editing, setEditing] = useState<Task | 'new' | null>(null);
   const [runsOf, setRunsOf] = useState<Task | null>(null);
@@ -41,13 +44,13 @@ export function TasksTile({
 
   return (
     <Tile
-      title="Geplante Aufgaben"
+      title={tt('scheduledTasks')}
       className="app-wrap-tile"
       icon="refresh"
       count={
         q.data
           ? failed
-            ? `${list.length} · ${plural(failed, 'Fehler', 'Fehler')}`
+            ? `${list.length} · ${plural(failed, tt('error'), tt('errors'))}`
             : String(list.length)
           : undefined
       }
@@ -61,14 +64,10 @@ export function TasksTile({
           disabled={servers.length === 0}
           onClick={() => setEditing('new')}
         >
-          Aufgabe anlegen
+          {tt('addTask')}
         </Button>
       }
-      footer={
-        <span className="app-foot-text">
-          Zeitzone der Zentrale · verpasste Läufe werden nicht nachgeholt · letzte 50 Läufe bleiben
-        </span>
-      }
+      footer={<span className="app-foot-text">{tt('timeZoneOfThe')}</span>}
     >
       {q.error && !q.data ? (
         <div className="app-pad">
@@ -76,9 +75,7 @@ export function TasksTile({
         </div>
       ) : null}
       {q.data && list.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch keine Aufgaben. Zum Beispiel jeden Sonntag um 04:00 Docker aufräumen.
-        </p>
+        <p className="app-empty app-pad">{tt('noTasksYetFor')}</p>
       ) : null}
       {q.data
         ? list.map((t) => (
@@ -115,6 +112,7 @@ export function TaskRow({
   onEdit: () => void;
   onRuns: () => void;
 }): ReactElement {
+  const tt = useT(automationDict);
   const qc = useQueryClient();
   const run = useMutation({
     mutationFn: () => runTask(t.id),
@@ -147,8 +145,8 @@ export function TaskRow({
               size="sm"
               variant="ghost"
               icon={command ? 'lock' : 'play'}
-              aria-label={`${t.name} jetzt ausführen${command ? ' (mit Code)' : ''}`}
-              title="Jetzt ausführen"
+              aria-label={tt('runNow', { name: t.name, v: command ? tt('withCode') : '' })}
+              title={tt('runNow2')}
               disabled={running}
               onClick={() => run.mutate()}
             />
@@ -156,12 +154,12 @@ export function TaskRow({
               size="sm"
               variant="ghost"
               icon="terminal"
-              aria-label={`Läufe von ${t.name}`}
-              title="Läufe und Ausgabe"
+              aria-label={tt('runsOf', { name: t.name })}
+              title={tt('runsAndOutput')}
               onClick={onRuns}
             />
             <Button size="sm" variant="ghost" aria-label={`${t.name} bearbeiten`} onClick={onEdit}>
-              Bearbeiten
+              {tt('edit')}
             </Button>
           </>
         }

@@ -18,6 +18,11 @@ import {
   type StackUpdateAdvice,
 } from '@hz/shared';
 import { api } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { trRecord } from '../i18n/record.js';
+import { containerPagesDict } from '../pages/containers/i18n.js';
+
+const tp = tr(containerPagesDict);
 
 /**
  * M24 "Docker schnell wechseln" (SPEC 6.1c, packages/shared api/stack-revisions.ts):
@@ -43,7 +48,9 @@ export async function fetchPinned(signal?: AbortSignal): Promise<Set<string>> {
 export const pinKey = (serverId: string, project: string): string => `${serverId}/${project}`;
 
 /** Hint in the update dialog of a pinned stack. */
-export const PINNED_UPDATE_HINT = 'Festgenagelt, zieht keine neuen Images – zuerst lösen.';
+export function pinnedUpdateHint(): string {
+  return tp('pinnedHint');
+}
 
 export function fetchRevisions(
   serverId: string,
@@ -140,11 +147,10 @@ export function fetchUpdateAdvice(
   }).then((r) => r.advice);
 }
 
-export const ADVICE_VERDICT: Record<StackUpdateAdvice['verdict'], string> = {
-  yes: 'Lohnt sich',
-  no: 'Eher nicht',
-  unclear: 'Unklar',
-};
+export const ADVICE_VERDICT: Readonly<Record<StackUpdateAdvice['verdict'], string>> = trRecord(
+  containerPagesDict,
+  { yes: 'verdictYes', no: 'verdictNo', unclear: 'verdictUnclear' },
+);
 
 export function fetchTemplateDraft(
   serverId: string,
@@ -169,14 +175,17 @@ export async function saveTemplate(draft: StackTemplateDraftResponse): Promise<s
 
 // ---- pure helpers ---------------------------------------------------------------------
 
-export const REVISION_REASON: Record<StackRevision['reason'], string> = {
-  update: 'Aktualisiert',
-  switch: 'Version gewechselt',
-  images: 'Image gewechselt',
-  pin: 'Festgenagelt',
-  unpin: 'Festnageln gelöst',
-  manual: 'Gespeichert',
-};
+export const REVISION_REASON: Readonly<Record<StackRevision['reason'], string>> = trRecord(
+  containerPagesDict,
+  {
+    update: 'reasonUpdate',
+    switch: 'reasonSwitch',
+    images: 'reasonImages',
+    pin: 'reasonPin',
+    unpin: 'reasonUnpin',
+    manual: 'reasonManual',
+  },
+);
 
 /** Status with shape and text (never colour only). */
 export function revisionStatus(r: Pick<StackRevision, 'status'>): {
@@ -194,13 +203,13 @@ export function jobStatus(job: StackJob): {
 } {
   switch (job.status) {
     case 'running':
-      return { status: 'busy', label: 'Wechsel läuft, Health-Gate bis 3 Min' };
+      return { status: 'busy', label: tp('jobRunning') };
     case 'applied':
-      return { status: 'ok', label: job.message ?? 'Neue Version läuft' };
+      return { status: 'ok', label: job.message ?? tp('jobApplied') };
     case 'rolled_back':
-      return { status: 'warn', label: job.message ?? 'Zurück auf die letzte gute Version' };
+      return { status: 'warn', label: job.message ?? tp('jobRolledBack') };
     default:
-      return { status: 'crit', label: job.message ?? 'Wechsel fehlgeschlagen' };
+      return { status: 'crit', label: job.message ?? tp('jobFailed') };
   }
 }
 

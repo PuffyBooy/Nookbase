@@ -10,6 +10,8 @@ import {
   goalStatus,
 } from '../../lib/finance.js';
 import { useImageVersion } from './imageVersion.js';
+import { useT } from '../../i18n/dict.js';
+import { financeDict } from './i18n.js';
 
 /** Sparziele: one card per goal with the picture that fills up, amount and forecast. */
 export function GoalsTile({
@@ -27,11 +29,12 @@ export function GoalsTile({
   onEdit: (g: GoalView) => void;
   onDeposit: (g: GoalView) => void;
 }): ReactElement {
+  const t = useT(financeDict);
   const active = (goals ?? []).filter((g) => !g.archived).sort((a, b) => a.order - b.order);
   const full = (goals?.length ?? 0) >= FINANCE_MAX_GOALS;
   return (
     <Tile
-      title="Sparziele"
+      title={t('savingsGoals')}
       icon="check"
       span={4}
       count={goals ? active.length : undefined}
@@ -42,19 +45,14 @@ export function GoalsTile({
           icon="plus"
           onClick={onNew}
           disabled={!goals || full}
-          title={full ? `Höchstens ${FINANCE_MAX_GOALS} Ziele` : undefined}
+          title={full ? t('atMostGoals', { FINANCE_MAX_GOALS }) : undefined}
         >
-          Neues Ziel
+          {t('newGoal')}
         </Button>
       }
     >
       {error ? <FormError title={error} /> : null}
-      {goals && active.length === 0 ? (
-        <p className="app-empty">
-          Noch kein Sparziel. Leg eins an, z. B. „Motorrad“ mit 8.000 €: das Bild füllt sich von
-          unten, je mehr du gespart hast.
-        </p>
-      ) : null}
+      {goals && active.length === 0 ? <p className="app-empty">{t('noSavingsGoalYet')}</p> : null}
       {active.length ? (
         <ul className="app-goals" data-testid="finance-goals">
           {active.map((g) => (
@@ -83,6 +81,7 @@ function GoalCard({
   onEdit: () => void;
   onDeposit: () => void;
 }): ReactElement {
+  const t = useT(financeDict);
   const version = useImageVersion(g.id);
   const st = goalStatus(g);
   const lines = goalForecast(g, currency);
@@ -111,11 +110,11 @@ function GoalCard({
       <div className="app-goal-actions">
         {g.source.kind === 'manual' ? (
           <Button size="sm" icon="plus" onClick={onDeposit} aria-label={`${g.name}: Einzahlen`}>
-            Einzahlen
+            {t('deposit')}
           </Button>
         ) : null}
         <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`${g.name} bearbeiten`}>
-          Bearbeiten
+          {t('edit')}
         </Button>
       </div>
     </li>

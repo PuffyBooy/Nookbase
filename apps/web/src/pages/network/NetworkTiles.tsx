@@ -20,6 +20,8 @@ import {
   type DeviceFilter,
   type PauseMinutes,
 } from '../../lib/network.js';
+import { useT } from '../../i18n/dict.js';
+import { networkDict } from './i18n.js';
 
 export const FRITZ_SETTINGS_HREF = '/settings#anbindung-fritzbox';
 export const DNS_SETTINGS_HREF = '/settings#anbindung-dnsfilter';
@@ -37,19 +39,18 @@ function Unreachable({
   href: string;
   now: Date;
 }): ReactElement {
+  const t = useT(networkDict);
   return (
     <Alert
       tone="crit"
-      title={`${what} nicht erreichbar: ${error}`}
+      title={t('unreachable', { what, error })}
       action={
         <Link className="hz-btn hz-btn-secondary hz-btn-sm" to={href}>
-          <span>Einstellungen</span>
+          <span>{t('settings')}</span>
         </Link>
       }
     >
-      {fetchedAt
-        ? `Werte zeigen den Stand von ${formatAgo(new Date(fetchedAt), now)}.`
-        : 'Adresse und Zugangsdaten prüfen. Die Zentrale versucht es weiter.'}
+      {fetchedAt ? t('staleSince', { ago: formatAgo(new Date(fetchedAt), now) }) : t('checkAccess')}
     </Alert>
   );
 }
@@ -70,11 +71,12 @@ export function InternetTile({
   onReboot,
   rebootDone,
 }: InternetTileProps): ReactElement {
+  const t = useT(networkDict);
   const state = internetState(f);
   const i = f.internet;
   return (
     <Tile
-      title="Internet"
+      title={t('internet')}
       icon="globe"
       status={internetStatus(state)}
       statusLabel={INTERNET_TEXT[state]}
@@ -99,31 +101,31 @@ export function InternetTile({
         <>
           <div className="app-metrics">
             <Metric
-              label="Download max"
+              label={t('downloadMax')}
               value={mbitValue(i.maxDownBps)}
               unit={i.maxDownBps == null ? undefined : 'Mbit/s'}
             />
             <Metric
-              label="Upload max"
+              label={t('uploadMax')}
               value={mbitValue(i.maxUpBps)}
               unit={i.maxUpBps == null ? undefined : 'Mbit/s'}
             />
           </div>
           <dl className="app-kv">
-            <dt>Leitung</dt>
+            <dt>{t('line')}</dt>
             <dd>{i.linkStatus ?? '—'}</dd>
-            <dt>Verbunden seit</dt>
+            <dt>{t('connectedSince')}</dt>
             <dd>{i.connected ? formatUptime(i.uptimeS) : '—'}</dd>
-            <dt>Externe IP</dt>
+            <dt>{t('externalIp')}</dt>
             <dd>{i.externalIp ?? '—'}</dd>
           </dl>
         </>
       ) : f.error ? null : (
-        <p className="app-empty">Die FRITZ!Box meldet keinen Internet-Status.</p>
+        <p className="app-empty">{t('noInternetStatus')}</p>
       )}
       {rebootDone ? (
-        <Alert tone="info" title="Neustart der FRITZ!Box ausgelöst.">
-          Internet und WLAN sind gleich für einige Minuten weg.
+        <Alert tone="info" title={t('rebootDone')}>
+          {t('rebootDoneText')}
         </Alert>
       ) : null}
       <div className="hz-form-actions app-actions-start">
@@ -133,7 +135,7 @@ export function InternetTile({
           disabled={!!f.error && !f.fetchedAt}
           onClick={onReboot}
         >
-          FRITZ!Box neu starten
+          {t('rebootFritz')}
         </Button>
       </div>
     </Tile>
@@ -150,24 +152,25 @@ export interface DevicesTileProps {
 }
 
 export function DevicesTile({ fritz, filter, onFilter }: DevicesTileProps): ReactElement {
+  const t = useT(networkDict);
   const list = useMemo(() => filterDevices(fritz.devices, filter), [fritz.devices, filter]);
   const active = fritz.devices.filter((d) => d.active).length;
   return (
     <Tile
-      title="Geräte im Netz"
+      title={t('devices')}
       icon="wifi"
-      count={`${active} aktiv · ${fritz.devices.length} bekannt`}
+      count={t('devicesCount', { active, known: fritz.devices.length })}
       span={4}
       flush
       actions={
-        <span className="app-seg" role="group" aria-label="Geräte filtern">
+        <span className="app-seg" role="group" aria-label={t('filterDevices')}>
           <Button
             size="sm"
             variant={filter === 'active' ? 'secondary' : 'ghost'}
             aria-pressed={filter === 'active'}
             onClick={() => onFilter('active')}
           >
-            Aktive
+            {t('activeFilter')}
           </Button>
           <Button
             size="sm"
@@ -175,34 +178,32 @@ export function DevicesTile({ fritz, filter, onFilter }: DevicesTileProps): Reac
             aria-pressed={filter === 'all'}
             onClick={() => onFilter('all')}
           >
-            Alle
+            {t('allFilter')}
           </Button>
         </span>
       }
     >
       {list.length === 0 ? (
         <p className="app-empty app-pad">
-          {fritz.devices.length
-            ? 'Gerade ist kein Gerät aktiv.'
-            : 'Die FRITZ!Box meldet keine Geräte.'}
+          {fritz.devices.length ? t('noneActive') : t('noDevices')}
         </p>
       ) : (
-        <ul className="app-devices" aria-label="Geräte">
+        <ul className="app-devices" aria-label={t('devicesList')}>
           {list.map((d, i) => (
             <li key={`${d.mac ?? d.name}-${i}`} className="hz-row">
               <StatusDot
                 status={d.active ? 'ok' : 'off'}
-                label={d.active ? 'aktiv' : 'inaktiv'}
+                label={d.active ? t('active') : t('inactive')}
                 hideLabel
               />
               <div className="hz-row-main">
-                <span className="hz-row-name">{d.name || d.mac || 'ohne Namen'}</span>
+                <span className="hz-row-name">{d.name || d.mac || t('noName')}</span>
                 <span className="hz-row-sub">{d.mac ?? ''}</span>
               </div>
               <div className="hz-row-meta app-device-meta">
                 <span className="app-device-ip">{d.ip ?? '—'}</span>
                 <span className="app-device-if">{INTERFACE_LABEL[d.interface]}</span>
-                <span className="app-device-state">{d.active ? 'aktiv' : 'inaktiv'}</span>
+                <span className="app-device-state">{d.active ? t('active') : t('inactive')}</span>
               </div>
             </li>
           ))}
@@ -230,17 +231,18 @@ export function DnsFilterTile({
   error,
   onBlocking,
 }: DnsFilterTileProps): ReactElement {
+  const t = useT(networkDict);
   const state = blockingState(d);
   const name =
-    d.variant === 'adguard' ? 'AdGuard Home' : d.variant === 'pihole' ? 'Pi-hole' : 'DNS-Filter';
+    d.variant === 'adguard' ? 'AdGuard Home' : d.variant === 'pihole' ? 'Pi-hole' : t('dnsFilter');
   return (
     <Tile
-      title="DNS-Filter"
+      title={t('dnsFilter')}
       icon="lock"
       status={blockingStatus(state)}
       statusLabel={blockingText(d)}
       span={2}
-      footer={<span className="app-foot-text">{name} · Zählung seit Mitternacht</span>}
+      footer={<span className="app-foot-text">{t('countedSince', { name })}</span>}
     >
       {d.error ? (
         <Unreachable
@@ -252,44 +254,40 @@ export function DnsFilterTile({
         />
       ) : null}
       <div className="app-metrics">
-        <Metric label="Anfragen heute" value={formatCount(d.queriesToday)} />
+        <Metric label={t('queriesToday')} value={formatCount(d.queriesToday)} />
         <Metric
-          label="Blockiert heute"
+          label={t('blockedTodayLabel')}
           value={formatCount(d.blockedToday)}
           hint={
             d.percentBlocked == null
               ? undefined
-              : `${formatBlockedPct(d.percentBlocked)} der Anfragen`
+              : t('ofQueries', { pct: formatBlockedPct(d.percentBlocked) })
           }
         />
-        <Metric label="Auf den Listen" value={formatCount(d.domainsOnLists)} unit="Domains" />
+        <Metric label={t('onLists')} value={formatCount(d.domainsOnLists)} unit={t('domains')} />
       </div>
       {error ? <FormError title={error} /> : null}
       {state === 'on' ? (
-        <div className="app-actions" role="group" aria-label="Blocken pausieren">
-          <span className="app-text">Pausieren:</span>
+        <div className="app-actions" role="group" aria-label={t('pauseGroup')}>
+          <span className="app-text">{t('pause')}</span>
           {PAUSE_MINUTES.map((m) => (
             <Button
               key={m}
               size="sm"
               disabled={busy}
-              aria-label={`${m} Min pausieren`}
+              aria-label={t('pauseMin', { n: m })}
               onClick={() => onBlocking(m)}
             >
-              {m === 5 ? '5 Min pausieren' : `${m} Min`}
+              {m === 5 ? t('pauseMin', { n: 5 }) : t('min', { n: m })}
             </Button>
           ))}
         </div>
       ) : state === 'paused' || state === 'off' ? (
         <div className="app-actions">
           <Button variant="primary" icon="lock" disabled={busy} onClick={() => onBlocking(null)}>
-            Wieder blocken
+            {t('blockAgain')}
           </Button>
-          <span className="app-text">
-            {state === 'paused'
-              ? 'Danach blockt der Filter von selbst wieder.'
-              : 'Der Filter blockt gerade nichts.'}
-          </span>
+          <span className="app-text">{state === 'paused' ? t('pausedHint') : t('offHint')}</span>
         </div>
       ) : null}
     </Tile>

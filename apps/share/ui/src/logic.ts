@@ -5,10 +5,14 @@ import type {
   SharePrintStatus,
   ShareStatus,
 } from '@hz/shared';
+import { lazyRecord, shareLang, shareLocale, tr } from './i18n.js';
+import { logicDict } from './texts.js';
+
+const t = tr(logicDict);
 
 /**
  * Pure logic of the share page (no DOM): token from the path, answers of the share API
- * mapped to screens and German texts, and which controls the link's rights allow.
+ * mapped to screens and texts (texts.ts), and which controls the link's rights allow.
  * The core checks every right again on every request; this only decides what to show.
  */
 
@@ -100,22 +104,22 @@ export function messageFor(s: Screen): Message | null {
     case 'invalid':
       return {
         tone: 'crit',
-        title: 'Link ungültig.',
-        text: 'Prüf, ob der Link vollständig kopiert ist, oder frag nach einem neuen.',
+        title: t('invalidTitle'),
+        text: t('invalidText'),
       };
     case 'expired':
       return {
         tone: 'warn',
-        title: 'Link abgelaufen.',
-        text: 'Frag nach einem neuen Link, wenn du weiter spielen willst.',
+        title: t('expiredTitle'),
+        text: t('expiredText'),
       };
     case 'revoked':
-      return { tone: 'warn', title: 'Link widerrufen.', text: 'Dieser Link gilt nicht mehr.' };
+      return { tone: 'warn', title: t('revokedTitle'), text: t('revokedText') };
     case 'locked':
       return {
         tone: 'warn',
-        title: `PIN gesperrt bis ${formatTime(s.until)}.`,
-        text: 'Nach 5 falschen Versuchen ist der Link 15 Min gesperrt. Danach geht es wieder.',
+        title: t('lockedTitle', { time: formatTime(s.until) }),
+        text: t('lockedText'),
       };
     default:
       return null;
@@ -125,29 +129,29 @@ export function messageFor(s: Screen): Message | null {
 /** "PIN falsch. Noch 3 Versuche." */
 export function pinText(s: Extract<Screen, { kind: 'pin' }>): string | null {
   if (!s.wrong) return null;
-  if (s.triesLeft === null) return 'PIN falsch.';
-  return `PIN falsch. Noch ${s.triesLeft} ${s.triesLeft === 1 ? 'Versuch' : 'Versuche'}.`;
+  if (s.triesLeft === null) return t('pinWrong');
+  return t(s.triesLeft === 1 ? 'pinWrongLeftOne' : 'pinWrongLeft', { n: s.triesLeft });
 }
 
 /** Inline line for failures that do not replace the page. */
 export function errorLine(f: Failure): string {
   switch (f.error) {
     case 'forbidden':
-      return 'Dafür hat dieser Link keine Berechtigung.';
+      return t('forbidden');
     case 'busy':
-      return 'Gerade läuft schon eine Aktion. Kurz warten.';
+      return t('busy');
     case 'insufficient_ram':
-      return 'Zu wenig Arbeitsspeicher auf dem Server. Später erneut versuchen.';
+      return t('insufficientRam');
     case 'rate_limited':
-      return `Zu viele Anfragen. Wieder möglich in ${retryMinutes(f.retryAfter)} Min.`;
+      return t('rateLimited', { n: retryMinutes(f.retryAfter) });
     case 'invalid_input':
-      return 'Eingabe ungültig.';
+      return t('invalidInput');
     case 'unavailable':
-      return 'Server gerade nicht erreichbar. Später erneut versuchen.';
+      return t('unavailable');
     case 'network':
-      return 'Keine Verbindung. Die Seite versucht es weiter.';
+      return t('network');
     default:
-      return 'Unerwartete Antwort. Seite neu laden.';
+      return t('unexpected');
   }
 }
 
@@ -197,11 +201,11 @@ export function controlsFor(s: Pick<ShareStatus, 'perms' | 'game'>): Controls {
   };
 }
 
-export const ACTION_TEXT: Record<PowerAction, { verb: string; done: string }> = {
-  start: { verb: 'Starten', done: 'startet' },
-  stop: { verb: 'Stoppen', done: 'wird gestoppt' },
-  restart: { verb: 'Neu starten', done: 'startet neu' },
-};
+export const ACTION_TEXT: Record<PowerAction, { verb: string; done: string }> = lazyRecord(() => ({
+  start: { verb: t('start'), done: t('started') },
+  stop: { verb: t('stop'), done: t('stopped') },
+  restart: { verb: t('restart'), done: t('restarted') },
+}));
 
 // ---- texts and numbers -----------------------------------------------------------
 
@@ -214,10 +218,12 @@ export const STATUS_TAG: Record<GameStatus, string> = {
   busy: 'BOOT',
 };
 
-const timeFmt = new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit' });
-
 export function formatTime(d: Date): string {
-  return timeFmt.format(d);
+  return new Intl.DateTimeFormat(shareLocale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(d);
 }
 
 /** "23:04" for today, "03.12. 23:04" for other days. */
@@ -229,7 +235,9 @@ export function formatWhen(d: Date, now: Date = new Date()): string {
   if (sameDay) return formatTime(d);
   const day = String(d.getDate()).padStart(2, '0');
   const month = String(d.getMonth() + 1).padStart(2, '0');
-  return `${day}.${month}. ${formatTime(d)}`;
+  return shareLang() === 'de'
+    ? `${day}.${month}. ${formatTime(d)}`
+    : `${day}/${month} ${formatTime(d)}`;
 }
 
 /** M12: asleep (sleep mode); a start, or connecting if wake-on-connect is on, wakes it. */
@@ -239,20 +247,23 @@ export function isSleeping(g: Pick<ShareStatus['game'], 'status' | 'sleeping'>):
 
 /** "Läuft · 2 von 20 Spielern online", "Schläft – Starten weckt den Server" */
 export function statusLine(g: ShareStatus['game']): string {
-  if (isSleeping(g)) return 'Schläft – Starten weckt den Server';
+  if (isSleeping(g)) return t('sleeping');
   if (!g.players || g.status === 'off') return g.statusText;
   const { online, max } = g.players;
-  return `${g.statusText} · ${online} von ${max} ${max === 1 ? 'Spieler' : 'Spielern'} online`;
+  return t(max === 1 ? 'playersOne' : 'players', { status: g.statusText, online, max });
 }
 
 export function expiresText(expiresAt: string | null, now: Date = new Date()): string {
-  return expiresAt ? `gilt bis ${formatWhen(new Date(expiresAt), now)}` : 'läuft nicht ab';
+  return expiresAt
+    ? t('validUntil', { when: formatWhen(new Date(expiresAt), now) })
+    : t('noExpiry');
 }
 
 // ---- M12: world download and whitelist requests ------------------------------------------
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
-const numFmt = new Intl.NumberFormat('de-AT', { maximumFractionDigits: 1, useGrouping: false });
+const numFmt = (): Intl.NumberFormat =>
+  new Intl.NumberFormat(shareLocale(), { maximumFractionDigits: 1, useGrouping: false });
 
 /** "7,8 GB", "512 MB", "0 B" (binary steps, like the admin app). */
 export function formatBytes(bytes: number): string {
@@ -263,12 +274,14 @@ export function formatBytes(bytes: number): string {
     i++;
   }
   const r = v >= 100 || i === 0 ? Math.round(v) : Math.round(v * 10) / 10;
-  return `${numFmt.format(r)} ${UNITS[i] ?? 'B'}`;
+  return `${numFmt().format(r)} ${UNITS[i] ?? 'B'}`;
 }
 
 /** "1,2 GB von 3,4 GB" or "1,2 GB" without a known total. */
 export function progressText(loaded: number, total: number | null): string {
-  return total ? `${formatBytes(loaded)} von ${formatBytes(total)}` : formatBytes(loaded);
+  return total
+    ? t('progress', { loaded: formatBytes(loaded), total: formatBytes(total) })
+    : formatBytes(loaded);
 }
 
 const SAFE_FILE = /^[A-Za-z0-9._-]{1,120}$/;
@@ -288,19 +301,19 @@ export function downloadName(header: string | null, game: string): string {
 export const REQUEST_STATE_TEXT: Record<
   ShareStatus['whitelistRequests'][number]['state'],
   { status: GameStatus; text: string }
-> = {
-  pending: { status: 'warn', text: 'wartet auf Bestätigung' },
-  approved: { status: 'ok', text: 'bestätigt' },
-  rejected: { status: 'off', text: 'abgelehnt' },
-};
+> = lazyRecord(() => ({
+  pending: { status: 'warn', text: t('reqPending') },
+  approved: { status: 'ok', text: t('reqApproved') },
+  rejected: { status: 'off', text: t('reqRejected') },
+}));
 
 /** Inline text for a failed world download. */
 export function downloadErrorLine(f: Failure): string {
   if (f.error === 'rate_limited') {
-    return `Die Welt geht nur 1× pro Stunde. Wieder möglich in ${retryMinutes(f.retryAfter)} Min.`;
+    return t('worldRate', { n: retryMinutes(f.retryAfter) });
   }
   if (f.error === 'unavailable') {
-    return 'Download gerade nicht möglich (Server offline oder Welt zu groß). Später erneut versuchen.';
+    return t('worldUnavailable');
   }
   return errorLine(f);
 }
@@ -310,14 +323,14 @@ const PLAYER = /^[A-Za-z0-9_]{3,16}$/;
 /** Minecraft player name, same rule as sharePlayerNameSchema. */
 export function playerError(name: string): string | null {
   const n = name.trim();
-  if (!n) return 'Spielernamen eingeben.';
-  return PLAYER.test(n) ? null : '3 bis 16 Zeichen: Buchstaben, Ziffern und _.';
+  if (!n) return t('playerEnter');
+  return PLAYER.test(n) ? null : t('playerRule');
 }
 
 export function commandError(command: string): string | null {
   const c = command.trim();
-  if (!c) return 'Befehl eingeben.';
-  if (c.length > 200) return 'Höchstens 200 Zeichen.';
+  if (!c) return t('commandEnter');
+  if (c.length > 200) return t('max200');
   return null;
 }
 
@@ -415,12 +428,13 @@ export function wantsMinecraftName(o: Pick<FriendOverview, 'games'>): boolean {
   );
 }
 
-export const FRIEND_WL_TEXT: Record<FriendOverview['games'][number]['whitelist'], string> = {
-  none: '',
-  pending: 'Whitelist: wartet auf Freigabe',
-  approved: 'Whitelist: freigegeben',
-  rejected: 'Whitelist: abgelehnt',
-};
+export const FRIEND_WL_TEXT: Record<FriendOverview['games'][number]['whitelist'], string> =
+  lazyRecord(() => ({
+    none: '',
+    pending: t('wlPending'),
+    approved: t('wlApproved'),
+    rejected: t('wlRejected'),
+  }));
 
 export function isConsoleResponse(x: unknown): x is { lines: ConsoleLine[] } {
   if (!isObj(x) || !Array.isArray(x.lines)) return false;
@@ -545,32 +559,32 @@ export function failureOf(status: number, body: unknown, retryAfterHeader: strin
 /** Same rule as the core (printerFileNameSchema, friends at most 100 characters). */
 export function printFileError(file: { name: string; size: number }): string | null {
   if (!/^[A-Za-z0-9_()-][A-Za-z0-9 _.()-]*\.(?:3mf|gcode)$/i.test(file.name)) {
-    return 'Nur .3mf oder .gcode, Name nur mit Buchstaben, Ziffern, Leerzeichen und ._()-';
+    return t('printName');
   }
-  if (file.name.includes('..') || file.name.length > 104) return 'Dateiname ungültig oder zu lang.';
-  if (file.size < 1) return 'Datei ist leer.';
-  if (file.size > 200 * 1024 * 1024) return 'Datei ist größer als 200 MB.';
+  if (file.name.includes('..') || file.name.length > 104) return t('printNameBad');
+  if (file.size < 1) return t('printEmpty');
+  if (file.size > 200 * 1024 * 1024) return t('printBig');
   return null;
 }
 
 export const PRINT_STATE_TEXT: Record<
   SharePrintStatus['jobs'][number]['state'],
   { status: GameStatus; text: string }
-> = {
-  pending: { status: 'warn', text: 'wartet auf Freigabe' },
-  sending: { status: 'busy', text: 'wird gesendet' },
-  printing: { status: 'busy', text: 'druckt' },
-  finished: { status: 'ok', text: 'fertig, bitte abholen' },
-  failed: { status: 'crit', text: 'fehlgeschlagen' },
-  rejected: { status: 'off', text: 'abgelehnt' },
-  withdrawn: { status: 'off', text: 'zurückgezogen' },
-};
+> = lazyRecord(() => ({
+  pending: { status: 'warn', text: t('jobPending') },
+  sending: { status: 'busy', text: t('jobSending') },
+  printing: { status: 'busy', text: t('jobPrinting') },
+  finished: { status: 'ok', text: t('jobFinished') },
+  failed: { status: 'crit', text: t('jobFailed') },
+  rejected: { status: 'off', text: t('jobRejected') },
+  withdrawn: { status: 'off', text: t('jobWithdrawn') },
+}));
 
 export function printErrorLine(f: Failure): string {
-  if (f.error === 'busy') return 'Du hast schon 2 Aufträge in der Warteschlange.';
-  if (f.error === 'rate_limited') return 'Dein Kontingent für diese Woche ist aufgebraucht.';
-  if (f.error === 'unavailable') return 'Der 3D-Drucker nimmt gerade keine Aufträge an.';
-  if (f.error === 'invalid_input') return 'Datei ungültig: nur fertig geslicte .3mf oder .gcode.';
+  if (f.error === 'busy') return t('printBusy');
+  if (f.error === 'rate_limited') return t('printRate');
+  if (f.error === 'unavailable') return t('printUnavailable');
+  if (f.error === 'invalid_input') return t('printInvalid');
   return errorLine(f);
 }
 
@@ -709,33 +723,33 @@ export function isModHits(x: unknown): x is { hits: ModHit[] } {
   );
 }
 
-export const WISH_STATE_TEXT: Record<ShareWish['state'], { status: GameStatus; text: string }> = {
-  open: { status: 'busy', text: 'Offen' },
-  accepted: { status: 'ok', text: 'Angenommen' },
-  rejected: { status: 'off', text: 'Abgelehnt' },
-  done: { status: 'ok', text: 'Erledigt' },
-};
+export const WISH_STATE_TEXT: Record<ShareWish['state'], { status: GameStatus; text: string }> =
+  lazyRecord(() => ({
+    open: { status: 'busy', text: t('wishOpen') },
+    accepted: { status: 'ok', text: t('wishAccepted') },
+    rejected: { status: 'off', text: t('wishRejected') },
+    done: { status: 'ok', text: t('wishDone') },
+  }));
 
 /** Note check before sending: at most 280 characters, no control characters. */
 export function wishNoteError(note: string): string | null {
-  if (note.length > WISH_NOTE_MAX) return `Höchstens ${WISH_NOTE_MAX} Zeichen.`;
+  if (note.length > WISH_NOTE_MAX) return t('noteMax', { n: WISH_NOTE_MAX });
   // Control and format (bidi) characters are refused by the core too.
-  if (/[\p{Cc}\p{Cf}]/u.test(note)) return 'Bitte nur normalen Text.';
+  if (/[\p{Cc}\p{Cf}]/u.test(note)) return t('noteText');
   return null;
 }
 
 /** Answers to POST /wishes that are not a page error. */
 export function wishError(f: Failure): string | null {
-  if (f.error === 'rate_limited') return 'Höchstens 5 neue Wünsche pro Stunde. Später wieder.';
-  if (f.error === 'busy')
-    return 'Es gibt schon 20 offene Wünsche. Warte, bis der Admin entscheidet.';
-  if (f.error === 'invalid_input') return 'Dieser Wunsch geht so nicht.';
+  if (f.error === 'rate_limited') return t('wishRate');
+  if (f.error === 'busy') return t('wishBusy');
+  if (f.error === 'invalid_input') return t('wishInvalid');
   return null;
 }
 
 /** "1 Stimme", "3 Stimmen". */
 export function votesText(n: number): string {
-  return `${n} ${n === 1 ? 'Stimme' : 'Stimmen'}`;
+  return t(n === 1 ? 'voteOne' : 'votes', { n });
 }
 
 /** Setting value from the form: number and boolean typed, select as string. */

@@ -1,11 +1,13 @@
+import { PRODUCT_NAME } from '@hz/shared';
 import type { WallState } from '@hz/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button, Metric, StatusDot, Tile, cx } from '@hz/ui';
-import { Brand } from '../../components/Brand.js';
+import { BrandMark } from '../../components/Brand.js';
 import { WallDoor } from './WallDoor.js';
 import { isApiError } from '../../lib/api.js';
+import { authStateKey, fetchAuthState } from '../../lib/auth.js';
 import { briefingStatusLabel } from '../../lib/briefing.js';
 import { formatTime } from '../../lib/format.js';
 import { forceTheme } from '../../lib/theme.js';
@@ -18,6 +20,9 @@ import {
   wallTokenFrom,
 } from '../../lib/wall.js';
 import { WallPrinters } from './WallPrinters.js';
+import { setInstallLanguage } from '../../i18n/lang.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { wallDict } from './i18n.js';
 
 type Session = 'pending' | 'ready' | 'invalid';
 
@@ -27,6 +32,7 @@ type Session = 'pending' | 'ready' | 'invalid';
  * leaves the URL.
  */
 export function WallPage(): ReactElement {
+  const t = useT(wallDict);
   const location = useLocation();
   const navigate = useNavigate();
   const [session, setSession] = useState<Session>(() =>
@@ -41,7 +47,7 @@ export function WallPage(): ReactElement {
   useEffect(() => {
     forceTheme('wall');
     const prevTitle = document.title;
-    document.title = 'Wandmodus · Homelab-Zentrale';
+    document.title = tr(wallDict)('docTitle', { product: PRODUCT_NAME });
     return () => {
       forceTheme(null);
       document.title = prevTitle;
@@ -74,18 +80,32 @@ export function WallPage(): ReactElement {
 
   const unauthorized = session === 'invalid' || isApiError(state.error, 'unauthorized');
   const data = state.data;
+  // M42: the tablet has no admin session, so the installation's language comes with the
+  // wall state (the device's own choice still wins, see i18n/lang.ts).
+  // A tablet that is not (or no longer) connected has no wall state; it asks the public
+  // auth state for the language only then (a connected tablet talks to /api/wall/* only).
+  const publicState = useQuery({
+    queryKey: authStateKey,
+    queryFn: ({ signal }) => fetchAuthState(signal),
+    enabled: unauthorized,
+    staleTime: 60_000,
+  });
+  const language = data?.language ?? (unauthorized ? publicState.data?.ui?.language : undefined);
+  useEffect(() => {
+    if (language) setInstallLanguage(language);
+  }, [language]);
 
   return (
     <div className={cx('app-wall', data?.night && 'app-wall-night')} data-testid="wall">
       <header className="app-wall-top">
         {unauthorized ? (
-          <h1 className="app-wall-sentence">Gerät nicht verbunden.</h1>
+          <h1 className="app-wall-sentence">{t('notConnected')}</h1>
         ) : data ? (
           <div>
             <h1
               className={cx(
                 'app-wall-sentence',
-                data.tiles.some((t) => t.tone === 'crit') && 'app-wall-crit',
+                data.tiles.some((x) => x.tone === 'crit') && 'app-wall-crit',
               )}
             >
               {data.sentence}
@@ -102,7 +122,7 @@ export function WallPage(): ReactElement {
             ) : null}
           </div>
         ) : (
-          <h1 className="app-wall-sentence">Verbinde mit der Zentrale …</h1>
+          <h1 className="app-wall-sentence">{t('connecting')}</h1>
         )}
         <WallControls updatedAt={data?.updatedAt ?? null} stale={state.isError && !!data} />
       </header>
@@ -110,17 +130,14 @@ export function WallPage(): ReactElement {
       <main className="app-wall-main">
         {unauthorized ? (
           <div className="app-wall-note">
-            <Brand />
-            <p className="app-text">
-              Dieser Link ist ungültig, abgelaufen oder widerrufen. In den Einstellungen unter
-              Wandmodus-Geräte einen neuen Link erzeugen und hier öffnen.
-            </p>
+            <BrandMark />
+            <p className="app-text">{t('invalidLink')}</p>
           </div>
         ) : data ? (
           <WallBoard state={data} />
         ) : state.isError ? (
           <p className="app-text" role="status">
-            Zentrale nicht erreichbar. Neuer Versuch in 15 s.
+            {t('unreachable')}
           </p>
         ) : null}
       </main>
@@ -129,6 +146,7 @@ export function WallPage(): ReactElement {
 }
 
 function WallBoard({ state }: { state: WallState }): ReactElement {
+  const tt = useT(wallDict);
   const tiles = sortWallTiles(state.tiles);
   return (
     <>
@@ -155,7 +173,7 @@ function WallBoard({ state }: { state: WallState }): ReactElement {
       </div>
       <WallPrinters />
       {state.alerts.length ? (
-        <ul className="app-wall-alerts" aria-label="Offene Meldungen">
+        <ul className="app-wall-alerts" aria-label={tt('openAlerts')}>
           {state.alerts.map((a, i) => (
             <li
               key={`${a.openedAt}-${i}`}
@@ -179,6 +197,7 @@ function WallControls({
   updatedAt: string | null;
   stale: boolean;
 }): ReactElement {
+  const t = useT(wallDict);
   const [full, setFull] = useState(() => !!document.fullscreenElement);
   useEffect(() => {
     const on = (): void => setFull(!!document.fullscreenElement);
@@ -190,9 +209,9 @@ function WallControls({
     <div className="app-wall-meta">
       {updatedAt ? (
         <span className="app-wall-time">
-          {stale ? 'Stand ' : 'aktualisiert '}
-          {formatTime(new Date(updatedAt))}
-          {stale ? ' · Zentrale nicht erreichbar' : ''}
+          {stale
+            ? t('asOf', { time: formatTime(new Date(updatedAt)) })
+            : t('updated', { time: formatTime(new Date(updatedAt)) })}
         </span>
       ) : null}
       {canFull && !full ? (
@@ -200,7 +219,7 @@ function WallControls({
           size="sm"
           onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
         >
-          Vollbild
+          {t('fullscreen')}
         </Button>
       ) : null}
     </div>

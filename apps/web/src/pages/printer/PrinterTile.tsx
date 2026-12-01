@@ -21,11 +21,14 @@ import {
   tempPair,
   type PrinterView,
 } from '../../lib/printer.js';
+import { useT } from '../../i18n/dict.js';
+import { printerDict } from './i18n.js';
 
-const SPEEDS = (Object.keys(SPEED_TEXT) as PrinterSpeed[]).map((s) => ({
-  value: s,
-  label: SPEED_TEXT[s],
-}));
+const speeds = (): { value: PrinterSpeed; label: string }[] =>
+  (Object.keys(SPEED_TEXT) as PrinterSpeed[]).map((s) => ({
+    value: s,
+    label: SPEED_TEXT[s],
+  }));
 
 /** Filament color as an SVG swatch (no inline style); text label next to it. */
 function Swatch({ color }: { color: string | null }): ReactElement {
@@ -41,6 +44,7 @@ function Swatch({ color }: { color: string | null }): ReactElement {
  * layer, temperatures, AMS, camera and the controls. Cancel needs the name and a code.
  */
 export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
+  const t = useT(printerDict);
   const qc = useQueryClient();
   const [live, setLive] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -66,12 +70,14 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
       <div className="app-printer" data-testid="printer-tile">
         <div className="app-printer-main">
           <p className="app-text">
-            {l?.fileName ? <strong>{l.fileName}</strong> : 'Kein Druck'}
-            {l && l.layer !== null && l.totalLayers ? ` · Schicht ${l.layer}/${l.totalLayers}` : ''}
+            {l?.fileName ? <strong>{l.fileName}</strong> : t('noPrint')}
+            {l && l.layer !== null && l.totalLayers
+              ? t('layerOf', { layer: l.layer, total: l.totalLayers })
+              : ''}
           </p>
           {l && l.progress !== null && isActive(p) ? (
             <UsageBar
-              label="Fortschritt"
+              label={t('progress')}
               value={l.progress}
               detail={`${l.progress} %`}
               warnAt={101}
@@ -80,14 +86,14 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
           ) : null}
           <div className="app-printer-metrics">
             <Metric
-              label="Restzeit"
+              label={t('remaining')}
               value={isActive(p) ? formatMinutes(l?.remainingMin) : '–'}
               hint={finish ?? undefined}
             />
-            <Metric label="Düse" value={tempPair(l?.nozzle ?? null)} />
-            <Metric label="Bett" value={tempPair(l?.bed ?? null)} />
+            <Metric label={t('nozzle')} value={tempPair(l?.nozzle ?? null)} />
+            <Metric label={t('bed')} value={tempPair(l?.bed ?? null)} />
             {l?.chamber !== null && l?.chamber !== undefined ? (
-              <Metric label="Kammer" value={tempPair({ current: l.chamber, target: 0 })} />
+              <Metric label={t('chamber')} value={tempPair({ current: l.chamber, target: 0 })} />
             ) : null}
           </div>
           {l?.ams.length ? (
@@ -97,9 +103,9 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
                   <li key={`${u.unit}-${tr.slot}`} className="app-printer-tray">
                     <Swatch color={tr.color} />
                     <span>
-                      {`A${u.unit + 1}-${tr.slot + 1}`} {tr.type ?? 'leer'}
+                      {`A${u.unit + 1}-${tr.slot + 1}`} {tr.type ?? t('trayEmpty')}
                       {tr.remain !== null ? ` · ${tr.remain} %` : ''}
-                      {tr.active ? ' · aktiv' : ''}
+                      {tr.active ? t('trayActive') : ''}
                     </span>
                   </li>
                 )),
@@ -107,7 +113,7 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
             </ul>
           ) : null}
           {l?.hms.length ? (
-            <p className="app-text">Meldung vom Drucker: {l.hms.map(hmsText).join(', ')}</p>
+            <p className="app-text">{t('hms', { text: l.hms.map(hmsText).join(', ') })}</p>
           ) : null}
         </div>
         {p.camera !== 'none' &&
@@ -118,28 +124,19 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
             <PrinterCamera
               src={`/api/printer/${p.id}/camera`}
               everyMs={live ? 2_000 : 10_000}
-              label={`Kamerabild ${p.name}`}
+              label={t('cameraOf', { name: p.name })}
             />
             <Button size="sm" variant="ghost" onClick={() => setLive((v) => !v)}>
-              {live ? 'Live aus' : 'Live (alle 2 s)'}
+              {live ? t('liveOff') : t('liveOn')}
             </Button>
           </div>
         ) : l?.cameraState === 'no_ffmpeg' ? (
-          <p className="app-text app-printer-side">
-            Kamera braucht ffmpeg im Agent. Den Agent mit ffmpeg bauen (siehe deploy/README.md).
-          </p>
+          <p className="app-text app-printer-side">{t('noFfmpeg')}</p>
         ) : p.camera !== 'none' && !p.pins.camera && p.pins.mqtt ? (
-          <p className="app-text app-printer-side">
-            Kamera-Zertifikat noch nicht bestätigt (Einstellungen, Zertifikat erneut prüfen).
-          </p>
+          <p className="app-text app-printer-side">{t('cameraCertPending')}</p>
         ) : null}
       </div>
-      {p.controlEnabled ? null : (
-        <p className="app-text">
-          Steuern ist aus. Dafür am Drucker LAN-Modus und Entwicklermodus einschalten und es in den
-          Einstellungen unten freigeben.
-        </p>
-      )}
+      {p.controlEnabled ? null : <p className="app-text">{t('controlOff')}</p>}
       <div className="app-actions">
         {l?.state === 'paused' ? (
           <Button
@@ -147,7 +144,7 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
             disabled={!enabled}
             onClick={() => control.mutate({ kind: 'resume' })}
           >
-            Fortsetzen
+            {t('resume')}
           </Button>
         ) : (
           <Button
@@ -155,20 +152,20 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
             disabled={!enabled || l?.state !== 'printing'}
             onClick={() => control.mutate({ kind: 'pause' })}
           >
-            Pause
+            {t('pause')}
           </Button>
         )}
         <Button
           disabled={!enabled || l?.light === null}
           onClick={() => control.mutate({ kind: 'light', on: !l?.light })}
         >
-          {l?.light ? 'Licht aus' : 'Licht an'}
+          {l?.light ? t('lightOff') : t('lightOn')}
         </Button>
         <SelectField
-          label="Geschwindigkeit"
+          label={t('speed')}
           value={l?.speed ?? 'standard'}
           disabled={!enabled || !isActive(p)}
-          options={SPEEDS}
+          options={speeds()}
           onChange={(e) => control.mutate({ kind: 'speed', level: e.target.value as PrinterSpeed })}
         />
         <Button
@@ -176,28 +173,26 @@ export function PrinterTile({ p }: { p: PrinterView }): ReactElement {
           disabled={!enabled || !isActive(p)}
           onClick={() => setStopping(true)}
         >
-          Abbrechen
+          {t('cancel')}
         </Button>
       </div>
       {err ? <FormError title={err} /> : null}
       {stopping ? (
         <NameConfirmDialog
-          title={`Druck auf ${p.name} abbrechen`}
+          title={t('stopTitle', { name: p.name })}
           name={p.name}
-          label="Druckername"
-          action="Druck abbrechen"
+          label={t('printerName')}
+          action={t('stopAction')}
           busy={stop.isPending}
           error={stop.error}
-          done={stop.isSuccess ? 'Druck abgebrochen.' : null}
+          done={stop.isSuccess ? t('stopped') : null}
           onConfirm={() => stop.mutate(p.name)}
           onClose={() => {
             setStopping(false);
             stop.reset();
           }}
         >
-          Der laufende Druck {l?.fileName ?? ''} wird abgebrochen und kann nicht fortgesetzt werden.
-          Zum Bestätigen den Druckernamen eintippen, danach fragt die Zentrale nach dem Code aus der
-          App.
+          {t('stopText', { file: l?.fileName ?? '' })}
         </NameConfirmDialog>
       ) : null}
     </Tile>

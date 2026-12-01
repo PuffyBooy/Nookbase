@@ -9,6 +9,8 @@ import {
   STATE_TEXT,
 } from '../../lib/printer.js';
 import { PrinterCamera } from '../printer/PrinterCamera.js';
+import { useT } from '../../i18n/dict.js';
+import { wallDict } from './i18n.js';
 
 /**
  * M30 wall tile per printer: status as text, remaining time, finish time, camera frame
@@ -16,6 +18,7 @@ import { PrinterCamera } from '../printer/PrinterCamera.js';
  * without printers.
  */
 export function WallPrinters(): ReactElement | null {
+  const t = useT(wallDict);
   const q = useQuery({
     queryKey: printerWallKey,
     queryFn: ({ signal }) => fetchPrinterWall(signal),
@@ -37,7 +40,7 @@ export function WallPrinters(): ReactElement | null {
               ? 'warn'
               : 'ok';
         const hint = [
-          p.online ? STATE_TEXT[p.state] : 'nicht erreichbar',
+          p.online ? STATE_TEXT[p.state] : t('unreachableShort'),
           p.progress !== null && active ? `${p.progress} %` : null,
           finishText(p.finishAt),
         ]
@@ -56,7 +59,7 @@ export function WallPrinters(): ReactElement | null {
                 <PrinterCamera
                   src={`/api/printer/wall/camera?i=${i}`}
                   everyMs={10_000}
-                  label={`Kamerabild ${p.name}`}
+                  label={t('camera', { name: p.name })}
                 />
               ) : null}
             </div>

@@ -9,6 +9,8 @@ import {
   repoShortName,
   showDeployButton,
 } from '../../lib/github.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 export interface RepoListRowProps {
   repo: RepoSummary;
@@ -32,12 +34,13 @@ export function RepoListRow({
   onDeploy,
   onOpen,
 }: RepoListRowProps): ReactElement {
+  const t = useT(githubDict);
   const name = compact ? repoShortName(r.fullName) : r.fullName;
   const running = isDeploying(r);
   const canDeploy = !!onDeploy && showDeployButton(r);
   const action = (
     <>
-      {running ? <Badge tone="info">Deploy läuft</Badge> : null}
+      {running ? <Badge tone="info">{t('deployRunning')}</Badge> : null}
       {canDeploy ? (
         <Button
           size="sm"
@@ -46,12 +49,17 @@ export function RepoListRow({
           aria-label={`${repoShortName(r.fullName)} deployen`}
           onClick={onDeploy}
         >
-          Deploy
+          {t('deploy2')}
         </Button>
       ) : null}
       {onOpen && !compact ? (
-        <Button size="sm" variant="ghost" aria-label={`${r.fullName} öffnen`} onClick={onOpen}>
-          Details
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t('open2', { fullName: r.fullName })}
+          onClick={onOpen}
+        >
+          {t('details')}
         </Button>
       ) : null}
     </>

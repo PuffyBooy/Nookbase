@@ -48,6 +48,7 @@ function requireAuth(request: FastifyRequest): AuthContext {
 
 function stateFor(svc: AuthService, auth: AuthContext | null): AuthState {
   const state: AuthState = { setupRequired: !svc.hasUser(), authenticated: auth !== null };
+  if (svc.appearance) state.ui = svc.appearance.publicPart();
   if (auth) {
     state.username = auth.user.username;
     const until = auth.session.stepUpUntil;
@@ -57,6 +58,7 @@ function stateFor(svc: AuthService, auth: AuthContext | null): AuthState {
       state.modules = extra.modules;
       state.timeZone = extra.timeZone;
     }
+    if (svc.appearance) state.appearance = svc.appearance.full();
   }
   return authStateSchema.parse(state);
 }
