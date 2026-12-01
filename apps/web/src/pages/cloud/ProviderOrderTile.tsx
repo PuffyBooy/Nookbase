@@ -216,7 +216,7 @@ function ProviderOrderForm({
           label={t('serverName')}
           mono
           value={draft.name}
-          onChange={(e) => set({ name: e.target.value })}
+          onChange={(e) => set({ name: e.target.value.toLowerCase() })}
           hint={t('nameAtTheProvider')}
           error={errors.name}
           maxLength={32}

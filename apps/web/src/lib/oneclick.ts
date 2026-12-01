@@ -1,5 +1,7 @@
 import {
+  haOwnerSchema,
   oneClickInstallSchema,
+  oneClickPasswordSchema,
   oneClickResponseSchema,
   oneClickSecretsResponseSchema,
   type OneClickInstall,
@@ -116,6 +118,31 @@ export function manualWarning(): string {
 }
 
 /** A web port in 1024-65535 (digits only), like the install schema. */
+/**
+ * Home Assistant login names are lower case only. Typing "Alex" becomes "alex",
+ * so the wizard never blocks on a capital letter.
+ */
+export function normalizeHaUsername(v: string): string {
+  return v.toLowerCase();
+}
+
+/** Why a Home Assistant user name is refused (dictionary key), or null when it is fine. */
+export function haUsernameProblem(
+  v: string,
+): 'usernameRequired' | 'usernameChars' | 'usernameLong' | null {
+  const u = v.trim();
+  if (u === '') return 'usernameRequired';
+  if (u.length > 40) return 'usernameLong';
+  return haOwnerSchema.shape.username.safeParse(u).success ? null : 'usernameChars';
+}
+
+/** Why a self-chosen app password is refused (dictionary key), or null when it is fine. */
+export function oneClickPasswordProblem(v: string): 'tooShort' | 'pwLong' | 'pwChars' | null {
+  if (v.length < 16) return 'tooShort';
+  if (v.length > 128) return 'pwLong';
+  return oneClickPasswordSchema.safeParse(v).success ? null : 'pwChars';
+}
+
 export function validPort(v: string): boolean {
   if (!/^\d{1,5}$/.test(v)) return false;
   const n = Number(v);
