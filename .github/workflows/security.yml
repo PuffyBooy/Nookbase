@@ -3,9 +3,11 @@ name: Security
 # Security scans that work on a private repo without GitHub Advanced Security.
 # CodeQL and dependency-review need GHAS on private repos, see docs/OFFENE-FRAGEN-UND-IDEEN.md.
 
+# Every pull request and every push to main runs all scans; nothing here is path-filtered.
+
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   schedule:
     # Mondays 05:17 UTC, catches new CVEs without a push.
@@ -16,8 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: security-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   security-tests:
@@ -63,10 +65,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # PRs and main: full history of the checked-out commit (for a PR: main plus its
+      # commits), so a fake token on some other open branch does not fail every PR.
+      # The weekly and manual runs scan every branch and tag.
       - name: Scan full history
+        env:
+          LOG_OPTS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--all' || 'HEAD' }}
         run: >
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0
-          git /repo --redact --no-banner --verbose --exit-code 1
+          git /repo "--log-opts=$LOG_OPTS" --redact --no-banner --verbose --exit-code 1
 
   trivy:
     name: trivy (deps, config, image)
@@ -94,3 +101,20 @@ jobs:
         run: >
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache
           aquasec/trivy:0.65.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 hz-share:scan
+
+  # Required in branch protection, together with "CI ok", "Agent ok" and CodeQL.
+  security-ok:
+    name: Security ok
+    if: ${{ !cancelled() }}
+    needs: [security-tests, semgrep, gitleaks, trivy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All scans passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success) ;; *) exit 1 ;; esac
+          done
