@@ -328,6 +328,8 @@ export class AccountService {
   /** Locks at once: no login, no session (all end), no link. Idempotent. */
   disable(id: string): Friend {
     const f = this.found(id);
+    // Open server requests are refused at once.
+    this.deps.createCleared(id);
     this.deps.friends.mutate(id, (cur) => ({
       ...cur,
       disabledAt: cur.disabledAt ?? this.deps.now(),
@@ -501,7 +503,14 @@ export class AccountService {
         login: {
           ...cur.login,
           failures: attempt,
-          lockedUntil: lockOver ? null : cur.login.lockedUntil,
+          // The last allowed try locks at once (lifted on success), so a crash in between
+          // never leaves the account locked for good.
+          lockedUntil:
+            attempt >= ACCOUNT_LOGIN_MAX_FAILURES
+              ? now + ACCOUNT_LOGIN_LOCK_MS
+              : lockOver
+                ? null
+                : cur.login.lockedUntil,
         },
       };
     });
@@ -675,8 +684,13 @@ export class AccountService {
   }
 
   /** Portal: the account at a glance. */
-  portalAccount(f: StoredFriend): { username: string | null; role: string | null } {
-    return { username: f.login?.username ?? null, role: this.role(f.roleId)?.name ?? null };
+  portalAccount(f: StoredFriend): {
+    username: string | null;
+    roleId: string | null;
+    role: string | null;
+  } {
+    const r = this.role(f.roleId);
+    return { username: f.login?.username ?? null, roleId: r?.id ?? null, role: r?.name ?? null };
   }
 
   private audit(action: string, target: string, details: object): void {

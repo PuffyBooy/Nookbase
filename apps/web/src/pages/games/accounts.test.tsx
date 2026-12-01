@@ -325,7 +325,7 @@ describe('role editor', () => {
 
   it('speaks English', () => {
     resetLanguageForTests('en');
-    expect(accountLine(friend(), roles)).toBe('login lena · role Freund');
+    expect(accountLine(friend(), roles)).toBe('login lena · role Friend');
     expect(accountState(friend({}, { disabled: true }), NOW).tag).toBe('LOCKED');
   });
 });

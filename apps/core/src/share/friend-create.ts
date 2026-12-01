@@ -694,7 +694,12 @@ export class FriendCreateService {
       return out;
     };
     const f = this.deps.friends.stored(r.friendId);
-    if (!f || f.revokedAt !== null || (f.expiresAt !== null && f.expiresAt <= now)) {
+    if (
+      !f ||
+      f.revokedAt !== null ||
+      f.disabledAt !== null ||
+      (f.expiresAt !== null && f.expiresAt <= now)
+    ) {
       return fail(REVOKED_REASON);
     }
     const q = this.quotaFor(f);

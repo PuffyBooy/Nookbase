@@ -41,7 +41,11 @@ export class FriendPortalService {
     const extras = this.deps.extras?.() ?? null;
     return strictOut(friendPortalSchema, {
       person: overview.person,
-      account: this.deps.account?.(f) ?? { username: f.login?.username ?? null, role: null },
+      account: this.deps.account?.(f) ?? {
+        username: f.login?.username ?? null,
+        roleId: null,
+        role: null,
+      },
       expiresAt: overview.expiresAt,
       minecraftName: overview.minecraftName,
       games: overview.games,

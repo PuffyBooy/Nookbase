@@ -1042,7 +1042,7 @@ function friendScreen(o: FriendPortal): HTMLElement {
           { class: 'sh-foot' },
           o.account.role === null
             ? ta('signedIn', { user: o.account.username })
-            : ta('signedInRole', { user: o.account.username, role: o.account.role }),
+            : ta('signedInRole', { user: o.account.username, role: roleLabel(o.account) }),
         ),
     h(
       'p',
@@ -2263,6 +2263,14 @@ function setupScreen(): HTMLElement {
       ],
     }),
   );
+}
+
+/** Built-in roles in the page language, own roles as the admin named them. */
+function roleLabel(a: FriendPortal['account']): string {
+  if (a.roleId === 'guest') return ta('roleGuest');
+  if (a.roleId === 'friend') return ta('roleFriend');
+  if (a.roleId === 'trusted') return ta('roleTrusted');
+  return a.role ?? '';
 }
 
 /** Portal of a friend without a login: make the lasting account. */

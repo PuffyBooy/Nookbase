@@ -755,6 +755,9 @@ export const accountDict = defineDict({
     resetGoneText: 'Sign in with your user name and password, or ask the admin for a new link.',
     toLogin: 'To sign in',
     inviteAccount: 'Choose a user name and password. You keep this account.',
+    roleGuest: 'Guest',
+    roleFriend: 'Friend',
+    roleTrusted: 'Trusted',
   },
   de: {
     loginTitle: 'Anmelden',
@@ -788,5 +791,8 @@ export const accountDict = defineDict({
       'Melde dich mit Benutzername und Passwort an oder frag den Admin nach einem neuen Link.',
     toLogin: 'Zur Anmeldung',
     inviteAccount: 'Wähl Benutzername und Passwort. Das Konto bleibt dir.',
+    roleGuest: 'Gast',
+    roleFriend: 'Freund',
+    roleTrusted: 'Vertraut',
   },
 });

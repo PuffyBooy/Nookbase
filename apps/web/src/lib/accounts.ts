@@ -164,11 +164,20 @@ export function accountSub(f: Friend, now: Date = new Date()): string {
   return [a.username, sessions, last].join(' · ');
 }
 
+/** Name of a role in the UI language (built-in roles by id, own roles as named). */
+export function roleName(r: Pick<Role, 'id' | 'name' | 'builtin'>): string {
+  if (!r.builtin) return r.name;
+  if (r.id === 'guest') return t('roleGuest');
+  if (r.id === 'friend') return t('roleFriend');
+  if (r.id === 'trusted') return t('roleTrusted');
+  return r.name;
+}
+
 /** Short line for the friends page: "Login lena · Rolle Freund". */
 export function accountLine(f: Friend, roles: readonly Role[]): string {
   const login = f.account.username ? t('loginAs', { name: f.account.username }) : t('noLoginShort');
   const role = roles.find((r) => r.id === f.account.roleId);
-  return [login, role ? t('roleIs', { name: role.name }) : t('noRole')].join(' · ');
+  return [login, role ? t('roleIs', { name: roleName(role) }) : t('noRole')].join(' · ');
 }
 
 export type PrintChoice = 'role' | 'on' | 'off';
@@ -183,7 +192,10 @@ export function printOf(choice: PrintChoice): boolean | null {
 
 /** Select options; '' stands for "Ohne Rolle". */
 export function roleOptions(roles: readonly Role[]): { value: string; label: string }[] {
-  return [{ value: '', label: t('noRole') }, ...roles.map((r) => ({ value: r.id, label: r.name }))];
+  return [
+    { value: '', label: t('noRole') },
+    ...roles.map((r) => ({ value: r.id, label: roleName(r) })),
+  ];
 }
 
 export function printOptions(): { value: PrintChoice; label: string }[] {

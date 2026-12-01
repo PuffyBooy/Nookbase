@@ -29,6 +29,7 @@ import {
   printOptions,
   resetFriendLogin,
   roleMustConfirm,
+  roleName,
   roleOptions,
   rolesKey,
   roleExtrasLine,
@@ -341,7 +342,7 @@ function RoleRow({
     <div className="hz-row app-wrap-row" data-testid="role">
       <div className="hz-row-main">
         <span className="hz-row-name">
-          {r.name}
+          {roleName(r)}
           {r.builtin ? <Badge>{t('builtin')}</Badge> : null}
         </span>
         <span className="hz-row-sub">{rolePermsLine(r, permsText)}</span>
@@ -352,7 +353,7 @@ function RoleRow({
         <Button
           size="sm"
           variant="ghost"
-          aria-label={t('editOf', { name: r.name })}
+          aria-label={t('editOf', { name: roleName(r) })}
           onClick={onEdit}
         >
           {t('edit')}
@@ -361,7 +362,7 @@ function RoleRow({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t('deleteRoleOf', { name: r.name })}
+            aria-label={t('deleteRoleOf', { name: roleName(r) })}
             onClick={onDelete}
           >
             {t('delete')}
@@ -400,7 +401,7 @@ export function AccountConfirm({
   let text: { title: string; action: string; body: string };
   if (c.kind === 'roleDelete') {
     text = {
-      title: t('deleteRoleQ', { name: c.role.name }),
+      title: t('deleteRoleQ', { name: roleName(c.role) }),
       action: t('delete'),
       body: t('deleteRoleBody'),
     };
@@ -508,7 +509,7 @@ export function RoleDialog({
     <Dialog
       open
       onClose={onClose}
-      title={role ? t('editTitle', { name: role.name }) : t('newTitle')}
+      title={role ? t('editTitle', { name: roleName(role) }) : t('newTitle')}
       className="app-dialog-wide"
     >
       <form className="hz-dialog-body" onSubmit={submit} noValidate>

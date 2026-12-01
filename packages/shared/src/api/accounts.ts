@@ -9,7 +9,7 @@ import { serverIdSchema } from './servers.js';
 import { sharePermSchema, shareTokenSchema } from './share.js';
 
 /**
- * M44 "Konten und Rechte" (docs/M44-KONTEN-PLAN.md). A friend (M26) becomes a lasting
+ * M44 "Konten und Rechte" (docs/M44-ACCOUNTS-PLAN.md). A friend (M26) becomes a lasting
  * account: own user name and password, a role with rights per area, and the admin can
  * lock, log out, reset or delete it.
  *
@@ -169,5 +169,7 @@ export const accountLogoutResponseSchema = z.strictObject({ ok: z.literal(true) 
 /** Shown on the portal. */
 export const friendPortalAccountSchema = z.strictObject({
   username: accountUsernameSchema.nullable(),
+  /** Built-in roles are named by the page in its language. */
+  roleId: roleIdSchema.nullable(),
   role: roleNameSchema.nullable(),
 });
