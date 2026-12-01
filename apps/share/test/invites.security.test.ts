@@ -25,12 +25,15 @@ beforeAll(async () => {
   h = await startHarness();
 });
 afterAll(() => h.close());
+/** M44: accepting makes an account and answers with its session. */
+const accepted = { token: 'N'.repeat(43), expiresAt: '2026-12-31T00:00:00.000Z' };
+
 beforeEach(() => {
   h.setCore((req) =>
     req.url.startsWith('/api/share-gateway/door')
       ? { body: doorState }
       : req.url.startsWith('/api/share-gateway/invite/accept')
-        ? { body: { token: 'N'.repeat(43) } }
+        ? { body: accepted }
         : {
             body: {
               kind: 'game',
@@ -54,6 +57,8 @@ describe('routes', () => {
     expect(
       API_ROUTES.filter((r) => r.token).map((r) => `${r.method} ${r.name}:${r.token}`),
     ).toEqual([
+      // M44: the account login (accounts.security.test.ts)
+      'POST account/login:none',
       'GET invite:invite',
       'POST invite/accept:invite',
       'GET door:door',
@@ -142,10 +147,10 @@ describe('routes', () => {
     const ok = await raw(h.url, '/s/api/invite/accept', {
       method: 'POST',
       headers: shareHeaders({ ...ip(), 'content-type': 'application/json' }),
-      body: JSON.stringify({ name: 'Lena' }),
+      body: JSON.stringify({ name: 'Lena', username: 'lena', password: 'correct horse 42' }),
     });
     expect(ok.status).toBe(200);
-    expect(JSON.parse(ok.body)).toEqual({ token: 'N'.repeat(43) });
+    expect(JSON.parse(ok.body)).toEqual(accepted);
   });
 });
 

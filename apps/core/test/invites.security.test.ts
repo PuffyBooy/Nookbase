@@ -53,8 +53,14 @@ async function createInvite(
   return { id: p.invite.id, token };
 }
 
+let userSeq = 0;
+/** M44: an invitation makes an account (unique user name, password). */
 const accept = (s: GameSetup, token: string, name = 'Lena', ip?: string) =>
-  friend(s, 'POST', 'invite/accept', { token, payload: { name }, ...(ip ? { ip } : {}) });
+  friend(s, 'POST', 'invite/accept', {
+    token,
+    payload: { name, username: `user${String(++userSeq)}`, password: 'correct horse 42' },
+    ...(ip ? { ip } : {}),
+  });
 
 async function createFriend(
   s: GameSetup,
@@ -376,7 +382,7 @@ describe('redeeming', () => {
     }
     const cross = await friend(s, 'POST', 'invite/accept', {
       token,
-      payload: { name: 'Lena' },
+      payload: { name: 'Lena', username: 'lena', password: 'correct horse 42' },
       origin: 'https://evil.example',
     });
     expect(cross.statusCode).toBe(403);

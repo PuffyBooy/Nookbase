@@ -96,6 +96,8 @@ const MODULE_PREFIXES: Record<ModuleId, readonly string[]> = {
     '/api/share-setup',
     // M39 Teil 2 invitation links
     '/api/invites',
+    // M44 accounts and roles
+    '/api/accounts',
     // M15 game relay
     '/api/relay',
   ],

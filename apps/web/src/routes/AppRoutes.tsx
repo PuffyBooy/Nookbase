@@ -84,6 +84,10 @@ const FriendsPage = page(
   () => import('../pages/games/FriendsPage.js'),
   (m) => m.FriendsPage,
 );
+const AccountsPage = page(
+  () => import('../pages/games/AccountsPage.js'),
+  (m) => m.AccountsPage,
+);
 const GameDetailPage = page(
   () => import('../pages/games/GameDetailPage.js'),
   (m) => m.GameDetailPage,
@@ -327,6 +331,7 @@ export function AppRoutes(): ReactElement {
         <Route path="games" element={<G m="games" c={GamesPage} />} />
         <Route path="games/new" element={<G m="games" c={GameCreatePage} />} />
         <Route path="games/friends" element={<G m="games" c={FriendsPage} />} />
+        <Route path="games/accounts" element={<G m="games" c={AccountsPage} />} />
         <Route path="games/:id" element={<G m="games" c={GameDetailPage} />} />
         <Route path="github" element={<G m="github" c={GithubPage} />} />
         <Route path="github/pulls" element={<G m="github" c={PullsPage} />} />

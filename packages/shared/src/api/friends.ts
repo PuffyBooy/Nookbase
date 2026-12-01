@@ -7,6 +7,7 @@ import {
   sharePlayerNameSchema,
   shareStatusResponseSchema,
 } from './share.js';
+import { friendAccountSchema } from './accounts.js';
 import { friendCreateQuotaSchema } from './friend-create.js';
 
 /**
@@ -68,6 +69,8 @@ export const friendSchema = z.strictObject({
   grants: z.array(friendGrantSchema),
   /** M26b: may create own game servers within this quota (null: no). */
   create: friendCreateQuotaSchema.nullable(),
+  /** M44: login, role and lock of the account. */
+  account: friendAccountSchema,
   expiresAt: z.iso.datetime().nullable(),
   revokedAt: z.iso.datetime().nullable(),
   lastUsedAt: z.iso.datetime().nullable(),
@@ -90,17 +93,16 @@ export const friendCreateRequestSchema = z
     expires: shareExpirySchema,
     pin: sharePinSchema.optional(),
     autoWhitelist: z.boolean().default(false),
-    /** Empty is fine when `create` is set (the friend makes own servers). */
+    /**
+     * M44: may be empty (an account that only gets rights from its role, made when the
+     * friend sets the login).
+     */
     grants: z
       .array(friendGrantInputSchema)
       .max(FRIEND_GRANTS_MAX)
       .refine(uniqueGames, { message: 'Jeder Gameserver nur einmal' }),
     /** M26b: right to create own game servers (needs a PIN). */
     create: friendCreateQuotaSchema.optional(),
-  })
-  .refine((r) => r.grants.length > 0 || r.create !== undefined, {
-    message: 'Mindestens einen Gameserver wählen oder „Darf Server erstellen“',
-    path: ['grants'],
   })
   .refine((r) => r.create === undefined || r.pin !== undefined, {
     message: 'Wer Server erstellen darf, braucht eine PIN',

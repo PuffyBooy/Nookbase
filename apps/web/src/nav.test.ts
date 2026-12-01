@@ -55,6 +55,7 @@ describe('navigation', () => {
       'Sammel-Links',
       'SwitchBot',
       'Freunde',
+      'Konten & Rechte',
     ]);
   });
 
@@ -62,6 +63,7 @@ describe('navigation', () => {
     expect(activeNavId('/')).toBe('overview');
     expect(activeNavId('/servers/heimserver')).toBe('servers');
     expect(activeNavId('/games/friends')).toBe('friends');
+    expect(activeNavId('/games/accounts')).toBe('accounts');
     expect(activeNavId('/games/abc')).toBe('games');
     expect(activeNavId('/alerts')).toBe('alerts');
     expect(activeNavId('/vms')).toBe('vms');
@@ -118,6 +120,7 @@ describe('shortcuts', () => {
       'u',
       'b',
       'g',
+      '',
     ]);
     expect(shortcutLabel({ id: 'x', label: 'X', icon: 'bell' }, 9)).toBe('');
     // Same targets with the keyed items as NavRail shows them.
@@ -204,6 +207,7 @@ describe('shortcuts', () => {
       'map',
       'rack',
       'friends',
+      'accounts',
     ]);
     expect(shortcutTarget('5', items)).toBe('/websites');
     expect(shortcutTarget('v', items)).toBe('/suggestions');

@@ -177,12 +177,13 @@ describe('create quota on the friend', () => {
       connect: { address: '', ingressServerId: null, portForward: false },
     });
 
-    // Neither games nor the create right: 400. null takes the right away.
+    // M44: neither games nor the create right is fine (rights then come from the role once
+    // the friend makes an account). null takes the right away.
     await stepUp(s.t, s.secret, s.cookie);
     expect(
       (await gameRequest(s, 'POST', '/api/friends', { name: 'Ole', expires: '7d', grants: [] }))
         .statusCode,
-    ).toBe(400);
+    ).toBe(201);
     await stepUp(s.t, s.secret, s.cookie);
     const off = await gameRequest(s, 'PUT', `/api/friends/${f.id}`, {
       autoWhitelist: false,

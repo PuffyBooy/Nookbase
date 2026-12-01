@@ -75,7 +75,6 @@ import {
   inviteTokenFromText,
   inviteWhat,
   isFriendPortal,
-  isInviteAccepted,
   isInviteInfo,
   personError,
   PROJECT_DOT,
@@ -87,10 +86,22 @@ import {
   type InviteInfo,
   type PortalGame,
 } from './portal-logic.js';
+import {
+  clearSession,
+  isAccountSession,
+  isLoginPath,
+  loadSession,
+  LOGIN_PATH,
+  passwordError,
+  saveSession,
+  usernameError,
+  type StoredSession,
+} from './account-logic.js';
 import { loadShareLang, tr } from './i18n.js';
-import { friendOwnDict, mainDict, portalDict } from './texts.js';
+import { accountDict, friendOwnDict, mainDict, portalDict } from './texts.js';
 
 const tm = tr(mainDict);
+const ta = tr(accountDict);
 const tf = tr(friendOwnDict);
 const tp = tr(portalDict);
 // M42: installation language first, else the browser language (i18n.ts).
@@ -130,6 +141,8 @@ const cred: Credentials = { token: token ?? '', pin: null, game: null };
  * games (overview first, then one game with X-Share-Game). Found out with the first call.
  */
 let mode: 'unknown' | 'link' | 'friend' = 'unknown';
+/** M44: the token is an account session (from /s/login), not a link. */
+let sessionMode = false;
 
 let screen: Screen = { kind: 'loading' };
 let gen = 0;
@@ -173,6 +186,14 @@ function show(next: Screen): void {
   gen++;
   if (next.kind === 'friend') {
     mount(friendScreen(next.portal), prev !== 'loading');
+    return;
+  }
+  if (next.kind === 'login') {
+    mount(loginScreen(next.message), true);
+    return;
+  }
+  if (next.kind === 'setup') {
+    mount(setupScreen(), true);
     return;
   }
   if (next.kind === 'loading') mount(loadingScreen(), false);
@@ -1000,6 +1021,7 @@ function friendScreen(o: FriendPortal): HTMLElement {
     o.projects.length ? portalProjectsTile(o.projects) : null,
     portalInvitesTile(o),
     wantsMinecraftName(o) ? minecraftTile(o) : null,
+    o.account.username === null ? makeAccountTile() : null,
     h(
       'div',
       { class: 'hz-form-actions' },
@@ -1009,7 +1031,19 @@ function friendScreen(o: FriendPortal): HTMLElement {
         icon: 'refresh',
         onClick: () => void start(),
       }),
+      sessionMode
+        ? button({ label: ta('signOut'), size: 'sm', onClick: () => void signOut() })
+        : null,
     ),
+    o.account.username === null
+      ? null
+      : h(
+          'p',
+          { class: 'sh-foot' },
+          o.account.role === null
+            ? ta('signedIn', { user: o.account.username })
+            : ta('signedInRole', { user: o.account.username, role: roleLabel(o.account) }),
+        ),
     h(
       'p',
       { class: 'sh-foot' },
@@ -1030,6 +1064,12 @@ async function start(): Promise<void> {
   if (r.ok) {
     mode = 'friend';
     show({ kind: 'friend', portal: r.data });
+    return;
+  }
+  // M44: an ended session (expired, logged out by the admin) goes back to the login.
+  if (sessionMode && r.failure.error === 'not_found') {
+    clearSession();
+    show({ kind: 'login', message: ta('sessionEnded') });
     return;
   }
   if (mode === 'unknown' && r.failure.error === 'not_found') {
@@ -1926,12 +1966,16 @@ function inviteScreen(i: InviteInfo): HTMLElement {
     { autocomplete: 'off', maxlength: 40, value: i.label },
     tm('nameHint'),
   );
+  // M44: the invitation makes a lasting account.
+  const acc = accountFields(true);
   const submit = button({ label: tm('accept'), variant: 'primary', type: 'submit', icon: 'check' });
   const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
   const form = h(
     'form',
     { class: 'hz-form', novalidate: true },
     name.root,
+    h('p', { class: 'sh-text' }, ta('inviteAccount')),
+    ...acc.roots,
     h('div', { class: 'hz-form-actions' }, submit),
     out,
   );
@@ -1944,16 +1988,23 @@ function inviteScreen(i: InviteInfo): HTMLElement {
       name.input.focus();
       return;
     }
+    const a = acc.check();
+    if (!a) return;
     submit.disabled = true;
     void call({
       method: 'POST',
       path: '/s/api/invite/accept',
-      body: { name: v },
-      guard: isInviteAccepted,
+      body: { name: v, username: a.username, password: a.password },
+      guard: isAccountSession,
     }).then((r) => {
       submit.disabled = false;
       if (r.ok) {
-        mount(acceptedScreen(r.data.token), true);
+        signedIn(r.data);
+        return;
+      }
+      if (r.failure.error === 'username_taken') {
+        acc.username?.setError(errorLine(r.failure));
+        acc.username?.input.focus();
         return;
       }
       const m = inviteFailure(r.failure);
@@ -1978,25 +2029,257 @@ function inviteScreen(i: InviteInfo): HTMLElement {
   );
 }
 
-/** The new friend's own link, shown once; then the portal opens on it. */
-function acceptedScreen(friendToken: string): HTMLElement {
-  document.title = tm('docTitle', { title: tm('welcome') });
-  const path = `/s/${friendToken}`;
-  const url = `${window.location.origin}${path}`;
-  const go = button({ label: tm('toPortal'), variant: 'primary', icon: 'play' });
-  go.addEventListener('click', () => window.location.replace(path));
+// ---- M44: accounts (login, own password, logout) ------------------------------------------
+
+interface AccountFields {
+  roots: HTMLElement[];
+  username: ReturnType<typeof field> | null;
+  /** Checked values, or null (errors shown, focus on the first wrong field). */
+  check(): { username?: string; password: string } | null;
+}
+
+/** User name (optional) and password twice, checked like the core. */
+function accountFields(withUsername: boolean): AccountFields {
+  const username = withUsername
+    ? field(
+        ta('username'),
+        {
+          autocomplete: 'username',
+          autocapitalize: 'none',
+          spellcheck: 'false',
+          maxlength: 32,
+          required: true,
+        },
+        ta('usernameHint'),
+      )
+    : null;
+  const pw = field(
+    ta('password'),
+    { type: 'password', autocomplete: 'new-password', maxlength: 128, required: true },
+    ta('passwordHint'),
+  );
+  const pw2 = field(ta('passwordRepeat'), {
+    type: 'password',
+    autocomplete: 'new-password',
+    maxlength: 128,
+    required: true,
+  });
+  return {
+    roots: username ? [username.root, pw.root, pw2.root] : [pw.root, pw2.root],
+    username,
+    check() {
+      const u = username ? username.input.value.trim().toLowerCase() : undefined;
+      const uErr = u === undefined ? null : usernameError(u);
+      username?.setError(uErr);
+      const pErr = passwordError(pw.input.value, pw2.input.value);
+      pw.setError(pErr === ta('passwordMismatch') ? null : pErr);
+      pw2.setError(pErr === ta('passwordMismatch') ? pErr : null);
+      if (uErr) {
+        username?.input.focus();
+        return null;
+      }
+      if (pErr) {
+        (pErr === ta('passwordMismatch') ? pw2 : pw).input.focus();
+        return null;
+      }
+      return { ...(u === undefined ? {} : { username: u }), password: pw.input.value };
+    },
+  };
+}
+
+/** Keeps the session and opens the portal on /s/login (the link leaves the address bar). */
+function signedIn(s: StoredSession): void {
+  saveSession(s);
+  if (window.location.pathname === LOGIN_PATH) {
+    cred.token = s.token;
+    cred.pin = null;
+    cred.game = null;
+    sessionMode = true;
+    mode = 'unknown';
+    show({ kind: 'loading' });
+    void start();
+    return;
+  }
+  window.location.replace(LOGIN_PATH);
+}
+
+async function signOut(): Promise<void> {
+  await call({
+    method: 'POST',
+    path: '/s/api/account/logout',
+    body: {},
+    guard: (x): x is { ok: true } => typeof x === 'object' && x !== null,
+  });
+  clearSession();
+  cred.token = '';
+  sessionMode = false;
+  show({ kind: 'login', message: null });
+}
+
+function loginScreen(message: string | null): HTMLElement {
+  document.title = tm('docTitle', { title: ta('loginTitle') });
+  const user = field(ta('username'), {
+    autocomplete: 'username',
+    autocapitalize: 'none',
+    spellcheck: 'false',
+    maxlength: 32,
+    required: true,
+  });
+  const pw = field(ta('password'), {
+    type: 'password',
+    autocomplete: 'current-password',
+    maxlength: 128,
+    required: true,
+  });
+  const submit = button({ label: ta('signIn'), variant: 'primary', type: 'submit', icon: 'lock' });
+  const out = h(
+    'div',
+    { class: 'sh-slot', 'aria-live': 'polite' },
+    message ? alertBox('warn', message) : null,
+  );
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    user.root,
+    pw.root,
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const u = user.input.value.trim().toLowerCase();
+    if (!u || !pw.input.value) {
+      (u ? pw : user).input.focus();
+      return;
+    }
+    submit.disabled = true;
+    void request(
+      { token: '', pin: null, game: null },
+      {
+        method: 'POST',
+        path: '/s/api/account/login',
+        body: { username: u, password: pw.input.value },
+        guard: isAccountSession,
+      },
+    ).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        signedIn(r.data);
+        return;
+      }
+      pw.input.value = '';
+      const f = r.failure;
+      const line =
+        f.error === 'invalid_input'
+          ? errorLine({ ...f, error: 'login_failed' })
+          : f.error === 'locked'
+            ? ta('lockedUntil', {
+                time: formatWhen(new Date(Date.now() + (f.retryAfter ?? 900) * 1000)),
+              })
+            : (messageFor(screenFor(f) ?? { kind: 'loading' })?.title ?? errorLine(f));
+      out.replaceChildren(alertBox('crit', line));
+      pw.input.focus();
+    });
+  });
   return h(
     'main',
     { class: 'sh-page sh-narrow' },
-    heading(tm('welcome')),
-    alertBox('warn', tm('onlyNow'), tm('saveIt')),
+    heading(ta('loginTitle')),
     tile({
-      title: tm('yourLink'),
-      icon: 'link',
-      body: [addressButton(url)],
-      footer: [go],
+      title: ta('loginTile'),
+      icon: 'lock',
+      body: [
+        h('p', { class: 'sh-text' }, ta('loginText')),
+        form,
+        h('p', { class: 'sh-text' }, ta('noAccount')),
+      ],
     }),
   );
+}
+
+/** A form that calls account/setup with the personal link (and its PIN). */
+function setupForm(withUsername: boolean, label: string): HTMLFormElement {
+  const acc = accountFields(withUsername);
+  const submit = button({ label, variant: 'primary', type: 'submit', icon: 'check' });
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    ...acc.roots,
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const a = acc.check();
+    if (!a) return;
+    submit.disabled = true;
+    void call({
+      method: 'POST',
+      path: '/s/api/account/setup',
+      body: a,
+      guard: isAccountSession,
+    }).then((r) => {
+      submit.disabled = false;
+      if (r.ok) {
+        signedIn(r.data);
+        return;
+      }
+      if (r.failure.error === 'username_taken') {
+        acc.username?.setError(errorLine(r.failure));
+        acc.username?.input.focus();
+        return;
+      }
+      if (r.failure.error === 'login_required') {
+        out.replaceChildren(
+          alertBox('warn', ta('resetGone'), ta('resetGoneText')),
+          button({ label: ta('toLogin'), onClick: () => window.location.replace(LOGIN_PATH) }),
+        );
+        return;
+      }
+      if (screenFor(r.failure) && r.failure.error !== 'not_found') {
+        fail(r.failure);
+        return;
+      }
+      out.replaceChildren(alertBox('crit', errorLine(r.failure)));
+    });
+  });
+  return form;
+}
+
+/** The personal link of an account with a login: only a new password (reset link). */
+function setupScreen(): HTMLElement {
+  document.title = tm('docTitle', { title: ta('resetTitle') });
+  return h(
+    'main',
+    { class: 'sh-page sh-narrow' },
+    heading(ta('resetTitle')),
+    tile({
+      title: ta('resetTitle'),
+      icon: 'lock',
+      body: [h('p', { class: 'sh-text' }, ta('resetText')), setupForm(false, ta('setPassword'))],
+      footer: [
+        button({ label: ta('toLogin'), onClick: () => window.location.replace(LOGIN_PATH) }),
+      ],
+    }),
+  );
+}
+
+/** Built-in roles in the page language, own roles as the admin named them. */
+function roleLabel(a: FriendPortal['account']): string {
+  if (a.roleId === 'guest') return ta('roleGuest');
+  if (a.roleId === 'friend') return ta('roleFriend');
+  if (a.roleId === 'trusted') return ta('roleTrusted');
+  return a.role ?? '';
+}
+
+/** Portal of a friend without a login: make the lasting account. */
+function makeAccountTile(): HTMLElement {
+  return tile({
+    title: ta('makeTitle'),
+    icon: 'users',
+    body: [h('p', { class: 'sh-text' }, ta('makeText')), setupForm(true, ta('make'))],
+  });
 }
 
 /** M39 Teil 2: "Einladungslink einlösen" on the portal of an existing friend. */
@@ -2113,6 +2396,17 @@ if (inviteToken) {
   cred.token = inviteToken;
   show({ kind: 'loading' });
   void startInvite();
+} else if (isLoginPath(window.location.pathname)) {
+  // M44: the account login. A stored session opens the portal directly.
+  const session = loadSession();
+  if (session) {
+    cred.token = session.token;
+    sessionMode = true;
+    show({ kind: 'loading' });
+    void start();
+  } else {
+    show({ kind: 'login', message: null });
+  }
 } else if (!token) {
   show({ kind: 'invalid' });
 } else {

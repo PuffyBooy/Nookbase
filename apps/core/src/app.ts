@@ -107,6 +107,8 @@ import { InviteService } from './share/invites.js';
 import { inviteRoutes } from './share/invite-routes.js';
 import { FriendService } from './share/friends.js';
 import { FriendCreateService } from './share/friend-create.js';
+import { AccountService } from './share/accounts.js';
+import { accountRoutes } from './share/accounts-routes.js';
 import { friendRoutes } from './share/friends-routes.js';
 import { shareNodeFence } from './share/fence.js';
 import { ShareSetupService, type ShareSetupDeps } from './share/setup.js';
@@ -266,6 +268,8 @@ export interface CoreServices {
   friends: FriendService;
   /** M26b: friends create own game servers. */
   friendCreate: FriendCreateService;
+  /** M44: accounts, sessions and roles. */
+  accounts: AccountService;
   shareSetup: ShareSetupService;
   ha: HaService;
   consoles: ConsoleService;
@@ -874,6 +878,24 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   games.onChange((id, deleted) => {
     if (deleted) friendCreate.forgetGame(id);
   });
+  // M44: accounts (login, sessions, roles). The invitations are wired later (print).
+  let invitesRef: InviteService | null = null;
+  const accounts = new AccountService({
+    db: db.db,
+    now,
+    friends,
+    shares,
+    checkRoleCreate: (rc) => {
+      friendCreate.checkRoleCreate(rc);
+    },
+    createCleared: (id) => {
+      friendCreate.cleared(id);
+    },
+    printCleared: (id) => {
+      invitesRef?.printCleared(id);
+    },
+  });
+  friendCreate.setRoleCreate((f) => accounts.roleCreate(f));
   // Expired friends lose their own servers like a revoke; queued stops are retried.
   scheduler.every('friends.createSweep', 60_000, () => {
     friendCreate.sweep();
@@ -1222,6 +1244,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     shares,
     friends,
     friendCreate,
+    accounts,
     shareSetup,
     ha,
     consoles,
@@ -1610,6 +1633,15 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     projects: () => features.projects.service,
     door: door.service,
   });
+  invites.setAccounts(accounts, (f) => accounts.print(f));
+  invitesRef = invites;
+  await app.register(accountRoutes, {
+    prefix: '/api',
+    now,
+    accounts,
+    shares,
+    baseUrl: config.baseUrl,
+  });
   // M26c: friend servers reach players through an ingress or the router.
   friendCreate.setConnect({
     relay,
@@ -1619,6 +1651,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
   const friendPortal = new FriendPortalService({
     friends,
     quota: (f) => friendCreate.quotaSummary(f),
+    account: (f) => accounts.portalAccount(f),
     printJobs: features.printer.jobs,
     extras: () => invites,
   });
@@ -1638,6 +1671,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     portal: friendPortal,
     invites,
     friendCreate,
+    accounts,
   });
   // ---- M37: live map (read only, built from the data above) ------------------------
   await app.register(mapRoutes, {
@@ -1738,6 +1772,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
     portal: friendPortal,
     invites,
     friendCreate,
+    accounts,
   });
 
   const webDir = resolve(config.webDir ?? defaultWebDir);

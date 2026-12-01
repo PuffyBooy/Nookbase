@@ -13,6 +13,7 @@ import {
   sharePlayerNameSchema,
   shareTokenSchema,
   type Friend,
+  type FriendAccount,
   type FriendCreateQuota,
   type FriendOverview,
   type SharePerm,
@@ -78,6 +79,29 @@ const storedSchema = z.object({
   autoWhitelist: z.boolean(),
   /** M26b: quota for own game servers; missing in older rows (= none). */
   create: friendCreateQuotaSchema.nullable().catch(null),
+  /**
+   * M44: login of the account (null: only the personal link). With a login the link
+   * opens nothing; it only sets the password while `setupUntil` lies ahead (reset).
+   */
+  login: z
+    .object({
+      username: z.string(),
+      passwordHash: z.string(),
+      failures: z.number().int().min(0),
+      lockedUntil: z.number().nullable(),
+      lastLoginAt: z.number().nullable(),
+      setAt: z.number(),
+    })
+    .nullable()
+    .default(null),
+  /** M44: one-time password link (reset) valid until then. */
+  setupUntil: z.number().nullable().default(null),
+  /** M44: role (null: friend from before M44, no role). */
+  roleId: z.string().nullable().default(null),
+  /** M44: own print access of this account (null: from the role). */
+  printOverride: z.boolean().nullable().default(null),
+  /** M44: locked by the admin (no login, no session, no link). */
+  disabledAt: z.number().nullable().default(null),
 });
 export type StoredFriend = z.infer<typeof storedSchema>;
 
@@ -100,6 +124,18 @@ export interface FriendCreateHooks {
   removed(friendId: string): void;
 }
 
+/** M44 hooks of the account module (accounts.ts), set after construction. */
+export interface FriendAccountHooks {
+  /** Friend id of a valid session token, else null. */
+  sessionFriend(token: string): string | null;
+  /** Rights on a game server after the role's cap. */
+  capPerms(f: StoredFriend, perms: SharePerm[]): SharePerm[];
+  /** Account part of the admin view. */
+  view(f: StoredFriend): FriendAccount;
+  /** The friend was revoked or deleted: every session ends. */
+  ended(friendId: string): void;
+}
+
 export interface FriendServiceDeps {
   db: Db;
   now: Clock;
@@ -120,6 +156,22 @@ export class FriendService {
   }
 
   // ---- storage -----------------------------------------------------------------------
+
+  /** M44: all stored friends (accounts module). */
+  allStored(): StoredFriend[] {
+    return this.all();
+  }
+
+  /** M44: synchronous read-modify-write of one friend (accounts module). */
+  mutate(id: string, fn: (f: StoredFriend) => StoredFriend): StoredFriend | null {
+    return this.change(id, fn);
+  }
+
+  private accountHooks: FriendAccountHooks | null = null;
+
+  setAccountHooks(hooks: FriendAccountHooks): void {
+    this.accountHooks = hooks;
+  }
 
   private all(): StoredFriend[] {
     const raw = readSetting(this.deps.db, KEY);
@@ -193,6 +245,15 @@ export class FriendService {
       minecraftName: f.minecraftName,
       grants,
       create: f.create,
+      account: this.accountHooks?.view(f) ?? {
+        username: f.login?.username ?? null,
+        roleId: f.roleId,
+        print: f.printOverride,
+        disabled: f.disabledAt !== null,
+        sessions: 0,
+        lastLoginAt: iso(f.login?.lastLoginAt ?? null),
+        loginLockedUntil: null,
+      },
       expiresAt: iso(f.expiresAt),
       revokedAt: iso(f.revokedAt),
       lastUsedAt: iso(f.lastUsedAt),
@@ -243,14 +304,17 @@ export class FriendService {
     this.createHooks = hooks;
   }
 
-  /** M26b: a create quota needs a PIN and known games and servers (400 otherwise). */
+  /**
+   * M26b: a create quota needs a PIN (M44: or a login) and known games and servers (400
+   * otherwise).
+   */
   private checkCreate(q: FriendCreateQuota, hasPin: boolean): FriendCreateQuota {
     if (!hasPin) {
       throw new HttpError(
         400,
         'invalid_input',
         undefined,
-        'Wer Server erstellen darf, braucht eine PIN',
+        'Wer Server erstellen darf, braucht eine PIN oder ein Konto mit Passwort',
       );
     }
     const clean = friendCreateQuotaSchema.parse(q);
@@ -267,12 +331,16 @@ export class FriendService {
     autoWhitelist: boolean;
     grants: GrantInput[];
     create?: FriendCreateQuota | undefined;
+    /** M44: an account with a login from the start (invitation). */
+    account?: { username: string; passwordHash: string; roleId: string | null } | undefined;
   }): Promise<{ friend: Friend; token: string }> {
     if (this.all().length >= FRIENDS_MAX) {
       throw new HttpError(409, 'conflict', undefined, 'Zu viele Freunde');
     }
     const quota =
-      req.create === undefined ? null : this.checkCreate(req.create, req.pin !== undefined);
+      req.create === undefined
+        ? null
+        : this.checkCreate(req.create, req.pin !== undefined || req.account !== undefined);
     const grants = await this.createGrants(req.name, req.grants);
     const now = this.deps.now();
     const token = randomToken(32);
@@ -293,8 +361,29 @@ export class FriendService {
       minecraftName: null,
       autoWhitelist: req.autoWhitelist,
       create: quota,
+      login: req.account
+        ? {
+            username: req.account.username,
+            passwordHash: req.account.passwordHash,
+            failures: 0,
+            lockedUntil: null,
+            lastLoginAt: null,
+            setAt: now,
+          }
+        : null,
+      setupUntil: null,
+      roleId: req.account?.roleId ?? null,
+      printOverride: null,
+      disabledAt: null,
     };
-    this.save([...this.all(), f]);
+    // M44: the user name is unique; checked again inside the synchronous write.
+    const list = this.all();
+    const username = f.login?.username;
+    if (username !== undefined && list.some((x) => x.login?.username === username)) {
+      for (const key of grants) this.deps.shares.revoke(key);
+      throw new ShareError(409, 'username_taken');
+    }
+    this.save([...list, f]);
     this.audit('friend.created', f.id, {
       name: f.name,
       games: req.grants.map((g) => ({ gameId: g.gameId, perms: g.perms })),
@@ -324,7 +413,7 @@ export class FriendService {
         ? f.create
         : req.create === null
           ? null
-          : this.checkCreate(req.create, f.pinHash !== null);
+          : this.checkCreate(req.create, f.pinHash !== null || f.login !== null);
     const byGame = new Map(req.grants.map((g) => [g.gameId, g.perms]));
     const keep: string[] = [];
     const drop: string[] = [];
@@ -478,6 +567,7 @@ export class FriendService {
       revokedAt: cur.revokedAt ?? this.deps.now(),
     }));
     this.audit('friend.revoked', id, { name: f.name });
+    this.accountHooks?.ended(id);
     // M26b: own servers stop at once and belong to the admin from now on.
     this.createHooks?.revoked(id);
     return next ? this.view(next) : null;
@@ -506,6 +596,7 @@ export class FriendService {
     if (this.stateOf(f) === 'active') return 'active';
     this.save(this.all().filter((x) => x.id !== id));
     this.audit('friend.deleted', id, { name: f.name });
+    this.accountHooks?.ended(id);
     this.createHooks?.removed(id);
     return 'ok';
   }
@@ -621,11 +712,51 @@ export class FriendService {
     throw new ShareError(401, 'pin_wrong', { triesLeft: PIN_MAX_FAILURES - attempt });
   }
 
+  /** M44: the admin locked the account (403). */
+  private checkDisabled(f: StoredFriend): void {
+    if (f.disabledAt !== null) throw new ShareError(403, 'disabled');
+  }
+
+  private touch(f: StoredFriend): StoredFriend {
+    if (f.lastUsedAt === null || this.deps.now() - f.lastUsedAt >= TOUCH_MS) {
+      return this.change(f.id, (cur) => ({ ...cur, lastUsedAt: this.deps.now() })) ?? f;
+    }
+    return f;
+  }
+
   /**
-   * Token -> friend, state (410), lock (423), PIN (401). Unknown and malformed tokens
-   * give the same 404 as share links.
+   * Token -> friend. M44: a session token of an account first; else the personal link,
+   * which opens nothing once the account has a login (401 login_required). Then state
+   * (410), lock (403 disabled, 423), PIN (401). Unknown and malformed tokens give the
+   * same 404 as share links.
    */
   async authenticate(
+    token: string | undefined,
+    pin: string | undefined,
+    ip: string | null,
+    via: ShareVia,
+  ): Promise<StoredFriend> {
+    if (token === undefined || !shareTokenSchema.safeParse(token).success) {
+      throw new ShareError(404, 'not_found');
+    }
+    const sessionOf = this.accountHooks?.sessionFriend(token) ?? null;
+    if (sessionOf !== null) {
+      const f = this.stored(sessionOf);
+      if (!f) throw new ShareError(404, 'not_found');
+      this.checkState(f);
+      this.checkDisabled(f);
+      return this.touch(f);
+    }
+    const f = await this.authenticateLink(token, pin, ip, via);
+    if (f.login !== null) throw new ShareError(401, 'login_required');
+    return f;
+  }
+
+  /**
+   * The personal link alone (M44: also of an account with a login, for setting the
+   * password): state (410), disabled (403), lock (423), PIN (401).
+   */
+  async authenticateLink(
     token: string | undefined,
     pin: string | undefined,
     ip: string | null,
@@ -637,6 +768,7 @@ export class FriendService {
     const f = this.byToken(token);
     if (!f) throw new ShareError(404, 'not_found');
     this.checkState(f);
+    this.checkDisabled(f);
     this.checkLock(f);
     if (f.pinHash !== null) {
       // A remembered grant (same friend, same PIN, recently verified) skips the hash check;
@@ -648,11 +780,14 @@ export class FriendService {
     const fresh = this.byToken(token);
     if (!fresh) throw new ShareError(404, 'not_found');
     this.checkState(fresh);
+    this.checkDisabled(fresh);
     this.checkLock(fresh);
-    if (fresh.lastUsedAt === null || this.deps.now() - fresh.lastUsedAt >= TOUCH_MS) {
-      return this.change(fresh.id, (cur) => ({ ...cur, lastUsedAt: this.deps.now() })) ?? fresh;
-    }
-    return fresh;
+    return this.touch(fresh);
+  }
+
+  /** M44: rights on a game after the role's cap. */
+  private capped(f: StoredFriend, perms: SharePerm[]): SharePerm[] {
+    return this.accountHooks ? this.accountHooks.capPerms(f, perms) : perms;
   }
 
   /**
@@ -673,7 +808,7 @@ export class FriendService {
       this.friendAudit(f, 'friend.denied', ip, via);
       throw new ShareError(403, 'forbidden');
     }
-    return ctx;
+    return { ...ctx, perms: this.capped(f, ctx.perms) };
   }
 
   // ---- friend: API -------------------------------------------------------------------
@@ -682,8 +817,9 @@ export class FriendService {
   overview(f: StoredFriend, ip: string | null, via: ShareVia): FriendOverview {
     const wl = this.deps.whitelist;
     const games = f.grants.flatMap((key) => {
-      const ctx = this.deps.shares.contextForGrant(key, ip, via);
-      if (!ctx) return [];
+      const raw = this.deps.shares.contextForGrant(key, ip, via);
+      if (!raw) return [];
+      const ctx = { ...raw, perms: this.capped(f, raw.perms) };
       const status = this.deps.shares.peek(ctx);
       const own = f.minecraftName
         ? wl?.ofShare(key).find((r) => r.player === f.minecraftName)
@@ -726,8 +862,9 @@ export class FriendService {
     const next = this.change(f.id, (cur) => ({ ...cur, minecraftName: player })) ?? f;
     const wl = this.deps.whitelist;
     for (const key of next.grants) {
-      const ctx = this.deps.shares.contextForGrant(key, ip, via);
-      if (!ctx || !wl?.supported(ctx.link.gameId)) continue;
+      const raw = this.deps.shares.contextForGrant(key, ip, via);
+      if (!raw || !wl?.supported(raw.link.gameId)) continue;
+      const ctx = { ...raw, perms: this.capped(f, raw.perms) };
       if (!ctx.perms.includes('whitelist') && !ctx.perms.includes('whitelist_request')) continue;
       const r = wl.ask(ctx.link, player);
       if (!r.ok) continue;

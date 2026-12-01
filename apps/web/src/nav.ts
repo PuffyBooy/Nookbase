@@ -63,6 +63,8 @@ export const navItems: NavItem[] = [
   item('switchbot', 'lock', '/switchbot', 'b'),
   // Friends of the game servers (module games), own entry since the six-group rail.
   item('friends', 'users', '/games/friends', 'g'),
+  // M44 accounts and roles of the friends (module games). No own key: past the ninth.
+  item('accounts', 'lock', '/games/accounts'),
 ];
 
 /**
@@ -103,7 +105,7 @@ function group(
 export const navGroups: readonly NavGroup[] = [
   group('overview', ['overview', 'alerts', 'map', 'rack']),
   group('servers', ['servers', 'containers', 'vms', 'cloud']),
-  group('games', ['games', 'friends']),
+  group('games', ['games', 'friends', 'accounts']),
   group('apps', ['apps', 'projects', 'github', 'websites']),
   group('home', ['home', 'door', 'switchbot', 'printer', 'finance']),
   group(
