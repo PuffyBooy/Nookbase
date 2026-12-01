@@ -109,13 +109,14 @@ test('first setup: account, TOTP with QR, recovery codes, overview', async () =>
   // The live map (M37) is always on.
   // The rack view (new design) sits in the overview group.
   // Six groups (2026-11-30): "Werkzeuge" (Netzwerk, Konsole, Vorschläge …) starts folded.
-  await expect(nav.getByRole('link')).toHaveCount(9);
+  // M44: "Konten & Rechte" next to Freunde.
+  await expect(nav.getByRole('link')).toHaveCount(10);
   const tools = nav.getByRole('button', { name: /Werkzeuge/ });
   await expect(tools).toHaveAttribute('aria-expanded', 'false');
   await tools.click();
-  await expect(nav.getByRole('link')).toHaveCount(11);
+  await expect(nav.getByRole('link')).toHaveCount(12);
   await tools.click();
-  await expect(nav.getByRole('link')).toHaveCount(9);
+  await expect(nav.getByRole('link')).toHaveCount(10);
   await expect(nav.getByRole('link', { name: /GitHub/ })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Übersicht/ })).toHaveAttribute(
     'aria-current',
