@@ -36,7 +36,7 @@ import {
   type GoalView,
 } from '@hz/shared';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { Status } from '@hz/ui';
+import { VIZ_SLOTS, type Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { errorText } from './errors.js';
 import { displayTimeZone, formatAgo, formatGrouped, formatNumber } from './format.js';
@@ -801,4 +801,106 @@ export function goalErrorText(err: unknown, action: 'save' | 'image' | 'deposit'
     if (action === 'save' && err.status === 409) return tt('atMost30Savings');
   }
   return errorText(err);
+}
+
+// ---------------------------------------------------------------------------
+// Forecasts and chart data (2026-12)
+
+/** Same cap as the core: further out than 100 years is "never". */
+export const MAX_ETA_MONTHS = 1200;
+
+/** Whole months from `from` to `to` ("2026-12" -> "2027-03" = 3), negative when before. */
+export function monthsBetween(from: string, to: string): number {
+  const a = /^(\d{4})-(\d{2})$/.exec(from);
+  const b = /^(\d{4})-(\d{2})$/.exec(to);
+  if (!a || !b) return 0;
+  return (Number(b[1]) - Number(a[1])) * 12 + (Number(b[2]) - Number(a[2]));
+}
+
+/**
+ * Month in which `remainingCents` are saved at `paceCents` per month, counted like the
+ * core (ceil, starting from `fromMonth`). Already there: `fromMonth`. No pace or more
+ * than MAX_ETA_MONTHS: null.
+ */
+export function etaFromPace(
+  remainingCents: number,
+  paceCents: number | null,
+  fromMonth: string,
+): string | null {
+  if (remainingCents <= 0) return fromMonth;
+  if (paceCents === null || !(paceCents > 0)) return null;
+  const n = Math.ceil(remainingCents / paceCents);
+  return n > MAX_ETA_MONTHS ? null : shiftMonth(fromMonth, n);
+}
+
+/**
+ * Average monthly surplus (income - expense) of the last `count` finished months before
+ * `beforeMonth` (the running month is incomplete). Null without data or when it is not
+ * positive, so it is never used for a forecast then.
+ */
+export function averageSurplus(
+  months: FinanceOverview['months'],
+  beforeMonth: string,
+  count = 3,
+): number | null {
+  const done = months.filter((m) => m.month < beforeMonth).slice(-count);
+  if (done.length === 0) return null;
+  const avg = Math.round(
+    done.reduce((a, m) => a + m.incomeCents - m.expenseCents, 0) / done.length,
+  );
+  return avg > 0 ? avg : null;
+}
+
+/** Running sum of income - expense, oldest first. */
+export function cumulativeSurplus(months: FinanceOverview['months']): number[] {
+  let sum = 0;
+  return months.map((m) => (sum += m.incomeCents - m.expenseCents));
+}
+
+/** "diesen Monat", "in 1 Monat", "in 4 Monaten". */
+export function monthsFromNowText(n: number): string {
+  if (n <= 0) return tt('thisMonth');
+  if (n === 1) return tt('inOneMonth');
+  return tt('inMonths', { n: formatNumber(n, 0) });
+}
+
+/** Range of the "what if" slider: 0 to 2 x target / 12, in steps of 10 €. */
+export function whatIfMax(targetCents: number): number {
+  return Math.max(1_000, Math.ceil((2 * targetCents) / 12 / 1_000) * 1_000);
+}
+
+/** Start value of the slider: the pace, else the surplus estimate, else target / 12. */
+export function whatIfStart(g: GoalView, estimateCents: number | null): number {
+  const max = whatIfMax(g.targetCents);
+  const base = g.paceCents ?? estimateCents ?? g.neededPerMonthCents ?? g.targetCents / 12;
+  return Math.min(max, Math.max(0, Math.round(base / 1_000) * 1_000));
+}
+
+export interface CategorySlice {
+  name: string;
+  expenseCents: number;
+  prevExpenseCents: number;
+  /** True for the folded "Sonstige" slice. */
+  rest: boolean;
+}
+
+/**
+ * Categories for the donut: the first six keep their colour, everything after and the
+ * part of the month that is not in the top list fold into one "Sonstige" slice.
+ */
+export function categorySlices(ov: FinanceOverview, max = VIZ_SLOTS): CategorySlice[] {
+  const cats = ov.categories.filter((c) => c.expenseCents > 0);
+  const head: CategorySlice[] = cats.slice(0, max).map((c) => ({ ...c, rest: false }));
+  const tail = cats.slice(max);
+  const listed = cats.reduce((a, c) => a + c.expenseCents, 0);
+  const unlisted = Math.max(0, ov.expenseCents - listed);
+  const restCents = tail.reduce((a, c) => a + c.expenseCents, 0) + unlisted;
+  if (restCents > 0)
+    head.push({
+      name: tt('otherCategories'),
+      expenseCents: restCents,
+      prevExpenseCents: tail.reduce((a, c) => a + c.prevExpenseCents, 0),
+      rest: true,
+    });
+  return head;
 }

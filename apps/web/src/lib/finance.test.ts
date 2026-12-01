@@ -1,7 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { goal, service } from '../test-finance.js';
+import { goal, overview, service } from '../test-finance.js';
 import {
+  averageSurplus,
   buildGoal,
+  categorySlices,
+  cumulativeSurplus,
+  etaFromPace,
+  monthsBetween,
+  monthsFromNowText,
+  whatIfMax,
+  whatIfStart,
   buildGoalUpdate,
   buildServicePatch,
   categoryChange,
@@ -230,5 +238,63 @@ describe('connections', () => {
     expect(buildServicePatch('firefly', s, { url: '', token: '', caCert: '' }).body).toEqual({
       firefly: { url: null },
     });
+  });
+});
+
+describe('forecasts and chart data', () => {
+  it('counts months like the core and gives up after 100 years', () => {
+    expect(monthsBetween('2026-12', '2027-03')).toBe(3);
+    expect(monthsBetween('2026-12', '2026-12')).toBe(0);
+    expect(etaFromPace(90_000, 30_000, '2026-12')).toBe('2027-03');
+    expect(etaFromPace(90_001, 30_000, '2026-12')).toBe('2027-04');
+    expect(etaFromPace(0, null, '2026-12')).toBe('2026-12');
+    expect(etaFromPace(100, null, '2026-12')).toBeNull();
+    expect(etaFromPace(100, 0, '2026-12')).toBeNull();
+    expect(etaFromPace(1_000_000, 1, '2026-12')).toBeNull();
+    expect(monthsFromNowText(0)).toBe('diesen Monat');
+    expect(monthsFromNowText(1)).toBe('in 1 Monat');
+    expect(monthsFromNowText(4)).toBe('in 4 Monaten');
+  });
+
+  it('averages the surplus of finished months only, never a negative one', () => {
+    const m = (month: string, inc: number, exp: number) => ({
+      month,
+      incomeCents: inc,
+      expenseCents: exp,
+    });
+    const months = [
+      m('2026-08', 100, 0),
+      m('2026-09', 300, 100),
+      m('2026-10', 300, 100),
+      m('2026-11', 500, 100),
+      m('2026-12', 0, 900),
+    ];
+    expect(averageSurplus(months, '2026-12')).toBe(267);
+    expect(averageSurplus([m('2026-11', 0, 100)], '2026-12')).toBeNull();
+    expect(averageSurplus([], '2026-12')).toBeNull();
+    expect(cumulativeSurplus(months)).toEqual([100, 300, 500, 900, 0]);
+  });
+
+  it('sets up the what-if slider in 10 € steps up to twice a monthly twelfth', () => {
+    expect(whatIfMax(1_200_000)).toBe(200_000);
+    expect(whatIfMax(100)).toBe(1_000);
+    expect(whatIfStart(goal({ paceCents: 31_234 }), null)).toBe(31_000);
+    expect(whatIfStart(goal({ paceCents: null }), 45_000)).toBe(45_000);
+    expect(whatIfStart(goal({ paceCents: 999_999 }), null)).toBe(whatIfMax(800_000));
+  });
+
+  it('keeps five categories and folds the rest and the unlisted part into Sonstige', () => {
+    const cats = Array.from({ length: 8 }, (_, i) => ({
+      name: `K${i + 1}`,
+      expenseCents: 1_000 - i * 100,
+      prevExpenseCents: 500,
+    }));
+    const listed = cats.reduce((a, c) => a + c.expenseCents, 0);
+    const s = categorySlices(overview({ categories: cats, expenseCents: listed + 50 }));
+    expect(s.map((c) => c.name)).toEqual(['K1', 'K2', 'K3', 'K4', 'K5', 'Sonstige']);
+    expect(s[5]).toMatchObject({ expenseCents: 500 + 400 + 300 + 50, rest: true });
+    const few = categorySlices(overview());
+    expect(few.filter((c) => c.rest)).toHaveLength(1);
+    expect(categorySlices(overview({ categories: [], expenseCents: 0 }))).toEqual([]);
   });
 });

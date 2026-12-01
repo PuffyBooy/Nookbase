@@ -106,6 +106,7 @@ describe('finance months and goal math', () => {
     );
     // 804 950 left at 500 € a month: 17 months.
     expect(v.forecastMonth).toBe('2028-04');
+    expect([v.paceCents, v.paceSource]).toEqual([50_000, 'plan']);
     // 7 months to June 2027.
     expect(v.neededPerMonthCents).toBe(Math.ceil(804_950 / 7));
     expect(v.progress).toBeCloseTo(485_050 / 1_290_000, 10);
@@ -379,6 +380,7 @@ describe('finance goals', () => {
     ]);
     // 200 € in the first month: 80 000 left = 4 months.
     expect(v.forecastMonth).toBe('2027-03');
+    expect([v.paceCents, v.paceSource]).toEqual([20_000, 'deposits']);
     expect(v.neededPerMonthCents).toBe(40_000);
     // Withdrawal.
     res = await s.req('POST', `/api/finance/goals/${g.id}/deposit`, { amountCents: -5_000 });

@@ -46,6 +46,8 @@ export function goal(over: Partial<GoalView> = {}): GoalView {
     progress: 0.4275,
     forecastMonth: '2027-03',
     neededPerMonthCents: null,
+    paceCents: 30_000,
+    paceSource: 'plan',
     sourceError: null,
     ...over,
   };

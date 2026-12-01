@@ -152,6 +152,7 @@ test('Finanzen shows numbers, goals as pictures, 12 months, categories and accou
   await expect(metrics).toContainText('Ausgaben');
   await expect(metrics).toContainText('Sparquote');
   await expect(metrics).toContainText('Vermögen');
+  await expect(metrics).toContainText('Übrig');
   // Motorrad fills from the Firefly piggy bank (4.850 € of 12.900 € in the demo).
   await expect(page.getByRole('img', { name: /^Motorrad, \d+ % gespart$/ })).toBeVisible();
   await expect(page.getByTestId('finance-goals')).toContainText('4.850 € von 12.900 €');
@@ -165,6 +166,16 @@ test('Finanzen shows numbers, goals as pictures, 12 months, categories and accou
   await page.getByRole('button', { name: /^Nächster Monat/ }).click();
   await expect(page.getByTestId('finance-month')).toHaveText(month);
   await themes('finance');
+  // Phone width: no label collisions, nothing wider than the screen.
+  const desk = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate('document.fonts.ready');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(
+    true,
+  );
+  await page.screenshot({ path: `${SHOTS}/finance-mobile-dark.png`, fullPage: true });
+  if (desk) await page.setViewportSize(desk);
 });
 
 test('a manual goal takes a deposit', async () => {

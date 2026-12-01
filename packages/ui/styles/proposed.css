@@ -262,3 +262,207 @@ button.hz-mbars-active:hover {
     transition: none;
   }
 }
+
+/*
+ * Chart colours (2026-12): six categorical slots in a fixed order, then one grey rest.
+ * Checked for neighbours (incl. wrap-around) under colour-vision deficiency, OKLab
+ * ΔE >= 12. No amber (accent, warn) and no status colour among them (2026-12-01). Light slots are below 3:1 on paper, so a legend with values always sits
+ * next to the chart. Never used for text and never for status.
+ */
+:root,
+[data-theme='dark'],
+[data-theme='wall'] {
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #9887ef;
+  --viz-5: #e24d8b;
+  --viz-rest: var(--line-strong);
+}
+[data-theme='light'] {
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #6a4ce2;
+  --viz-5: #ee7fac;
+  --viz-rest: var(--line-strong);
+}
+.hz-viz-1 {
+  --hz-viz-c: var(--viz-1);
+}
+.hz-viz-2 {
+  --hz-viz-c: var(--viz-2);
+}
+.hz-viz-3 {
+  --hz-viz-c: var(--viz-3);
+}
+.hz-viz-4 {
+  --hz-viz-c: var(--viz-4);
+}
+.hz-viz-5 {
+  --hz-viz-c: var(--viz-5);
+}
+.hz-viz-rest {
+  --hz-viz-c: var(--viz-rest);
+}
+.hz-viz-ok {
+  --hz-viz-c: var(--ok);
+}
+.hz-viz-crit {
+  --hz-viz-c: var(--crit);
+}
+.hz-viz-muted {
+  --hz-viz-c: var(--bg-300);
+  --hz-viz-edge: var(--ink-muted);
+}
+
+/* Legend key: a small square in the series colour, the text beside it stays ink. */
+.hz-viz-key {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--hz-viz-c, var(--viz-rest));
+  box-shadow: inset 0 0 0 1px var(--hz-viz-edge, transparent);
+}
+
+/* Donut: ring of parts, 2 px gaps, text in the middle */
+.hz-donut {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.hz-donut-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.hz-donut-seg {
+  fill: var(--hz-viz-c, var(--viz-rest));
+  stroke: var(--hz-viz-edge, none);
+  stroke-width: 0.6;
+  transition: opacity 120ms ease-out;
+}
+.hz-donut-empty {
+  fill: var(--bg-300);
+  stroke: var(--line-strong);
+}
+.hz-donut-svg:hover .hz-donut-seg {
+  opacity: 0.55;
+}
+.hz-donut-svg .hz-donut-seg:hover {
+  opacity: 1;
+}
+.hz-donut-center {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  max-width: 70%;
+  text-align: center;
+  pointer-events: none;
+}
+.hz-donut-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  line-height: 26px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.hz-donut-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* TrendArea: one line with a soft area to the zero line */
+.hz-trend {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.hz-trend-svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.hz-trend-area {
+  fill: var(--hz-viz-c);
+  fill-opacity: 0.16;
+}
+.hz-trend-line {
+  fill: none;
+  stroke: var(--hz-viz-c);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.hz-trend-zero {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.hz-trend-hit rect {
+  fill: transparent;
+}
+.hz-trend-dot {
+  fill: var(--hz-viz-c);
+  stroke: var(--bg-100);
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.hz-trend-hit:hover .hz-trend-dot {
+  opacity: 1;
+}
+.hz-trend-axis {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--ink-faint);
+}
+
+/* SplitBar: one bar of parts, 2 px gaps, rounded ends */
+.hz-split {
+  min-width: 0;
+}
+.hz-split-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+.hz-split-part {
+  display: block;
+  flex: 0 1 0;
+  min-width: 3px;
+  box-sizing: border-box;
+  background: var(--hz-viz-c, var(--viz-rest));
+  box-shadow: inset 0 0 0 1px var(--hz-viz-edge, transparent);
+  transition: flex-grow 300ms ease-out;
+}
+.hz-split-part:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.hz-split-part:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.hz-split-part:only-child {
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hz-donut-seg,
+  .hz-trend-dot,
+  .hz-split-part {
+    transition: none;
+  }
+}

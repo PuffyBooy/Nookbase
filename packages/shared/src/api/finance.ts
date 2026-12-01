@@ -399,6 +399,13 @@ export const goalViewSchema = goalSchema.extend({
   forecastMonth: monthSchema.nullable(),
   /** With deadline: still needed per month to make it. */
   neededPerMonthCents: centsSchema.nullable(),
+  /**
+   * Saving per month the forecast uses (2026-12-01), null when unknown: deposits of
+   * the last 90 days (`deposits`) or the planned monthly amount (`plan`). Without
+   * one the UI may estimate from the average monthly surplus of the overview.
+   */
+  paceCents: centsSchema.nullable().default(null),
+  paceSource: z.enum(['deposits', 'plan']).nullable().default(null),
   sourceError: financeErrorSchema.nullable(),
 });
 export type GoalView = z.infer<typeof goalViewSchema>;

@@ -100,14 +100,22 @@ describe('FinancePage', () => {
     expect(out).toMatch(
       /Kontostand<\/div><div class="hz-metric-value"><span class="hz-num">12\.345,50<\/span><span class="hz-unit">€/,
     );
-    expect(out).toContain('>2.950<');
-    expect(out).toContain('>2.240,50<');
-    expect(out).toContain('>24 %<');
+    expect(out).toContain('>2.950 €<');
+    expect(out).toContain('>2.240,50 €<');
+    expect(out).toContain('>+709,50 €<');
+    expect(out).toContain('<span class="hz-donut-value">24 %</span>');
     expect(out).toContain('Vermögen');
+    // Savings ring: left over (ok) and spent (muted), numbers in a hidden table.
+    expect(out).toContain('hz-donut-seg hz-viz-ok');
+    expect(out).toContain('<td>Übrig</td><td>709,50 €</td>');
     // Goals as pictures with text.
     expect(out).toContain('aria-label="Motorrad, 42 % gespart"');
     expect(out).toContain('3.420 € von 8.000 €');
-    expect(out).toContain('Erreicht ca. März 2027.');
+    expect(out).toContain('Noch 4.580 €');
+    expect(out).toContain('Erreicht voraussichtlich März 2027');
+    expect(out).toContain('bei 300 €/Monat (dein Plan)');
+    expect(out).toContain('Was wäre wenn');
+    expect(out).toContain('type="range"');
     expect(out).toContain('/api/finance/goals/g_urlaub000001/image?v=0');
     expect(out).toContain('Urlaub: Einzahlen');
     // Month bars and categories.
@@ -115,6 +123,15 @@ describe('FinancePage', () => {
     expect(out).toContain('aria-label="Nov. 2026: Einnahmen');
     expect(out).toContain('Lebensmittel');
     expect(out).toContain('▲ +20 %');
+    // Category ring with the month total in the middle, the rest folds into "Sonstige".
+    expect(out).toContain('<span class="hz-donut-value">2.241 €</span>');
+    expect(out).toContain('Sonstige');
+    // 12 months of running surplus.
+    expect(out).toContain('Über 12 Monate gespart:');
+    expect((out.match(/class="hz-trend-hit"/g) ?? []).length).toBe(12);
+    // Accounts as one split bar, largest first.
+    expect((out.match(/class="hz-split-part hz-viz-/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(out.indexOf('Bank Austria Sparkonto')).toBeLessThan(out.indexOf('Erste Girokonto'));
     // Accounts: masked IBAN and stale badge.
     expect(out).toContain('••1234');
     expect(out).not.toMatch(/AT\d{2}/);
