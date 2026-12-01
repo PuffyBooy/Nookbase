@@ -40,7 +40,8 @@ test('catalog: a tile per game, no publisher artwork', async () => {
   await expect(catalog.locator('.hz-tpl')).toHaveCount(body.entries.length);
   await expect(catalog.locator('img')).toHaveCount(0);
   const mc = catalog.locator('.hz-tpl').filter({ hasText: 'Minecraft Java' });
-  await expect(mc.locator('.app-gcat-art-mono')).toHaveText('MJ');
+  // Generated cover (colours and pattern per game), never a publisher image.
+  await expect(mc.locator('.app-cover')).toHaveCount(1);
   await expect(mc).toContainText('Spieler');
 });
 
