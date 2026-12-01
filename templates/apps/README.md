@@ -16,6 +16,7 @@ Der Core liefert die Vorlagen im Image unter `/app/templates/apps` aus (`HZ_APP_
 - `restart: unless-stopped` bei jedem Dienst.
 - Werte nur über `${KEY}`, ohne Compose-Standardwerte (`${A:-b}`). Reserviert und vom Core gesetzt: `APP_ID`, `APP_DIR`, `BIND`, `TZ`, `PUID`, `PGID` (1000).
 - Passwörter und Schlüssel als Parameter `password` mit `generate: true`. Feste Länge mit `length` (z. B. Firefly `APP_KEY`: 32), `charset: "base64url"` für Werte, die in URLs oder Befehlen der Vorlage landen. Geheimnisse, die erst nach der Installation entstehen (API-Token, PEM-Schlüssel), als `password` mit `generate: false`, `optional: true`, `maxLength` und bei mehrzeiligen Schlüsseln `multiline: true` (nur privater Schlüssel im PKCS#8-PEM-Format; in `.env` landet nur der Base64-Inhalt in einer Zeile); der Admin fügt sie später unter „Werte ändern“ ein. Kein Dienst bekommt die ganze `.env` (`env_file`), nur die Werte, die er braucht.
+- Ein Port ohne Anmeldung, der nur auf `127.0.0.1:${PORT}` lauscht, kann `https: { port: 8443-8499, path?, pathLabel? }` tragen (nur eingebaute Vorlagen, M43). Die Zentrale gibt ihn dann per Knopf mit `tailscale serve --https=<port>` im Tailnet frei (Agent-Aktion `app.https`) und zeigt `path` als fertige Adresse zum Kopieren, z. B. die Redirect-URL für Enable Banking.
 - Beschreibungen und Hinweise auf Deutsch, kurz.
 
 ## Vorlagen

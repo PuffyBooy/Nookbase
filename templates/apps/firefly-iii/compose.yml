@@ -66,8 +66,8 @@ services:
       LOG_LEVEL: notice
       TZ: ${TZ}
     ports:
-      # Loopback only: the importer has no login. Share it with
-      # tailscale serve --https=8444 http://127.0.0.1:<port> on this server.
+      # Loopback only: the importer has no login. The hub shares it as HTTPS on the
+      # tailnet by button (template param https, agent action app.https).
       - '127.0.0.1:${IMPORTER_PORT}:8080'
     volumes:
       - ./data/import:/import:ro

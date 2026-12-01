@@ -21,6 +21,8 @@ import { eq } from 'drizzle-orm';
  *   values of the version that runs now and of up to APP_HISTORY_MAX earlier
  *   ones (rollback). No secrets: those stay encrypted in the apps row.
  * - apps.backup.<id>: backup schedule, last backup time and error.
+ * - apps.https.<id> (M43): ports shared as HTTPS on the tailnet (app.https), by
+ *   parameter key: the HTTPS port, the loopback port and the host's ts.net name.
  */
 
 const valueSchema = z.union([z.string().max(8192), z.number(), z.boolean()]);
@@ -49,7 +51,17 @@ const backupStateSchema = z.strictObject({
 });
 export type BackupState = z.output<typeof backupStateSchema>;
 
-const key = (kind: 'history' | 'backup', id: string): string => {
+const httpsStateSchema = z.record(
+  z.string().regex(/^[A-Z][A-Z0-9_]{0,39}$/),
+  z.strictObject({
+    httpsPort: z.number().int(),
+    port: z.number().int(),
+    dnsName: z.string().max(253).nullable(),
+  }),
+);
+export type HttpsState = z.infer<typeof httpsStateSchema>;
+
+const key = (kind: 'history' | 'backup' | 'https', id: string): string => {
   // Only database ids of apps (A-Z a-z 0-9 _ -) ever become part of a key.
   const parsed = installedAppIdSchema.parse(id);
   return `apps.${kind}.${parsed}`;
@@ -110,8 +122,20 @@ export function setSchedule(
   return s;
 }
 
-/** Drops both rows of a removed app. */
+export function readHttpsState(db: Db, id: string): HttpsState {
+  const p = httpsStateSchema.safeParse(readSetting(db, key('https', id)));
+  return p.success ? p.data : {};
+}
+
+export function writeHttpsState(db: Db, id: string, s: HttpsState, now: number): void {
+  writeSetting(db, key('https', id), s, now);
+}
+
+/** Drops the rows of a removed app. */
 export function forgetApp(db: Db, id: string): void {
+  db.delete(settings)
+    .where(eq(settings.key, key('https', id)))
+    .run();
   db.delete(settings)
     .where(eq(settings.key, key('history', id)))
     .run();
