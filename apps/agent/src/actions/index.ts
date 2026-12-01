@@ -62,7 +62,7 @@ import { gameWakeArm, gameWakeDisarm } from './game-wake.js';
 import { gameRemove } from './game-remove.js';
 import { gameRcon, gameStatus } from './games.js';
 import { relaySet } from './relay.js';
-import { shareAllow, shareInstall, shareRemove, shareStatus } from './share.js';
+import { shareAllow, shareInstall, shareRefresh, shareRemove, shareStatus } from './share.js';
 import { ptyClose, ptyInput, ptyOpen, ptyResize } from './pty.js';
 import { cleanup, cleanupPreview } from './system-cleanup.js';
 import { speedtestInstall, speedtestRun, speedtestUninstall } from './speedtest.js';
@@ -221,6 +221,17 @@ export class Dispatcher {
     private readonly emit: (event: AgentEvent) => void,
     private readonly table: ActionHandlers = handlers,
   ) {}
+
+  /** Brings an installed share gateway to this build's image (agent start). Never throws. */
+  async refreshShare(): Promise<void> {
+    try {
+      await shareRefresh(this.ctx);
+    } catch (err) {
+      this.ctx.log.warn('share gateway update failed', {
+        error: err instanceof Error ? err.message.slice(0, 200) : 'error',
+      });
+    }
+  }
 
   private fail(id: string, code: RpcErrorCode, message: string): RpcResult {
     return { type: 'rpc.result', id, ok: false, error: { code, message: message.slice(0, 500) } };

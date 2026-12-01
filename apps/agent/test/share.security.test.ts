@@ -15,6 +15,7 @@ import {
   SHARE_SERVE_CONFIG,
   SHARE_TS_ENV,
   shareInstall,
+  shareRefresh,
   shareRemove,
   shareStatus,
 } from '../src/actions/share.js';
@@ -235,5 +236,38 @@ describe('share.status', () => {
     ]) {
       expect(() => exec('tailscale', args), args.join(' ')).toThrow(/tailscale call not allowed/);
     }
+  });
+});
+
+describe('share gateway follows the agent build', () => {
+  it('rewrites an installed stack to this build and starts it; leaves env files', async () => {
+    const old = makeCtx(root, { allowShare: true, imageVersion: 'sha-1111111' });
+    await shareInstall(params, old.ctx);
+    const dir = path.join(root, 'share');
+    const envBefore = await readFile(path.join(dir, SHARE_GATEWAY_ENV), 'utf8');
+
+    const next = makeCtx(root, { allowShare: true, imageVersion: 'sha-2222222' });
+    await expect(shareRefresh(next.ctx)).resolves.toBe('refreshed');
+    const file = await readFile(path.join(dir, 'compose.yml'), 'utf8');
+    expect(file).toContain('homelab-share:sha-2222222');
+    expect(file).not.toContain('sha-1111111');
+    expect(await readFile(path.join(dir, SHARE_GATEWAY_ENV), 'utf8')).toBe(envBefore);
+    expect(next.rec.runs).toHaveLength(1);
+    expect(next.rec.runs[0]?.args).toEqual(expect.arrayContaining(['-p', 'hz-share', 'up', '-d']));
+
+    // Same build again: nothing to do.
+    const again = makeCtx(root, { allowShare: true, imageVersion: 'sha-2222222' });
+    await expect(shareRefresh(again.ctx)).resolves.toBe('current');
+    expect(again.rec.runs).toHaveLength(0);
+  });
+
+  it('never installs: no stack, or share not allowed, does nothing', async () => {
+    const a = makeCtx(root, { allowShare: true, imageVersion: 'sha-2222222' });
+    await expect(shareRefresh(a.ctx)).resolves.toBe('none');
+    await expect(readdir(root)).resolves.not.toContain('share');
+    await shareInstall(params, makeCtx(root, { allowShare: true }).ctx);
+    const b = makeCtx(root, { imageVersion: 'sha-2222222' });
+    await expect(shareRefresh(b.ctx)).resolves.toBe('none');
+    expect(b.rec.runs).toHaveLength(0);
   });
 });
