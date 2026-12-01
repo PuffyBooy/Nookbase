@@ -33,7 +33,9 @@ import { IntegrationHttp, type IntegrationHttpOptions } from '../integrations/ht
 import { DemoFirefly, DemoGhostfolio, demoGoals } from './demo.js';
 import {
   FireflyClient,
+  NotAssetError,
   type FfAccount,
+  type FfBalanceResult,
   type FfCategory,
   type FfPiggy,
   type FfSummary,
@@ -43,7 +45,7 @@ import { GhostfolioClient, type GfPortfolio, type GhostfolioApi } from './ghostf
 import { financeErrorOf } from './http.js';
 import { GoalImages, type GoalImageType } from './images.js';
 import { GoalStore, goalBehind, goalView, newGoalId, type SourceValue } from './goals.js';
-import { addMonths, currentMonth, monthRange, monthsEnding } from './months.js';
+import { addMonths, currentMonth, monthRange, monthsEnding, todayDate } from './months.js';
 import { FinanceStore, type ServiceUpdateResult } from './store.js';
 
 const DAY = 24 * 60 * 60_000;
@@ -478,6 +480,39 @@ export class FinanceService {
       store.markResult(error);
       return { ok: false, error, version: null };
     }
+  }
+
+  /**
+   * Sets the opening balance of one Firefly asset account so that its balance is
+   * the real one from the bank. Only an account the last poll listed; afterwards
+   * a new poll, so the page shows the new balance at once.
+   */
+  async setAccountBalance(accountId: string, balanceCents: number): Promise<FfBalanceResult> {
+    await this.ensureFresh();
+    const ff = this.fireflyApi();
+    if (!ff) throw new HttpError(409, 'conflict', undefined, 'Firefly III ist nicht eingerichtet');
+    if (!(this.ff.accounts ?? []).some((a) => a.id === accountId)) {
+      throw new HttpError(404, 'not_found');
+    }
+    let r: FfBalanceResult;
+    try {
+      r = await ff.api.setBalance(accountId, balanceCents, todayDate(this.ctx.now()));
+    } catch (err) {
+      if (err instanceof NotAssetError) {
+        throw new HttpError(409, 'conflict', undefined, 'Nur Bestandskonten');
+      }
+      throw new HttpError(
+        502,
+        'internal',
+        undefined,
+        `Firefly III: ${FINANCE_ERROR_TEXT[financeErrorOf(err)]}`,
+      );
+    }
+    // Drop cached months (the opening balance can fall into any of them) and poll again.
+    this.months.clear();
+    await this.running;
+    await this.poll();
+    return r;
   }
 
   // ---- overview ---------------------------------------------------------------------

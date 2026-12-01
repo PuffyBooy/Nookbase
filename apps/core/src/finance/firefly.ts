@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parseAmountToCents } from '@hz/shared';
+import { FINANCE_MAX_CENTS, parseAmountToCents } from '@hz/shared';
 import type { IntegrationHttp } from '../integrations/http.js';
 import { FinanceFetchError, requestJson, type Endpoint } from './http.js';
 
@@ -43,6 +43,39 @@ export interface FireflyApi {
   summary(start: string, end: string): Promise<FfSummary[]>;
   categories(start: string, end: string): Promise<FfCategory[]>;
   lastTransactionAt(accountId: string): Promise<number | null>;
+  /**
+   * Sets the opening balance of one asset account so that its current balance is
+   * `targetCents`. `today` (YYYY-MM-DD) is the date when the account has no
+   * opening balance date and no booking yet.
+   */
+  setBalance(accountId: string, targetCents: number, today: string): Promise<FfBalanceResult>;
+}
+
+export interface FfBalanceResult {
+  balanceCents: number;
+  openingBalanceCents: number;
+  openingBalanceDate: string;
+}
+
+/** setBalance on an account that is not an asset account (nothing written). */
+export class NotAssetError extends Error {
+  constructor() {
+    super('not an asset account');
+    this.name = 'NotAssetError';
+  }
+}
+
+/** Cents as a Firefly amount string ("-12.30"). */
+export function centsToAmount(c: number): string {
+  const sign = c < 0 ? '-' : '';
+  const abs = Math.abs(c);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** The day before an ISO date (YYYY-MM-DD, UTC calendar). */
+export function dayBefore(date: string): string {
+  const t = Date.parse(`${date}T00:00:00Z`);
+  return new Date(t - 86_400_000).toISOString().slice(0, 10);
 }
 
 /** Hard cap of pages per list (50 per page in Firefly). */
@@ -99,6 +132,40 @@ const categoryItemSchema = z.object({
   currency_code: currencySchema,
 });
 
+const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}/);
+
+const accountOneSchema = z.object({
+  data: z.object({
+    id: fireflyIdSchema,
+    attributes: z.object({
+      name: z.string().min(1),
+      type: z.string().max(40),
+      current_balance: z.union([z.string(), z.number()]),
+      opening_balance: z.union([z.string(), z.number()]).nullable().optional(),
+      opening_balance_date: isoDateSchema.nullable().optional(),
+    }),
+  }),
+});
+
+const txPageSchema = z.object({
+  data: z.array(
+    z.object({
+      attributes: z.object({
+        transactions: z.array(z.object({ date: isoDateSchema })).min(1),
+      }),
+    }),
+  ),
+  meta: z
+    .object({
+      pagination: z
+        .object({ total_pages: z.number().int().min(0).max(10_000_000) })
+        .partial()
+        .optional(),
+    })
+    .partial()
+    .optional(),
+});
+
 const aboutSchema = z.object({ data: z.object({ version: z.string().max(40) }) });
 
 const transactionsSchema = z.object({
@@ -134,7 +201,8 @@ const normIban = (iban: string | null | undefined): string | null => {
 };
 
 /**
- * Firefly III REST API v1, read only. Bearer Personal Access Token, JSON:API.
+ * Firefly III REST API v1. Bearer Personal Access Token, JSON:API. Reads, plus
+ * one write: the opening balance of an asset account (setBalance).
  * Every response goes through a tolerant zod schema, amounts only through
  * parseAmountToCents; anything else is `bad_response`.
  */
@@ -151,6 +219,19 @@ export class FireflyClient implements FireflyApi {
       headers: {
         authorization: `Bearer ${this.token}`,
         accept: 'application/vnd.api+json',
+      },
+    });
+  }
+
+  private put(path: string, body: unknown): Promise<unknown> {
+    return requestJson(this.http, this.ep, {
+      path,
+      method: 'PUT',
+      body: JSON.stringify(body),
+      headers: {
+        authorization: `Bearer ${this.token}`,
+        accept: 'application/vnd.api+json',
+        'content-type': 'application/json',
       },
     });
   }
@@ -262,5 +343,54 @@ export class FireflyClient implements FireflyApi {
     const at = Date.parse(date);
     if (!Number.isFinite(at)) throw new FinanceFetchError('bad_response');
     return at;
+  }
+
+  /** Date of the oldest booking of an account (last page with limit=1), or null. */
+  private async oldestBookingDate(id: string): Promise<string | null> {
+    const first = parse(
+      txPageSchema,
+      await this.get(`/api/v1/accounts/${id}/transactions?limit=1&page=1`),
+    );
+    const pages = first.meta?.pagination?.total_pages ?? 1;
+    const last =
+      pages > 1
+        ? parse(
+            txPageSchema,
+            await this.get(`/api/v1/accounts/${id}/transactions?limit=1&page=${pages}`),
+          )
+        : first;
+    return last.data[0]?.attributes.transactions[0]?.date.slice(0, 10) ?? null;
+  }
+
+  async setBalance(
+    accountId: string,
+    targetCents: number,
+    today: string,
+  ): Promise<FfBalanceResult> {
+    const id = parse(fireflyIdSchema, accountId);
+    const before = parse(accountOneSchema, await this.get(`/api/v1/accounts/${id}`)).data;
+    // Only asset accounts (what the overview lists); never expense/revenue/liabilities.
+    if (before.attributes.type !== 'asset') throw new NotAssetError();
+    const current = cents(before.attributes.current_balance);
+    const opening = optionalCents(before.attributes.opening_balance) ?? 0;
+    const next = opening + (targetCents - current);
+    if (Math.abs(next) > FINANCE_MAX_CENTS) throw new FinanceFetchError('bad_response');
+    let date = before.attributes.opening_balance_date?.slice(0, 10) ?? null;
+    if (date === null) {
+      const oldest = await this.oldestBookingDate(id);
+      date = oldest === null ? today : dayBefore(oldest);
+    }
+    const after = parse(
+      accountOneSchema,
+      await this.put(`/api/v1/accounts/${id}`, {
+        opening_balance: centsToAmount(next),
+        opening_balance_date: date,
+      }),
+    ).data;
+    return {
+      balanceCents: cents(after.attributes.current_balance),
+      openingBalanceCents: optionalCents(after.attributes.opening_balance) ?? next,
+      openingBalanceDate: after.attributes.opening_balance_date?.slice(0, 10) ?? date,
+    };
   }
 }

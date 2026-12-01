@@ -179,7 +179,7 @@ Die Ookla Speedtest CLI ist ein fremdes, geschlossenes Programm. Sie wird deshal
 - Gelöscht werden nur Freigaben, die die Zentrale selbst angelegt hat (vor dem Anlegen gespeichert); fremde werden weder überschrieben noch gelöscht. Abgleich beim Core-Start, Lease 1 h mit Erneuerung.
 
 ## Finanzen (M43)
-- Modul `finance` (Standard aus, Einschalten mit Step-up). Die Zentrale liest Firefly III und Ghostfolio nur lesend; Bank-Logins und PSD2-Freigaben liegen nie in der Zentrale, sondern im Firefly Data Importer (Enable Banking).
+- Modul `finance` (Standard aus, Einschalten mit Step-up). Die Zentrale liest Firefly III und Ghostfolio nur lesend, mit einer Ausnahme: `POST /api/finance/accounts/:id/balance` (Step-up, Audit ohne Betrag) setzt den Anfangssaldo eines Bestandskontos (nur Typ `asset`, nur ein Konto, das die letzte Abfrage gelistet hat), damit der Stand zur Bank passt; Bank-Logins und PSD2-Freigaben liegen nie in der Zentrale, sondern im Firefly Data Importer (Enable Banking).
 - Ausgehende Anfragen über `integrations/http.ts` (Regeln wie M14). Tokens AES-256-GCM in `settings` (AAD `settings.finance.<dienst>.token`), die API sagt nur `tokenSet`. Jede Änderung von URL, Token oder CA braucht Step-up; ein Origin-Wechsel ohne neues Token verwirft das alte.
 - Ziel-Fotos: nur PNG, JPEG, WebP (deklarierter Typ und Magic Bytes müssen passen, kein SVG/HTML), höchstens 1 MB, Datei 0600 unter `<HZ_DATA_DIR>/finance/<goalId>` (ID `g_` + 12 Zeichen, kein Pfadteil aus Eingaben), Auslieferung mit `nosniff`, CSP `sandbox; default-src 'none'` und `no-store`. EXIF-Daten (auch GPS) bleiben im Bild; nur der Admin sieht es.
 - Ein Konto meldet „Bank-Abgleich prüfen“ nur, wenn es eine IBAN hat (also aus dem Bank-Import kommt) und seit 10 Tagen keine Buchung bekam.

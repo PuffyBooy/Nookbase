@@ -3233,6 +3233,16 @@ a.hz-btn {
   color: var(--ink);
   white-space: nowrap;
 }
+.app-account-end {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+}
+.app-balance-intro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
 .app-hint {
   display: flex;
   align-items: flex-start;

@@ -4,6 +4,7 @@ import {
   FINANCE_IMAGE_TYPES,
   FINANCE_MAX_CENTS,
   FINANCE_STALE_DAYS,
+  accountBalanceResultSchema,
   caCertSchema,
   detectGoalImageType,
   financeOverviewSchema,
@@ -18,6 +19,7 @@ import {
   integrationUrlSchema,
   parseAmountToCents,
   urlOrigin,
+  type AccountBalanceResult,
   type FinanceAccount,
   type FinanceError,
   type FinanceHint,
@@ -99,6 +101,15 @@ export function fetchFinanceOverview(
 ): Promise<FinanceOverview> {
   const q = month ? `?month=${enc(month)}` : '';
   return api(`/api/finance/overview${q}`, { schema: financeOverviewSchema, signal });
+}
+
+/** Sets the Firefly opening balance so the account shows the real balance (step-up). */
+export function setAccountBalance(id: string, balanceCents: number): Promise<AccountBalanceResult> {
+  return api(`/api/finance/accounts/${enc(id)}/balance`, {
+    method: 'POST',
+    body: { balanceCents },
+    schema: accountBalanceResultSchema,
+  });
 }
 
 export function fetchFinanceSources(signal?: AbortSignal): Promise<FinanceSources> {
