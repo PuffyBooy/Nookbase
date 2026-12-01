@@ -37,6 +37,8 @@
   --bg-300: rgba(20, 24, 40, 0.1);
   --line: rgba(20, 24, 40, 0.1);
   --line-strong: rgba(20, 24, 40, 0.42);
+  /* Muted text sits on tinted, see-through fields (a badge in a red row): a bit darker. */
+  --ink-muted: #484c54;
   --ink-faint: #555a62;
   --glass-solid: rgba(255, 255, 255, 0.95);
   --glass-edge: rgba(255, 255, 255, 0.85);
