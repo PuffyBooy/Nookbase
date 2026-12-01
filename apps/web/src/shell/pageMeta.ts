@@ -31,9 +31,9 @@ import {
   anyModuleOn,
   isModuleOn,
   isNetworkOn,
-  MODULE_LABEL,
-  MODULE_PAGE,
+  moduleLabel,
   moduleLabels,
+  modulePage,
   modulesOfPath,
 } from '../lib/modules.js';
 import { networkSentence, networkSub } from '../lib/network.js';
@@ -45,6 +45,17 @@ import {
   type StatusSentence,
 } from '../lib/servers.js';
 import { navItems, settingsItem } from '../nav.js';
+import { tr } from '../i18n/dict.js';
+import { navDict } from '../i18n/shell.js';
+import { overviewDict } from '../pages/overview/i18n.js';
+import { pageMetaDict } from './i18n.js';
+import { gameFriendCreateDict, gameFriendsDict } from '../pages/games/i18n.js';
+
+const ov = tr(overviewDict);
+const t = tr(pageMetaDict);
+const nav = tr(navDict);
+const fr = tr(gameFriendsDict);
+const frc = tr(gameFriendCreateDict);
 
 export interface PageMeta {
   /** Statussatz in the display style. Problems first. */
@@ -92,13 +103,13 @@ const plain = (rest: string): StatusSentence => ({ em: null, rest });
 /** Mono line under the Statussatz: live state first. */
 function liveSub(area: string, data: PageData, count?: string): string {
   const n = data.servers?.length ?? 0;
-  const parts = [area, count ?? plural(n, 'Server', 'Server')];
+  const parts = [area, count ?? plural(n, ov('countOne'), ov('countMany'))];
   if (data.live === 'open') {
-    parts.push(data.updatedAt ? `live · ${formatTime(data.updatedAt)}` : 'live');
+    parts.push(data.updatedAt ? ov('liveAt', { time: formatTime(data.updatedAt) }) : ov('live'));
   } else if (data.live === 'connecting') {
-    parts.push('verbindet …');
+    parts.push(ov('connecting'));
   } else if (data.live === 'closed') {
-    parts.push('Live-Verbindung getrennt · neuer Versuch läuft');
+    parts.push(ov('liveClosed'));
   }
   return parts.join(' · ');
 }
@@ -181,29 +192,26 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   const mods = modulesOfPath(pathname);
   const mod = mods[0];
   if (mod && !anyModuleOn(data.modules, mods)) {
-    const page = MODULE_PAGE[mod];
+    const page = modulePage(mod);
+    const names = moduleLabels(mods);
     return {
-      title: plain(`${moduleLabels(mods)} ${mods.length > 1 ? 'sind' : 'ist'} ausgeschaltet.`),
+      title: plain(ov(mods.length > 1 ? 'moduleOffMany' : 'moduleOffOne', { names })),
       sub:
         mods.length > 1
-          ? `${page} · ${mods.map((m) => MODULE_LABEL[m]).join(' oder ')} einschalten unter Einstellungen → Module`
-          : `${page} · Modul einschalten unter Einstellungen → Module`,
+          ? ov('moduleOffSubMany', { page, names: mods.map(moduleLabel).join(ov('or')) })
+          : ov('moduleOffSubOne', { page }),
       serverSwitch: false,
     };
   }
 
   if (pathname === '/' || pathname === '/servers') {
-    const area = pathname === '/' ? 'Übersicht' : 'Server';
+    const area = pathname === '/' ? ov('overview') : ov('servers');
     if (data.servers === undefined) {
-      return {
-        title: plain(pathname === '/' ? 'Übersicht' : 'Server'),
-        sub: 'lädt …',
-        serverSwitch: true,
-      };
+      return { title: plain(area), sub: ov('loading'), serverSwitch: true };
     }
     const title = filtered ? serverSentence(filtered) : statusSentence(servers, data.alerts);
     if (servers.length === 0 && pathname === '/servers') {
-      return { title: plain('Server'), sub: 'Noch nichts verbunden.', serverSwitch: true };
+      return { title: plain(area), sub: ov('nothingConnected'), serverSwitch: true };
     }
     return { title, sub: liveSub(area, data), serverSwitch: true };
   }
@@ -211,24 +219,28 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   const detailId = serverDetailId(pathname);
   if (detailId) {
     const s = servers.find((x) => x.id === detailId);
-    if (!s) return { title: plain('Server'), sub: 'lädt …', serverSwitch: true };
-    return { title: serverSentence(s), sub: liveSub('Server', data), serverSwitch: true };
+    if (!s) return { title: plain(t('server')), sub: t('loading'), serverSwitch: true };
+    return { title: serverSentence(s), sub: liveSub(t('server'), data), serverSwitch: true };
   }
 
   if (pathname === '/containers') {
     if (data.servers === undefined || data.containers === undefined) {
-      return { title: plain('Container'), sub: 'lädt …', serverSwitch: true };
+      return { title: plain(nav('containers')), sub: t('loading'), serverSwitch: true };
     }
     const list = filtered
       ? data.containers.filter((c) => c.serverId === filtered.id)
       : data.containers;
-    return { title: containerSentence(list), sub: liveSub('Container', data), serverSwitch: true };
+    return {
+      title: containerSentence(list),
+      sub: liveSub(nav('containers'), data),
+      serverSwitch: true,
+    };
   }
 
   if (pathname === '/containers/docker') {
     return {
-      title: plain('Images, Volumes, Netzwerke'),
-      sub: 'Container · Docker-Ressourcen eines Servers · Entfernen nur, was nichts benutzt',
+      title: plain(t('dockerTitle')),
+      sub: t('dockerSub'),
       serverSwitch: false,
     };
   }
@@ -236,24 +248,24 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   const logsId = containerLogsId(pathname);
   if (logsId) {
     const c = data.containers?.find((x) => x.id === logsId);
-    if (!c) return { title: plain('Logs'), sub: 'lädt …', serverSwitch: false };
+    if (!c) return { title: plain(t('logs')), sub: t('loading'), serverSwitch: false };
     return {
       title: containerStateText(c),
-      sub: `Logs · ${c.serverName} · ${c.image}`,
+      sub: t('logsSub', { server: c.serverName, image: c.image }),
       serverSwitch: false,
     };
   }
 
   if (pathname === '/websites') {
     if (data.checks === undefined) {
-      return { title: plain('Websites'), sub: 'lädt …', serverSwitch: true };
+      return { title: plain(nav('websites')), sub: t('loading'), serverSwitch: true };
     }
     const list = filtered
       ? data.checks.filter((c) => checkMatchesServer(c, filtered.id))
       : data.checks;
     return {
       title: checksSentence(list),
-      sub: liveSub('Websites', data, plural(list.length, 'Check', 'Checks')),
+      sub: liveSub(nav('websites'), data, plural(list.length, t('checkOne'), t('checkMany'))),
       serverSwitch: true,
     };
   }
@@ -261,26 +273,26 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   const checkId = checkDetailId(pathname);
   if (checkId) {
     const c = data.checks?.find((x) => x.id === checkId);
-    if (!c) return { title: plain('Website'), sub: 'lädt …', serverSwitch: false };
+    if (!c) return { title: plain(t('website')), sub: t('loading'), serverSwitch: false };
     const where =
       c.def.runFrom === 'core'
-        ? 'von der Zentrale'
-        : `von ${servers.find((s) => s.id === c.def.runFrom)?.name ?? 'Agent'}`;
+        ? t('fromCore')
+        : t('fromAgent', { name: servers.find((s) => s.id === c.def.runFrom)?.name ?? 'Agent' });
     return {
       title: checkSentence(c),
-      sub: `Website · ${KIND_LABEL[c.def.kind]} · ${where}`,
+      sub: t('websiteSub', { kind: KIND_LABEL[c.def.kind], where }),
       serverSwitch: false,
     };
   }
 
   if (pathname === '/github') {
     if (data.repos === undefined) {
-      return { title: plain('GitHub'), sub: 'lädt …', serverSwitch: true };
+      return { title: plain(nav('github')), sub: t('loading'), serverSwitch: true };
     }
     const list = filtered ? data.repos.filter((r) => repoOnServer(r, filtered.id)) : data.repos;
     return {
       title: githubSentence(list),
-      sub: liveSub('GitHub', data, plural(list.length, 'Repo', 'Repos')),
+      sub: liveSub(nav('github'), data, plural(list.length, t('repoOne'), t('repoMany'))),
       serverSwitch: true,
     };
   }
@@ -288,17 +300,20 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   const repoId = repoDetailId(pathname);
   if (repoId) {
     const r = data.repos?.find((x) => x.id === repoId);
-    if (!r) return { title: plain('Repo'), sub: 'lädt …', serverSwitch: false };
+    if (!r) return { title: plain(t('repo')), sub: t('loading'), serverSwitch: false };
     return {
       title: repoSentence(r),
-      sub: `GitHub · ${r.fullName} · ${plural(r.targets.length, 'Ziel', 'Ziele')}`,
+      sub: t('repoSub', {
+        name: r.fullName,
+        targets: plural(r.targets.length, t('targetOne'), t('targetMany')),
+      }),
       serverSwitch: false,
     };
   }
 
   if (pathname === '/games') {
     if (data.games === undefined) {
-      return { title: plain('Gameserver'), sub: 'lädt …', serverSwitch: true };
+      return { title: plain(nav('games')), sub: t('loading'), serverSwitch: true };
     }
     const list = filtered ? data.games.filter((g) => g.serverId === filtered.id) : data.games;
     const running = list.filter(isGameRunning);
@@ -306,9 +321,12 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     return {
       title: gamesSentence(list),
       sub: liveSub(
-        'Gameserver',
+        nav('games'),
         data,
-        `${running.length} laufen · ${plural(players, 'Spieler', 'Spieler')} online`,
+        t('gamesCount', {
+          running: running.length,
+          players: plural(players, t('playerOne'), t('playerMany')),
+        }),
       ),
       serverSwitch: true,
     };
@@ -316,8 +334,16 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
 
   if (pathname === '/games/new') {
     return {
-      title: plain('Neuer Gameserver'),
-      sub: 'Vorlage wählen, Werte prüfen, aufsetzen',
+      title: plain(t('newGame')),
+      sub: t('newGameSub'),
+      serverSwitch: false,
+    };
+  }
+
+  if (pathname === '/games/friends') {
+    return {
+      title: plain(fr('title')),
+      sub: frc('pageSub'),
       serverSwitch: false,
     };
   }
@@ -325,34 +351,37 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   const gameId = gameDetailId(pathname);
   if (gameId) {
     const g = data.games?.find((x) => x.id === gameId);
-    if (!g) return { title: plain('Gameserver'), sub: 'lädt …', serverSwitch: false };
+    if (!g) return { title: plain(nav('games')), sub: t('loading'), serverSwitch: false };
     return {
       title: gameSentence(g),
-      sub: `Gameserver · ${g.game}${g.version ? ` ${g.version}` : ''} · ${g.serverName}`,
+      sub: t('gameSub', {
+        game: `${g.game}${g.version ? ` ${g.version}` : ''}`,
+        server: g.serverName,
+      }),
       serverSwitch: false,
     };
   }
 
   if (pathname === '/home') {
     if (data.ha === undefined)
-      return { title: plain('Wohnung'), sub: 'lädt …', serverSwitch: false };
+      return { title: plain(nav('home')), sub: t('loading'), serverSwitch: false };
     const rooms = groupByRoom(data.ha).length;
-    const parts = ['Wohnung', `Home Assistant ${STATUS_TEXT[data.ha.status]}`];
-    if (data.ha.status !== 'off') parts.push(plural(rooms, 'Raum', 'Räume'));
+    const parts = [nav('home'), t('haStatus', { status: STATUS_TEXT[data.ha.status] })];
+    if (data.ha.status !== 'off') parts.push(plural(rooms, t('roomOne'), t('roomMany')));
     if (data.ha.status === 'connected')
-      parts.push(`live · ${formatTime(new Date(data.ha.updatedAt))}`);
+      parts.push(ov('liveAt', { time: formatTime(new Date(data.ha.updatedAt)) }));
     return { title: haSentence(data.ha), sub: parts.join(' · '), serverSwitch: false };
   }
 
   if (pathname === '/vms') {
     if (data.proxmox === undefined)
-      return { title: plain('VMs'), sub: 'VMs · Proxmox', serverSwitch: false };
+      return { title: plain(nav('vms')), sub: t('vmsSub'), serverSwitch: false };
     const guests = data.proxmox.guests.filter((g) => !g.template).length;
     const parts = [
-      'VMs',
-      plural(data.proxmox.nodes.length, 'Knoten', 'Knoten'),
-      plural(guests, 'Gast', 'Gäste'),
-      `alle ${PROXMOX_REFRESH_MS / 1000} s aktualisiert`,
+      nav('vms'),
+      plural(data.proxmox.nodes.length, t('nodeOne'), t('nodeMany')),
+      plural(guests, t('guestOne'), t('guestMany')),
+      t('refreshEvery', { s: PROXMOX_REFRESH_MS / 1000 }),
     ];
     return { title: proxmoxSentence(data.proxmox), sub: parts.join(' · '), serverSwitch: false };
   }
@@ -360,8 +389,8 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
   if (pathname === '/network') {
     if (!isNetworkOn(data.modules)) {
       return {
-        title: plain('Netzwerk ist ausgeschaltet.'),
-        sub: 'Netzwerk · Modul FRITZ!Box oder DNS-Filter einschalten unter Einstellungen → Module',
+        title: plain(t('networkOff')),
+        sub: t('networkOffSub'),
         serverSwitch: false,
       };
     }
@@ -378,12 +407,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     const on = (m: 'tasks' | 'selfheal'): boolean => data.modules?.[m] ?? true;
     const ts = on('tasks') && data.tasks ? tasksSentence(data.tasks.tasks) : null;
     const sh = on('selfheal') && data.selfheal ? selfhealSentence(data.selfheal) : null;
-    if (!ts && !sh) return { title: plain('Automatik'), sub: 'lädt …', serverSwitch: false };
-    const parts = ['Automatik'];
+    if (!ts && !sh)
+      return { title: plain(nav('automation')), sub: t('loading'), serverSwitch: false };
+    const parts = [nav('automation')];
     if (data.tasks && on('tasks'))
-      parts.push(plural(data.tasks.tasks.length, 'Aufgabe', 'Aufgaben'));
-    parts.push(on('selfheal') ? 'Selbstheilung an' : 'Selbstheilung aus');
-    const title = sh?.em ? sh : ts?.em ? ts : (ts ?? sh ?? plain('Automatik'));
+      parts.push(plural(data.tasks.tasks.length, t('taskOne'), t('taskMany')));
+    parts.push(on('selfheal') ? t('selfhealOn') : t('selfhealOff'));
+    const title = sh?.em ? sh : ts?.em ? ts : (ts ?? sh ?? plain(nav('automation')));
     return { title, sub: parts.join(' · '), serverSwitch: false };
   }
   if (pathname === '/internet') {
@@ -391,131 +421,140 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     const now = data.updatedAt ?? new Date();
     const dn = on('domains') && data.domains ? domainsSentence(data.domains, now) : null;
     const sp = on('speedtest') && data.speedtest ? speedtestSentence(data.speedtest) : null;
-    if (!dn && !sp) return { title: plain('Internet'), sub: 'lädt …', serverSwitch: false };
-    const parts = ['Internet'];
+    if (!dn && !sp)
+      return { title: plain(nav('internet')), sub: t('loading'), serverSwitch: false };
+    const parts = [nav('internet')];
     if (data.speedtest && on('speedtest')) {
-      parts.push(plural(data.speedtest.summary.count, 'Messung', 'Messungen') + ' in 7 Tagen');
+      parts.push(
+        t('in7Days', {
+          count: plural(data.speedtest.summary.count, t('measurementOne'), t('measurementMany')),
+        }),
+      );
     }
     if (data.domains && on('domains')) {
-      parts.push(plural(data.domains.records.length, 'DNS-Eintrag', 'DNS-Einträge'));
-      parts.push(plural(data.domains.certificates.length, 'Zertifikat', 'Zertifikate'));
+      parts.push(plural(data.domains.records.length, t('dnsOne'), t('dnsMany')));
+      parts.push(plural(data.domains.certificates.length, t('certOne'), t('certMany')));
     }
-    const title = dn?.em ? dn : sp?.em ? sp : (sp ?? dn ?? plain('Internet'));
+    const title = dn?.em ? dn : sp?.em ? sp : (sp ?? dn ?? plain(nav('internet')));
     return { title, sub: parts.join(' · '), serverSwitch: false };
   }
   if (pathname === '/apps') {
     if (data.apps === undefined)
-      return { title: plain('Apps'), sub: 'lädt …', serverSwitch: false };
+      return { title: plain(nav('apps')), sub: t('loading'), serverSwitch: false };
     const servers = new Set(data.apps.map((a) => a.serverId)).size;
     return {
       title: appsSentence(data.apps),
-      sub: `Apps · ${plural(data.apps.length, 'App', 'Apps')} auf ${plural(servers, 'Server', 'Servern')}`,
+      sub: t('appsSub', {
+        apps: plural(data.apps.length, t('appOne'), t('appMany')),
+        servers: plural(servers, t('serverOne'), t('serverMany')),
+      }),
       serverSwitch: false,
     };
   }
 
   if (pathname === settingsItem.href) {
-    return {
-      title: plain('Einstellungen'),
-      sub: 'Einstellungen · Änderungen an Tokens und Zugängen brauchen einen Code',
-      serverSwitch: false,
-    };
+    return { title: plain(ov('settings')), sub: ov('settingsSub'), serverSwitch: false };
   }
   if (pathname === '/console') {
     if (data.servers === undefined)
-      return { title: plain('Konsole'), sub: 'lädt …', serverSwitch: false };
+      return { title: plain(nav('console')), sub: t('loading'), serverSwitch: false };
     const ready = data.servers.filter((s) => s.allowTerminal && s.connected).length;
     const total = data.servers.length;
     return {
       title: ready
-        ? plain(`Konsole bereit auf ${ready} von ${plural(total, 'Server', 'Servern')}.`)
-        : plain('Keine Konsole verfügbar.'),
-      sub: 'Konsole · nur mit Code · jede Sitzung wird protokolliert',
+        ? plain(
+            t('consoleReady', {
+              ready,
+              total: plural(total, t('serverOne'), t('serverMany')),
+            }),
+          )
+        : plain(t('consoleNone')),
+      sub: t('consoleSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/logs') {
     return {
-      title: plain('Log-Suche'),
-      sub: 'Log-Suche · Textsuche in allen Containern · höchstens 7 Tage zurück',
+      title: plain(nav('logs')),
+      sub: t('logsearchSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/printer') {
     return {
-      title: plain('3D-Drucker'),
-      sub: '3D-Drucker · Bambu Lab im LAN · über den Agent, nie direkt aus dem Browser',
+      title: plain(nav('printer')),
+      sub: t('printerSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/cloud') {
     return {
-      title: plain('Cloud'),
-      sub: 'Cloud · Azure · Server laufen nur, solange gespielt wird',
+      title: plain(nav('cloud')),
+      sub: t('cloudSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/map') {
     return {
-      title: plain('Karte'),
-      sub: 'Karte · alle Geräte und Verbindungen · live',
+      title: plain(nav('map')),
+      sub: t('mapSub'),
       serverSwitch: false,
     };
   }
   // M39 Komfort.
   if (pathname === '/problems') {
     return {
-      title: plain('Was ist kaputt?'),
-      sub: 'Was ist kaputt? · alle Probleme mit Erklärung und nächstem Schritt',
+      title: plain(t('problems')),
+      sub: t('problemsSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/cleanup') {
     return {
-      title: plain('Aufräumen'),
-      sub: 'Aufräumen · ungenutzte Images, freie Volumes, gestoppte Container · nur die Auswahl',
+      title: plain(t('cleanup')),
+      sub: t('cleanupSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/update-assistant') {
     return {
-      title: plain('Update-Assistent'),
-      sub: 'Update-Assistent · Schritt für Schritt mit Health-Gate und Rollback',
+      title: plain(t('updateAssistant')),
+      sub: t('updateAssistantSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/finance') {
     return {
-      title: plain('Finanzen'),
-      sub: 'Finanzen · Firefly III und Ghostfolio · nur lesend',
+      title: plain(nav('finance')),
+      sub: t('financeSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/projects' || pathname.startsWith('/projects/')) {
     return {
-      title: plain('Projekte'),
-      sub: 'Projekte · eigene Repos bauen und betreiben · Standard nur im Tailnet',
+      title: plain(nav('projects')),
+      sub: t('projectsSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/files') {
     return {
-      title: plain('Sammel-Links'),
-      sub: 'Sammel-Links · Dateien empfangen · nur Hochladen, Quarantäne bis geprüft',
+      title: plain(nav('files')),
+      sub: t('filesSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/door') {
     return {
-      title: plain('Tür'),
-      sub: 'Tür · Gegensprechanlage über Home Assistant · Öffnen nur mit Code',
+      title: plain(nav('door')),
+      sub: t('doorSub'),
       serverSwitch: false,
     };
   }
   if (pathname === '/security') {
     return {
-      title: plain('Sicherheit'),
-      sub: 'Sicherheit · Schwachstellen in Images · Fail2ban-Sperren',
+      title: plain(nav('security')),
+      sub: t('securitySub'),
       serverSwitch: false,
     };
   }
@@ -523,16 +562,19 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     const open = (data.alerts ?? []).filter(
       (a) => a.state === 'open' && (!filtered || a.serverId === filtered.id),
     ).length;
-    const where = filtered ? ` auf ${filtered.name}` : '';
+    const count = plural(open, t('openAlertOne'), t('openAlertMany'));
     return {
       title: open
-        ? { em: plural(open, 'offene Meldung', 'offene Meldungen') + where, rest: '' }
-        : plain(`Keine offenen Meldungen${where}.`),
-      sub: 'Meldungen · gleicher Text wie die Push am Handy',
+        ? {
+            em: filtered ? t('openAlertsOn', { alerts: count, name: filtered.name }) : count,
+            rest: '',
+          }
+        : plain(filtered ? t('noOpenAlertsOn', { name: filtered.name }) : t('noOpenAlerts')),
+      sub: t('alertsSub'),
       serverSwitch: true,
     };
   }
   const item = navItems.find((it) => it.href === pathname);
-  if (item) return { title: plain(item.label), sub: 'Noch keine Daten.', serverSwitch: false };
-  return { title: plain('Seite nicht gefunden.'), sub: pathname, serverSwitch: false };
+  if (item) return { title: plain(item.label), sub: t('noData'), serverSwitch: false };
+  return { title: plain(t('notFound')), sub: pathname, serverSwitch: false };
 }

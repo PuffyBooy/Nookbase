@@ -1,3 +1,6 @@
+import { useT } from '../../i18n/dict.js';
+import { tr } from '../../i18n/dict.js';
+import { settingsFriendsDict } from './i18n-friends.js';
 import type { Ingress } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -44,9 +47,10 @@ function useScrollAnchor(id: string, ready: boolean): RefObject<HTMLDivElement> 
 }
 
 function ingressSub(i: Ingress): string {
-  const ip = i.publicIp ?? 'keine öffentliche IPv4';
-  if (!i.enabled) return `${ip} · kein Eingang`;
-  return `${ip} · Ports ${i.portFrom}–${i.portTo} · Spiele: ${relayedGamesText(i)}`;
+  const t = tr(settingsFriendsDict);
+  const ip = i.publicIp ?? t('noPublicIp');
+  if (!i.enabled) return t('noIngress', { ip });
+  return t('ingressSub', { ip, from: i.portFrom, to: i.portTo, games: relayedGamesText(i) });
 }
 
 /**
@@ -54,6 +58,7 @@ function ingressSub(i: Ingress): string {
  * from outside and relays them through Tailscale. Changing one needs step-up.
  */
 export function IngressTile(): ReactElement {
+  const t = useT(settingsFriendsDict);
   const list = useQuery({
     queryKey: ingressesKey,
     queryFn: ({ signal }) => fetchIngresses(signal),
@@ -65,24 +70,25 @@ export function IngressTile(): ReactElement {
 
   return (
     <div id="eingaenge" ref={anchor} className="app-anchor app-settings-wide">
-      <Tile title="Eingänge" icon="door" status={head?.status} statusLabel={head?.label} flush>
-        <p className="app-text app-pad">
-          Ein Eingang ist ein Server mit öffentlicher IPv4. Er nimmt die Spielports an und leitet
-          sie über Tailscale zum Server, auf dem das Spiel läuft. Zuhause ist dann keine
-          Portweiterleitung nötig.
-        </p>
+      <Tile
+        title={t('ingresses')}
+        icon="door"
+        status={head?.status}
+        statusLabel={head?.label}
+        flush
+      >
+        <p className="app-text app-pad">{t('ingressText')}</p>
         <p className="app-text app-pad" data-testid="relay-dns-hint">
-          DNS-Namen für Gameserver kommen aus <Link to={DOMAINS_PATH}>Internet → Domains</Link>{' '}
-          (Modul „Domains“, Anbieter Cloudflare oder DuckDNS).
+          {t('dnsFrom')} <Link to={DOMAINS_PATH}>{t('dnsLink')}</Link> {t('dnsModule')}
         </p>
-        {list.isPending ? <p className="app-empty app-pad">Lade Eingänge …</p> : null}
+        {list.isPending ? <p className="app-empty app-pad">{t('loadingIngresses')}</p> : null}
         {list.isError && !list.data ? (
           <div className="app-pad">
             <FormError title={errorText(list.error)} />
           </div>
         ) : null}
         {list.data && ingresses.length === 0 ? (
-          <p className="app-empty app-pad">Noch kein Server verbunden.</p>
+          <p className="app-empty app-pad">{t('noServer')}</p>
         ) : null}
         {ingresses.map((i) => {
           const st = ingressStatus(i);
@@ -100,23 +106,27 @@ export function IngressTile(): ReactElement {
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={`Eingang ${i.serverName} einstellen`}
+                    aria-label={t('configureIngress', { name: i.serverName })}
                     onClick={() => setEditing(i)}
                   >
-                    Einstellen
+                    {t('configure')}
                   </Button>
                 </div>
               </div>
               {i.enabled && i.connected && !i.capable ? (
                 <div className="app-pad">
-                  <Alert tone="warn" title="Relay am Agent nicht erlaubt.">
+                  <Alert tone="warn" title={t('relayNotAllowed')}>
                     {RELAY_ENV_HINT}
                   </Alert>
                 </div>
               ) : null}
               {i.enabled ? (
                 <div className="app-pad">
-                  <CopyBlock label={`Firewall ${i.serverName}`} text={i.firewallHint} inline />
+                  <CopyBlock
+                    label={t('firewall', { name: i.serverName })}
+                    text={i.firewallHint}
+                    inline
+                  />
                 </div>
               ) : null}
             </div>
@@ -135,6 +145,7 @@ function IngressDialog({
   ingress: Ingress;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(settingsFriendsDict);
   const qc = useQueryClient();
   const [draft, setDraft] = useState<IngressDraft>(() => ingressDraft(ingress));
   const [errors, setErrors] = useState<IngressDraftErrors>({});
@@ -170,21 +181,17 @@ function IngressDialog({
   const dirty = ingressDirty(ingress, draft);
 
   return (
-    <Dialog open onClose={onClose} title={`Eingang ${ingress.serverName}`}>
+    <Dialog open onClose={onClose} title={t('ingressOf', { name: ingress.serverName })}>
       <form className="hz-dialog-body" onSubmit={submit} noValidate data-testid="ingress-dialog">
-        <p className="hz-dialog-text">
-          Freunde verbinden sich mit der öffentlichen IPv4 dieses Servers. Die Ports im Bereich
-          müssen in der Firewall des Anbieters offen sein. Speichern braucht einen Code aus der
-          Authenticator-App.
-        </p>
+        <p className="hz-dialog-text">{t('ingressDialogText')}</p>
         <Toggle
-          label="Als Eingang nutzen"
-          hint={draft.enabled ? 'Nimmt Spielports an' : 'Aus'}
+          label={t('useAsIngress')}
+          hint={draft.enabled ? t('acceptsPorts') : t('off')}
           checked={draft.enabled}
           onChange={(v) => set('enabled', v)}
         />
         <Field
-          label="Öffentliche IPv4"
+          label={t('publicIp')}
           mono
           inputMode="decimal"
           autoComplete="off"
@@ -193,13 +200,13 @@ function IngressDialog({
           placeholder={ingress.publicIp ?? '203.0.113.7'}
           value={draft.publicIp}
           onChange={(e) => set('publicIp', e.target.value)}
-          hint="Leer lassen: IP aus dem Inventar."
+          hint={t('publicIpHint')}
           error={errors.publicIp}
           data-autofocus=""
         />
         <div className="app-form-row">
           <Field
-            label="Ports von"
+            label={t('portsFrom')}
             mono
             inputMode="numeric"
             autoComplete="off"
@@ -208,7 +215,7 @@ function IngressDialog({
             error={errors.portFrom}
           />
           <Field
-            label="bis"
+            label={t('to')}
             mono
             inputMode="numeric"
             autoComplete="off"
@@ -218,19 +225,19 @@ function IngressDialog({
           />
         </div>
         <dl className="app-kv">
-          <dt>Agent</dt>
-          <dd>{ingress.connected ? 'verbunden' : 'getrennt'}</dd>
-          <dt>Relay erlaubt</dt>
-          <dd>{ingress.capable ? 'ja' : 'nein'}</dd>
-          <dt>Spiele darüber</dt>
+          <dt>{t('agent')}</dt>
+          <dd>{ingress.connected ? t('connected') : t('disconnected')}</dd>
+          <dt>{t('relayAllowed')}</dt>
+          <dd>{ingress.capable ? t('yes') : t('no')}</dd>
+          <dt>{t('gamesVia')}</dt>
           <dd>{relayedGamesText(ingress)}</dd>
         </dl>
         {!ingress.capable ? <Alert tone="warn" title={RELAY_ENV_HINT} /> : null}
         {err ? <FormError title={err} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button variant="primary" type="submit" disabled={!dirty || save.isPending}>
-            {save.isPending ? 'Speichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>

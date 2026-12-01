@@ -1,6 +1,11 @@
 import { ICON_PATHS } from '../../../../packages/ui/src/icon-paths.js';
 import type { IconName } from '../../../../packages/ui/src/types.js';
 import { STATUS_TAG, type GameStatus } from './logic.js';
+import { encodeQr, qrPath, type QrCode } from './qr.js';
+import { tr } from './i18n.js';
+import { domDict } from './texts.js';
+
+const t = tr(domDict);
 
 /**
  * Tiny DOM builders with the same markup and hz- classes as packages/ui (Icon, Button,
@@ -80,20 +85,12 @@ export function button(b: ButtonSpec): HTMLButtonElement {
   return el;
 }
 
-const STATUS_LONG: Record<GameStatus, string> = {
-  ok: 'Läuft',
-  warn: 'Warnung',
-  crit: 'Ausgefallen',
-  off: 'Gestoppt',
-  busy: 'Startet',
-};
-
-/** Shape + short tag; the German long form is the tooltip. */
+/** Shape + short tag; the long form is the tooltip. */
 export function statusDot(status: GameStatus, title?: string, label?: string): HTMLSpanElement {
   const pulse = status === 'crit' || status === 'busy';
   return h(
     'span',
-    { class: `hz-status hz-status-${status}`, title: title ?? STATUS_LONG[status] },
+    { class: `hz-status hz-status-${status}`, title: title ?? t(status) },
     h('span', { class: pulse ? 'hz-dot hz-dot-pulse' : 'hz-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'hz-status-label' }, label ?? STATUS_TAG[status]),
   );
@@ -184,4 +181,33 @@ export function field(label: string, attrs: Record<string, Attr>, hint?: string)
       }
     },
   };
+}
+
+/**
+ * M26c: QR code of a text as SVG (light background, dark modules from tokens via
+ * share.css). Null when the text is too long for the encoder.
+ */
+export function qrSvg(text: string, label: string): SVGSVGElement | null {
+  let qr: QrCode;
+  try {
+    qr = encodeQr(text);
+  } catch {
+    return null;
+  }
+  const box = qr.size + 8;
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'sh-qr-svg');
+  svg.setAttribute('viewBox', `0 0 ${box} ${box}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  const bg = document.createElementNS(SVG, 'rect');
+  bg.setAttribute('class', 'sh-qr-light');
+  bg.setAttribute('width', String(box));
+  bg.setAttribute('height', String(box));
+  const dark = document.createElementNS(SVG, 'path');
+  dark.setAttribute('class', 'sh-qr-dark');
+  dark.setAttribute('d', qrPath(qr));
+  svg.append(bg, dark);
+  return svg;
 }

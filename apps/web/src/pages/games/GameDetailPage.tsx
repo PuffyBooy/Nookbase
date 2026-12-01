@@ -51,19 +51,21 @@ import { GameWishesTab } from './GameWishesTab.js';
 import { GameWorldsTab } from './GameWorldsTab.js';
 import { GameAutoscaleTab } from './GameAutoscaleTab.js';
 import { useModules } from '../../lib/useModules.js';
+import { useT } from '../../i18n/dict.js';
+import { gameDetailDict } from './i18n.js';
 
 const SETUP_PARAM = 'setup';
 const TAB_PARAM = 'tab';
 /** M24: tabs of the game detail (`?tab=`), overview without a parameter. */
 const TABS = [
-  { id: 'overview', label: 'Übersicht' },
-  { id: 'einstellungen', label: 'Einstellungen' },
-  { id: 'vorschlaege', label: 'Vorschläge' },
-  { id: 'wuensche', label: 'Wünsche' },
-  { id: 'modpack', label: 'Modpack' },
+  { id: 'overview', label: 'tabOverview' },
+  { id: 'einstellungen', label: 'tabSettings' },
+  { id: 'vorschlaege', label: 'tabSuggestions' },
+  { id: 'wuensche', label: 'tabWishes' },
+  { id: 'modpack', label: 'tabModpack' },
   // M27
-  { id: 'welten', label: 'Welten' },
-  { id: 'skalierung', label: 'Auto-Skalierung' },
+  { id: 'welten', label: 'tabWorlds' },
+  { id: 'skalierung', label: 'tabScaling' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 type TabDef = (typeof TABS)[number];
@@ -97,6 +99,7 @@ function GameTabs({
   active: TabId;
   onChange: (id: TabId) => void;
 }): ReactElement {
+  const tl = useT(gameDetailDict);
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>): void {
     const i = tabs.findIndex((t) => t.id === active);
     const next =
@@ -117,7 +120,12 @@ function GameTabs({
     document.getElementById(tabId(t.id))?.focus();
   }
   return (
-    <div className="hz-servers app-tabs" role="tablist" aria-label="Bereiche" onKeyDown={onKeyDown}>
+    <div
+      className="hz-servers app-tabs"
+      role="tablist"
+      aria-label={tl('areas')}
+      onKeyDown={onKeyDown}
+    >
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -130,7 +138,7 @@ function GameTabs({
           className={cx('hz-server', t.id === active && 'hz-server-on')}
           onClick={() => onChange(t.id)}
         >
-          {t.label}
+          {tl(t.label)}
         </button>
       ))}
     </div>
@@ -157,14 +165,14 @@ export function GameDetailPage(): ReactElement | null {
   const { id = '' } = useParams();
   const games = useGames();
   const game = games.data?.find((g) => g.id === id);
-
+  const t = useT(gameDetailDict);
   if (games.isError && !games.data) return <FormError title={errorText(games.error)} />;
   if (!games.data) return null;
   if (!game) {
     return (
-      <Tile title="Gameserver" icon="gamepad">
+      <Tile title={t('gameserver')} icon="gamepad">
         <p className="app-empty">
-          Diesen Gameserver gibt es nicht mehr. <Link to="/games">Zu allen Gameservern</Link>
+          {t('gone')} <Link to="/games">{t('toAll')}</Link>
         </p>
       </Tile>
     );
@@ -174,6 +182,7 @@ export function GameDetailPage(): ReactElement | null {
 
 function Detail({ game }: { game: GameSummary }): ReactElement {
   useLiveTopic(`game:${game.id}`);
+  const t = useT(gameDetailDict);
   const events = useQuery<GameEventBuffer>({
     queryKey: gameEventsKey(game.id),
     queryFn: skipToken,
@@ -195,7 +204,7 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
   const state = setupState(list);
   const showSetup = params.get(SETUP_PARAM) === '1' || state === 'running' || state === 'error';
   const tabParam = params.get(TAB_PARAM);
-  const tpl = templates.data?.find((t) => t.id === game.templateId);
+  const tpl = templates.data?.find((x) => x.id === game.templateId);
   const tabs = tabsFor(game, { worlds: tpl?.worlds === true, cloud: modules.cloud });
   const tab: TabId =
     hash === '#konsole' ? 'overview' : (tabs.find((x) => x.id === tabParam)?.id ?? 'overview');
@@ -275,7 +284,7 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
           </div>
           <Tile title={game.name} icon="gamepad" span={2}>
             <dl className="app-kv">
-              <dt>Status</dt>
+              <dt>{t('status')}</dt>
               <dd>
                 <StatusDot
                   status={game.status}
@@ -283,35 +292,35 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
                   className="app-status-auto"
                 />
               </dd>
-              <dt>Spiel</dt>
+              <dt>{t('game')}</dt>
               <dd>
                 {game.game}
                 {game.version ? ` · ${game.version}` : ''}
               </dd>
-              <dt>Server</dt>
+              <dt>{t('server')}</dt>
               <dd>
                 <Link to={`/servers/${game.serverId}`}>{game.serverName}</Link>
               </dd>
-              <dt>Adresse</dt>
+              <dt>{t('address')}</dt>
               <dd className="app-break">
                 {game.address}
-                {game.relay ? ` · über ${game.relay.ingressName}` : ''}
+                {game.relay ? t('via', { name: game.relay.ingressName }) : ''}
               </dd>
-              <dt>Ports</dt>
+              <dt>{t('ports')}</dt>
               <dd>{ports.map((p) => portLabel(p.port, p.protocol, p.count)).join(' · ')}</dd>
-              <dt>Priorität</dt>
+              <dt>{t('priority')}</dt>
               <dd>{priorityText(game)}</dd>
-              <dt>Schlafmodus</dt>
+              <dt>{t('sleep')}</dt>
               <dd>{sleepModeText(game, tpl?.wake ?? false)}</dd>
-              <dt>Konsole</dt>
-              <dd>{game.rcon ? 'RCON und Log' : 'nur Log (kein RCON)'}</dd>
-              <dt>Letztes Backup</dt>
+              <dt>{t('console')}</dt>
+              <dd>{game.rcon ? t('rconLog') : t('logOnly')}</dd>
+              <dt>{t('lastBackup')}</dt>
               <dd>
                 {game.lastBackupAt
                   ? `${formatWhen(new Date(game.lastBackupAt), now)} · ${formatAgo(new Date(game.lastBackupAt), now)}`
-                  : 'noch keins'}
+                  : t('noneYet')}
               </dd>
-              <dt>Angelegt</dt>
+              <dt>{t('created')}</dt>
               <dd>{formatWhen(new Date(game.createdAt), now)}</dd>
             </dl>
           </Tile>
@@ -330,33 +339,29 @@ function Detail({ game }: { game: GameSummary }): ReactElement {
           {game.modsKind ? <ModsTile game={game} kind={game.modsKind} /> : null}
           <GamePriorityTile game={game} />
           <PortsTile game={game} tpl={tpl} />
-          <Tile title="Von außen erreichbar" icon="globe" span={2}>
+          <Tile title={t('reachable')} icon="globe" span={2}>
             <ForwardHint ports={ports} server={server} relay={game.relay} />
           </Tile>
           <RelayTile game={game} />
-          <Tile title="Umziehen" icon="server" span={2}>
-            <p className="app-text">
-              Zieht {game.name} mit Welt und Einstellungen auf einen anderen Server um. Am Ziel
-              schlägt die Zentrale freie Ports vor.
-            </p>
+          <Tile title={t('move')} icon="server" span={2}>
+            <p className="app-text">{t('moveText', { name: game.name })}</p>
             <div className="hz-form-actions">
               <Button
                 icon="server"
                 disabled={migrating || game.status === 'busy'}
                 onClick={() => setMoving(true)}
               >
-                {migrating ? 'Umzug läuft …' : 'Umziehen …'}
+                {migrating ? t('moving') : t('moveBtn')}
               </Button>
             </div>
           </Tile>
-          <Tile title="Löschen" icon="alert" span={2}>
+          <Tile title={t('delete')} icon="alert" span={2}>
             <p className="app-text">
-              Entfernt Container und Ordner von {game.name} auf {game.serverName}. Die Welt wird
-              vorher gesichert.
+              {t('deleteText', { name: game.name, server: game.serverName })}
             </p>
             <div className="hz-form-actions">
               <Button variant="danger" onClick={() => setDeleting(true)}>
-                {game.name} löschen
+                {t('deleteBtn', { name: game.name })}
               </Button>
             </div>
           </Tile>

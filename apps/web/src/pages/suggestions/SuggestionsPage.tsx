@@ -17,10 +17,12 @@ import {
 } from '../../lib/suggestions.js';
 import { useModules } from '../../lib/useModules.js';
 import { SuggestionRow } from './SuggestionRow.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { suggestionsDict } from './i18n.js';
 
 export function aiErrorText(err: unknown): string {
   if (isApiError(err, 'rate_limited')) {
-    return `Höchstens 30 KI-Anfragen pro Stunde. Wieder möglich in ${retryMinutes(err.retryAfter)} Min.`;
+    return tr(suggestionsDict)('rateLimited', { min: retryMinutes(err.retryAfter) });
   }
   return errorText(err);
 }
@@ -30,6 +32,7 @@ export function aiErrorText(err: unknown): string {
  * only adds an optional "KI-Analyse" and the question page.
  */
 export function SuggestionsPage(): ReactElement {
+  const t = useT(suggestionsDict);
   const qc = useQueryClient();
   const modules = useModules();
   const aiOn = modules.ai;
@@ -54,66 +57,67 @@ export function SuggestionsPage(): ReactElement {
   return (
     <div className="hz-grid app-grid">
       <Tile
-        title="Vorschläge"
+        title={t('title')}
         icon="check"
         span={4}
         status={data ? worstStatus(data.counts) : undefined}
         statusLabel={data ? countsLine(data.counts) : undefined}
         actions={
           <Button size="sm" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
-            {refresh.isPending ? 'Prüft …' : 'Neu prüfen'}
+            {refresh.isPending ? t('checking') : t('checkAgain')}
           </Button>
         }
       >
         <div className="app-stack">
-          <p className="app-text">
-            Feste Regeln prüfen nach jeder Meldung der Server Speicher, Docker, Sicherheit und
-            Gameserver. Nichts passiert ohne „Anwenden“, und jede Aktion zeigt vorher, was sich
-            ändert.
-          </p>
+          <p className="app-text">{t('intro')}</p>
           {data ? (
             <p className="app-steps">
               {data.evaluatedAt
-                ? `Zuletzt geprüft ${formatAgo(new Date(data.evaluatedAt))}`
-                : 'Noch nicht geprüft'}
-              {data.hidden ? ` · ${formatNumber(data.hidden, 0)} ausgeblendet` : ''}
+                ? t('lastChecked', { ago: formatAgo(new Date(data.evaluatedAt)) })
+                : t('notChecked')}
+              {data.hidden ? t('hiddenCount', { n: formatNumber(data.hidden, 0) }) : ''}
             </p>
           ) : null}
           {aiOn ? (
             <div className="app-actions">
               <Button size="sm" onClick={() => analyze.mutate()} disabled={analyze.isPending}>
-                {analyze.isPending ? 'KI denkt …' : 'KI-Analyse'}
+                {analyze.isPending ? t('thinking') : t('aiAnalysis')}
               </Button>
               <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/suggestions/ask">
-                Frag die Zentrale
+                {t('askTitle')}
               </Link>
             </div>
           ) : (
-            <p className="app-text">
-              Optional: Mit dem Modul „KI-Vorschläge“ (Einstellungen → Module) sortiert und erklärt
-              ein Sprachmodell die Vorschläge.
-            </p>
+            <p className="app-text">{t('aiOff')}</p>
           )}
           {analyze.data ? (
             <Alert
               tone="info"
               title={
                 analyze.data.cached
-                  ? 'KI-Analyse aus dem Zwischenspeicher (gleicher Stand, keine Kosten).'
-                  : `KI-Analyse: ${plural(analyze.data.suggestions.length, 'Vorschlag', 'Vorschläge')}.`
+                  ? t('aiCached')
+                  : t('aiResult', {
+                      n: plural(
+                        analyze.data.suggestions.length,
+                        t('suggestionOne'),
+                        t('suggestionMany'),
+                      ),
+                    })
               }
             >
               {analyze.data.summary}
               {analyze.data.discarded
-                ? ` ${plural(analyze.data.discarded, 'Vorschlag', 'Vorschläge')} verworfen (Aktion nicht erlaubt).`
+                ? t('aiDiscarded', {
+                    n: plural(analyze.data.discarded, t('suggestionOne'), t('suggestionMany')),
+                  })
                 : ''}
             </Alert>
           ) : null}
           {analyze.error ? <FormError title={aiErrorText(analyze.error)} /> : null}
           {refresh.error ? <FormError title={errorText(refresh.error)} /> : null}
           <Toggle
-            label="Ausgeblendete zeigen"
-            hint="Auch „Später“ und „Ausblenden“"
+            label={t('showHidden')}
+            hint={t('showHiddenHint')}
             checked={showHidden}
             onChange={setShowHidden}
           />
@@ -121,18 +125,18 @@ export function SuggestionsPage(): ReactElement {
       </Tile>
 
       {list.isError && !data ? (
-        <Tile title="Vorschläge" span={4}>
+        <Tile title={t('title')} span={4}>
           <FormError title={errorText(list.error)} />
         </Tile>
       ) : !data ? (
         <Tile span={4}>
           <p className="app-empty" role="status">
-            Lade Vorschläge …
+            {t('loading')}
           </p>
         </Tile>
       ) : data.suggestions.length === 0 ? (
         <Tile span={4}>
-          <p className="app-empty">Keine offenen Vorschläge. Alles im grünen Bereich.</p>
+          <p className="app-empty">{t('noneOpen')}</p>
         </Tile>
       ) : (
         groupByArea(data.suggestions).map((g) => (

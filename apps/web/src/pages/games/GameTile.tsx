@@ -10,6 +10,8 @@ import { relayVia } from '../../lib/relay.js';
 import { ThrottleBadge } from '../throttle/ThrottleBadge.js';
 import { ShareCreateDialog } from './ShareCreateDialog.js';
 import { gameErrorText, useGameAction } from './useGameAction.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 export interface GameTileProps {
   game: GameSummary;
@@ -22,14 +24,15 @@ export interface GameTileProps {
  * readers hear "Adresse kopiert". "Teilen" opens "Link erstellen" (share links, M7).
  */
 export function GameTile({ game, onConsole }: GameTileProps): ReactElement {
+  const t = useT(gameUiDict);
   const act = useGameAction();
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(t);
+    const h = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(h);
   }, [copied]);
 
   const pending = act.isPending;
@@ -55,7 +58,7 @@ export function GameTile({ game, onConsole }: GameTileProps): ReactElement {
         </div>
       ) : null}
       <span className="hz-sr" aria-live="polite">
-        {copied ? `Adresse ${game.address} kopiert` : ''}
+        {copied ? t('copied', { address: game.address }) : ''}
       </span>
       {isApiError(act.error, 'over_budget') ? (
         <Alert
@@ -63,7 +66,7 @@ export function GameTile({ game, onConsole }: GameTileProps): ReactElement {
           title={OVER_BUDGET_GAME_TEXT}
           action={
             <Link className="hz-btn hz-btn-secondary hz-btn-sm" to="/cloud">
-              <span>Seite Cloud</span>
+              <span>{t('cloudPage')}</span>
             </Link>
           }
         >

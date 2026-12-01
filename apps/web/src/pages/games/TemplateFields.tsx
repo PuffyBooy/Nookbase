@@ -5,6 +5,10 @@ import { Field } from '../../components/Field.js';
 import { SelectField } from '../../components/SelectField.js';
 import { formatNumber } from '../../lib/format.js';
 import { MIN_SECRET_LENGTH, type FieldDraft } from '../../lib/games.js';
+import { tr } from '../../i18n/dict.js';
+import { gameMoveDict } from './i18n.js';
+
+const tx = tr(gameMoveDict);
 
 export interface TemplateFieldsProps {
   fields: readonly TemplateField[];
@@ -17,9 +21,9 @@ export interface TemplateFieldsProps {
 
 function rangeHint(min: number | undefined, max: number | undefined): string | undefined {
   const n = (v: number): string => formatNumber(v, 6);
-  if (min != null && max != null) return `${n(min)} bis ${n(max)}`;
-  if (min != null) return `ab ${n(min)}`;
-  if (max != null) return `bis ${n(max)}`;
+  if (min != null && max != null) return tx('range', { min: n(min), max: n(max) });
+  if (min != null) return tx('from', { min: n(min) });
+  if (max != null) return tx('upTo', { max: n(max) });
   return undefined;
 }
 
@@ -76,7 +80,7 @@ export function TemplateFields({
                 value={String(draft[f.key] ?? '')}
                 onChange={(e) => onChange(f.key, e.target.value)}
                 hint={
-                  [rangeHint(f.min, f.max), f.optional ? 'optional' : null]
+                  [rangeHint(f.min, f.max), f.optional ? tx('optional') : null]
                     .filter(Boolean)
                     .join(' · ') || undefined
                 }
@@ -97,9 +101,9 @@ export function TemplateFields({
                 onChange={(e) => onChange(f.key, e.target.value)}
                 hint={
                   f.secret
-                    ? `${f.optional ? 'optional · ' : ''}mindestens ${MIN_SECRET_LENGTH} Zeichen`
+                    ? `${f.optional ? tx('optionalPrefix') : ''}${tx('minChars', { n: MIN_SECRET_LENGTH })}`
                     : f.optional
-                      ? 'optional'
+                      ? tx('optional')
                       : undefined
                 }
                 error={err}

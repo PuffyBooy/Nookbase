@@ -10,6 +10,9 @@ import {
   type PushSubscriptionJson,
 } from '@hz/shared';
 import { api, type Schema } from './api.js';
+import { tr } from '../i18n/dict.js';
+import { trLabels } from './labels.js';
+import { settingsNotifyDict } from '../pages/settings/i18n-notify.js';
 
 export const vapidKey = ['push', 'vapid'] as const;
 export const pushDevicesKey = ['push', 'devices'] as const;
@@ -112,13 +115,10 @@ export function pushSupport(env: PushEnv): PushSupport {
   return env.permission;
 }
 
-export const SUPPORT_TEXT: Record<Exclude<PushSupport, 'granted' | 'default'>, string> = {
-  insecure: 'Push braucht HTTPS. Die Zentrale über die tailscale-serve-Adresse (*.ts.net) öffnen.',
-  unsupported:
-    'Dieser Browser kann keine Push-Nachrichten. Am iPhone die Zentrale erst zum Home-Bildschirm hinzufügen und von dort öffnen.',
-  denied:
-    'Benachrichtigungen sind für die Zentrale blockiert. In den Browser-Einstellungen erlauben und die Seite neu laden.',
-};
+export const SUPPORT_TEXT: Record<Exclude<PushSupport, 'granted' | 'default'>, string> = trLabels(
+  settingsNotifyDict,
+  { insecure: 'supInsecure', unsupported: 'supUnsupported', denied: 'supDenied' },
+);
 
 export class PushSetupError extends Error {
   constructor(readonly reason: 'denied' | 'no_worker' | 'no_key' | 'bad_subscription') {
@@ -127,13 +127,15 @@ export class PushSetupError extends Error {
   }
 }
 
-export const PUSH_ERROR_TEXT: Record<PushSetupError['reason'], string> = {
-  denied: 'Benachrichtigungen nicht erlaubt. Ohne Erlaubnis kommt keine Push an.',
-  no_worker:
-    'Service Worker nicht aktiv. Die Zentrale einmal neu laden (im Entwicklungsmodus gibt es keinen).',
-  no_key: 'Push ist in der Zentrale nicht eingerichtet: kein VAPID-Schlüssel.',
-  bad_subscription: 'Der Browser hat ein ungültiges Push-Abo geliefert. Erneut versuchen.',
-};
+export const PUSH_ERROR_TEXT: Record<PushSetupError['reason'], string> = trLabels(
+  settingsNotifyDict,
+  {
+    denied: 'errDenied',
+    no_worker: 'errNoWorker',
+    no_key: 'errNoKey',
+    bad_subscription: 'errBadSubscription',
+  },
+);
 
 const WORKER_WAIT_MS = 10_000;
 
@@ -245,10 +247,11 @@ export function notifyFormToPatch(
   const errors: NotifyErrors = {};
   const quietStart = normalizeTime(f.quietStart);
   const quietEnd = normalizeTime(f.quietEnd);
-  if (!HHMM.test(quietStart)) errors.quietStart = 'Uhrzeit als HH:MM, z. B. 23:00.';
-  if (!HHMM.test(quietEnd)) errors.quietEnd = 'Uhrzeit als HH:MM, z. B. 07:00.';
+  const t = tr(settingsNotifyDict);
+  if (!HHMM.test(quietStart)) errors.quietStart = t('timeFormat', { example: '23:00' });
+  if (!HHMM.test(quietEnd)) errors.quietEnd = t('timeFormat', { example: '07:00' });
   const n = /^\d+$/.test(f.warnBundleMinutes.trim()) ? Number(f.warnBundleMinutes.trim()) : NaN;
-  if (!(n >= 5 && n <= 240)) errors.warnBundleMinutes = 'Zwischen 5 und 240 Min.';
+  if (!(n >= 5 && n <= 240)) errors.warnBundleMinutes = t('bundleRange');
   if (Object.keys(errors).length) return { ok: false, errors };
   return {
     ok: true,

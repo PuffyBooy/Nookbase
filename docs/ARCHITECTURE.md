@@ -267,6 +267,17 @@ Ein Scheduler im Core (kein externes Cron):
 
 Alles über Env (`.env.example`), beim Start mit zod geprüft. Fehlt `HZ_SECRET_KEY`, startet der Core nicht.
 
+## Darstellung und Sprache (M42)
+
+Vertrag: `packages/shared/src/api/appearance.ts` (Sprachen, Akzente, Themes, Startseiten, Instanzname, `checkLogo`), Produktname `packages/shared/src/product.ts`. Code: `apps/core/src/appearance/` (`service.ts`, `routes.ts`).
+
+- `GET /api/settings/appearance`, `PUT /api/settings/appearance` (Teil-Update, mindestens ein Feld).
+- `PUT /api/settings/appearance/logo` (Body roh, `image/png` oder `image/webp`), `GET` und `DELETE` derselben Route.
+- `GET /api/auth/state` trägt `ui` (Sprache, Akzent, Theme, auch ohne Session) und mit Session `appearance` (alles).
+- Settings-Schlüssel: `appearance` (Name, Akzent, Theme, Sprache, Startseite, Assistentenstatus), `appearance.logo` (Typ, base64, Version), `appearance.m42` (einmaliger Marker für Installationen vor M42). Keine Migration.
+- Env: `HZ_DEFAULT_LANGUAGE`, `HZ_SETUP_WIZARD` (nur bis der erste Admin angelegt ist; danach sind Sprache und Assistentenstatus gespeichert).
+- Web: Wörterbücher `apps/web/src/i18n` und je Seitenordner `pages/<ordner>/i18n.ts`, Assistent `pages/welcome`, Akzent-Presets aus `design/tokens.json` (`design/build-tokens.mjs`).
+
 ## Finanzen (M43)
 
 Vertrag: `packages/shared/src/api/finance.ts`. Code: `apps/core/src/finance/` (`setupFinance` über `features.ts`): `firefly.ts` und `ghostfolio.ts` (Clients über `integrations/http.ts`, tolerantes Parsen, Beträge nur über `parseAmountToCents`), `store.ts` (Zugänge in `settings` unter `finance.<dienst>.*`, Token verschlüsselt), `service.ts` (Abfrage alle 15 Min, Cache, Übersicht, Hinweise, Meldungen), `goals.ts` (Ziele in `settings` unter `finance.goals`, Prognose), `images.ts` (Fotos unter `<HZ_DATA_DIR>/finance/`), `demo.ts` (nur mit `HZ_DEMO=1` und ohne eingerichteten Dienst). Keine Migration. Web: `apps/web/src/pages/finance/`, Komponenten `GoalFill` und `MonthBars` in `packages/ui`. Buchungen und Bankabgleich liegen in Firefly III (App-Vorlage `firefly-iii` mit Data Importer und Enable Banking), das Depot in Ghostfolio (`ghostfolio`).

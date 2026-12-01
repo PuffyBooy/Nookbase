@@ -34,7 +34,7 @@ Die vollständige Beschreibung steht in `docs/SPEC.md`. Wie es gebaut wird, steh
 - **Agent:** eigener kleiner TypeScript-Dienst, läuft als Docker-Container auf jedem Server und baut die Verbindung **zum Core** auf (ausgehend, WebSocket über Tailscale).
 - **Netzwerk:** Die Zentrale ist **nie öffentlich erreichbar**. Sie lauscht nur auf `127.0.0.1` und wird ausschließlich über `tailscale serve` (HTTPS auf `*.ts.net`) freigegeben. Keine Portweiterleitung für Core oder Agent. Siehe `docs/NETWORK.md`.
 - **Tests:** Vitest für Unit- und Integrationstests, Playwright für einen E2E-Smoke-Test pro Meilenstein.
-- **Sprache:** UI-Texte auf Deutsch (österreichisches Zahlenformat: `7,8 GB`, `23:04`). Code, Bezeichner, Commits und Kommentare auf Englisch.
+- **Sprache (seit M42):** UI-Texte auf Englisch (Standard für neue Installationen) und Deutsch (wählbar; österreichisches Zahlenformat: `7,8 GB`, `23:04`). Jeder neue Text kommt in beide Wörterbücher (`apps/web/src/i18n`, eine `i18n.ts` pro Seitenordner, siehe `docs/M42-PLAN.md`), nie fest in die Komponente. Bestehende Installationen bleiben auf Deutsch. README und neue Docs auf Englisch; die bestehenden deutschen Docs bleiben. Der Produktname kommt nur aus `PRODUCT_NAME` (`packages/shared/src/product.ts`). Code, Bezeichner, Commits und Kommentare auf Englisch.
 
 ## Arbeitsweise
 

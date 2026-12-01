@@ -27,6 +27,8 @@ import {
 } from '../../lib/logs.js';
 import { ContainerThrottleTile } from '../throttle/ContainerThrottleTile.js';
 import { ContainerPriorityTile } from '../throttle/PriorityTile.js';
+import { useT } from '../../i18n/dict.js';
+import { containerLogsDict } from './i18n.js';
 
 /** Distance from the bottom (px) that still counts as "at the end". */
 const BOTTOM_SLACK = 24;
@@ -68,6 +70,7 @@ function paintMatches(body: HTMLElement | null, matches: LogMatch[], current: nu
  * Below: priority and throttle of the container (SPEC 6a, M10).
  */
 export function ContainerLogsPage(): ReactElement | null {
+  const t = useT(containerLogsDict);
   const { id = '' } = useParams();
   const qc = useQueryClient();
   const live = useLiveState();
@@ -132,7 +135,7 @@ export function ContainerLogsPage(): ReactElement | null {
     // The log box scrolls on its own, so it must be reachable with the keyboard.
     el.tabIndex = 0;
     el.setAttribute('role', 'region');
-    el.setAttribute('aria-label', 'Log-Ausgabe');
+    el.setAttribute('aria-label', t('logOutput'));
     const onScroll = (): void => {
       const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK;
       if (atEnd) autoTop.current = el.scrollTop;
@@ -140,7 +143,7 @@ export function ContainerLogsPage(): ReactElement | null {
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, [body, c]);
+  }, [body, c, t]);
 
   useEffect(() => {
     paintMatches(body(), matches, cur);
@@ -187,17 +190,17 @@ export function ContainerLogsPage(): ReactElement | null {
   }
 
   if (containers.error && !c) {
-    return <Alert tone="crit" title="Container-Liste nicht lesbar." />;
+    return <Alert tone="crit" title={t('listUnreadable')} />;
   }
   if (!containers.data) return null;
   if (!c) {
     return (
       <Alert
         tone="info"
-        title="Diesen Container gibt es nicht (mehr)."
+        title={t('gone')}
         action={
           <Link className="hz-btn hz-btn-secondary hz-btn-sm" to="/containers">
-            Zu den Containern
+            {t('toContainers')}
           </Link>
         }
       />
@@ -209,17 +212,17 @@ export function ContainerLogsPage(): ReactElement | null {
   const loading = !logs.data;
   const status = loading
     ? live === 'open'
-      ? 'verbindet mit dem Log …'
-      : 'Live-Verbindung getrennt · neuer Versuch läuft'
+      ? t('connecting')
+      : t('disconnected')
     : paused
       ? waiting
-        ? `pausiert · ${plural(waiting, 'neue Zeile', 'neue Zeilen')}`
-        : 'pausiert'
+        ? t('pausedNew', { n: plural(waiting, t('newLineOne'), t('newLineMany')) })
+        : t('paused')
       : ended
-        ? 'Stream beendet'
+        ? t('ended')
         : follow
-          ? 'folgt'
-          : 'angehalten beim Scrollen';
+          ? t('following')
+          : t('stoppedScroll');
 
   return (
     <div className="hz-grid app-grid">
@@ -231,20 +234,22 @@ export function ContainerLogsPage(): ReactElement | null {
         span={4}
         actions={
           <Link className="hz-btn hz-btn-ghost hz-btn-sm" to={`/containers?server=${c.serverId}`}>
-            Alle Container
+            {t('allContainers')}
           </Link>
         }
         footer={
           <>
             <span className="app-foot-text">
-              {formatNumber(shown.length, 0)} Zeilen · höchstens {formatNumber(MAX_LOG_LINES, 0)} im
-              Fenster
+              {t('linesFooter', {
+                n: formatNumber(shown.length, 0),
+                max: formatNumber(MAX_LOG_LINES, 0),
+              })}
             </span>
             <span className="app-foot-text">{c.statusText}</span>
           </>
         }
       >
-        <div className="app-logbar" role="toolbar" aria-label="Log-Steuerung">
+        <div className="app-logbar" role="toolbar" aria-label={t('controls')}>
           <Button
             size="sm"
             variant={follow && !paused ? 'secondary' : 'ghost'}
@@ -252,7 +257,7 @@ export function ContainerLogsPage(): ReactElement | null {
             disabled={paused}
             onClick={() => setFollow((f) => !f)}
           >
-            Folgen
+            {t('follow')}
           </Button>
           <Button
             size="sm"
@@ -260,17 +265,17 @@ export function ContainerLogsPage(): ReactElement | null {
             aria-pressed={paused}
             onClick={togglePause}
           >
-            {paused ? 'Weiter' : 'Pause'}
+            {paused ? t('resume') : t('pause')}
           </Button>
           <div className="app-logsearch">
             <label className="hz-sr" htmlFor={searchId}>
-              Suche im Log
+              {t('searchLabel')}
             </label>
             <input
               id={searchId}
               className="hz-input hz-input-mono"
               type="search"
-              placeholder="Suchen"
+              placeholder={t('search')}
               autoComplete="off"
               spellCheck={false}
               value={query}
@@ -284,15 +289,18 @@ export function ContainerLogsPage(): ReactElement | null {
               {query
                 ? matches.length
                   ? cur >= 0
-                    ? `${formatNumber(cur + 1, 0)} von ${formatNumber(matches.length, 0)}`
-                    : plural(matches.length, 'Treffer', 'Treffer')
-                  : 'kein Treffer'
+                    ? t('matchOf', {
+                        n: formatNumber(cur + 1, 0),
+                        total: formatNumber(matches.length, 0),
+                      })
+                    : plural(matches.length, t('matchOne'), t('matchMany'))
+                  : t('noMatch')
                 : ''}
             </span>
             <Button
               size="sm"
               variant="ghost"
-              aria-label="Vorheriger Treffer"
+              aria-label={t('prevMatch')}
               disabled={!matches.length}
               onClick={() => jump(-1)}
             >
@@ -301,7 +309,7 @@ export function ContainerLogsPage(): ReactElement | null {
             <Button
               size="sm"
               variant="ghost"
-              aria-label="Nächster Treffer"
+              aria-label={t('nextMatch')}
               disabled={!matches.length}
               onClick={() => jump(1)}
             >

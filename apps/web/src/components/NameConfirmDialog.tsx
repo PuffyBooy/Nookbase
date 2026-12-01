@@ -1,3 +1,5 @@
+import { useT } from '../i18n/dict.js';
+import { componentsDict } from './i18n.js';
 import { useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { Alert, Button } from '@hz/ui';
 import { shownError } from './ConfirmDialog.js';
@@ -51,6 +53,7 @@ export function NameConfirmBody({
   onConfirm,
   onClose,
 }: NameConfirmDialogProps): ReactElement {
+  const t = useT(componentsDict);
   const [typed, setTyped] = useState('');
   const match = typed.trim() === name;
 
@@ -60,7 +63,7 @@ export function NameConfirmBody({
         <Alert tone="ok" title={done} />
         <div className="hz-dialog-foot">
           <Button variant="primary" onClick={onClose} data-autofocus="">
-            Fertig
+            {t('done')}
           </Button>
         </div>
       </div>
@@ -91,10 +94,10 @@ export function NameConfirmBody({
       {shown ? <FormError title={shown} /> : null}
       <div className="hz-dialog-foot">
         <Button onClick={onClose} disabled={busy}>
-          Abbrechen
+          {t('cancel')}
         </Button>
         <Button variant="danger" type="submit" disabled={!match || busy}>
-          {busy ? 'Läuft …' : action}
+          {busy ? t('running') : action}
         </Button>
       </div>
     </form>

@@ -20,6 +20,8 @@ export interface FriendPortalDeps {
   printJobs?: PrintJobService | undefined;
   /** Set later (M39 Teil 2 is wired after the features). */
   extras?: () => PortalExtras | null;
+  /** M26c: create quota at a glance (null: no right to create servers). */
+  quota?: (f: StoredFriend) => FriendPortal['quota'];
 }
 
 const JOBS_MAX = 50;
@@ -40,6 +42,7 @@ export class FriendPortalService {
       expiresAt: overview.expiresAt,
       minecraftName: overview.minecraftName,
       games: overview.games,
+      quota: this.deps.quota?.(f) ?? null,
       print: this.print(f, overview.games, extras, via),
       projects: extras?.projects(f) ?? [],
       invitations: extras?.invitations(f) ?? [],

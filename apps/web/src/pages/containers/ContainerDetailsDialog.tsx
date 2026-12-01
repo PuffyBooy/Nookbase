@@ -22,6 +22,8 @@ import {
   formatUptimeShort,
 } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { containerPagesDict } from './i18n.js';
 
 /** One sample per call (inspect + stats on the agent); refreshed while the dialog is open. */
 const REFRESH_MS = 15_000;
@@ -38,11 +40,12 @@ export function ContainerDetailsDialog({
   container,
   onClose,
 }: ContainerDetailsDialogProps): ReactElement {
+  const t = useT(containerPagesDict);
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={`${container.name} · Details`}
+      title={t('detailsTitle', { name: container.name })}
       className="app-dialog-wide"
     >
       {open ? <DetailsBody container={container} onClose={onClose} /> : null}
@@ -54,6 +57,7 @@ function DetailsBody({
   container: c,
   onClose,
 }: Omit<ContainerDetailsDialogProps, 'open'>): ReactElement {
+  const t = useT(containerPagesDict);
   const q = useQuery({
     queryKey: containerDetailsKey(c.id),
     queryFn: ({ signal }) => fetchContainerDetails(c.id, signal),
@@ -66,19 +70,19 @@ function DetailsBody({
         <ContainerDetailsView d={q.data} />
       ) : q.isPending ? (
         <p className="app-line" aria-live="polite">
-          <StatusDot status="busy" label="Lade Details vom Agent …" />
+          <StatusDot status="busy" label={t('loadingDetails')} />
         </p>
       ) : null}
       {q.error ? <FormError title={dockerErrorText(q.error)} /> : null}
       <div className="hz-dialog-foot">
         <span className="app-foot-text" aria-live="polite">
-          {q.dataUpdatedAt ? `Stand ${formatTime(new Date(q.dataUpdatedAt))}` : ''}
+          {q.dataUpdatedAt ? t('asOf', { time: formatTime(new Date(q.dataUpdatedAt)) }) : ''}
         </span>
         <Button icon="refresh" disabled={q.isFetching} onClick={() => void q.refetch()}>
-          {q.isFetching ? 'Lädt …' : 'Aktualisieren'}
+          {q.isFetching ? t('loading') : t('refresh')}
         </Button>
         <Button variant="primary" onClick={onClose} data-autofocus="">
-          Schließen
+          {t('close')}
         </Button>
       </div>
     </div>
@@ -89,39 +93,43 @@ function stateLine(
   d: ContainerDetailsData,
   now: Date,
 ): { status: 'ok' | 'warn' | 'crit' | 'off' | 'busy'; text: string } {
+  const t = tr(containerPagesDict);
   if (d.state === 'running') {
     const up = d.startedAt
-      ? ` · seit ${formatUptimeShort((now.getTime() - new Date(d.startedAt).getTime()) / 1000)}`
+      ? t('runningFor', {
+          time: formatUptimeShort((now.getTime() - new Date(d.startedAt).getTime()) / 1000),
+        })
       : '';
-    if (d.health === 'unhealthy') return { status: 'crit', text: `läuft, unhealthy${up}` };
-    if (d.health === 'starting') return { status: 'busy', text: `startet${up}` };
-    return { status: 'ok', text: `läuft${up}` };
+    if (d.health === 'unhealthy') return { status: 'crit', text: t('runningUnhealthy', { up }) };
+    if (d.health === 'starting') return { status: 'busy', text: t('startingUp', { up }) };
+    return { status: 'ok', text: t('runningUp', { up }) };
   }
-  if (d.state === 'restarting') return { status: 'warn', text: 'Neustart' };
-  if (d.state === 'paused') return { status: 'warn', text: 'pausiert' };
-  const exit = d.exitCode == null ? 'gestoppt' : `gestoppt · exit ${d.exitCode}`;
+  if (d.state === 'restarting') return { status: 'warn', text: t('restarting') };
+  if (d.state === 'paused') return { status: 'warn', text: t('paused') };
+  const exit = d.exitCode == null ? t('stopped') : t('stoppedExit', { code: d.exitCode });
   const when = d.finishedAt ? ` · ${formatDateTime(new Date(d.finishedAt))}` : '';
   return { status: d.exitCode ? 'crit' : 'off', text: `${exit}${when}` };
 }
 
 /** The details as a key-value list; exported for the unit tests. */
 export function ContainerDetailsView({ d }: { d: ContainerDetailsData }): ReactElement {
+  const t = useT(containerPagesDict);
   const now = useNow(30_000);
   const st = stateLine(d, now);
   const s = d.stats;
   return (
     <>
       <dl className="app-kv" data-testid="container-details">
-        <dt>Status</dt>
+        <dt>{t('status')}</dt>
         <dd>
           <StatusDot status={st.status} label={st.text} pulse={false} />
         </dd>
         <dt>Image</dt>
         <dd className="app-break">{d.image}</dd>
-        <dt>Neustart-Regel</dt>
+        <dt>{t('restartPolicy')}</dt>
         <dd>
           {restartPolicyText(d.restartPolicy)}
-          {d.restartCount ? ` · ${formatNumber(d.restartCount, 0)} Neustarts` : ''}
+          {d.restartCount ? t('restartsN', { n: formatNumber(d.restartCount, 0) }) : ''}
         </dd>
         {d.composeProject ? (
           <>
@@ -132,38 +140,39 @@ export function ContainerDetailsView({ d }: { d: ContainerDetailsData }): ReactE
             </dd>
           </>
         ) : null}
-        <dt>Erstellt</dt>
+        <dt>{t('created')}</dt>
         <dd>{formatDateTime(new Date(d.createdAt))}</dd>
         {d.protected ? (
           <>
-            <dt>Schutz</dt>
+            <dt>{t('protection')}</dt>
             <dd>
-              <Badge icon="lock">geschützt</Badge>
+              <Badge icon="lock">{t('protected')}</Badge>
             </dd>
           </>
         ) : null}
       </dl>
 
-      <h3 className="hz-label app-details-head">Messung</h3>
+      <h3 className="hz-label app-details-head">{t('measurement')}</h3>
       {s ? (
-        <dl className="app-kv" aria-label="Messung">
+        <dl className="app-kv" aria-label={t('measurement')}>
           <dt>CPU</dt>
           <dd>{cpuText(s.cpuPercent)}</dd>
           <dt>RAM</dt>
           <dd>{memText(s)}</dd>
-          <dt>Netz</dt>
-          <dd>
-            {formatBytes(s.netRxBytes)} rein · {formatBytes(s.netTxBytes)} raus
-          </dd>
+          <dt>{t('net')}</dt>
+          <dd>{t('netLine', { rx: formatBytes(s.netRxBytes), tx: formatBytes(s.netTxBytes) })}</dd>
           <dt>Disk-IO</dt>
           <dd>
-            {formatBytes(s.blockReadBytes)} gelesen · {formatBytes(s.blockWriteBytes)} geschrieben
+            {t('diskLine', {
+              read: formatBytes(s.blockReadBytes),
+              write: formatBytes(s.blockWriteBytes),
+            })}
           </dd>
-          <dt>Prozesse</dt>
+          <dt>{t('processes')}</dt>
           <dd>{formatNumber(s.pids, 0)}</dd>
         </dl>
       ) : (
-        <p className="app-empty">Keine Messung, der Container läuft nicht.</p>
+        <p className="app-empty">{t('noMeasurement')}</p>
       )}
 
       <h3 className="hz-label app-details-head">Ports</h3>
@@ -176,7 +185,7 @@ export function ContainerDetailsView({ d }: { d: ContainerDetailsData }): ReactE
           ))}
         </ul>
       ) : (
-        <p className="app-empty">Keine Ports.</p>
+        <p className="app-empty">{t('noPorts')}</p>
       )}
 
       <h3 className="hz-label app-details-head">Mounts</h3>
@@ -191,32 +200,32 @@ export function ContainerDetailsView({ d }: { d: ContainerDetailsData }): ReactE
           ))}
         </ul>
       ) : (
-        <p className="app-empty">Keine Mounts.</p>
+        <p className="app-empty">{t('noMounts')}</p>
       )}
 
-      <h3 className="hz-label app-details-head">Netzwerke</h3>
+      <h3 className="hz-label app-details-head">{t('networks')}</h3>
       {d.networks.length ? (
-        <ul className="app-details-list" aria-label="Netzwerke">
+        <ul className="app-details-list" aria-label={t('networks')}>
           {d.networks.map((n) => (
             <li key={n.name}>
-              {n.name} · {n.ip ?? 'keine IP'}
+              {n.name} · {n.ip ?? t('noIp')}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="app-empty">Kein Netzwerk.</p>
+        <p className="app-empty">{t('noNetwork')}</p>
       )}
 
-      <h3 className="hz-label app-details-head">Umgebungsvariablen</h3>
-      <p className="app-foot-text">Nur die Namen. Werte werden nie angezeigt.</p>
+      <h3 className="hz-label app-details-head">{t('env')}</h3>
+      <p className="app-foot-text">{t('envHint')}</p>
       {d.envKeys.length ? (
-        <ul className="app-details-list app-details-env" aria-label="Umgebungsvariablen">
+        <ul className="app-details-list app-details-env" aria-label={t('env')}>
           {d.envKeys.map((k) => (
             <li key={k}>{k}</li>
           ))}
         </ul>
       ) : (
-        <p className="app-empty">Keine.</p>
+        <p className="app-empty">{t('noneShort')}</p>
       )}
     </>
   );

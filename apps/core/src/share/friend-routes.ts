@@ -13,6 +13,8 @@ import fastifyRateLimit from '@fastify/rate-limit';
 import { z } from 'zod';
 import {
   FRIEND_GAME_HEADER,
+  friendCreateGameRequestSchema,
+  friendCreateInfoSchema,
   friendMinecraftRequestSchema,
   friendOverviewResponseSchema,
   friendPortalSchema,
@@ -41,6 +43,7 @@ import { FailureLimiter, loginLimits } from '../auth/rate-limit.js';
 import type { Clock } from '../clock.js';
 import { sendError } from '../http/errors.js';
 import type { PrintJobService } from '../printer/jobs.js';
+import type { FriendCreateService } from './friend-create.js';
 import type { FriendService } from './friends.js';
 import { WindowLimiter } from './limits.js';
 import { inviteApi } from './invite-api.js';
@@ -156,6 +159,8 @@ interface FriendApiOptions {
   portal?: FriendPortalService;
   /** M39 Teil 2: invitations, own print access, guest door link. */
   invites?: InviteService;
+  /** M26b: friends create own game servers (GET/POST friend/create). */
+  friendCreate?: FriendCreateService;
 }
 
 /**
@@ -255,6 +260,21 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       shareEmptyQuerySchema.parse(request.query ?? {});
       const { friend, ip } = await friendOf(request);
       return strictOut(friendPortalSchema, portal.portal(friend, ip, o.via));
+    });
+  }
+
+  // M26b: own game servers within the friend's quota (404 without quota).
+  const fc = o.friendCreate;
+  if (fc) {
+    app.get('/friend/create', async (request) => {
+      shareEmptyQuerySchema.parse(request.query ?? {});
+      const { friend } = await friendOf(request);
+      return strictOut(friendCreateInfoSchema, fc.info(friend));
+    });
+    app.post('/friend/create', async (request) => {
+      const { friend, ip } = await friendOf(request);
+      const body = friendCreateGameRequestSchema.parse(request.body);
+      return strictOut(friendCreateInfoSchema, await fc.request(friend, body, ip, o.via));
     });
   }
 
@@ -424,6 +444,7 @@ export interface ShareTailnetOptions {
   printJobs?: PrintJobService;
   portal?: FriendPortalService;
   invites?: InviteService;
+  friendCreate?: FriendCreateService;
 }
 
 function shareTokenFromAuthorization(request: FastifyRequest): string | undefined {
@@ -466,6 +487,7 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
         ...(o.printJobs ? { printJobs: o.printJobs } : {}),
         ...(o.portal ? { portal: o.portal } : {}),
         ...(o.invites ? { invites: o.invites } : {}),
+        ...(o.friendCreate ? { friendCreate: o.friendCreate } : {}),
       });
     },
     { prefix: '/api' },
@@ -537,6 +559,7 @@ export interface ShareGatewayOptions {
   printJobs?: PrintJobService;
   portal?: FriendPortalService;
   invites?: InviteService;
+  friendCreate?: FriendCreateService;
 }
 
 function bearer(request: FastifyRequest): string | undefined {
@@ -583,5 +606,6 @@ export const shareGatewayRoutes: FastifyPluginAsync<ShareGatewayOptions> = async
     ...(o.printJobs ? { printJobs: o.printJobs } : {}),
     ...(o.portal ? { portal: o.portal } : {}),
     ...(o.invites ? { invites: o.invites } : {}),
+    ...(o.friendCreate ? { friendCreate: o.friendCreate } : {}),
   });
 };

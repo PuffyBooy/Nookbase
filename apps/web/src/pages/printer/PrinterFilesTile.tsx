@@ -19,6 +19,8 @@ import {
   uploadPrinterFile,
   type PrinterView,
 } from '../../lib/printer.js';
+import { useT } from '../../i18n/dict.js';
+import { printerDict } from './i18n.js';
 
 const shown = (err: unknown): string | null =>
   err && !isApiError(err, 'step_up_required') ? errorText(err) : null;
@@ -28,6 +30,7 @@ const shown = (err: unknown): string | null =>
  * print (plate, AMS, bed leveling; code needed), delete only what the Zentrale uploaded.
  */
 export function PrinterFilesTile({ p }: { p: PrinterView }): ReactElement {
+  const t = useT(printerDict);
   const qc = useQueryClient();
   const ready = p.problem === null && p.pins.ftps !== null;
   const files = useQuery({
@@ -58,9 +61,9 @@ export function PrinterFilesTile({ p }: { p: PrinterView }): ReactElement {
 
   const err = pickError ?? shown(upload.error) ?? shown(remove.error) ?? shown(files.error);
   return (
-    <Tile title="Dateien auf dem Drucker" icon="container" span={2}>
+    <Tile title={t('files')} icon="container" span={2}>
       {!ready ? (
-        <p className="app-text">Erst Zugangscode und Zertifikat einrichten.</p>
+        <p className="app-text">{t('setupFirst')}</p>
       ) : (
         <>
           <div className="app-rows">
@@ -68,7 +71,7 @@ export function PrinterFilesTile({ p }: { p: PrinterView }): ReactElement {
               <ServiceRow
                 key={f.name}
                 name={f.name}
-                host={`${formatBytes(f.bytes)}${f.modifiedAt ? ` · ${formatDateTime(new Date(f.modifiedAt))}` : ''}${f.ours ? ' · von der Zentrale' : ''}`}
+                host={`${formatBytes(f.bytes)}${f.modifiedAt ? ` · ${formatDateTime(new Date(f.modifiedAt))}` : ''}${f.ours ? t('fromHub') : ''}`}
                 actions={
                   <div className="app-actions">
                     <Button
@@ -78,7 +81,7 @@ export function PrinterFilesTile({ p }: { p: PrinterView }): ReactElement {
                       disabled={!canControl(p) || isActive(p)}
                       onClick={() => setPrinting(f.name)}
                     >
-                      Drucken
+                      {t('print')}
                     </Button>
                     {f.ours ? (
                       <Button
@@ -87,7 +90,7 @@ export function PrinterFilesTile({ p }: { p: PrinterView }): ReactElement {
                         disabled={remove.isPending}
                         onClick={() => remove.mutate(f.name)}
                       >
-                        Löschen
+                        {t('delete')}
                       </Button>
                     ) : null}
                   </div>
@@ -95,15 +98,11 @@ export function PrinterFilesTile({ p }: { p: PrinterView }): ReactElement {
               />
             ))}
             {files.data && files.data.files.length === 0 ? (
-              <p className="app-text">Keine .3mf- oder .gcode-Dateien auf dem Speicher.</p>
+              <p className="app-text">{t('noFiles')}</p>
             ) : null}
           </div>
           <label className="app-check app-check-line">
-            <span>
-              {upload.isPending
-                ? 'Wird hochgeladen …'
-                : 'Datei hochladen (.3mf oder .gcode, höchstens 200 MB)'}
-            </span>
+            <span>{upload.isPending ? t('uploading') : t('upload')}</span>
             <input
               type="file"
               accept=".3mf,.gcode"
@@ -138,6 +137,7 @@ function PrintDialog({
   file: string;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(printerDict);
   const [plate, setPlate] = useState('1');
   const [useAms, setUseAms] = useState(true);
   const [bedLeveling, setBedLeveling] = useState(true);
@@ -160,31 +160,28 @@ function PrintDialog({
   const plateOk = /^\d{1,2}$/.test(plate) && Number(plate) >= 1 && Number(plate) <= 32;
   const mappingOk = /^\s*(-?\d{1,2}\s*(,\s*-?\d{1,2}\s*)*)?$/.test(mapping);
   return (
-    <Dialog open onClose={onClose} title={`${file} drucken`}>
+    <Dialog open onClose={onClose} title={t('printFile', { file })}>
       <div className="hz-dialog-body">
         {run.isSuccess ? (
-          <Alert tone="ok" title="Druck gestartet." />
+          <Alert tone="ok" title={t('started')} />
         ) : (
           <>
-            <p className="hz-dialog-text">
-              Vorher prüfen: Druckplatte leer und sauber? Der Start heizt Düse und Bett auf und
-              braucht einen Code aus der App.
-            </p>
+            <p className="hz-dialog-text">{t('checkFirst')}</p>
             <div className="app-fields">
               <Field
-                label="Platte"
+                label={t('plate')}
                 inputMode="numeric"
                 value={plate}
                 onChange={(e) => setPlate(e.target.value)}
-                error={plateOk ? null : '1 bis 32'}
+                error={plateOk ? null : t('plateRange')}
               />
               <Field
-                label="AMS-Zuordnung"
+                label={t('amsMapping')}
                 mono
                 value={mapping}
                 onChange={(e) => setMapping(e.target.value)}
-                hint="Fach pro Filament, z. B. 0,2 (A1-1 = 0, A1-3 = 2). Leer = wie in der Datei."
-                error={mappingOk ? null : 'Zahlen mit Komma getrennt'}
+                hint={t('amsHint')}
+                error={mappingOk ? null : t('amsError')}
               />
             </div>
             <label className="app-check app-check-line">
@@ -193,7 +190,7 @@ function PrintDialog({
                 checked={useAms}
                 onChange={(e) => setUseAms(e.target.checked)}
               />
-              <span>AMS benutzen</span>
+              <span>{t('useAms')}</span>
             </label>
             <label className="app-check app-check-line">
               <input
@@ -201,14 +198,14 @@ function PrintDialog({
                 checked={bedLeveling}
                 onChange={(e) => setBedLeveling(e.target.checked)}
               />
-              <span>Bett vorher vermessen (Bed Leveling)</span>
+              <span>{t('bedLeveling')}</span>
             </label>
             {shown(run.error) ? <FormError title={shown(run.error) ?? ''} /> : null}
           </>
         )}
         <div className="hz-dialog-foot">
           <Button variant="ghost" onClick={onClose}>
-            {run.isSuccess ? 'Schließen' : 'Abbrechen'}
+            {run.isSuccess ? t('close') : t('cancel')}
           </Button>
           {run.isSuccess ? null : (
             <Button
@@ -217,7 +214,7 @@ function PrintDialog({
               disabled={run.isPending || !plateOk || !mappingOk}
               onClick={() => run.mutate()}
             >
-              {run.isPending ? 'Wird gestartet …' : 'Druck starten'}
+              {run.isPending ? t('starting') : t('startPrint')}
             </Button>
           )}
         </div>

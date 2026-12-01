@@ -22,6 +22,8 @@ import { errorText } from '../../lib/errors.js';
 import { formatTime, formatWhen } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
 import { DoorSettingsTile } from './DoorSettingsTile.js';
+import { useT } from '../../i18n/dict.js';
+import { doorDict } from './i18n.js';
 
 /**
  * /door (M31, module door): the ring (with snapshot and a countdown of the wall window),
@@ -30,6 +32,7 @@ import { DoorSettingsTile } from './DoorSettingsTile.js';
  * `?open=1` (from the arrival push "Tür öffnen?") opens the confirm dialog, nothing more.
  */
 export function DoorPage(): ReactElement | null {
+  const t = useT(doorDict);
   const now = useNow(1000);
   const location = useLocation();
   const navigate = useNavigate();
@@ -61,9 +64,8 @@ export function DoorPage(): ReactElement | null {
       <div className="hz-grid app-grid" data-testid="door">
         {s.status === 'ha_off' ? (
           <div className="hz-span-4">
-            <Alert tone="warn" title="Home Assistant ist nicht verbunden.">
-              Die Tür läuft über Home Assistant.{' '}
-              <Link to="/settings#ha">Einstellungen → Home Assistant</Link>
+            <Alert tone="warn" title={t('haOff')}>
+              {t('haOffText')} <Link to="/settings#ha">{t('haOffLink')}</Link>
             </Alert>
           </div>
         ) : null}
@@ -79,12 +81,12 @@ export function DoorPage(): ReactElement | null {
       </div>
       {confirm ? <OpenDialog state={s} onClose={() => setConfirm(false)} /> : null}
       {shown ? (
-        <Dialog open onClose={() => setShown(null)} title="Bild beim Klingeln">
+        <Dialog open onClose={() => setShown(null)} title={t('ringImage')}>
           <div className="hz-dialog-body">
-            <img className="app-door-img" src={doorImageUrl(shown)} alt="Bild der Kamera" />
+            <img className="app-door-img" src={doorImageUrl(shown)} alt={t('cameraImage')} />
             <div className="hz-dialog-foot">
               <Button onClick={() => setShown(null)} data-autofocus="">
-                Schließen
+                {t('close')}
               </Button>
             </div>
           </div>
@@ -103,32 +105,29 @@ function RingTile({
   now: Date;
   onOpen: () => void;
 }): ReactElement | null {
+  const t = useT(doorDict);
   const ring = s.ring;
   if (!ring) return null;
   const left = secondsLeft(ring.until, now);
   return (
     <Tile
       span={2}
-      title="Es klingelt"
+      title={t('ringing')}
       icon="bell"
       status="warn"
       statusLabel={`${formatTime(new Date(ring.at))}`}
     >
       <div className="app-stack" data-testid="door-ring">
         {ring.imageId ? (
-          <img className="app-door-img" src={doorImageUrl(ring.imageId)} alt="Bild beim Klingeln" />
+          <img className="app-door-img" src={doorImageUrl(ring.imageId)} alt={t('ringImage')} />
         ) : (
-          <p className="app-text">Kein Bild (keine Kamera oder Kamera nicht erreichbar).</p>
+          <p className="app-text">{t('noImage')}</p>
         )}
-        <p className="app-text">
-          {left > 0
-            ? `Wandgeräte mit Freigabe können noch ${left} s öffnen.`
-            : 'Das Fenster für Wandgeräte ist vorbei.'}
-        </p>
+        <p className="app-text">{left > 0 ? t('wallLeft', { n: left }) : t('wallOver')}</p>
         {s.opener ? (
           <div className="hz-form-actions">
             <Button variant="primary" icon="door" onClick={onOpen} disabled={!s.opener.available}>
-              Tür öffnen
+              {t('openDoor')}
             </Button>
           </div>
         ) : null}
@@ -138,39 +137,37 @@ function RingTile({
 }
 
 function DoorTile({ state: s, onOpen }: { state: DoorState; onOpen: () => void }): ReactElement {
+  const t = useT(doorDict);
   const o = s.opener;
   const status = s.status !== 'ready' || !o ? 'off' : o.available ? 'ok' : 'warn';
   return (
     <Tile
       span={s.ring ? 2 : s.camera ? 2 : 4}
-      title={o?.label ?? 'Haustür'}
+      title={o?.label ?? t('frontDoor')}
       icon="door"
       status={status}
       statusLabel={
         !o
-          ? 'kein Türöffner'
+          ? t('noOpener')
           : status === 'ok'
-            ? 'bereit'
+            ? t('ready')
             : status === 'warn'
-              ? 'nicht verfügbar'
-              : 'aus'
+              ? t('unavailable')
+              : t('off')
       }
     >
       <div className="app-stack">
         <dl className="app-kv">
-          <dt>Zuletzt geklingelt</dt>
-          <dd>{s.lastRingAt ? formatWhen(new Date(s.lastRingAt)) : 'noch nie'}</dd>
-          <dt>Zuletzt geöffnet</dt>
-          <dd>{s.lastOpenAt ? formatWhen(new Date(s.lastOpenAt)) : 'noch nie'}</dd>
+          <dt>{t('lastRing')}</dt>
+          <dd>{s.lastRingAt ? formatWhen(new Date(s.lastRingAt)) : t('never')}</dd>
+          <dt>{t('lastOpen')}</dt>
+          <dd>{s.lastOpenAt ? formatWhen(new Date(s.lastOpenAt)) : t('never')}</dd>
         </dl>
-        <p className="app-text">
-          Öffnen braucht immer eine Bestätigung und den Code aus der Authenticator-App. Sprache,
-          Automatik und Freunde-Links können die Tür nie öffnen.
-        </p>
+        <p className="app-text">{t('openNeedsCode')}</p>
         {o && !s.ring ? (
           <div className="hz-form-actions">
             <Button icon="door" onClick={onOpen} disabled={!o.available} data-testid="door-open">
-              Tür öffnen
+              {t('openDoor')}
             </Button>
           </div>
         ) : null}
@@ -186,6 +183,7 @@ function OpenDialog({
   state: DoorState;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(doorDict);
   const qc = useQueryClient();
   const open = useMutation({
     mutationFn: openDoor,
@@ -197,28 +195,27 @@ function OpenDialog({
   });
   return (
     <ConfirmDialog
-      title={`${s.opener?.label ?? 'Haustür'}: Tür öffnen?`}
-      action="Tür öffnen"
+      title={t('openQ', { label: s.opener?.label ?? t('frontDoor') })}
+      action={t('openDoor')}
       busy={open.isPending}
       error={open.error}
       onConfirm={() => open.mutate()}
       onClose={() => !open.isPending && onClose()}
     >
-      {s.opener
-        ? 'Der Türöffner wird einmal betätigt. Danach fragt die Zentrale nach dem Code, wenn er älter als 15 Minuten ist.'
-        : 'Es ist noch kein Türöffner eingestellt.'}
+      {s.opener ? t('openText') : t('noOpenerSet')}
     </ConfirmDialog>
   );
 }
 
 /** Live image only on request (button), never in the background. */
 function CameraTile(): ReactElement {
+  const t = useT(doorDict);
   const [n, setN] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   return (
     <Tile
       span={2}
-      title="Kamera"
+      title={t('camera')}
       icon="door"
       actions={
         <Button
@@ -228,19 +225,19 @@ function CameraTile(): ReactElement {
             setN(Date.now());
           }}
         >
-          {n === null ? 'Live-Bild' : 'Neu laden'}
+          {n === null ? t('liveImage') : t('reload')}
         </Button>
       }
     >
       {n === null ? (
-        <p className="app-text">Das Bild kommt über Home Assistant und wird nicht gespeichert.</p>
+        <p className="app-text">{t('cameraHint')}</p>
       ) : failed ? (
-        <p className="app-text">Kamerabild nicht verfügbar.</p>
+        <p className="app-text">{t('cameraUnavailable')}</p>
       ) : (
         <img
           className="app-door-img"
           src={doorCameraUrl(n)}
-          alt="Live-Bild der Kamera"
+          alt={t('liveAlt')}
           onError={() => setFailed(true)}
         />
       )}
@@ -257,18 +254,19 @@ function HistoryTile({
   error: string | null;
   onImage: (id: string) => void;
 }): ReactElement {
+  const t = useT(doorDict);
   return (
-    <Tile span={4} title="Verlauf" icon="bell" count={events?.length} flush>
+    <Tile span={4} title={t('history')} icon="bell" count={events?.length} flush>
       {error ? (
         <div className="app-pad">
           <FormError title={error} />
         </div>
       ) : !events ? (
-        <p className="app-empty app-pad">Lade Verlauf …</p>
+        <p className="app-empty app-pad">{t('loadingHistory')}</p>
       ) : events.length === 0 ? (
-        <p className="app-empty app-pad">Noch nichts passiert.</p>
+        <p className="app-empty app-pad">{t('nothingYet')}</p>
       ) : (
-        <ul className="app-door-events" aria-label="Letzte 50 Ereignisse">
+        <ul className="app-door-events" aria-label={t('last50')}>
           {events.map((e) => (
             <li key={e.id} className="hz-row app-door-event" data-testid="door-event">
               <StatusDot status={doorEventStatus(e)} hideLabel />
@@ -284,7 +282,7 @@ function HistoryTile({
                   type="button"
                   className="app-door-thumb"
                   onClick={() => e.imageId && onImage(e.imageId)}
-                  aria-label={`Bild von ${formatTime(new Date(e.at))} ansehen`}
+                  aria-label={t('viewImage', { time: formatTime(new Date(e.at)) })}
                 >
                   <Thumb id={e.imageId} />
                 </button>
@@ -299,7 +297,8 @@ function HistoryTile({
 
 /** A deleted snapshot (older than the retention) leaves no broken image behind. */
 function Thumb({ id }: { id: string }): ReactElement {
+  const t = useT(doorDict);
   const [gone, setGone] = useState(false);
-  if (gone) return <span className="app-door-gone">Bild gelöscht</span>;
+  if (gone) return <span className="app-door-gone">{t('imageDeleted')}</span>;
   return <img src={doorImageUrl(id)} alt="" loading="lazy" onError={() => setGone(true)} />;
 }

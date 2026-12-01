@@ -1,3 +1,5 @@
+import { useT } from '../i18n/dict.js';
+import { componentsDict } from './i18n.js';
 import type { IntegrationId } from '@hz/shared';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
@@ -20,8 +22,9 @@ export function NotConfigured({
   text,
   span,
 }: NotConfiguredProps): ReactElement {
+  const t = useT(componentsDict);
   return (
-    <Tile title={title} icon={icon} status="off" statusLabel="nicht eingerichtet" span={span}>
+    <Tile title={title} icon={icon} status="off" statusLabel={t('notSetUp')} span={span}>
       <div className="app-empty-block" data-testid={`not-configured-${integration}`}>
         <p className="app-empty">{text}</p>
         <div>
@@ -29,7 +32,7 @@ export function NotConfigured({
             className="hz-btn hz-btn-secondary hz-btn-sm"
             to={`/settings#anbindung-${integration}`}
           >
-            <span>Einstellungen → Anbindungen</span>
+            <span>{t('toIntegrations')}</span>
           </Link>
         </div>
       </div>

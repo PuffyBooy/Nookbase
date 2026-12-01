@@ -183,9 +183,14 @@ export class PortForwardService {
     this.live = this.isLive(s);
   }
 
-  private audit(action: string, target: string | null, details?: Record<string, unknown>): void {
+  private audit(
+    action: string,
+    target: string | null,
+    details?: Record<string, unknown>,
+    actor?: string,
+  ): void {
     writeAudit(this.deps.db, this.deps.now(), {
-      actor: action.startsWith('portforward.mapping') ? 'system' : 'admin',
+      actor: actor ?? (action.startsWith('portforward.mapping') ? 'system' : 'admin'),
       action,
       target,
       ...(details ? { details } : {}),
@@ -231,7 +236,13 @@ export class PortForwardService {
    * `approve` (the route checked step-up) and stores the approval of this server
    * and these ports.
    */
-  setGame(gameId: string, enabled: boolean, approve: boolean): void {
+  setGame(
+    gameId: string,
+    enabled: boolean,
+    approve: boolean,
+    /** Who decided (M26c: the admin approving a friend's server). */
+    actor: 'admin' | 'system' = 'admin',
+  ): void {
     const row = this.gameRow(gameId);
     if (!row) throw new HttpError(404, 'not_found');
     const s = this.read();
@@ -246,17 +257,18 @@ export class PortForwardService {
           ports: this.portsOf(row).map(keyOf).sort(),
           at: this.deps.now(),
         };
-        this.audit('portforward.approved', gameId, {
-          name: row.name,
-          serverId: row.serverId,
-          ports: entry.approval.ports,
-        });
+        this.audit(
+          'portforward.approved',
+          gameId,
+          { name: row.name, serverId: row.serverId, ports: entry.approval.ports },
+          actor,
+        );
       }
     }
     entry.enabled = enabled;
     s.games[gameId] = entry;
     this.write(s);
-    this.audit('portforward.game', gameId, { name: row.name, enabled });
+    this.audit('portforward.game', gameId, { name: row.name, enabled }, actor);
     this.queue();
   }
 
@@ -295,6 +307,20 @@ export class PortForwardService {
   }
 
   /** German reason why this game can never be forwarded as it is, or null. */
+  /**
+   * M26c: whether games on this server could get a port forward at all (home network
+   * and a LAN IP). German reason for the admin, null when fine.
+   */
+  serverEligible(serverId: string): string | null {
+    const server = this.serverRow(serverId);
+    if (!server) return 'Unbekannter Server';
+    if (server.network !== 'home') {
+      return `${server.name} ist nicht im Heimnetz (Netzwerk „Zuhause“)`;
+    }
+    if (!this.read().servers[serverId]) return `LAN-IP von ${server.name} fehlt`;
+    return null;
+  }
+
   private eligibility(s: Stored, row: GameServerRow): string | null {
     const server = this.serverRow(row.serverId);
     if (server?.network !== 'home') {

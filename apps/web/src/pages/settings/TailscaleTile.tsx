@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsAccessDict } from './i18n-access.js';
 import {
   TAILSCALE_DEFAULT_TAG,
   tailscaleClientIdSchema,
@@ -40,14 +42,15 @@ export function tagOwnersSnippet(tag: string): string {
  * Secret write-only; saving and removing need step-up.
  */
 export function TailscaleTile(): ReactElement {
+  const t = useT(settingsAccessDict);
   const q = useQuery({ queryKey: tailscaleKey, queryFn: ({ signal }) => fetchTailscale(signal) });
   if (!q.data) {
     return (
-      <Tile title="Tailscale (Server automatisch anmelden)" icon="lock">
+      <Tile title={t('tsTitle')} icon="lock">
         {q.isError ? (
-          <FormError title={shownError(q.error) ?? 'Fehler.'} />
+          <FormError title={shownError(q.error) ?? t('error')} />
         ) : (
-          <p className="app-empty">Lade Tailscale …</p>
+          <p className="app-empty">{t('loadingTs')}</p>
         )}
       </Tile>
     );
@@ -57,6 +60,7 @@ export function TailscaleTile(): ReactElement {
 }
 
 export function TailscaleBody({ state }: { state: TailscaleSettings }): ReactElement {
+  const t = useT(settingsAccessDict);
   const qc = useQueryClient();
   const [clientId, setClientId] = useState(state.clientId ?? '');
   const [secret, setSecret] = useState('');
@@ -76,13 +80,10 @@ export function TailscaleBody({ state }: { state: TailscaleSettings }): ReactEle
     const id = clientId.trim();
     const sec = secret.trim();
     const tg = tag.trim() || TAILSCALE_DEFAULT_TAG;
-    if (!tailscaleClientIdSchema.safeParse(id).success)
-      next.clientId = 'Client-ID aus der Tailscale-Konsole.';
-    if (sec && !tailscaleClientSecretSchema.safeParse(sec).success)
-      next.secret = 'Das Secret beginnt mit tskey-client-.';
-    if (!sec && (!state.secretSet || id !== state.clientId))
-      next.secret = 'Secret eintragen (wird nur einmal angezeigt).';
-    if (!tailscaleTagSchema.safeParse(tg).success) next.tag = 'Ein Tag wie tag:homelab-server.';
+    if (!tailscaleClientIdSchema.safeParse(id).success) next.clientId = t('tsClientIdErr');
+    if (sec && !tailscaleClientSecretSchema.safeParse(sec).success) next.secret = t('tsSecretErr');
+    if (!sec && (!state.secretSet || id !== state.clientId)) next.secret = t('tsSecretMissing');
+    if (!tailscaleTagSchema.safeParse(tg).success) next.tag = t('tagErr');
     setErrors(next);
     if (Object.keys(next).length) return;
     const body: TailscaleSettingsRequest = { clientId: id, tag: tg };
@@ -95,47 +96,40 @@ export function TailscaleBody({ state }: { state: TailscaleSettings }): ReactEle
 
   return (
     <Tile
-      title="Tailscale (Server automatisch anmelden)"
+      title={t('tsTitle')}
       icon="lock"
       status={state.status === 'ok' ? 'ok' : state.status === 'error' ? 'crit' : 'off'}
-      statusLabel={state.status === 'ok' ? 'bereit' : state.status === 'error' ? 'Fehler' : 'aus'}
+      statusLabel={
+        state.status === 'ok' ? t('tsReady') : state.status === 'error' ? t('errorShort') : t('off')
+      }
     >
       <dl className="app-kv">
-        <dt>Status</dt>
+        <dt>{t('status')}</dt>
         <dd data-testid="tailscale-status">
           {state.status === 'ok'
-            ? `Neue Server melden sich selbst an${state.lastOkAt ? ` · geprüft ${formatAgo(new Date(state.lastOkAt))}` : ''}`
+            ? t('tsSelfJoin') +
+              (state.lastOkAt ? t('tsChecked', { ago: formatAgo(new Date(state.lastOkAt)) }) : '')
             : state.status === 'error'
-              ? (state.error ?? 'Fehler')
-              : 'Aus: der Befehl zeigt am neuen Server einen Login-Link'}
+              ? (state.error ?? t('errorShort'))
+              : t('tsOff')}
         </dd>
-        <dt>Secret</dt>
-        <dd>{state.secretSet ? 'gespeichert' : 'kein Secret'}</dd>
+        <dt>{t('secret')}</dt>
+        <dd>{state.secretSet ? t('secretSaved') : t('noSecret')}</dd>
       </dl>
       <ol className="app-howto">
-        <li>
-          In der Tailscale-Konsole unter Access controls den Tag freigeben (Snippet unten in
-          tagOwners einfügen, speichern).
-        </li>
-        <li>
-          Unter Settings → OAuth clients (neuere Konsole: Trust credentials) einen OAuth-Client
-          anlegen: Scope Auth Keys mit Schreibrecht, Tag {tag.trim() || TAILSCALE_DEFAULT_TAG}.
-        </li>
-        <li>Client-ID und Secret hier eintragen. Die Zentrale prüft sie sofort.</li>
+        <li>{t('tsHowto1')}</li>
+        <li>{t('tsHowto2', { tag: tag.trim() || TAILSCALE_DEFAULT_TAG })}</li>
+        <li>{t('tsHowto3')}</li>
       </ol>
-      <p className="app-text">
-        Eigene ACLs statt der Standardregel? Dann zusätzlich eine Regel (grants oder acls), die{' '}
-        {tag.trim() || TAILSCALE_DEFAULT_TAG} den Zugriff auf die Zentrale auf Port 443 erlaubt,
-        sonst erreichen neue Server sie nicht.
-      </p>
+      <p className="app-text">{t('tsOwnAcls', { tag: tag.trim() || TAILSCALE_DEFAULT_TAG })}</p>
       <CopyBlock
-        label="Snippet für Access controls"
+        label={t('snippet')}
         text={tagOwnersSnippet(tag.trim() || TAILSCALE_DEFAULT_TAG)}
       />
       <form className="hz-form" onSubmit={submit} noValidate>
         <div className="app-fields">
           <Field
-            label="Client-ID"
+            label={t('clientId')}
             mono
             autoComplete="off"
             spellCheck={false}
@@ -145,54 +139,50 @@ export function TailscaleBody({ state }: { state: TailscaleSettings }): ReactEle
             error={errors.clientId}
           />
           <Field
-            label="Tag"
+            label={t('tag')}
             mono
             autoComplete="off"
             spellCheck={false}
             maxLength={60}
             value={tag}
             onChange={(e) => setTag(e.target.value)}
-            hint="Bekommen alle neuen Server. Getaggte Geräte laufen nicht ab."
+            hint={t('tagHint')}
             error={errors.tag}
           />
           <Field
             className="app-fields-wide"
-            label={state.secretSet ? 'Neues Secret' : 'Secret'}
+            label={state.secretSet ? 'Neues Secret' : t('secret')}
             mono
             type="password"
             autoComplete="new-password"
             spellCheck={false}
             maxLength={220}
             value={secret}
-            placeholder={state.secretSet ? 'gespeichert' : 'tskey-client-…'}
+            placeholder={state.secretSet ? t('secretSaved') : 'tskey-client-…'}
             onChange={(e) => setSecret(e.target.value)}
-            hint={
-              state.secretSet
-                ? 'Gespeichert. Leer lassen, um es zu behalten. Es wird nie wieder angezeigt.'
-                : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.'
-            }
+            hint={state.secretSet ? t('secretKeepHint') : t('secretNewHint')}
             error={errors.secret}
           />
         </div>
         {err ? <FormError title={err} /> : null}
         {save.isSuccess && !save.isPending && state.status === 'ok' ? (
-          <Alert tone="ok" title="Gespeichert und geprüft.">
-            Der Befehl unter Server hinzufügen meldet neue Server jetzt selbst bei Tailscale an.
+          <Alert tone="ok" title={t('savedChecked')}>
+            {t('tsSavedText')}
           </Alert>
         ) : null}
         <div className="hz-form-actions">
           {configured ? (
             <>
               <Button variant="danger" disabled={clear.isPending} onClick={() => clear.mutate()}>
-                Entfernen
+                {t('remove')}
               </Button>
               <Button disabled={test.isPending} onClick={() => test.mutate()}>
-                Prüfen
+                {t('check')}
               </Button>
             </>
           ) : null}
           <Button type="submit" variant="primary" disabled={save.isPending}>
-            Speichern
+            {t('save')}
           </Button>
         </div>
       </form>

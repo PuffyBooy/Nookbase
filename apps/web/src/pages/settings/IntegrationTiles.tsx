@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsIntegrationsDict } from './i18n-integrations.js';
 import {
   INTEGRATIONS,
   type DnsFilterVariant,
@@ -21,7 +23,7 @@ import {
   INTEGRATION_ICON,
   INTEGRATION_TITLE,
   SECRET_HINT,
-  URL_NOTE,
+  urlNote,
   URL_PLACEHOLDER,
   VARIANT_LABEL,
   buildIntegrationPatch,
@@ -87,6 +89,7 @@ export function IntegrationTiles({ modules }: { modules: Modules }): ReactElemen
 }
 
 export function IntegrationTile({ id }: { id: IntegrationId }): ReactElement {
+  const t = useT(settingsIntegrationsDict);
   const { query } = useIntegrationSettings(id);
   const { hash } = useLocation();
   const anchor = useRef<HTMLDivElement>(null);
@@ -104,7 +107,7 @@ export function IntegrationTile({ id }: { id: IntegrationId }): ReactElement {
           {query.isError ? (
             <FormError title={errorText(query.error)} />
           ) : (
-            <p className="app-empty">Lade {INTEGRATION_TITLE[id]} …</p>
+            <p className="app-empty">{t('loadingName', { name: INTEGRATION_TITLE[id] })}</p>
           )}
         </Tile>
       )}
@@ -119,6 +122,7 @@ export function IntegrationForm({
   id: IntegrationId;
   settings: IntegrationSettings;
 }): ReactElement {
+  const t = useT(settingsIntegrationsDict);
   const qc = useQueryClient();
   const [form, setForm] = useState<IntegrationForm>(() => integrationToForm(s));
   const [errors, setErrors] = useState<IntegrationFormErrors>({});
@@ -187,7 +191,7 @@ export function IntegrationForm({
       <form className="hz-form" onSubmit={submit} noValidate>
         {id === 'dnsfilter' ? (
           <SelectField
-            label="System"
+            label={t('system')}
             value={form.variant}
             onChange={(e) => set('variant', e.target.value as DnsFilterVariant)}
             options={(['pihole', 'adguard'] as const).map((v) => ({
@@ -197,7 +201,7 @@ export function IntegrationForm({
           />
         ) : null}
         <Field
-          label="Adresse"
+          label={t('address')}
           mono
           value={form.url}
           inputMode="url"
@@ -206,7 +210,7 @@ export function IntegrationForm({
           maxLength={200}
           placeholder={URL_PLACEHOLDER[id]}
           onChange={(e) => set('url', e.target.value)}
-          hint={URL_NOTE}
+          hint={urlNote()}
           error={errors.url}
         />
         {userLabel ? (
@@ -222,9 +226,9 @@ export function IntegrationForm({
             onChange={(e) => set('username', e.target.value)}
             hint={
               id === 'fritzbox'
-                ? 'Leer lassen, wenn sich die Box nur mit Passwort anmeldet.'
+                ? t('fritzUserHint')
                 : id === 'proxmox'
-                  ? 'Am besten ein eigener Benutzer mit der Rolle PVEVMUser statt root.'
+                  ? t('proxmoxUserHint')
                   : undefined
             }
             error={errors.username}
@@ -238,31 +242,21 @@ export function IntegrationForm({
           spellCheck={false}
           maxLength={500}
           value={form.secret}
-          placeholder={s.secretSet ? 'gesetzt' : ''}
+          placeholder={s.secretSet ? t('set') : ''}
           onChange={(e) => set('secret', e.target.value)}
-          hint={
-            s.secretSet
-              ? 'Gesetzt. Leer lassen, um es zu behalten. Es wird nie wieder angezeigt.'
-              : `${SECRET_HINT[id]} Wird verschlüsselt gespeichert.`
-          }
+          hint={s.secretSet ? t('secretKeep') : t('secretNewHint', { hint: SECRET_HINT[id] })}
           error={errors.secret}
         />
         <TextareaField
-          label="CA-Zertifikat (PEM), nur bei selbst signiertem Zertifikat"
+          label={t('caLabel')}
           value={form.caCert}
           rows={3}
           spellCheck={false}
           autoComplete="off"
           maxLength={12_000}
-          placeholder={s.caSet ? 'gesetzt' : '-----BEGIN CERTIFICATE-----'}
+          placeholder={s.caSet ? t('set') : '-----BEGIN CERTIFICATE-----'}
           onChange={(e) => set('caCert', e.target.value)}
-          hint={
-            s.caSet
-              ? 'Ein CA-Zertifikat ist gesetzt. Leer lassen, um es zu behalten.'
-              : id === 'proxmox'
-                ? 'Die Prüfung des Zertifikats wird nie abgeschaltet. Bei Proxmox: /etc/pve/pve-root-ca.pem.'
-                : 'Die Prüfung des Zertifikats wird nie abgeschaltet.'
-          }
+          hint={s.caSet ? t('caKeep') : id === 'proxmox' ? t('caProxmox') : t('caNever')}
           error={errors.caCert}
         />
         {s.caSet ? (
@@ -272,20 +266,18 @@ export function IntegrationForm({
               checked={form.removeCa}
               onChange={(e) => set('removeCa', e.target.checked)}
             />
-            <span>CA-Zertifikat beim Speichern entfernen</span>
+            <span>{t('removeCa')}</span>
           </label>
         ) : null}
         {err ? <FormError title={err} /> : null}
         {notice === 'saved' && !save.isPending ? (
-          <Alert tone="ok" title="Gespeichert.">
-            {s.status === 'ok'
-              ? `${INTEGRATION_TITLE[id]} antwortet.`
-              : 'Mit „Verbindung testen“ prüfst du den Zugang sofort.'}
+          <Alert tone="ok" title={t('saved')}>
+            {s.status === 'ok' ? t('answers', { name: INTEGRATION_TITLE[id] }) : t('testHint')}
           </Alert>
         ) : null}
         {notice === 'tested' && !test.isPending ? (
           s.status === 'ok' ? (
-            <Alert tone="ok" title="Verbindung OK." />
+            <Alert tone="ok" title={t('connOk')} />
           ) : (
             <Alert tone="crit" title={integrationStatusText(s)} />
           )
@@ -293,7 +285,7 @@ export function IntegrationForm({
         <div className="hz-form-actions">
           {configured ? (
             <Button variant="danger" disabled={busy} onClick={() => setRemoving(true)}>
-              Entfernen
+              {t('remove')}
             </Button>
           ) : null}
           <Button
@@ -304,10 +296,10 @@ export function IntegrationForm({
               test.mutate();
             }}
           >
-            Verbindung testen
+            {t('testConn')}
           </Button>
           <Button type="submit" variant="primary" disabled={busy}>
-            Speichern
+            {t('save')}
           </Button>
         </div>
       </form>
@@ -315,20 +307,17 @@ export function IntegrationForm({
         <Dialog
           open
           onClose={() => setRemoving(false)}
-          title={`${INTEGRATION_TITLE[id]}-Zugang entfernen`}
+          title={t('removeAccess', { name: INTEGRATION_TITLE[id] })}
         >
           <div className="hz-dialog-body">
-            <p className="hz-dialog-text">
-              Adresse, Zugangsdaten und CA-Zertifikat werden gelöscht. Das Modul bleibt an, zeigt
-              aber nichts mehr, bis du neue Zugangsdaten einträgst.
-            </p>
+            <p className="hz-dialog-text">{t('removeText')}</p>
             {shownError(remove.error) ? <FormError title={shownError(remove.error) ?? ''} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setRemoving(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                Entfernen
+                {t('remove')}
               </Button>
             </div>
           </div>
@@ -346,18 +335,19 @@ export function IntegrationStatus({
   settings: IntegrationSettings;
   now?: Date;
 }): ReactElement {
+  const t = useT(settingsIntegrationsDict);
   return (
     <dl className="app-kv">
-      <dt>Status</dt>
+      <dt>{t('status')}</dt>
       <dd>
         <StatusDot status={integrationTileStatus(s) ?? 'off'} label={integrationStatusText(s)} />
       </dd>
-      <dt>Zuletzt OK</dt>
+      <dt>{t('lastOk')}</dt>
       <dd>{lastOkText(s, now)}</dd>
-      <dt>Zugangsdaten</dt>
+      <dt>{t('credentials')}</dt>
       <dd>
-        {s.secretSet ? 'gesetzt' : 'nicht gesetzt'}
-        {s.certPin !== null ? ' · Zertifikat bestätigt' : s.caSet ? ' · eigenes CA-Zertifikat' : ''}
+        {s.secretSet ? t('set') : t('notSet')}
+        {s.certPin !== null ? t('certPinned') : s.caSet ? t('ownCa') : ''}
       </dd>
     </dl>
   );
@@ -377,6 +367,7 @@ export function CertTrust({
   settings: IntegrationSettings;
   onTrusted: (next: IntegrationSettings) => void;
 }): ReactElement {
+  const t = useT(settingsIntegrationsDict);
   const [open, setOpen] = useState(false);
   const probe = useMutation({ mutationFn: () => probeIntegrationCert(id) });
   const trust = useMutation({
@@ -394,11 +385,9 @@ export function CertTrust({
       {pinned ? null : (
         <Alert
           tone={changed ? 'crit' : 'warn'}
-          title={changed ? 'Zertifikat geändert' : 'Selbst signiertes Zertifikat?'}
+          title={changed ? t('certChanged') : t('selfSignedQ')}
         >
-          {changed
-            ? `${INTEGRATION_TITLE[id]} zeigt ein anderes Zertifikat als bestätigt. Das passiert nach einem Zurücksetzen, kann aber auch ein Angriff sein. Prüfe den neuen Fingerabdruck.`
-            : 'Viele Geräte im Heimnetz haben ein eigenes Zertifikat. Lass es dir anzeigen, vergleiche den Fingerabdruck und bestätige es einmal.'}
+          {changed ? t('certChangedText', { name: INTEGRATION_TITLE[id] }) : t('selfSignedText')}
         </Alert>
       )}
       <div className="hz-form-actions">
@@ -411,34 +400,34 @@ export function CertTrust({
             probe.mutate();
           }}
         >
-          Zertifikat anzeigen
+          {t('showCert')}
         </Button>
       </div>
       {open ? (
         <Dialog
           open
           onClose={() => setOpen(false)}
-          title={`Zertifikat von ${INTEGRATION_TITLE[id]}`}
+          title={t('certOf', { name: INTEGRATION_TITLE[id] })}
         >
           <div className="hz-dialog-body">
-            {probe.isPending ? <p className="hz-dialog-text">Verbinde …</p> : null}
+            {probe.isPending ? <p className="hz-dialog-text">{t('connecting')}</p> : null}
             {shownError(probe.error) ? <FormError title={shownError(probe.error) ?? ''} /> : null}
             {p ? (
               <>
                 <dl className="app-kv">
-                  <dt>Ausgestellt für</dt>
+                  <dt>{t('issuedTo')}</dt>
                   <dd className="hz-mono">{p.subject}</dd>
                   {p.altNames.length ? (
                     <>
-                      <dt>Namen</dt>
+                      <dt>{t('names')}</dt>
                       <dd className="hz-mono">{p.altNames.join(', ')}</dd>
                     </>
                   ) : null}
-                  <dt>Aussteller</dt>
-                  <dd className="hz-mono">{p.selfSigned ? 'selbst signiert' : p.issuer}</dd>
-                  <dt>Gültig bis</dt>
+                  <dt>{t('issuer')}</dt>
+                  <dd className="hz-mono">{p.selfSigned ? t('selfSigned') : p.issuer}</dd>
+                  <dt>{t('validTo')}</dt>
                   <dd>{formatDateTime(new Date(p.validTo))}</dd>
-                  <dt>Fingerabdruck (SHA-256)</dt>
+                  <dt>{t('fingerprint')}</dt>
                   <dd className="hz-mono">
                     {fingerprintLines(p.fingerprint).map((l, i) => (
                       <span key={i}>
@@ -450,9 +439,9 @@ export function CertTrust({
                 </dl>
                 <p className="hz-dialog-text">
                   {p.pinned
-                    ? 'Dieses Zertifikat ist bereits bestätigt.'
+                    ? t('alreadyPinned')
                     : p.trusted
-                      ? 'Das Zertifikat ist schon gültig, bestätigen ist nicht nötig.'
+                      ? t('alreadyValid')
                       : CERT_COMPARE_HINT[id]}
                 </p>
               </>
@@ -460,7 +449,7 @@ export function CertTrust({
             {shownError(trust.error) ? <FormError title={shownError(trust.error) ?? ''} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setOpen(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               {p && !p.pinned && !p.trusted ? (
                 <Button
@@ -468,7 +457,7 @@ export function CertTrust({
                   disabled={trust.isPending}
                   onClick={() => trust.mutate(p.fingerprint)}
                 >
-                  Fingerabdruck stimmt, vertrauen
+                  {t('trust')}
                 </Button>
               ) : null}
             </div>

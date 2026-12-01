@@ -4,6 +4,8 @@ import { Button } from '@hz/ui';
 import { Dialog } from '../../components/Dialog.js';
 import { FormError } from '../../components/FormError.js';
 import { ACTION_LABEL, TYPE_LABEL, confirmText } from '../../lib/proxmox.js';
+import { useT } from '../../i18n/dict.js';
+import { vmsDict } from './i18n.js';
 
 export interface GuestActionDialogProps {
   guest: ProxmoxGuest;
@@ -14,11 +16,11 @@ export interface GuestActionDialogProps {
   onClose: () => void;
 }
 
-const QUESTION: Record<GuestActionDialogProps['action'], string> = {
-  shutdown: 'herunterfahren',
-  stop: 'hart stoppen',
-  reboot: 'neu starten',
-};
+const QUESTION = {
+  shutdown: 'qShutdown',
+  stop: 'qStop',
+  reboot: 'qReboot',
+} as const satisfies Record<GuestActionDialogProps['action'], keyof typeof vmsDict.en>;
 
 /**
  * Herunterfahren, Stoppen, Neu starten (SPEC 16): confirm first, then the request goes
@@ -32,23 +34,29 @@ export function GuestActionDialog({
   onConfirm,
   onClose,
 }: GuestActionDialogProps): ReactElement {
+  const t = useT(vmsDict);
   return (
-    <Dialog open onClose={onClose} title={`${guest.name} ${QUESTION[action]}?`} dismissable={!busy}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t(QUESTION[action], { name: guest.name })}
+      dismissable={!busy}
+    >
       <div className="hz-dialog-body">
         <p className="hz-dialog-text">{confirmText(guest, action)}</p>
         <dl className="app-kv">
           <dt>VMID</dt>
           <dd>{guest.vmid}</dd>
-          <dt>Typ</dt>
+          <dt>{t('type')}</dt>
           <dd>{TYPE_LABEL[guest.type]}</dd>
-          <dt>Knoten</dt>
+          <dt>{t('node')}</dt>
           <dd>{guest.node}</dd>
         </dl>
-        <p className="hz-dialog-text">Dafür ist ein frischer Code aus der App nötig.</p>
+        <p className="hz-dialog-text">{t('needsCode')}</p>
         {error ? <FormError title={error} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button
             variant="danger"

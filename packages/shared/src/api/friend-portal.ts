@@ -29,6 +29,15 @@ export const friendPortalSchema = z.strictObject({
   expiresAt: z.iso.datetime().nullable(),
   minecraftName: sharePlayerNameSchema.nullable(),
   games: friendOverviewResponseSchema.shape.games,
+  /** M26c: create quota at a glance (null: the friend may not create servers). */
+  quota: z
+    .strictObject({
+      maxServers: z.number().int(),
+      usedServers: z.number().int().min(0),
+      maxRamGb: z.number().int(),
+      usedRamGb: z.number().int().min(0),
+    })
+    .nullable(),
   /** Print jobs of the friend (game grants with `print` and the own print access). */
   print: z
     .strictObject({

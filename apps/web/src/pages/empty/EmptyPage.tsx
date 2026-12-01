@@ -1,12 +1,14 @@
 import type { ReactElement } from 'react';
+import { common } from '../../i18n/common.js';
+import { useT } from '../../i18n/dict.js';
 
 /** Placeholder for nav targets that get content in later milestones. */
 export function EmptyPage(): ReactElement {
-  return (
-    <p className="app-empty">Hier ist noch nichts. Daten kommen, sobald Agents verbunden sind.</p>
-  );
+  const t = useT(common);
+  return <p className="app-empty">{t('emptyPage')}</p>;
 }
 
 export function NotFoundPage(): ReactElement {
-  return <p className="app-empty">Diese Adresse gibt es nicht. Taste 1 führt zur Übersicht.</p>;
+  const t = useT(common);
+  return <p className="app-empty">{t('notFound')}</p>;
 }

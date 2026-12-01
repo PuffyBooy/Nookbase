@@ -5,6 +5,8 @@ import { Tile } from '@hz/ui';
 import { isCheckProblem, sortChecks } from '../../lib/checks.js';
 import { plural } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
+import { useT } from '../../i18n/dict.js';
+import { websitesDict } from './i18n.js';
 import { CheckRow } from './CheckRow.js';
 
 const MAX_ROWS = 5;
@@ -19,6 +21,7 @@ export function ChecksTile({
   servers: ServerSummary[];
   serverId?: string | undefined;
 }): ReactElement {
+  const t = useT(websitesDict);
   const now = useNow(30_000);
   const rows = useMemo(() => sortChecks(checks), [checks]);
   const problems = checks.filter(isCheckProblem).length;
@@ -27,25 +30,25 @@ export function ChecksTile({
   const href = serverId ? `/websites?server=${encodeURIComponent(serverId)}` : '/websites';
   return (
     <Tile
-      title="Websites"
+      title={t('tileTitle')}
       icon="globe"
       count={
         problems
-          ? `${checks.length} · ${plural(problems, 'Problem', 'Probleme')}`
+          ? `${checks.length} · ${plural(problems, t('problemOne'), t('problemMany'))}`
           : String(checks.length)
       }
       span={2}
       flush
       footer={
         <Link className="app-more" to={href}>
-          {more > 0 ? `+${more} weitere · alle Websites` : 'Alle Websites'}
+          {more > 0 ? t('more', { n: more }) : t('all')}
         </Link>
       }
     >
       {shown.length ? (
         shown.map((c) => <CheckRow key={c.id} check={c} servers={servers} now={now} readOnly />)
       ) : (
-        <p className="app-empty app-pad">Noch keine Checks.</p>
+        <p className="app-empty app-pad">{t('none')}</p>
       )}
     </Tile>
   );

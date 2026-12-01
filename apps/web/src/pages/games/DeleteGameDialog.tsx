@@ -8,6 +8,8 @@ import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { backupsKey, deleteConfirmed, deleteGame, gamesKey } from '../../lib/games.js';
 import { gameErrorText } from './useGameAction.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 export interface DeleteGameDialogProps {
   game: GameSummary;
@@ -19,6 +21,7 @@ export interface DeleteGameDialogProps {
  * Step-up (TOTP) comes from lib/api like for the other step-up routes.
  */
 export function DeleteGameDialog({ game, onClose }: DeleteGameDialogProps): ReactElement {
+  const t = useT(gameUiDict);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [typed, setTyped] = useState('');
@@ -39,15 +42,18 @@ export function DeleteGameDialog({ game, onClose }: DeleteGameDialogProps): Reac
   }
 
   return (
-    <Dialog open onClose={onClose} title={`${game.name} löschen`} dismissable={false}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('deleteTitle', { name: game.name })}
+      dismissable={false}
+    >
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
         <p className="hz-dialog-text">
-          Die Zentrale sichert zuerst die Welt nach /opt/homelab/backups/. Danach stoppt sie den
-          Container auf {game.serverName} und entfernt /opt/homelab/games/{game.name}/. Zum
-          Bestätigen den Namen eintippen.
+          {t('deleteText', { server: game.serverName, name: game.name })}
         </p>
         <Field
-          label="Name des Gameservers"
+          label={t('gameName')}
           mono
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
@@ -59,9 +65,9 @@ export function DeleteGameDialog({ game, onClose }: DeleteGameDialogProps): Reac
         />
         {del.error ? <FormError title={gameErrorText(del.error)} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button variant="danger" type="submit" disabled={!match || del.isPending}>
-            {del.isPending ? 'Sichert und löscht …' : 'Löschen'}
+            {del.isPending ? t('deleting') : t('delete')}
           </Button>
         </div>
       </form>

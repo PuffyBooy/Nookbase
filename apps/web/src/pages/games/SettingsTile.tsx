@@ -18,6 +18,8 @@ import {
 import { mergeById } from '../../lib/live.js';
 import { TemplateFields } from './TemplateFields.js';
 import { gameErrorText } from './useGameAction.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 /**
  * Basic settings (SPEC 6.3): the same generated form as for "Aufsetzen" (RAM,
@@ -34,15 +36,13 @@ export function SettingsTile({
   /** Fields that have their own control under "Spiel-Einstellungen" (each control once). */
   hiddenFields?: readonly string[];
 }): ReactElement {
+  const t = useT(gameUiDict);
   return (
-    <Tile title="Grundeinstellungen" icon="cpu" span={2}>
+    <Tile title={t('basics')} icon="cpu" span={2}>
       {tpl ? (
         <SettingsForm key={game.id} game={game} tpl={tpl} hiddenFields={hiddenFields} />
       ) : (
-        <p className="app-empty">
-          Vorlage {game.templateId} fehlt in templates/games/. Ohne sie lassen sich die Werte nicht
-          ändern.
-        </p>
+        <p className="app-empty">{t('tplMissing', { id: game.templateId })}</p>
       )}
     </Tile>
   );
@@ -57,6 +57,7 @@ function SettingsForm({
   tpl: TemplateInfo;
   hiddenFields: readonly string[];
 }): ReactElement {
+  const t = useT(gameUiDict);
   const qc = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>(() => settingsDraft(game, tpl));
   const [errors, setErrors] = useState<CreateErrors>({});
@@ -111,7 +112,7 @@ function SettingsForm({
       />
       <div className="app-fields">
         <Field
-          label="Schlafen nach … Min ohne Spieler"
+          label={t('sleepAfterLabel')}
           mono
           inputMode="numeric"
           value={draft.autoStopMinutes}
@@ -120,12 +121,12 @@ function SettingsForm({
             setDraft((d) => ({ ...d, autoStopMinutes: v }));
             clear('autoStopMinutes');
           }}
-          hint="0 = nie. Stoppt sauber, die Welt bleibt."
+          hint={t('sleepHint')}
           error={errors.autoStopMinutes}
           autoComplete="off"
         />
         <Field
-          label="Externe Adresse"
+          label={t('extAddress')}
           mono
           value={draft.externalAddress}
           onChange={(e) => {
@@ -134,7 +135,7 @@ function SettingsForm({
             clear('externalAddress');
           }}
           placeholder="mc.example.org"
-          hint="Leer: die Tailscale-IP des Servers. Für Freunde: DDNS-Name oder öffentliche IP."
+          hint={t('extHint')}
           error={errors.externalAddress}
           maxLength={253}
           autoComplete="off"
@@ -144,8 +145,8 @@ function SettingsForm({
       </div>
       {tpl.wake ? (
         <Toggle
-          label="Beim Verbinden aufwecken"
-          hint="Im Schlaf lauscht der Agent auf den Ports. Der erste Login startet den Server."
+          label={t('wake')}
+          hint={t('wakeHint')}
           checked={draft.wakeOnConnect}
           onChange={(on) => {
             setDraft((d) => ({ ...d, wakeOnConnect: on }));
@@ -155,13 +156,13 @@ function SettingsForm({
       ) : null}
       {save.error ? <FormError title={gameErrorText(save.error)} /> : null}
       {save.isSuccess ? (
-        <Alert tone="ok" title="Gespeichert.">
-          {game.name} startet mit den neuen Werten neu.
+        <Alert tone="ok" title={t('saved')}>
+          {t('restartsWith', { name: game.name })}
         </Alert>
       ) : null}
       <div className="hz-form-actions">
         <Button type="submit" icon="refresh" disabled={save.isPending || game.status === 'busy'}>
-          {save.isPending ? 'Speichert …' : 'Speichern und neu starten'}
+          {save.isPending ? t('saving') : t('saveRestart')}
         </Button>
       </div>
     </form>

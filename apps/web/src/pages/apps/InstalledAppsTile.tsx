@@ -35,38 +35,42 @@ import { errorText } from '../../lib/errors.js';
 import { plural } from '../../lib/format.js';
 import { AppCareDialog } from './AppCareDialog.js';
 import { ExceptionsNotice, ParamField } from './InstallDialog.js';
+import { useT } from '../../i18n/dict.js';
+import { installedDict } from './i18n.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
 
-const ACTION_PENDING: Record<AppAction, string> = {
-  start: 'startet …',
-  stop: 'stoppt …',
-  restart: 'startet neu …',
-  update: 'aktualisiert …',
-};
+const ACTION_PENDING = {
+  start: 'pStart',
+  stop: 'pStop',
+  restart: 'pRestart',
+  update: 'pUpdate',
+} as const satisfies Record<AppAction, keyof typeof installedDict.en>;
 
 /** Installed apps with status (shape + text), ports, "Öffnen" and the actions. */
 export function InstalledAppsTile({ apps }: { apps: readonly InstalledApp[] }): ReactElement {
+  const t = useT(installedDict);
   const list = sortApps(apps);
   const bad = list.filter((a) => ['crit', 'warn'].includes(appStatus(a))).length;
   return (
     <Tile
-      title="Meine Apps"
+      title={t('title')}
       className="app-wrap-tile"
       icon="container"
-      count={bad ? `${list.length} · ${plural(bad, 'Problem', 'Probleme')}` : String(list.length)}
+      count={
+        bad
+          ? t('countProblems', {
+              n: list.length,
+              problems: plural(bad, t('problemOne'), t('problemMany')),
+            })
+          : String(list.length)
+      }
       span={4}
       flush
-      footer={
-        <span className="app-foot-text">
-          Liegen unter /opt/homelab/apps/&lt;ordner&gt;/ · Container tragen das Label homelab.app
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('footer')}</span>}
     >
       {list.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch keine App installiert. Unten im App-Store eine App wählen.
-        </p>
+        <p className="app-empty app-pad">{t('none')}</p>
       ) : (
         list.map((a) => <AppRow key={a.id} app={a} />)
       )}
@@ -75,6 +79,7 @@ export function InstalledAppsTile({ apps }: { apps: readonly InstalledApp[] }): 
 }
 
 export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
+  const t = useT(installedDict);
   const qc = useQueryClient();
   const [secrets, setSecrets] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -84,7 +89,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
   const templates = useAppTemplates();
   // M29: exceptions of the template the update renders (built-in only, the list says so).
   const exceptions =
-    templates.data?.find((t) => t.id === a.templateId && t.source === a.source)?.exceptions ?? [];
+    templates.data?.find((x) => x.id === a.templateId && x.source === a.source)?.exceptions ?? [];
   const act = useMutation({
     mutationFn: (action: AppAction) => appAction(a.id, action),
     onSuccess: (next) =>
@@ -108,7 +113,7 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
         name={a.name}
         host={host}
         status={act.isPending ? 'busy' : appStatus(a)}
-        meta={act.isPending ? ACTION_PENDING[act.variables] : appStatusText(a)}
+        meta={act.isPending ? t(ACTION_PENDING[act.variables]) : appStatusText(a)}
         actions={
           <>
             {a.url && running ? (
@@ -117,9 +122,9 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
                 href={a.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`${a.name} öffnen (neuer Tab)`}
+                aria-label={t('openLabel', { name: a.name })}
               >
-                <span>Öffnen</span>
+                <span>{t('open')}</span>
               </a>
             ) : null}
             {running ? (
@@ -127,8 +132,8 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
                 size="sm"
                 variant="ghost"
                 icon="stop"
-                aria-label={`${a.name} stoppen`}
-                title="Stoppen"
+                aria-label={t('stopLabel', { name: a.name })}
+                title={t('stop')}
                 disabled={busy}
                 onClick={() => act.mutate('stop')}
               />
@@ -137,8 +142,8 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
                 size="sm"
                 variant="ghost"
                 icon="play"
-                aria-label={`${a.name} starten`}
-                title="Starten"
+                aria-label={t('startLabel', { name: a.name })}
+                title={t('start')}
                 disabled={busy}
                 onClick={() => act.mutate('start')}
               />
@@ -147,8 +152,8 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
               size="sm"
               variant="ghost"
               icon="refresh"
-              aria-label={`${a.name} neu starten`}
-              title="Neu starten"
+              aria-label={t('restartLabel', { name: a.name })}
+              title={t('restart')}
               disabled={busy || !running}
               onClick={() => act.mutate('restart')}
             />
@@ -156,8 +161,8 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
               size="sm"
               variant="ghost"
               icon="cloud"
-              aria-label={`${a.name} aktualisieren`}
-              title="Aktualisieren (Images neu laden)"
+              aria-label={t('updateLabel', { name: a.name })}
+              title={t('updateTitle')}
               disabled={busy}
               onClick={() => (exceptions.length ? setUpdating(true) : act.mutate('update'))}
             />
@@ -166,48 +171,48 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
                 size="sm"
                 variant="ghost"
                 icon="lock"
-                aria-label={`Passwörter von ${a.name} anzeigen (mit Code)`}
-                title="Passwörter"
+                aria-label={t('secretsLabel', { name: a.name })}
+                title={t('secretsTitle')}
                 onClick={() => setSecrets(true)}
               />
             ) : null}
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`Werte ändern: ${a.name} (mit Code)`}
+              aria-label={t('editLabel', { name: a.name })}
               disabled={busy}
               onClick={() => setEditing(true)}
             >
-              Werte ändern
+              {t('edit')}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`Versionen und Backups: ${a.name}`}
+              aria-label={t('careLabel', { name: a.name })}
               onClick={() => setCaring(true)}
             >
-              Backups
+              {t('backups')}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              aria-label={`${a.name} entfernen`}
+              aria-label={t('removeLabel', { name: a.name })}
               disabled={a.status === 'removing'}
               onClick={() => setRemoving(true)}
             >
-              Entfernen
+              {t('remove')}
             </Button>
           </>
         }
       />
       {a.lastError ? (
         <div className="app-ctr-error">
-          <Alert tone="crit" title={`${a.name}: ${a.lastError}`} />
+          <Alert tone="crit" title={t('nameError', { name: a.name, error: a.lastError })} />
         </div>
       ) : null}
       {err ? (
         <div className="app-ctr-error">
-          <Alert tone="crit" title={`${a.name}: ${err}`} />
+          <Alert tone="crit" title={t('nameError', { name: a.name, error: err })} />
         </div>
       ) : null}
       {secrets ? <SecretsDialog app={a} onClose={() => setSecrets(false)} /> : null}
@@ -231,6 +236,7 @@ export function UpdateAppDialog({
   exceptions: readonly AppException[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(installedDict);
   const qc = useQueryClient();
   const [accept, setAccept] = useState(false);
   const run = useMutation({
@@ -244,16 +250,15 @@ export function UpdateAppDialog({
   });
   const err = shownError(run.error, text);
   return (
-    <Dialog open onClose={onClose} title={`${app.name} aktualisieren`}>
+    <Dialog open onClose={onClose} title={t('updateDialog', { name: app.name })}>
       <div className="hz-dialog-body" data-testid="app-update">
         <p className="hz-dialog-text">
-          Aktualisieren lädt die Images neu und startet {app.name} auf {app.serverName} mit der
-          aktuellen Vorlage neu.
+          {t('updateText', { name: app.name, server: app.serverName })}
         </p>
         <ExceptionsNotice
           exceptions={exceptions}
           accept={accept}
-          doing="Zum Aktualisieren"
+          doing={t('doingUpdate')}
           onAccept={(v) => {
             setAccept(v);
             run.reset();
@@ -261,14 +266,14 @@ export function UpdateAppDialog({
         />
         {err ? <FormError title={err} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button
             variant="primary"
             icon="lock"
             disabled={!accept || run.isPending}
             onClick={() => run.mutate()}
           >
-            {run.isPending ? 'Startet …' : 'Mit Code aktualisieren'}
+            {run.isPending ? t('starting') : t('updateWithCode')}
           </Button>
         </div>
       </div>
@@ -284,14 +289,16 @@ export function SecretsDialog({
   app: InstalledApp;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(installedDict);
   return (
-    <Dialog open onClose={onClose} title={`Passwörter von ${app.name}`}>
+    <Dialog open onClose={onClose} title={t('secretsDialog', { name: app.name })}>
       <SecretsBody app={app} onClose={onClose} />
     </Dialog>
   );
 }
 
 function SecretsBody({ app, onClose }: { app: InstalledApp; onClose: () => void }): ReactElement {
+  const t = useT(installedDict);
   const load = useMutation({ mutationFn: () => fetchAppSecrets(app.id) });
   const { mutate } = load;
   useEffect(() => mutate(), [mutate]);
@@ -301,28 +308,22 @@ function SecretsBody({ app, onClose }: { app: InstalledApp; onClose: () => void 
   const keys = Object.keys(values).sort();
   return (
     <div className="hz-dialog-body">
-      {load.isPending ? <p className="hz-dialog-text">Wartet auf den Code …</p> : null}
-      {cancelled ? (
-        <p className="hz-dialog-text">Ohne Code bleiben die Passwörter verborgen.</p>
-      ) : null}
+      {load.isPending ? <p className="hz-dialog-text">{t('waitingCode')}</p> : null}
+      {cancelled ? <p className="hz-dialog-text">{t('noCode')}</p> : null}
       {err ? <FormError title={err} /> : null}
-      {load.data && keys.length === 0 ? (
-        <p className="hz-dialog-text">Diese App hat keine gespeicherten Passwörter.</p>
-      ) : null}
+      {load.data && keys.length === 0 ? <p className="hz-dialog-text">{t('noSecrets')}</p> : null}
       {keys.map((k) => (
         <CopyBlock key={k} label={k} text={values[k] ?? ''} inline />
       ))}
-      {load.data ? (
-        <p className="app-text">Nicht weitergeben. Fenster schließen, wenn du fertig bist.</p>
-      ) : null}
+      {load.data ? <p className="app-text">{t('dontShare')}</p> : null}
       <div className="hz-dialog-foot">
         {cancelled ? (
           <Button icon="lock" onClick={() => load.mutate()}>
-            Mit Code anzeigen
+            {t('showWithCode')}
           </Button>
         ) : null}
         <Button onClick={onClose} data-autofocus="">
-          Schließen
+          {t('close')}
         </Button>
       </div>
     </div>
@@ -337,8 +338,14 @@ export function RemoveAppDialog({
   app: InstalledApp;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(installedDict);
   return (
-    <Dialog open onClose={onClose} title={`${app.name} entfernen`} dismissable={false}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('removeDialog', { name: app.name })}
+      dismissable={false}
+    >
       <RemoveForm app={app} onClose={onClose} />
     </Dialog>
   );
@@ -351,6 +358,7 @@ export function RemoveForm({
   app: InstalledApp;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(installedDict);
   const qc = useQueryClient();
   const [typed, setTyped] = useState('');
   const [deleteData, setDeleteData] = useState(false);
@@ -374,11 +382,12 @@ export function RemoveForm({
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <p className="hz-dialog-text">
-        Stoppt und entfernt die Container von {app.name} auf {app.serverName} (compose down, ohne
-        Volumes). Zum Bestätigen den Ordnernamen <code>{app.appId}</code> eintippen.
+        {t('removeTextA', { name: app.name, server: app.serverName })}
+        <code>{app.appId}</code>
+        {t('removeTextB')}
       </p>
       <Field
-        label="Ordnername"
+        label={t('folderName')}
         mono
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
@@ -389,29 +398,23 @@ export function RemoveForm({
         data-autofocus=""
       />
       <Toggle
-        label="Daten löschen"
-        hint={`Löscht auch ${dir} mit data/, .env und compose.yml. Nicht rückgängig zu machen.`}
+        label={t('deleteData')}
+        hint={t('deleteDataHint', { dir })}
         checked={deleteData}
         onChange={setDeleteData}
       />
       {deleteData ? (
-        <Alert tone="crit" title={`Alle Daten in ${dir} gehen verloren.`}>
-          Fotos, Datenbanken, Einstellungen: alles, was die App gespeichert hat. Vorher sichern.
+        <Alert tone="crit" title={t('dataLost', { dir })}>
+          {t('dataLostText')}
         </Alert>
       ) : (
-        <p className="app-text">
-          Ohne Haken bleibt {dir} liegen, eine neue Installation findet die Daten wieder.
-        </p>
+        <p className="app-text">{t('dataKept', { dir })}</p>
       )}
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="danger" type="submit" icon="lock" disabled={!match || del.isPending}>
-          {del.isPending
-            ? 'Entfernt …'
-            : deleteData
-              ? 'Mit Code samt Daten entfernen'
-              : 'Mit Code entfernen'}
+          {del.isPending ? t('removing') : deleteData ? t('removeWithData') : t('removeWithCode')}
         </Button>
       </div>
     </form>
@@ -430,6 +433,7 @@ export function ParamsDialog({
   app: InstalledApp;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(installedDict);
   const q = useQuery({
     queryKey: appTemplateKey(app.templateId),
     queryFn: ({ signal }) => fetchAppTemplate(app.templateId, signal),
@@ -439,7 +443,7 @@ export function ParamsDialog({
     <Dialog
       open
       onClose={onClose}
-      title={`Werte von ${app.name} ändern`}
+      title={t('paramsDialog', { name: app.name })}
       className="app-dialog-wide"
       dismissable={false}
     >
@@ -459,10 +463,10 @@ export function ParamsDialog({
           {q.isError ? (
             <FormError title={text(q.error)} />
           ) : (
-            <p className="hz-dialog-text">Lade Vorlage …</p>
+            <p className="hz-dialog-text">{t('loadingTemplate')}</p>
           )}
           <div className="hz-dialog-foot">
-            <Button onClick={onClose}>Schließen</Button>
+            <Button onClick={onClose}>{t('close')}</Button>
           </div>
         </div>
       )}
@@ -482,6 +486,7 @@ export function ParamsForm({
   exceptions?: readonly AppException[];
   onClose: () => void;
 }): ReactElement {
+  const t = useT(installedDict);
   const [accept, setAccept] = useState(false);
   const qc = useQueryClient();
   const fields = editableParams(params);
@@ -509,7 +514,7 @@ export function ParamsForm({
     }
     setErrors({});
     if (!res.body) {
-      setNotice('Nichts geändert.');
+      setNotice(t('nothingChanged'));
       return;
     }
     save.mutate({ ...res.body, acceptExceptions: exceptions.length > 0 && accept });
@@ -518,8 +523,7 @@ export function ParamsForm({
   return (
     <form className="hz-dialog-body hz-form" onSubmit={submit} noValidate data-testid="app-params">
       <p className="hz-dialog-text">
-        Speichern schreibt die .env neu und startet {app.name} auf {app.serverName} neu (wie
-        Aktualisieren). Ports bleiben, wie sie sind. Leere Passwortfelder bleiben unverändert.
+        {t('paramsText', { name: app.name, server: app.serverName })}
       </p>
       {fields.length ? (
         <div className="app-fields">
@@ -539,12 +543,12 @@ export function ParamsForm({
           ))}
         </div>
       ) : (
-        <p className="app-empty">Diese Vorlage hat außer Ports keine Werte.</p>
+        <p className="app-empty">{t('noParams')}</p>
       )}
       <ExceptionsNotice
         exceptions={exceptions}
         accept={accept}
-        doing="Zum Speichern"
+        doing={t('doingSave')}
         onAccept={(v) => {
           setAccept(v);
           save.reset();
@@ -553,14 +557,14 @@ export function ParamsForm({
       {notice ? <Alert tone="ok" title={notice} /> : null}
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button
           variant="primary"
           type="submit"
           icon="lock"
           disabled={save.isPending || fields.length === 0 || (exceptions.length > 0 && !accept)}
         >
-          {save.isPending ? 'Speichert …' : 'Mit Code speichern'}
+          {save.isPending ? t('saving') : t('saveWithCode')}
         </Button>
       </div>
     </form>

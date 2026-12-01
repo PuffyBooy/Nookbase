@@ -1,11 +1,12 @@
 import QRCode from 'qrcode';
 import { Secret, TOTP } from 'otpauth';
+import { PRODUCT_NAME } from '@hz/shared';
 
 /** RFC 6238 defaults that every authenticator app supports. */
 const PERIOD = 30;
 const DIGITS = 6;
 const ALGORITHM = 'SHA1';
-const ISSUER = 'Homelab-Zentrale';
+const ISSUER = PRODUCT_NAME;
 
 export function newTotpSecret(): string {
   return new Secret({ size: 20 }).base32;

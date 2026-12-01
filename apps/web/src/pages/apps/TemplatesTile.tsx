@@ -25,6 +25,9 @@ import {
   type TemplateErrors,
 } from '../../lib/apps.js';
 import { errorText } from '../../lib/errors.js';
+import { getLang } from '../../i18n/lang.js';
+import { useT } from '../../i18n/dict.js';
+import { catalogDict } from './i18n.js';
 
 const text = (err: unknown): string => appErrorText(err, errorText);
 
@@ -34,14 +37,15 @@ export function TemplatesTile({
 }: {
   templates: readonly AppTemplateSummary[];
 }): ReactElement {
+  const t = useT(catalogDict);
   const own = templates
-    .filter((t) => t.source === 'custom')
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    .filter((x) => x.source === 'custom')
+    .sort((a, b) => a.name.localeCompare(b.name, getLang() === 'de' ? 'de' : 'en'));
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [removing, setRemoving] = useState<AppTemplateSummary | null>(null);
   return (
     <Tile
-      title="Eigene Vorlagen"
+      title={t('ownTemplates')}
       className="app-wrap-tile"
       icon="plus"
       count={String(own.length)}
@@ -49,48 +53,40 @@ export function TemplatesTile({
       flush
       actions={
         <Button size="sm" icon="plus" onClick={() => setEditing('new')}>
-          Vorlage anlegen
+          {t('newTemplate')}
         </Button>
       }
-      footer={
-        <span className="app-foot-text">
-          Gleiche Sicherheitsprüfung wie die eingebauten: kein privileged, kein Docker-Socket, Ports
-          nur über $&#123;BIND&#125;
-        </span>
-      }
+      footer={<span className="app-foot-text">{t('ownFooter')}</span>}
     >
       {own.length === 0 ? (
-        <p className="app-empty app-pad">
-          Noch keine eigene Vorlage. Eine compose.yml mit Platzhaltern wie $&#123;WEB_PORT&#125;
-          wird zur Vorlage.
-        </p>
+        <p className="app-empty app-pad">{t('noOwn')}</p>
       ) : (
-        own.map((t) => (
+        own.map((x) => (
           <ServiceRow
-            key={t.id}
-            name={t.name}
-            host={`${t.id} · ${APP_CATEGORY_LABELS[t.category]} · ${templateMeta(t)}`}
+            key={x.id}
+            name={x.name}
+            host={`${x.id} · ${APP_CATEGORY_LABELS[x.category]} · ${templateMeta(x)}`}
             status="info"
-            meta={t.installed ? `${t.installed}× installiert` : 'nicht installiert'}
+            meta={x.installed ? t('installedN', { n: x.installed }) : t('notInstalled')}
             actions={
               <>
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`${t.name} bearbeiten`}
-                  onClick={() => setEditing(t.id)}
+                  aria-label={t('editLabel', { name: x.name })}
+                  onClick={() => setEditing(x.id)}
                 >
-                  Bearbeiten
+                  {t('edit')}
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`${t.name} löschen`}
-                  disabled={t.installed > 0}
-                  title={t.installed > 0 ? 'Erst die Installationen entfernen' : undefined}
-                  onClick={() => setRemoving(t)}
+                  aria-label={t('deleteLabel', { name: x.name })}
+                  disabled={x.installed > 0}
+                  title={x.installed > 0 ? t('removeFirst') : undefined}
+                  onClick={() => setRemoving(x)}
                 >
-                  Löschen
+                  {t('delete')}
                 </Button>
               </>
             }
@@ -109,33 +105,34 @@ export function TemplatesTile({
 }
 
 function RemoveTemplate({
-  t,
+  t: tpl,
   onClose,
 }: {
   t: AppTemplateSummary;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(catalogDict);
   const qc = useQueryClient();
   const del = useMutation({
-    mutationFn: () => deleteAppTemplate(t.id),
+    mutationFn: () => deleteAppTemplate(tpl.id),
     onSuccess: () => {
       qc.setQueryData<AppTemplateSummary[]>(appTemplatesKey, (old) =>
-        old?.filter((x) => x.id !== t.id),
+        old?.filter((x) => x.id !== tpl.id),
       );
       onClose();
     },
   });
   return (
     <ConfirmDialog
-      title={`Vorlage ${t.name} löschen?`}
-      action="Löschen"
+      title={t('deleteTitle', { name: tpl.name })}
+      action={t('delete')}
       busy={del.isPending}
       error={del.error}
       errorTextOf={text}
       onConfirm={() => del.mutate()}
       onClose={onClose}
     >
-      Installierte Apps sind nicht betroffen, aber ohne Vorlage geht kein Update mehr.
+      {t('deleteText')}
     </ConfirmDialog>
   );
 }
@@ -147,6 +144,7 @@ export function TemplateEditorDialog({
   id?: string | undefined;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(catalogDict);
   const q = useQuery({
     queryKey: appTemplateKey(id ?? ''),
     queryFn: ({ signal }) => fetchAppTemplate(id ?? '', signal),
@@ -156,7 +154,7 @@ export function TemplateEditorDialog({
     <Dialog
       open
       onClose={onClose}
-      title={id ? `Vorlage ${q.data?.meta.name ?? id} bearbeiten` : 'Eigene Vorlage anlegen'}
+      title={id ? t('editTitle', { name: q.data?.meta.name ?? id }) : t('createTitle')}
       className="app-dialog-wide hz-dialog-sheet"
       dismissable={false}
     >
@@ -169,10 +167,10 @@ export function TemplateEditorDialog({
           {q.error ? (
             <FormError title={errorText(q.error)} />
           ) : (
-            <p className="hz-dialog-text">Lade Vorlage …</p>
+            <p className="hz-dialog-text">{t('loading')}</p>
           )}
           <div className="hz-dialog-foot">
-            <Button onClick={onClose}>Abbrechen</Button>
+            <Button onClick={onClose}>{t('cancel')}</Button>
           </div>
         </div>
       )}
@@ -189,6 +187,7 @@ export function TemplateForm({
   initial?: TemplateDraft | undefined;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(catalogDict);
   const qc = useQueryClient();
   const composeId = useId();
   const paramsId = useId();
@@ -228,7 +227,7 @@ export function TemplateForm({
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
       <div className="app-fields">
         <Field
-          label="Kennung"
+          label={t('id')}
           mono
           value={d.id}
           onChange={(e) => set('id', e.target.value.trim().toLowerCase())}
@@ -237,12 +236,12 @@ export function TemplateForm({
           autoCapitalize="none"
           spellCheck={false}
           disabled={!!id}
-          hint={id ? 'Lässt sich nicht ändern.' : 'Auch Vorschlag für den App-Ordner.'}
+          hint={id ? t('idFixed') : t('idHint')}
           error={errors.id}
           data-autofocus=""
         />
         <Field
-          label="Name"
+          label={t('name')}
           value={d.name}
           onChange={(e) => set('name', e.target.value)}
           maxLength={40}
@@ -251,7 +250,7 @@ export function TemplateForm({
         />
         <Field
           className="app-fields-wide"
-          label="Beschreibung"
+          label={t('description')}
           value={d.description}
           onChange={(e) => set('description', e.target.value)}
           maxLength={300}
@@ -259,23 +258,23 @@ export function TemplateForm({
           error={errors.description}
         />
         <SelectField
-          label="Kategorie"
+          label={t('category')}
           value={d.category}
           options={APP_CATEGORIES.map((c) => ({ value: c, label: APP_CATEGORY_LABELS[c] }))}
           onChange={(e) => set('category', e.target.value as AppCategory)}
         />
         <Field
-          label="Version"
+          label={t('version')}
           mono
           value={d.version}
           onChange={(e) => set('version', e.target.value)}
           placeholder="1.27.3"
           autoComplete="off"
-          hint="Version, zu der die gepinnten Images gehören."
+          hint={t('versionHint')}
           error={errors.version}
         />
         <Field
-          label="Website (optional)"
+          label={t('website')}
           type="url"
           value={d.website}
           onChange={(e) => set('website', e.target.value)}
@@ -284,7 +283,7 @@ export function TemplateForm({
           error={errors.website}
         />
         <Field
-          label="RAM mindestens in MB"
+          label={t('minRam')}
           mono
           inputMode="numeric"
           value={d.minRamMb}
@@ -292,7 +291,7 @@ export function TemplateForm({
           error={errors.minRamMb}
         />
         <div className="hz-field">
-          <span className="hz-field-label">Architektur</span>
+          <span className="hz-field-label">{t('arch')}</span>
           <Toggle label="amd64" checked={d.amd64} onChange={(on) => set('amd64', on)} />
           <Toggle label="arm64" checked={d.arm64} onChange={(on) => set('arm64', on)} />
           {errors.arch ? <span className="hz-field-error">{errors.arch}</span> : null}
@@ -300,21 +299,21 @@ export function TemplateForm({
       </div>
       <TextArea
         id={hintsId}
-        label="Hinweise vor dem Installieren (optional)"
+        label={t('hints')}
         value={d.hints}
         rows={2}
         onChange={(v) => set('hints', v)}
-        hint="Eine Zeile pro Hinweis, höchstens 6."
+        hint={t('hintsHint')}
         error={errors.hints}
       />
       <TextArea
         id={paramsId}
-        label="Parameter (JSON)"
+        label={t('params')}
         value={d.params}
         rows={6}
         mono
         onChange={(v) => set('params', v)}
-        hint="Typen: string, password, port, number, select, bool. Die Zentrale setzt selbst APP_ID, APP_DIR, BIND, TZ, PUID, PGID."
+        hint={t('paramsHint')}
         error={errors.params}
       />
       <TextArea
@@ -324,14 +323,14 @@ export function TemplateForm({
         rows={14}
         mono
         onChange={(v) => set('compose', v)}
-        hint="Ports immer als ${BIND}:${PORT}:…, Daten nur unter ./data/. Kein privileged, kein cap_add, keine devices, kein docker.sock, kein host-Netz."
+        hint={t('composeHint')}
         error={errors.compose}
       />
       {err ? <FormError title={err} /> : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" disabled={save.isPending}>
-          {save.isPending ? 'Prüft …' : 'Speichern'}
+          {save.isPending ? t('checking') : t('save')}
         </Button>
       </div>
     </form>

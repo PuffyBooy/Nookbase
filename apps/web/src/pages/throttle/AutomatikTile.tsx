@@ -30,16 +30,8 @@ import {
   type WindowErrors,
 } from '../../lib/throttle.js';
 import { useAuthState } from '../../lib/useAuthState.js';
-
-const TIER_OPTIONS = [
-  { value: 'niedrig', label: 'niedrig' },
-  { value: 'normal', label: 'normal' },
-] as const;
-
-const MODE_OPTIONS = [
-  { value: 'no_throttle', label: 'ohne Drosselung' },
-  { value: 'cpus', label: 'mit X Kernen' },
-] as const;
+import { useT } from '../../i18n/dict.js';
+import { throttleDict } from './i18n.js';
 
 /** Server detail, section "Automatik" (SPEC 6a, ROADMAP M10). */
 export function AutomatikTile({
@@ -49,6 +41,7 @@ export function AutomatikTile({
   serverId: string;
   serverName: string;
 }): ReactElement {
+  const t = useT(throttleDict);
   const q = useQuery({
     queryKey: serverThrottleKey(serverId),
     queryFn: ({ signal }) => fetchServerThrottle(serverId, signal),
@@ -56,7 +49,7 @@ export function AutomatikTile({
   });
   const auth = useAuthState();
   return (
-    <Tile title="Automatik" icon="cpu" span={4}>
+    <Tile title={t('automatic')} icon="cpu" span={4}>
       {q.data ? (
         <AutomatikForm
           key={serverId}
@@ -68,7 +61,7 @@ export function AutomatikTile({
         <FormError title={errorText(q.error)} />
       ) : (
         <p className="app-empty" role="status">
-          Lade Automatik …
+          {t('loading')}
         </p>
       )}
     </Tile>
@@ -84,6 +77,7 @@ export function AutomatikForm({
   serverName: string;
   timeZone: string | undefined;
 }): ReactElement {
+  const t = useT(throttleDict);
   const qc = useQueryClient();
   const [draft, setDraft] = useState<SettingsDraft>(() => settingsDraft(data.settings));
   const [windows, setWindows] = useState<WindowDraft[]>(() => data.schedules.map(windowDraft));
@@ -131,7 +125,7 @@ export function AutomatikForm({
   return (
     <form ref={formRef} className="hz-form" onSubmit={submit} noValidate>
       <dl className="app-kv">
-        <dt>Zustand</dt>
+        <dt>{t('state')}</dt>
         <dd>
           <StatusDot
             status={phaseStatus(s.phase)}
@@ -143,8 +137,8 @@ export function AutomatikForm({
         <dd>{ramStatusText(s)}</dd>
       </dl>
       <Toggle
-        label="Automatik"
-        hint={`Aus: auf ${serverName} wird nichts automatisch gedrosselt, gestoppt oder neu gestartet.`}
+        label={t('automatic')}
+        hint={t('automaticOffHint', { name: serverName })}
         checked={draft.enabled}
         onChange={(v) => {
           setDraft((d) => ({ ...d, enabled: v }));
@@ -152,7 +146,7 @@ export function AutomatikForm({
         }}
       />
       <fieldset className="app-fieldset">
-        <legend className="hz-label">Schwellen</legend>
+        <legend className="hz-label">{t('thresholds')}</legend>
         <div className="app-threshold-grid">
           {SETTINGS_FIELDS.map((f) => (
             <Field
@@ -176,13 +170,10 @@ export function AutomatikForm({
       </fieldset>
       <fieldset className="app-fieldset">
         <legend className="hz-label">
-          Zeitpläne · {windows.length} von {MAX_SCHEDULE_WINDOWS}
+          {t('schedules', { n: windows.length, max: MAX_SCHEDULE_WINDOWS })}
         </legend>
-        <p className="app-text">
-          Zeitzone: {timeZone ?? 'unbekannt'}. In einem Fenster gilt für die Stufe etwas anderes, z.
-          B. niedrig Mo–Fr 18:00–23:00 ohne Drosselung.
-        </p>
-        {windows.length === 0 ? <p className="app-empty">Kein Zeitfenster.</p> : null}
+        <p className="app-text">{t('timeZone', { tz: timeZone ?? t('unknown') })}</p>
+        {windows.length === 0 ? <p className="app-empty">{t('noWindow')}</p> : null}
         {windows.map((w, i) => (
           <WindowRow
             key={w.key}
@@ -207,20 +198,20 @@ export function AutomatikForm({
               touch();
             }}
           >
-            Zeitfenster hinzufügen
+            {t('addWindow')}
           </Button>
           {full ? (
-            <span className="app-text">Höchstens {MAX_SCHEDULE_WINDOWS} Zeitfenster.</span>
+            <span className="app-text">{t('maxWindows', { n: MAX_SCHEDULE_WINDOWS })}</span>
           ) : null}
         </div>
       </fieldset>
       {save.error && !isApiError(save.error, 'step_up_required') ? (
         <FormError title={errorText(save.error)} />
       ) : null}
-      {save.isSuccess ? <Alert tone="ok" title="Automatik gespeichert." /> : null}
+      {save.isSuccess ? <Alert tone="ok" title={t('saved')} /> : null}
       <div className="hz-form-actions">
         <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? 'Speichert …' : 'Speichern'}
+          {save.isPending ? t('saving') : t('save')}
         </Button>
       </div>
     </form>
@@ -242,31 +233,35 @@ function WindowRow({
   onChange: (next: Partial<WindowDraft>) => void;
   onRemove: () => void;
 }): ReactElement {
+  const t = useT(throttleDict);
   const daysId = useId();
   const n = index + 1;
+  const tierOptions = [
+    { value: 'niedrig', label: t('tierLow') },
+    { value: 'normal', label: t('tierNormal') },
+  ];
+  const modeOptions = [
+    { value: 'no_throttle', label: t('modeNoThrottle') },
+    { value: 'cpus', label: t('modeCpus') },
+  ];
   return (
-    <div className="app-window" role="group" aria-label={`Zeitfenster ${n}`}>
+    <div className="app-window" role="group" aria-label={t('windowN', { n })}>
       <div className="app-window-head">
-        <span className="hz-label">Fenster {n}</span>
-        {active ? <Badge tone="info">aktiv</Badge> : null}
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={`Zeitfenster ${n} entfernen`}
-          onClick={onRemove}
-        >
-          Entfernen
+        <span className="hz-label">{t('windowShort', { n })}</span>
+        {active ? <Badge tone="info">{t('active')}</Badge> : null}
+        <Button size="sm" variant="ghost" aria-label={t('removeWindow', { n })} onClick={onRemove}>
+          {t('remove')}
         </Button>
       </div>
       <div className="app-window-grid">
         <SelectField
-          label="Stufe"
+          label={t('tier')}
           value={w.tier}
-          options={TIER_OPTIONS}
+          options={tierOptions}
           onChange={(e) => onChange({ tier: e.target.value === 'normal' ? 'normal' : 'niedrig' })}
         />
         <Field
-          label="Von"
+          label={t('from')}
           mono
           inputMode="numeric"
           value={w.from}
@@ -277,7 +272,7 @@ function WindowRow({
           onChange={(e) => onChange({ from: e.target.value })}
         />
         <Field
-          label="Bis"
+          label={t('to')}
           mono
           inputMode="numeric"
           value={w.to}
@@ -288,18 +283,18 @@ function WindowRow({
           onChange={(e) => onChange({ to: e.target.value })}
         />
         <SelectField
-          label="Modus"
+          label={t('mode')}
           value={w.mode}
-          options={MODE_OPTIONS}
+          options={modeOptions}
           onChange={(e) => onChange({ mode: e.target.value === 'cpus' ? 'cpus' : 'no_throttle' })}
         />
         {w.mode === 'cpus' ? (
           <Field
-            label="Kerne"
+            label={t('cores')}
             mono
             inputMode="decimal"
             value={w.cpus}
-            hint="0,1 bis 64"
+            hint={t('coresHint')}
             error={errors.cpus}
             autoComplete="off"
             onChange={(e) => onChange({ cpus: e.target.value })}
@@ -308,7 +303,7 @@ function WindowRow({
       </div>
       <div className="hz-field">
         <span className="hz-field-label" id={daysId}>
-          Tage
+          {t('days')}
         </span>
         <div className="app-days" role="group" aria-labelledby={daysId}>
           {WEEKDAYS.map((d) => {

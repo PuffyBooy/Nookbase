@@ -18,8 +18,14 @@ import { useModules } from '../../lib/useModules.js';
 import { installModpack, planModpack, planSummary } from '../../lib/wishes.js';
 import { aiErrorText } from '../suggestions/SuggestionsPage.js';
 import { PackImportTile } from './PackImportTile.js';
+import { useT } from '../../i18n/dict.js';
+import { gameShareDict } from './i18n.js';
 
-const REASON_TEXT = { block: 'Baustein', ai: 'von der KI', dependency: 'Abhängigkeit' } as const;
+const REASON_TEXT = {
+  block: 'reasonBlock',
+  ai: 'reasonAi',
+  dependency: 'reasonDependency',
+} as const;
 
 /**
  * M24 extra "Modpack-Assistent": pick categories or describe the server, get a list of
@@ -28,6 +34,7 @@ const REASON_TEXT = { block: 'Baustein', ai: 'von der KI', dependency: 'Abhängi
  * Without the AI module the curated blocks and keywords are used.
  */
 export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(gameShareDict);
   const qc = useQueryClient();
   const modules = useModules();
   const [cats, setCats] = useState<ModpackCategory[]>([]);
@@ -60,13 +67,10 @@ export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
   return (
     <div className="hz-grid app-grid">
       <PackImportTile game={game} />
-      <Tile title="Modpack-Assistent" icon="gamepad" span={4}>
+      <Tile title={t('modpack')} icon="gamepad" span={4}>
         <div className="app-stack" data-testid="modpack">
-          <p className="app-text">
-            Wähle, was der Server können soll. Die Liste enthält nur Mods mit einer passenden
-            Version, Abhängigkeiten kommen automatisch dazu.
-          </p>
-          <div className="app-modpack-cats" role="group" aria-label="Kategorien">
+          <p className="app-text">{t('modpackIntro')}</p>
+          <div className="app-modpack-cats" role="group" aria-label={t('categories')}>
             {MODPACK_CATEGORIES.map((c) => (
               <label key={c} className="app-check app-check-line">
                 <input
@@ -79,8 +83,8 @@ export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
             ))}
           </div>
           <Field
-            label="Oder beschreiben"
-            placeholder="Survival mit Webkarte, wenig Lag"
+            label={t('describe')}
+            placeholder={t('describePlaceholder')}
             value={text}
             maxLength={500}
             onChange={(e) => setText(e.target.value)}
@@ -88,7 +92,7 @@ export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
           {modules.ai ? (
             <label className="app-check app-check-line">
               <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} />
-              <span>Mit KI suchen (sendet nur die Beschreibung und Suchtreffer)</span>
+              <span>{t('withAi')}</span>
             </label>
           ) : null}
           {plan.error ? <FormError title={aiErrorText(plan.error)} /> : null}
@@ -97,37 +101,37 @@ export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
               disabled={plan.isPending || (cats.length === 0 && text.trim() === '')}
               onClick={() => plan.mutate()}
             >
-              {plan.isPending ? 'Suche …' : 'Liste erstellen'}
+              {plan.isPending ? t('searching') : t('makeList')}
             </Button>
           </div>
           {p ? (
             <>
               <p className="app-text" data-testid="modpack-summary">
                 {planSummary(p)} · {p.ramText}
-                {p.usedAi ? ' · mit KI' : ''}
+                {p.usedAi ? t('withAiSuffix') : ''}
               </p>
               {p.mods.length ? (
-                <ul className="app-modpack-list" aria-label="Mods">
+                <ul className="app-modpack-list" aria-label={t('modsAria')}>
                   {p.mods.map((m) => (
                     <li key={m.projectId} className="hz-row" data-testid="modpack-mod">
                       <div className="hz-row-main">
                         <span className="hz-row-name">{m.title}</span>
                         <span className="hz-row-sub">
                           {m.versionNumber} · {formatBytes(m.sizeBytes)}
-                          {m.requiredBy ? ` · gebraucht von ${m.requiredBy}` : ''}
+                          {m.requiredBy ? t('neededBy', { name: m.requiredBy }) : ''}
                         </span>
                       </div>
                       <div className="hz-row-meta">
-                        <Badge>{REASON_TEXT[m.reason]}</Badge>
+                        <Badge>{t(REASON_TEXT[m.reason])}</Badge>
                       </div>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="app-empty">Keine passenden Mods gefunden.</p>
+                <p className="app-empty">{t('noMods')}</p>
               )}
               {p.excluded.length ? (
-                <ul className="app-suggestion-evidence" aria-label="Weggelassen">
+                <ul className="app-suggestion-evidence" aria-label={t('excluded')}>
                   {p.excluded.map((x) => (
                     <li key={`${x.title}-${x.reason}`}>
                       {x.title}: {x.reason}
@@ -138,13 +142,13 @@ export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
               {install.data ? (
                 <Alert
                   tone={install.data.results.every((r) => r.ok) ? 'ok' : 'warn'}
-                  title={`Installiert. Backup vorher: ${install.data.backup ? 'ja' : 'nein'}. Neustart nötig, damit die Mods laden.`}
+                  title={t('installedAlert', { backup: install.data.backup ? t('yes') : t('no') })}
                 />
               ) : null}
               {p.mods.length && !install.data ? (
                 <div className="app-actions">
                   <Button variant="primary" onClick={() => setConfirming(true)}>
-                    Installieren …
+                    {t('installDots')}
                   </Button>
                 </div>
               ) : null}
@@ -153,23 +157,26 @@ export function GameModpackTab({ game }: { game: GameSummary }): ReactElement {
         </div>
       </Tile>
       {confirming && p ? (
-        <Dialog open onClose={() => setConfirming(false)} title={`${planSummary(p)} installieren?`}>
+        <Dialog
+          open
+          onClose={() => setConfirming(false)}
+          title={t('installQ', { summary: planSummary(p) })}
+        >
           <div className="hz-dialog-body app-stack">
             <p className="hz-dialog-text">
-              Vorher wird ein Backup von {game.name} gemacht. Schlägt es fehl, wird nichts
-              installiert. {p.ramText}
+              {t('installText', { name: game.name, ram: p.ramText })}
             </p>
             {install.error ? <FormError title={errorText(install.error)} /> : null}
             <div className="hz-dialog-foot">
               <Button onClick={() => setConfirming(false)} data-autofocus="">
-                Abbrechen
+                {t('cancel')}
               </Button>
               <Button
                 variant="primary"
                 disabled={install.isPending}
                 onClick={() => install.mutate(p)}
               >
-                {install.isPending ? 'Läuft …' : 'Installieren'}
+                {install.isPending ? t('running') : t('install')}
               </Button>
             </div>
           </div>

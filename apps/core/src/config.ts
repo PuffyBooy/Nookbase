@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { MODULES, type ModuleId } from '@hz/shared';
+import {
+  DEFAULT_LANGUAGE,
+  languageSchema,
+  MODULES,
+  type Language,
+  type ModuleId,
+} from '@hz/shared';
 import { DEFAULT_TIME_ZONE, isValidTimeZone } from './timezone.js';
 
 const boolFlag = z
@@ -97,6 +103,13 @@ export const configSchema = z.object({
   // until the admin account exists; after the first setup only Einstellungen -> Module
   // decides.
   HZ_INITIAL_MODULES: optionalEnv(initialModules),
+  // M42: UI language of a new installation until the admin picks one (en or de).
+  HZ_DEFAULT_LANGUAGE: optionalEnv(languageSchema),
+  // M42: 0 skips the first-start wizard of a new installation (automated installs).
+  HZ_SETUP_WIZARD: z
+    .enum(['0', '1', 'true', 'false'])
+    .default('1')
+    .transform((v) => v === '1' || v === 'true'),
   // M22: Azure endpoints for tests and e2e (a fake Azure). Used only with HZ_DEMO=1 and
   // only when the value is exactly http://127.0.0.1:<port> (cloud/azure.ts), else ignored.
   HZ_AZURE_LOGIN_URL: optionalEnv(z.string().max(100)),
@@ -140,6 +153,10 @@ export interface Config {
   timeZone: string;
   /** Wizard module choice, applied only before the first setup. */
   initialModules: Partial<Record<ModuleId, boolean>> | undefined;
+  /** M42: HZ_DEFAULT_LANGUAGE, else en. */
+  defaultLanguage: Language;
+  /** M42: HZ_SETUP_WIZARD (default on). */
+  setupWizard: boolean;
   /** Raw Azure endpoint overrides; cloud/azure.ts decides whether they apply. */
   azureOverrides: { login?: string; management?: string; prices?: string };
   tailscaleApiOverride?: string;
@@ -198,6 +215,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     vapidSubject: c.HZ_VAPID_SUBJECT,
     timeZone: c.HZ_TIMEZONE ?? DEFAULT_TIME_ZONE,
     initialModules: c.HZ_INITIAL_MODULES,
+    defaultLanguage: c.HZ_DEFAULT_LANGUAGE ?? DEFAULT_LANGUAGE,
+    setupWizard: c.HZ_SETUP_WIZARD,
     azureOverrides: {
       ...(c.HZ_AZURE_LOGIN_URL !== undefined ? { login: c.HZ_AZURE_LOGIN_URL } : {}),
       ...(c.HZ_AZURE_MANAGEMENT_URL !== undefined ? { management: c.HZ_AZURE_MANAGEMENT_URL } : {}),

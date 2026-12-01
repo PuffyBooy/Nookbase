@@ -20,7 +20,7 @@ import {
   canRescan,
   createFileRequest,
   emptyDraft,
-  EXPIRY_OPTIONS,
+  expiryOptions,
   fetchFileRequests,
   fileRequestsKey,
   folderFromLabel,
@@ -28,7 +28,7 @@ import {
   revokeFileRequest,
   SIZE_OPTIONS,
   toggleType,
-  TYPE_OPTIONS,
+  typeOptions,
   typesText,
   uploadAction,
   uploadState,
@@ -39,6 +39,8 @@ import {
 } from '../../lib/fileRequests.js';
 import { formatBytes, formatWhen } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
+import { useT } from '../../i18n/dict.js';
+import { filesDict } from './i18n.js';
 
 const REFRESH_MS = 10_000;
 
@@ -48,6 +50,7 @@ const REFRESH_MS = 10_000;
  * from quarantine (step-up) or delete it.
  */
 export function FileRequestsPage(): ReactElement | null {
+  const t = useT(filesDict);
   const now = useNow(30_000);
   const data = useQuery({
     queryKey: fileRequestsKey,
@@ -68,50 +71,39 @@ export function FileRequestsPage(): ReactElement | null {
       <div className="hz-grid app-grid" data-testid="file-requests">
         {!d.gateway ? (
           <div className="hz-span-4">
-            <Alert tone="info" title="Das Share-Gateway ist aus.">
-              Links funktionieren dann nur im Tailnet. Für Leute ohne Tailscale:{' '}
-              <Link to="/settings#share-gateway">Einstellungen → Share-Gateway</Link>.
+            <Alert tone="info" title={t('gatewayOffTitle')}>
+              {t('gatewayOffBody')} <Link to="/settings#share-gateway">{t('gatewayLink')}</Link>.
             </Alert>
           </div>
         ) : null}
         <Tile
-          title="Sammel-Links"
+          title={t('links')}
           icon="link"
           count={String(active)}
           span={4}
           flush
           actions={
             <Button variant="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>
-              Link erstellen
+              {t('createLink')}
             </Button>
           }
         >
-          {d.links.length === 0 ? (
-            <p className="app-empty app-pad">
-              Noch kein Link. Wer den Link hat, kann nur hochladen und sieht sonst nichts.
-            </p>
-          ) : null}
+          {d.links.length === 0 ? <p className="app-empty app-pad">{t('noLink')}</p> : null}
           {d.links.map((l) => (
             <LinkRow key={l.id} link={l} now={now} onRevoke={() => setRevoking(l)} />
           ))}
         </Tile>
         <UploadsTile data={d} now={now} waiting={waiting} />
-        <Tile title="Virenscan und Ablage" icon="lock" span={4}>
+        <Tile title={t('scanTitle')} icon="lock" span={4}>
           <dl className="app-kv">
-            <dt>Virenscanner</dt>
-            <dd>
-              {d.scanner === 'clamav'
-                ? 'ClamAV: saubere Dateien werden automatisch abgelegt.'
-                : 'keiner (HZ_CLAMAV_ADDR fehlt): jede Datei bleibt in Quarantäne, bis du sie freigibst.'}
-            </dd>
-            <dt>Quarantäne</dt>
-            <dd>höchstens 14 Tage, danach wird eine nicht freigegebene Datei gelöscht</dd>
-            <dt>Ablage</dt>
+            <dt>{t('scanner')}</dt>
+            <dd>{d.scanner === 'clamav' ? t('scannerClam') : t('scannerNone')}</dd>
+            <dt>{t('quarantine')}</dt>
+            <dd>{t('quarantineText')}</dd>
+            <dt>{t('storage')}</dt>
             <dd className="hz-mono">{d.root}</dd>
-            <dt>Druck-Warteschlange</dt>
-            <dd>
-              {d.printQueue ? 'verbunden' : 'noch nicht verfügbar (kommt mit dem 3D-Drucker-Modul)'}
-            </dd>
+            <dt>{t('printQueue')}</dt>
+            <dd>{d.printQueue ? t('printConnected') : t('printLater')}</dd>
           </dl>
         </Tile>
       </div>
@@ -132,18 +124,19 @@ function LinkRow({
   now: Date;
   onRevoke: () => void;
 }): ReactElement {
+  const t = useT(filesDict);
   const st = linkState(l, now);
   return (
     <div className="hz-row" data-testid="file-request">
       <div className="hz-row-main">
         <span className="hz-row-name">{l.label}</span>
         <div className="hz-row-sub">
-          {typesText(l.types)} · höchstens {formatBytes(l.maxMb * 1024 * 1024)} · Ordner{' '}
+          {t('linkSub', { types: typesText(l.types), size: formatBytes(l.maxMb * 1024 * 1024) })}{' '}
           <span className="hz-mono">{l.folder}</span>
-          {l.printQueue ? ' · Druck-Warteschlange' : ''}
+          {l.printQueue ? t('linkPrint') : ''}
         </div>
         <div className="hz-row-sub">
-          {st.when} · {l.uploads} von {l.maxUploads} Dateien
+          {t('linkCount', { when: st.when, n: l.uploads, max: l.maxUploads })}
         </div>
       </div>
       <div className="hz-row-meta">
@@ -152,7 +145,7 @@ function LinkRow({
       <div className="hz-row-actions">
         {l.state === 'revoked' ? null : (
           <Button size="sm" variant="danger" onClick={onRevoke}>
-            Widerrufen
+            {t('revoke')}
           </Button>
         )}
       </div>
@@ -169,6 +162,7 @@ function UploadsTile({
   now: Date;
   waiting: number;
 }): ReactElement {
+  const t = useT(filesDict);
   const qc = useQueryClient();
   const act = useMutation({
     mutationFn: ({ id, action }: { id: string; action: UploadAction }) => uploadAction(id, action),
@@ -178,15 +172,15 @@ function UploadsTile({
   const [deleting, setDeleting] = useState<FileUpload | null>(null);
   return (
     <Tile
-      title="Eingegangene Dateien"
+      title={t('uploads')}
       icon="check"
       count={String(d.uploads.length)}
       span={4}
       flush
       footer={
         <span className="app-foot-text">
-          {waiting > 0 ? `${waiting} in Quarantäne` : 'Nichts in Quarantäne'} · Freigeben ohne Scan
-          braucht einen Code aus der App
+          {waiting > 0 ? t('inQuarantine', { n: waiting }) : t('noneQuarantine')} ·{' '}
+          {t('footRelease')}
         </span>
       }
     >
@@ -195,9 +189,7 @@ function UploadsTile({
           <FormError title={errorText(act.error)} />
         </div>
       ) : null}
-      {d.uploads.length === 0 ? (
-        <p className="app-empty app-pad">Noch keine Datei angekommen.</p>
-      ) : null}
+      {d.uploads.length === 0 ? <p className="app-empty app-pad">{t('noUpload')}</p> : null}
       {d.uploads.map((u) => {
         const st = uploadState(u);
         return (
@@ -221,7 +213,7 @@ function UploadsTile({
                   disabled={busy(u)}
                   onClick={() => act.mutate({ id: u.id, action: 'rescan' })}
                 >
-                  Neu prüfen
+                  {t('rescan')}
                 </Button>
               ) : null}
               {canRelease(u) ? (
@@ -229,9 +221,9 @@ function UploadsTile({
                   size="sm"
                   disabled={busy(u)}
                   onClick={() => act.mutate({ id: u.id, action: 'release' })}
-                  aria-label={`${u.name} freigeben`}
+                  aria-label={t('releaseLabel', { name: u.name })}
                 >
-                  Freigeben
+                  {t('release')}
                 </Button>
               ) : null}
               {u.state === 'quarantine' ? (
@@ -240,9 +232,9 @@ function UploadsTile({
                   variant="danger"
                   disabled={busy(u)}
                   onClick={() => setDeleting(u)}
-                  aria-label={`${u.name} löschen`}
+                  aria-label={t('deleteLabel', { name: u.name })}
                 >
-                  Löschen
+                  {t('delete')}
                 </Button>
               ) : null}
             </div>
@@ -261,6 +253,7 @@ function DeleteDialog({
   upload: FileUpload;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(filesDict);
   const qc = useQueryClient();
   const del = useMutation({
     mutationFn: () => uploadAction(upload.id, 'delete'),
@@ -270,18 +263,21 @@ function DeleteDialog({
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`„${upload.name}“ löschen`} dismissable={false}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('deleteTitle', { name: upload.name })}
+      dismissable={false}
+    >
       <div className="hz-dialog-body">
-        <p className="hz-dialog-text">
-          Die Datei wird aus der Quarantäne gelöscht und kann nicht wiederhergestellt werden.
-        </p>
+        <p className="hz-dialog-text">{t('deleteText')}</p>
         {del.error ? <FormError title={errorText(del.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" onClick={() => del.mutate()} disabled={del.isPending}>
-            Löschen
+            {t('delete')}
           </Button>
         </div>
       </div>
@@ -296,6 +292,7 @@ function RevokeDialog({
   link: FileRequestLink;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(filesDict);
   const qc = useQueryClient();
   const revoke = useMutation({
     mutationFn: () => revokeFileRequest(link.id),
@@ -305,22 +302,24 @@ function RevokeDialog({
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`„${link.label}“ widerrufen`} dismissable={false}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('revokeTitle', { name: link.label })}
+      dismissable={false}
+    >
       <div className="hz-dialog-body">
-        <p className="hz-dialog-text">
-          Der Link funktioniert sofort nicht mehr, auch ein laufender Upload wird nicht mehr
-          angenommen. Angekommene Dateien bleiben.
-        </p>
+        <p className="hz-dialog-text">{t('revokeText')}</p>
         {revoke.error ? <FormError title={errorText(revoke.error)} /> : null}
         <div className="hz-dialog-foot">
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose}>{t('cancel')}</Button>
           <Button
             variant="danger"
             onClick={() => revoke.mutate()}
             disabled={revoke.isPending}
             data-autofocus=""
           >
-            Widerrufen
+            {t('revoke')}
           </Button>
         </div>
       </div>
@@ -335,12 +334,13 @@ function CreateDialog({
   printQueue: boolean;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(filesDict);
   const [created, setCreated] = useState<FileRequestCreated | null>(null);
   return (
     <Dialog
       open
       onClose={onClose}
-      title={created ? `Link für „${created.link.label}“` : 'Sammel-Link erstellen'}
+      title={created ? t('createdTitle', { name: created.link.label }) : t('createTitle')}
       className="app-dialog-wide"
       dismissable={false}
     >
@@ -362,6 +362,7 @@ function CreateForm({
   onClose: () => void;
   onCreated: (c: FileRequestCreated) => void;
 }): ReactElement {
+  const t = useT(filesDict);
   const qc = useQueryClient();
   const [draft, setDraft] = useState<FileRequestDraft>(emptyDraft);
   const [errors, setErrors] = useState<DraftErrors>({});
@@ -386,12 +387,9 @@ function CreateForm({
 
   return (
     <form className="hz-dialog-body" onSubmit={submit} noValidate>
-      <p className="hz-dialog-text">
-        Wer den Link hat, kann nur Dateien hochladen: keine Liste, kein Download. Jede Datei kommt
-        zuerst in Quarantäne. Erstellen braucht einen frischen Code aus der App.
-      </p>
+      <p className="hz-dialog-text">{t('createText')}</p>
       <Field
-        label="Titel"
+        label={t('title')}
         value={draft.label}
         onChange={(e) => {
           const label = e.target.value;
@@ -402,15 +400,15 @@ function CreateForm({
           }));
           setErrors((er) => ({ ...er, label: undefined, folder: undefined }));
         }}
-        placeholder="z. B. Druckdateien für Max"
+        placeholder={t('titlePlaceholder')}
         maxLength={60}
         autoComplete="off"
-        hint="Sieht die Person, die hochlädt."
+        hint={t('titleHint')}
         error={errors.label}
         data-autofocus=""
       />
       <Field
-        label="Ordner"
+        label={t('folder')}
         mono
         value={draft.folder}
         onChange={(e) => {
@@ -419,21 +417,21 @@ function CreateForm({
         }}
         maxLength={48}
         autoComplete="off"
-        hint="Unterordner in der Ablage, dorthin kommen freigegebene Dateien."
+        hint={t('folderHint')}
         error={errors.folder}
       />
       <fieldset
         className="app-fieldset"
         aria-describedby={errors.types ? 'fr-types-err' : undefined}
       >
-        <legend className="hz-label">Erlaubte Dateitypen</legend>
-        {TYPE_OPTIONS.map((t) => (
+        <legend className="hz-label">{t('types')}</legend>
+        {typeOptions().map((o) => (
           <Toggle
-            key={t.id}
-            label={t.label}
-            hint={t.exts}
-            checked={draft.types.includes(t.id)}
-            onChange={(on) => set('types', toggleType(draft.types, t.id, on))}
+            key={o.id}
+            label={o.label}
+            hint={o.exts}
+            checked={draft.types.includes(o.id)}
+            onChange={(on) => set('types', toggleType(draft.types, o.id, on))}
           />
         ))}
         {errors.types ? (
@@ -444,14 +442,14 @@ function CreateForm({
       </fieldset>
       <div className="app-form-row">
         <SelectField
-          label="Höchstgröße pro Datei"
+          label={t('maxSize')}
           value={draft.maxMb}
           onChange={(e) => set('maxMb', e.target.value)}
           options={SIZE_OPTIONS}
           error={errors.maxMb}
         />
         <Field
-          label="Höchstens Dateien"
+          label={t('maxFiles')}
           mono
           inputMode="numeric"
           value={draft.maxUploads}
@@ -460,19 +458,15 @@ function CreateForm({
           error={errors.maxUploads}
         />
         <SelectField
-          label="Läuft ab nach"
+          label={t('expires')}
           value={draft.expires}
           onChange={(e) => set('expires', e.target.value as FileRequestDraft['expires'])}
-          options={EXPIRY_OPTIONS}
+          options={expiryOptions()}
         />
       </div>
       <Toggle
-        label="Direkt in die Druck-Warteschlange"
-        hint={
-          printQueue
-            ? 'Freigegebene 3MF-, STL- und G-Code-Dateien landen auch in der Warteschlange.'
-            : 'Kommt mit dem 3D-Drucker-Modul.'
-        }
+        label={t('toPrintQueue')}
+        hint={printQueue ? t('toPrintHint') : t('toPrintLater')}
         checked={draft.printQueue}
         disabled={!printQueue}
         onChange={(on) => set('printQueue', on)}
@@ -481,9 +475,9 @@ function CreateForm({
         <FormError title={errorText(create.error)} />
       ) : null}
       <div className="hz-dialog-foot">
-        <Button onClick={onClose}>Abbrechen</Button>
+        <Button onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" type="submit" icon="link" disabled={create.isPending}>
-          {create.isPending ? 'Erstellt …' : 'Link erstellen'}
+          {create.isPending ? t('creating') : t('createLink')}
         </Button>
       </div>
     </form>
@@ -497,33 +491,32 @@ function Created({
   created: FileRequestCreated;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(filesDict);
   const { link, urls } = created;
   return (
     <div className="hz-dialog-body">
-      <Alert tone="warn" title="Der Link wird nur jetzt angezeigt.">
-        Gespeichert ist nur ein Hash. Kopier ihn jetzt. Verloren? Dann widerrufen und neu erstellen.
+      <Alert tone="warn" title={t('onceTitle')}>
+        {t('onceText')}
       </Alert>
-      {urls.public ? (
-        <CopyBlock label="Link (öffentlich, über das Gateway)" text={urls.public} inline />
-      ) : null}
+      {urls.public ? <CopyBlock label={t('linkPublic')} text={urls.public} inline /> : null}
       <CopyBlock
-        label={urls.public ? 'Link im Tailnet' : 'Link (nur im Tailnet)'}
+        label={urls.public ? t('linkTailnet') : t('linkTailnetOnly')}
         text={urls.tailnet}
         inline
       />
       <dl className="app-kv">
-        <dt>Dateitypen</dt>
+        <dt>{t('fileTypes')}</dt>
         <dd>{typesText(link.types)}</dd>
-        <dt>Höchstgröße</dt>
+        <dt>{t('maxSizeShort')}</dt>
         <dd>{formatBytes(link.maxMb * 1024 * 1024)}</dd>
-        <dt>Dateien</dt>
-        <dd>höchstens {link.maxUploads}</dd>
-        <dt>Ablauf</dt>
+        <dt>{t('files')}</dt>
+        <dd>{t('atMost', { n: link.maxUploads })}</dd>
+        <dt>{t('expiry')}</dt>
         <dd>{formatWhen(new Date(link.expiresAt))}</dd>
       </dl>
       <div className="hz-dialog-foot">
         <Button variant="primary" onClick={onClose} data-autofocus="">
-          Fertig
+          {t('done')}
         </Button>
       </div>
     </div>

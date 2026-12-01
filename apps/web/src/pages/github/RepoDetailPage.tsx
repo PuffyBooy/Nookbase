@@ -16,12 +16,15 @@ import { DeployHistoryTile, useRepoDeploys } from './DeployHistoryTile.js';
 import { DeployLogTile } from './DeployLogTile.js';
 import { TargetsTile } from './TargetsTile.js';
 import { deployErrorText, useDeploy } from './useDeploy.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 const DEPLOY_PARAM = 'deploy';
 const deployIdRe = /^[A-Za-z0-9_-]{8,64}$/;
 
 /** /github/:id: targets with deploy key, live deploy log, commit history, deploys. */
 export function RepoDetailPage(): ReactElement | null {
+  const t = useT(githubDict);
   useLiveTopic('github');
   const { id = '' } = useParams();
   const repos = useRepos();
@@ -31,9 +34,9 @@ export function RepoDetailPage(): ReactElement | null {
   if (!repos.data) return null;
   if (!repo) {
     return (
-      <Tile title="Repo" icon="git">
+      <Tile title={t('repo')} icon="git">
         <p className="app-empty">
-          Dieses Repo verfolgt die Zentrale nicht mehr. <Link to="/github">Zu allen Repos</Link>
+          {t('theHubNoLonger')} <Link to="/github">{t('toAllRepos')}</Link>
         </p>
       </Tile>
     );
@@ -112,26 +115,27 @@ function Detail({ repo }: { repo: RepoSummary }): ReactElement {
 }
 
 function RepoInfoTile({ repo, now }: { repo: RepoSummary; now: Date }): ReactElement {
+  const t = useT(githubDict);
   const [removing, setRemoving] = useState(false);
   const c = repo.lastCommit;
   return (
     <Tile title={repo.fullName} icon="git" span={2}>
       <dl className="app-kv">
-        <dt>Repo</dt>
+        <dt>{t('repo')}</dt>
         <dd className="app-break">
           <a href={repo.htmlUrl} target="_blank" rel="noopener noreferrer">
             {repo.htmlUrl.replace(/^https:\/\//, '')}
           </a>
         </dd>
-        <dt>Sichtbarkeit</dt>
-        <dd>{repo.private ? 'privat' : 'öffentlich'}</dd>
-        <dt>Branch</dt>
+        <dt>{t('visibility')}</dt>
+        <dd>{repo.private ? 'privat' : t('public')}</dd>
+        <dt>{t('branch')}</dt>
         <dd>{repo.defaultBranch}</dd>
-        <dt>Letzter Commit</dt>
+        <dt>{t('lastCommit')}</dt>
         <dd className="app-break">{commitLine(c, now)}</dd>
         {c ? (
           <>
-            <dt>Von</dt>
+            <dt>{t('by')}</dt>
             <dd>
               {c.author} · {formatWhen(new Date(c.at), now)}
             </dd>
@@ -141,12 +145,12 @@ function RepoInfoTile({ repo, now }: { repo: RepoSummary; now: Date }): ReactEle
         <dd>
           <StatusDot status={repo.ci} label={CI_TEXT[repo.ci]} className="app-status-auto" />
         </dd>
-        <dt>Abgeglichen</dt>
-        <dd>{repo.updatedAt ? formatAgo(new Date(repo.updatedAt), now) : 'noch nie'}</dd>
+        <dt>{t('synced')}</dt>
+        <dd>{repo.updatedAt ? formatAgo(new Date(repo.updatedAt), now) : t('never')}</dd>
       </dl>
       <div className="hz-form-actions">
         <Button variant="danger" onClick={() => setRemoving(true)}>
-          Repo entfernen
+          {t('removeRepo')}
         </Button>
       </div>
       {removing ? <RemoveRepoDialog repo={repo} onClose={() => setRemoving(false)} /> : null}
@@ -161,6 +165,7 @@ function RemoveRepoDialog({
   repo: RepoSummary;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(githubDict);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const del = useMutation({
@@ -175,17 +180,14 @@ function RemoveRepoDialog({
   return (
     <Dialog open onClose={onClose} title={`${repo.fullName} entfernen`}>
       <div className="hz-dialog-body">
-        <p className="hz-dialog-text">
-          Die Zentrale verfolgt das Repo nicht mehr und löscht seine Deploy-Ziele und den Verlauf.
-          Auf den Servern und bei GitHub bleibt alles, wie es ist.
-        </p>
+        <p className="hz-dialog-text">{t('theHubStopsTracking')}</p>
         {del.error ? <FormError title={errorText(del.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={del.isPending} onClick={() => del.mutate()}>
-            Entfernen
+            {t('remove')}
           </Button>
         </div>
       </div>

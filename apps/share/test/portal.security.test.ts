@@ -12,7 +12,10 @@ const portal = {
   person: 'Max',
   expiresAt: null,
   minecraftName: null,
-  games: [{ key: 'Grant_key-0001', perms: ['power'], game: okStatus.game, whitelist: 'none' }],
+  games: [
+    { key: 'Grant_key-0001', perms: ['power'], game: okStatus.game, whitelist: 'none', own: true },
+  ],
+  quota: { maxServers: 1, usedServers: 1, maxRamGb: 4, usedRamGb: 4 },
   print: null,
   projects: [
     {
@@ -70,6 +73,7 @@ describe('friend portal on the gateway', () => {
       { ...portal, projects: [{ ...portal.projects[0], url: 'https://blog.tail1234.ts.net/' }] },
     ],
     ['a server id in a game', { ...portal, games: [{ ...portal.games[0], serverId: 'abc' }] }],
+    ['a server id in the quota', { ...portal, quota: { ...portal.quota, serverIds: ['abc'] } }],
   ])('%s in the answer is refused (502)', async (_what, body) => {
     h.setCore(() => ({ body }));
     const r = await raw(h.url, '/s/api/friend/portal', { headers: shareHeaders(ip()) });

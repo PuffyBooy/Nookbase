@@ -17,6 +17,8 @@ import {
   type BriefingResponse,
   type BriefingTodo,
 } from '../../lib/briefing.js';
+import { useT } from '../../i18n/dict.js';
+import { briefingDict } from './i18n.js';
 
 /**
  * M35: briefing at the top of the overview (docs/M35-BRIEFING-PLAN.md). Built from
@@ -73,11 +75,12 @@ export function BriefingView({
   onClose: () => void;
   onRead: () => void;
 }): ReactElement {
+  const t = useT(briefingDict);
   const action = briefingAction(b, collapsed);
   return (
     <div className="hz-grid app-grid">
       <Tile
-        title="Briefing"
+        title={t('title')}
         icon="bell"
         count={b.sinceLabel}
         span={4}
@@ -85,22 +88,22 @@ export function BriefingView({
         actions={
           action === 'open' ? (
             <Button size="sm" variant="ghost" onClick={onOpen}>
-              Anzeigen
+              {t('show')}
             </Button>
           ) : action === 'read' ? (
             <Button size="sm" disabled={pending} onClick={onRead}>
-              Gelesen
+              {t('read')}
             </Button>
           ) : action === 'close' ? (
             <Button size="sm" variant="ghost" onClick={onClose}>
-              Einklappen
+              {t('collapse')}
             </Button>
           ) : null
         }
       >
         <div className="app-briefing" data-testid="briefing" data-collapsed={collapsed}>
           <p className="app-briefing-summary">
-            {collapsed ? `${b.sinceLabel} nichts Neues.` : b.summary}
+            {collapsed ? t('nothingNew', { since: b.sinceLabel }) : b.summary}
           </p>
           {collapsed ? null : <BriefingDetails b={b} />}
           {error ? <FormError title={error} /> : null}
@@ -111,26 +114,27 @@ export function BriefingView({
 }
 
 function BriefingDetails({ b }: { b: BriefingResponse }): ReactElement {
+  const t = useT(briefingDict);
   return (
     <>
       <section aria-labelledby="briefing-happened">
         <h3 className="hz-label app-briefing-head" id="briefing-happened">
-          Was passiert ist
+          {t('happened')}
         </h3>
         {b.items.length ? (
           sortByTone(b.items).map((i) => <BriefingRow key={i.category} row={i} />)
         ) : (
-          <p className="app-empty">Keine Ereignisse.</p>
+          <p className="app-empty">{t('noEvents')}</p>
         )}
       </section>
       <section aria-labelledby="briefing-open">
         <h3 className="hz-label app-briefing-head" id="briefing-open">
-          Wartet auf dich
+          {t('waiting')}
         </h3>
         {b.todos.length ? (
-          sortByTone(b.todos).map((t) => <BriefingRow key={t.kind} row={t} />)
+          sortByTone(b.todos).map((todo) => <BriefingRow key={todo.kind} row={todo} />)
         ) : (
-          <p className="app-empty">Nichts offen.</p>
+          <p className="app-empty">{t('nothingOpen')}</p>
         )}
       </section>
     </>
@@ -138,6 +142,7 @@ function BriefingDetails({ b }: { b: BriefingResponse }): ReactElement {
 }
 
 function BriefingRow({ row }: { row: BriefingItem | BriefingTodo }): ReactElement {
+  const t = useT(briefingDict);
   return (
     <div className="hz-row" data-testid="briefing-row" data-tone={row.tone}>
       <StatusDot status={row.tone} label={briefingStatusLabel(row.tone)} />
@@ -146,8 +151,8 @@ function BriefingRow({ row }: { row: BriefingItem | BriefingTodo }): ReactElemen
       </div>
       {row.href ? (
         <div className="hz-row-meta">
-          <Link className="app-more" to={row.href} aria-label={`${row.text}: ansehen`}>
-            Ansehen
+          <Link className="app-more" to={row.href} aria-label={t('viewRow', { text: row.text })}>
+            {t('view')}
           </Link>
         </div>
       ) : null}

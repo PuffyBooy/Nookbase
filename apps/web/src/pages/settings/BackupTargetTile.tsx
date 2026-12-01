@@ -1,3 +1,5 @@
+import { useT } from '../../i18n/dict.js';
+import { settingsBackupDict } from './i18n-backup.js';
 import type { BackupTargetSettings } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
@@ -26,6 +28,7 @@ import { formatDateTime } from '../../lib/format.js';
  * one receives the nightly database copy, when and how many copies stay.
  */
 export function BackupTargetTile(): ReactElement {
+  const t = useT(settingsBackupDict);
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: backupTargetKey,
@@ -66,32 +69,27 @@ export function BackupTargetTile(): ReactElement {
 
   return (
     <Tile
-      title="NAS als Backup-Ziel"
+      title={t('nasTarget')}
       icon="cloud"
       status={data?.settings.enabled ? (data.running ? 'busy' : undefined) : 'off'}
     >
-      <p className="app-text">
-        Kopiert jede Nacht die Gameserver-Backups und eine Kopie der Datenbank auf eine
-        NAS-Freigabe. Die Freigabe wird auf dem Server unter /opt/homelab/backup-target eingebunden
-        (Anleitung in deploy/README.md). Ist sie nicht eingebunden, wird nichts geschrieben und du
-        bekommst eine Meldung.
-      </p>
+      <p className="app-text">{t('nasText')}</p>
       {q.error ? <FormError title={errorText(q.error)} /> : null}
       {f ? (
         <form className="hz-form" onSubmit={onSubmit}>
           <Toggle
-            label="Nachts aufs NAS kopieren"
+            label={t('copyNightly')}
             checked={f.enabled}
             onChange={(on) => setForm({ ...f, enabled: on })}
           />
           <SelectField
-            label="Ziel"
-            hint="Eine Freigabe, die ein Server selbst eingebunden hat (Kachel „NAS“). Nur dieser Server schreibt dorthin, die anderen weiter nach /opt/homelab/backup-target."
+            label={t('target')}
+            hint={t('targetHint')}
             options={[
-              { value: '', label: '/opt/homelab/backup-target (von Hand eingebunden)' },
+              { value: '', label: t('manualMount') },
               ...(nas.data?.mounts ?? []).map((m) => ({
                 value: m.name,
-                label: `NAS-Freigabe ${m.name} auf ${m.serverName} (${m.path})`,
+                label: t('nasShareOn', { name: m.name, server: m.serverName, path: m.path }),
               })),
             ]}
             value={f.nasMount ?? ''}
@@ -100,13 +98,13 @@ export function BackupTargetTile(): ReactElement {
           {list.map((s) => (
             <div key={s.id}>
               <Toggle
-                label={`Gameserver-Backups von ${s.name}`}
-                hint="Freigabe auf diesem Server eingebunden"
+                label={t('gameBackupsOf', { name: s.name })}
+                hint={t('shareMountedHere')}
                 checked={f.serverIds.includes(s.id)}
                 onChange={(on) => toggleServer(s.id, on)}
               />
               <Toggle
-                label={`Datenbank-Kopie auf ${s.name}`}
+                label={t('dbCopyOn', { name: s.name })}
                 checked={f.dbServerId === s.id}
                 onChange={(on) =>
                   setForm({
@@ -118,32 +116,32 @@ export function BackupTargetTile(): ReactElement {
             </div>
           ))}
           <Field
-            label="Uhrzeit"
+            label={t('time')}
             mono
             inputMode="numeric"
             placeholder="05:00"
             pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-            hint="Jede Nacht um diese Uhrzeit, Zeit der Zentrale."
+            hint={t('timeHint')}
             value={f.time}
             onChange={(e) => setForm({ ...f, time: e.target.value })}
             required
           />
           <Field
-            label="Kopien behalten"
+            label={t('keep')}
             type="number"
             min={1}
             max={100}
             value={f.keep}
-            hint="Pro Gameserver und für die Datenbank"
+            hint={t('keepHint')}
             onChange={(e) =>
               setForm({ ...f, keep: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })
             }
           />
           {saveErr ? <FormError title={errorText(saveErr)} /> : null}
-          {save.isSuccess ? <Alert tone="ok" title="Gespeichert." /> : null}
+          {save.isSuccess ? <Alert tone="ok" title={t('saved')} /> : null}
           <div className="hz-form-actions">
             <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? 'Speichere …' : 'Speichern'}
+              {save.isPending ? t('saving') : t('save')}
             </Button>
           </div>
         </form>
@@ -160,7 +158,7 @@ export function BackupTargetTile(): ReactElement {
           ))}
           {data.settings.dbServerId ? (
             <ServiceRow
-              name="Datenbank"
+              name={t('database')}
               host={runLine(data.db.lastRun)}
               status={data.db.lastRun ? (data.db.lastRun.ok ? 'ok' : 'warn') : 'off'}
             />
@@ -171,14 +169,14 @@ export function BackupTargetTile(): ReactElement {
         <>
           {run.error ? (
             <FormError
-              title={isApiError(run.error, 'busy') ? 'Läuft schon.' : errorText(run.error)}
+              title={isApiError(run.error, 'busy') ? t('alreadyRunning') : errorText(run.error)}
             />
           ) : null}
           <p className="app-text">
             {data.running
-              ? 'Kopiert gerade …'
+              ? t('copying')
               : data.nextRunAt
-                ? `Nächster Lauf ${formatDateTime(new Date(data.nextRunAt))}`
+                ? t('nextRun', { when: formatDateTime(new Date(data.nextRunAt)) })
                 : null}
           </p>
           <div className="hz-form-actions">
@@ -187,7 +185,7 @@ export function BackupTargetTile(): ReactElement {
               onClick={() => run.mutate()}
               disabled={data.running || run.isPending}
             >
-              Jetzt kopieren
+              {t('copyNow')}
             </Button>
           </div>
         </>

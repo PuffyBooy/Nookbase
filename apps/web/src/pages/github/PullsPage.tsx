@@ -20,11 +20,14 @@ import {
 import { useNow } from '../../lib/useNow.js';
 import { Link } from 'react-router';
 import { GithubNav } from './GithubNav.js';
+import { useT } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
 
 type Act = { kind: 'merge' | 'update' | 'close' | 'preview'; pull: PullSummary };
 
 /** /github/pulls (M25): open PRs of all tracked repos; merging only when green and mergeable. */
 export function PullsPage(): ReactElement {
+  const t = useT(githubDict);
   const qc = useQueryClient();
   const now = useNow(60_000);
   const pulls = useQuery({
@@ -57,15 +60,15 @@ export function PullsPage(): ReactElement {
           <Alert tone="warn" title={`${e.repoFullName}: ${e.reason}`} />
         </div>
       ))}
-      <Tile title="Pull Requests" icon="git" count={String(list.length)} span={4} flush>
+      <Tile title={t('pullRequests')} icon="git" count={String(list.length)} span={4} flush>
         {pulls.isError ? (
           <div className="app-pad">
             <FormError title={errorText(pulls.error)} />
           </div>
         ) : pulls.isPending ? (
-          <p className="app-empty app-pad">Lade Pull Requests …</p>
+          <p className="app-empty app-pad">{t('loadingPullRequests')}</p>
         ) : list.length === 0 ? (
-          <p className="app-empty app-pad">Keine offenen Pull Requests.</p>
+          <p className="app-empty app-pad">{t('noOpenPullRequests')}</p>
         ) : (
           list.map((p) => (
             <PullRow
@@ -92,19 +95,19 @@ export function PullsPage(): ReactElement {
             act.kind === 'merge'
               ? `#${act.pull.number} mergen?`
               : act.kind === 'update'
-                ? `Branch von #${act.pull.number} aktualisieren?`
+                ? t('updateTheBranchOf', { number: act.pull.number })
                 : act.kind === 'preview'
-                  ? `Preview von #${act.pull.number} deployen?`
-                  : `#${act.pull.number} schließen?`
+                  ? t('deployAPreviewOf', { number: act.pull.number })
+                  : t('close2', { number: act.pull.number })
           }
           action={
             act.kind === 'merge'
-              ? 'Mergen'
+              ? t('merge')
               : act.kind === 'update'
-                ? 'Aktualisieren'
+                ? t('update')
                 : act.kind === 'preview'
-                  ? 'Deployen'
-                  : 'Schließen'
+                  ? t('deploy3')
+                  : t('close')
           }
           busy={run.isPending}
           error={run.error}
@@ -112,12 +115,18 @@ export function PullsPage(): ReactElement {
           onClose={() => setAct(null)}
         >
           {act.kind === 'merge'
-            ? `${act.pull.repoFullName}: ${act.pull.headRef} → ${act.pull.baseRef}, Stand ${shortSha(act.pull.headSha)}. Merge-Methode wie im Repo eingestellt.${act.pull.ci === 'off' ? ' Achtung: keine CI für diesen Stand, nichts wurde automatisch geprüft.' : ''}`
+            ? t('stateMergeMethodAs', {
+                repoFullName: act.pull.repoFullName,
+                headRef: act.pull.headRef,
+                baseRef: act.pull.baseRef,
+                shortSha: shortSha(act.pull.headSha),
+                v: act.pull.ci === 'off' ? t('carefulNoCiFor') : '',
+              })
             : act.kind === 'update'
-              ? `GitHub holt ${act.pull.baseRef} in ${act.pull.headRef}.`
+              ? t('githubMergesInto', { baseRef: act.pull.baseRef, headRef: act.pull.headRef })
               : act.kind === 'preview'
-                ? `Stand ${shortSha(act.pull.headSha)} läuft danach auf dem Preview-Server, nur im Tailnet und höchstens 7 Tage. Nur Branches im Repo selbst, keine Forks.`
-                : 'Der PR wird ohne Merge geschlossen. Der Branch bleibt.'}
+                ? t('stateThenRunsOn', { shortSha: shortSha(act.pull.headSha) })
+                : t('thePrIsClosed')}
         </ConfirmDialog>
       ) : null}
     </div>
@@ -135,6 +144,7 @@ export function PullRow({
   busy?: boolean;
   onAct: (kind: Act['kind']) => void;
 }): ReactElement {
+  const t = useT(githubDict);
   return (
     <div className="hz-row" data-testid="pull-row">
       <StatusDot status={p.ci} label={CI_TEXT[p.ci]} />
@@ -150,28 +160,28 @@ export function PullRow({
         </span>
       </div>
       <div className="hz-row-actions">
-        {p.draft ? <Badge>Entwurf</Badge> : null}
-        {p.conflict ? <Badge tone="warn">Konflikt</Badge> : null}
+        {p.draft ? <Badge>{t('draft')}</Badge> : null}
+        {p.conflict ? <Badge tone="warn">{t('conflict')}</Badge> : null}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct('preview')}>
-          Preview
+          {t('preview')}
         </Button>
         {p.writeEnabled ? (
           <>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct('update')}>
-              Branch aktualisieren
+              {t('updateBranch')}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onAct('close')}>
-              Schließen
+              {t('close')}
             </Button>
             {p.canMerge ? (
               <Button size="sm" variant="primary" disabled={busy} onClick={() => onAct('merge')}>
-                Mergen
+                {t('merge')}
               </Button>
             ) : null}
           </>
         ) : (
           <Link to={GITHUB_SETTINGS_HREF} className="hz-row-meta">
-            nur lesen
+            {t('readOnly')}
           </Link>
         )}
         <a className="hz-row-meta" href={p.htmlUrl} target="_blank" rel="noreferrer noopener">

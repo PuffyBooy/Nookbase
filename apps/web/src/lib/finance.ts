@@ -40,6 +40,11 @@ import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { errorText } from './errors.js';
 import { displayTimeZone, formatAgo, formatGrouped, formatNumber } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { getLang } from '../i18n/lang.js';
+import { financeDict } from '../pages/finance/i18n.js';
+
+const tt = tr(financeDict);
 
 /**
  * Finanzen (M43, module finance). Routes and types: packages/shared/src/api/finance.ts.
@@ -226,6 +231,8 @@ export function formatSignedPercent(fraction: number): string {
 export function parseEuro(input: string): number | null {
   let s = input.trim().replace(/\s|€/g, '');
   if (!s) return null;
+  // M42: English input ("8,000", "1,250.50") is turned into the German form first.
+  if (getLang() === 'en') s = s.replace(/[.,]/g, (c) => (c === '.' ? ',' : '.'));
   if (s.includes(',')) {
     if (s.indexOf(',') !== s.lastIndexOf(',')) return null;
     s = s.replace(/\./g, '').replace(',', '.');
@@ -248,50 +255,26 @@ export function centsToInput(cents: number | null | undefined): string {
 // ---------------------------------------------------------------------------
 // Months ("2026-11")
 
-export const MONTH_SHORT = [
-  'Jän',
-  'Feb',
-  'Mär',
-  'Apr',
-  'Mai',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Okt',
-  'Nov',
-  'Dez',
+const MONTH_KEYS = [
+  'm01',
+  'm02',
+  'm03',
+  'm04',
+  'm05',
+  'm06',
+  'm07',
+  'm08',
+  'm09',
+  'm10',
+  'm11',
+  'm12',
 ] as const;
 
-const MONTH_TITLE = [
-  'Jän.',
-  'Feb.',
-  'März',
-  'Apr.',
-  'Mai',
-  'Juni',
-  'Juli',
-  'Aug.',
-  'Sep.',
-  'Okt.',
-  'Nov.',
-  'Dez.',
-] as const;
-
-export const MONTH_LONG = [
-  'Jänner',
-  'Februar',
-  'März',
-  'April',
-  'Mai',
-  'Juni',
-  'Juli',
-  'August',
-  'September',
-  'Oktober',
-  'November',
-  'Dezember',
-] as const;
+/** Month names come from the dictionary (Austrian "Jänner" in German). */
+function monthName(m: number, form: 'Short' | 'Title' | 'Long'): string {
+  const key = MONTH_KEYS[m - 1];
+  return key ? tt(`${key}${form}`) : String(m);
+}
 
 function parts(month: string): { y: number; m: number } | null {
   const r = /^(\d{4})-(\d{2})$/.exec(month);
@@ -303,19 +286,19 @@ function parts(month: string): { y: number; m: number } | null {
 /** "Nov. 2026". */
 export function monthTitle(month: string): string {
   const p = parts(month);
-  return p ? `${MONTH_TITLE[p.m - 1]} ${p.y}` : month;
+  return p ? `${monthName(p.m, 'Title')} ${p.y}` : month;
 }
 
 /** "Nov". */
 export function monthShort(month: string): string {
   const p = parts(month);
-  return p ? (MONTH_SHORT[p.m - 1] ?? month) : month;
+  return p ? monthName(p.m, 'Short') : month;
 }
 
 /** "März 2027". */
 export function monthLong(month: string): string {
   const p = parts(month);
-  return p ? `${MONTH_LONG[p.m - 1]} ${p.y}` : month;
+  return p ? `${monthName(p.m, 'Long')} ${p.y}` : month;
 }
 
 export function shiftMonth(month: string, delta: number): string {
@@ -359,15 +342,15 @@ export function formatIsoDate(date: string): string {
 // Overview texts
 
 export function financeErrorText(err: FinanceError | null | undefined): string {
-  return err ? FINANCE_ERROR_TEXT[err] : 'Unbekannter Fehler';
+  return err ? FINANCE_ERROR_TEXT[err] : tt('unknownError');
 }
 
 /** Status of one connection, for StatusDot and the setup tile. */
 export function serviceStatus(s: FinanceServiceSettings): { status: Status; label: string } {
-  if (!s.url || !s.tokenSet) return { status: 'off', label: 'nicht eingerichtet' };
+  if (!s.url || !s.tokenSet) return { status: 'off', label: tt('notSetUp') };
   if (s.lastError) return { status: 'crit', label: financeErrorText(s.lastError) };
-  if (s.lastOkAt === null) return { status: 'info', label: 'noch nicht geprüft' };
-  return { status: 'ok', label: 'verbunden' };
+  if (s.lastOkAt === null) return { status: 'info', label: tt('notCheckedYet') };
+  return { status: 'ok', label: tt('connected') };
 }
 
 export const SERVICE_TITLE: Record<FinanceService, string> = {
@@ -382,12 +365,11 @@ export function serviceStatusText(
 ): string {
   const name = SERVICE_TITLE[service];
   const last = s.lastOkAt ? new Date(s.lastOkAt) : null;
-  if (!s.url || !s.tokenSet)
-    return `${name} ist noch nicht eingerichtet. Adresse und Token eintragen, speichern, testen.`;
+  if (!s.url || !s.tokenSet) return tt('isNotSetUp', { name });
   if (s.lastError)
-    return `${name}: ${financeErrorText(s.lastError)}${last ? `. Zuletzt ok ${formatAgo(last, now)}` : ''}.`;
-  if (!last) return `${name} gespeichert, noch nicht abgefragt. „Verbindung testen“ prüft sofort.`;
-  return `${name} verbunden, zuletzt abgefragt ${formatAgo(last, now)}.`;
+    return `${name}: ${financeErrorText(s.lastError)}${last ? tt('lastOk', { ago: formatAgo(last, now) }) : ''}.`;
+  if (!last) return tt('savedNotQueriedYet', { name });
+  return tt('connectedLastQueried', { name, ago: formatAgo(last, now) });
 }
 
 /** Sparquote: "24 %", "—" without income. */
@@ -401,15 +383,15 @@ export function categoryChange(
   cur: number,
   prev: number,
 ): { text: string; tone: 'ok' | 'warn' | undefined; sr: string } {
-  if (prev <= 0) return { text: 'neu', tone: undefined, sr: 'im Vormonat nichts' };
+  if (prev <= 0) return { text: tt('new'), tone: undefined, sr: tt('nothingInThePrevious') };
   const f = (cur - prev) / prev;
   const p = Math.round(f * 100);
-  if (p === 0) return { text: '±0 %', tone: undefined, sr: 'gleich wie im Vormonat' };
+  if (p === 0) return { text: '±0 %', tone: undefined, sr: tt('sameAsThePrevious') };
   const arrow = p > 0 ? '▲' : '▼';
   return {
     text: `${arrow} ${formatSignedPercent(f)}`,
     tone: p >= 20 ? 'warn' : p < 0 ? 'ok' : undefined,
-    sr: `${formatSignedPercent(f)} zum Vormonat`,
+    sr: tt('vsPreviousMonth', { signedPercent: formatSignedPercent(f) }),
   };
 }
 
@@ -420,15 +402,15 @@ export function ibanText(end: string | null): string {
 
 export function accountStatus(a: FinanceAccount): { status: Status; label: string } {
   return a.stale
-    ? { status: 'warn', label: 'Abgleich prüfen' }
-    : { status: 'ok', label: 'aktuell' };
+    ? { status: 'warn', label: tt('checkSync2') }
+    : { status: 'ok', label: tt('upToDate') };
 }
 
 export function accountSub(a: FinanceAccount, now: Date): string {
   const iban = ibanText(a.ibanEnd);
   const last = a.lastTransactionAt
-    ? `letzte Buchung ${formatAgo(new Date(a.lastTransactionAt), now)}`
-    : 'noch keine Buchung';
+    ? tt('lastTransaction', { ago: formatAgo(new Date(a.lastTransactionAt), now) })
+    : tt('noTransactionYet');
   return [iban, last].filter(Boolean).join(' · ');
 }
 
@@ -457,19 +439,39 @@ export function hintText(h: FinanceHint, month: string, currency = 'EUR'): strin
     h.ratio !== null ? `${h.ratio > 0 ? '+' : ''}${formatNumber(Math.round(h.ratio), 0)} %` : null;
   switch (h.kind) {
     case 'category_up':
-      return `${subject || 'Eine Kategorie'} ist teurer als im Vormonat${amount ? `: ${amount} mehr` : ''}${pct ? ` (${pct})` : ''}.`;
+      return tt('isMoreExpensiveThan', {
+        v: subject || tt('oneCategory'),
+        v2: amount ? `: ${amount} mehr` : '',
+        v3: pct ? ` (${pct})` : '',
+      });
     case 'category_down':
-      return `${subject || 'Eine Kategorie'} ist günstiger als im Vormonat${amount ? `: ${amount} weniger` : ''}${pct ? ` (${pct})` : ''}.`;
+      return tt('isCheaperThanIn', {
+        v: subject || tt('oneCategory'),
+        v2: amount ? `: ${amount} weniger` : '',
+        v3: pct ? ` (${pct})` : '',
+      });
     case 'savings_rate':
-      return `Sparquote im ${monthTitle(month)}: ${formatRate(h.ratio)}${amount ? `, ${amount} ${h.amountCents !== null && h.amountCents < 0 ? 'mehr ausgegeben' : 'gespart'}` : ''}.`;
+      return tt('savingsRateIn', {
+        monthTitle: monthTitle(month),
+        rate: formatRate(h.ratio),
+        v: amount
+          ? `, ${amount} ${h.amountCents !== null && h.amountCents < 0 ? tt('spentMore') : 'gespart'}`
+          : '',
+      });
     case 'negative_month':
-      return `Minus im ${monthTitle(month)}${amount ? `: ${amount} mehr ausgegeben als eingenommen` : ''}.`;
+      return tt('deficitIn', {
+        monthTitle: monthTitle(month),
+        v: amount ? tt('spentMoreThanEarned', { amount }) : '',
+      });
     case 'goal_reached':
-      return `Ziel ${subject} erreicht${amount ? `: ${amount}` : ''}.`;
+      return tt('goalReached', { subject, v: amount ? `: ${amount}` : '' });
     case 'goal_behind':
-      return `${subject || 'Ein Ziel'} liegt hinter dem Plan${amount ? `: ${amount} pro Monat nötig bis zur Frist` : ''}.`;
+      return tt('isBehindPlan', {
+        v: subject || tt('oneGoal'),
+        v2: amount ? tt('perMonthNeededUntil', { amount }) : '',
+      });
     case 'stale_account':
-      return `Bank-Abgleich prüfen: ${subject || 'ein Konto'} hat seit ${FINANCE_STALE_DAYS} Tagen keine neue Buchung. Die Freigabe bei der Bank ist vermutlich abgelaufen.`;
+      return tt('checkBankSyncHas', { v: subject || tt('anAccount'), FINANCE_STALE_DAYS });
   }
 }
 
@@ -477,33 +479,65 @@ export function hintText(h: FinanceHint, month: string, currency = 'EUR'): strin
 // Goals
 
 export const PRESET_LABEL: Record<GoalPreset, string> = {
-  motorrad: 'Motorrad',
-  auto: 'Auto',
-  fahrrad: 'Fahrrad',
-  reise: 'Reise',
-  haus: 'Haus',
-  laptop: 'Laptop',
-  konsole: 'Konsole',
-  kamera: 'Kamera',
-  notgroschen: 'Notgroschen',
-  geschenk: 'Geschenk',
-  ring: 'Ring',
-  sparschwein: 'Sparschwein',
+  get motorrad() {
+    return tt('motorbike');
+  },
+  get auto() {
+    return tt('car');
+  },
+  get fahrrad() {
+    return tt('bicycle');
+  },
+  get reise() {
+    return tt('trip');
+  },
+  get haus() {
+    return tt('house');
+  },
+  get laptop() {
+    return tt('laptop');
+  },
+  get konsole() {
+    return tt('console');
+  },
+  get kamera() {
+    return tt('camera');
+  },
+  get notgroschen() {
+    return tt('emergencyFund');
+  },
+  get geschenk() {
+    return tt('gift');
+  },
+  get ring() {
+    return tt('ring');
+  },
+  get sparschwein() {
+    return tt('piggyBank');
+  },
 };
 
 export type GoalSourceKind = GoalSource['kind'];
 
 export const SOURCE_LABEL: Record<GoalSourceKind, string> = {
-  manual: 'Manuell (Einzahlungen hier)',
-  firefly_piggy: 'Firefly-Sparschwein',
-  firefly_account: 'Firefly-Konto',
-  portfolio: 'Depot (Ghostfolio)',
+  get manual() {
+    return tt('manualDepositsHere');
+  },
+  get firefly_piggy() {
+    return tt('fireflyPiggyBank');
+  },
+  get firefly_account() {
+    return tt('fireflyAccount');
+  },
+  get portfolio() {
+    return tt('portfolioGhostfolio');
+  },
 };
 
 /** "3.420 € von 8.000 €"; unknown amount: "? von 8.000 €". */
 export function goalAmountText(g: GoalView, currency = 'EUR'): string {
   const cur = g.currentCents === null ? '–' : formatMoneyWhole(g.currentCents, currency);
-  return `${cur} von ${formatMoneyWhole(g.targetCents, currency)}`;
+  return tt('amountOf', { cur, target: formatMoneyWhole(g.targetCents, currency) });
 }
 
 export function goalReached(g: GoalView): boolean {
@@ -512,35 +546,32 @@ export function goalReached(g: GoalView): boolean {
 
 /** Status of the tile: reached, behind plan, source broken, or on track. */
 export function goalStatus(g: GoalView): { status: Status; label: string } | null {
-  if (g.sourceError) return { status: 'off', label: 'Stand veraltet' };
-  if (goalReached(g)) return { status: 'ok', label: 'erreicht' };
+  if (g.sourceError) return { status: 'off', label: tt('stateOutdated') };
+  if (goalReached(g)) return { status: 'ok', label: tt('reached') };
   if (g.deadline && g.forecastMonth && g.forecastMonth > g.deadline.slice(0, 7))
-    return { status: 'warn', label: 'im Verzug' };
+    return { status: 'warn', label: tt('behind') };
   return null;
 }
 
 /** Forecast lines under a goal, most important first. */
 export function goalForecast(g: GoalView, currency = 'EUR'): string[] {
   if (g.sourceError)
-    return [
-      `Stand nicht abrufbar: ${financeErrorText(g.sourceError)}. Angezeigt wird der letzte Wert.`,
-    ];
+    return [tt('progressNotAvailableThe', { financeErrorText: financeErrorText(g.sourceError) })];
   if (goalReached(g)) {
     const at = g.reachedAt ? new Date(g.reachedAt) : null;
-    return [at ? `Erreicht im ${monthLong(currentMonth(at))}.` : 'Erreicht.'];
+    return [at ? tt('reachedIn', { monthLong: monthLong(currentMonth(at)) }) : tt('reached2')];
   }
   const out: string[] = [];
   if (g.deadline && g.neededPerMonthCents !== null && g.neededPerMonthCents > 0)
     out.push(
-      `Noch ${formatMoneyWhole(g.neededPerMonthCents, currency)} pro Monat bis ${dateMonthLong(g.deadline)}.`,
+      tt('stillPerMonthUntil', {
+        moneyWhole: formatMoneyWhole(g.neededPerMonthCents, currency),
+        dateMonthLong: dateMonthLong(g.deadline),
+      }),
     );
-  if (g.forecastMonth) out.push(`Erreicht ca. ${monthLong(g.forecastMonth)}.`);
+  if (g.forecastMonth) out.push(tt('reachedAround', { monthLong: monthLong(g.forecastMonth) }));
   if (out.length === 0)
-    out.push(
-      g.monthlyCents === null
-        ? 'Noch keine Prognose. Eine Sparrate pro Monat hilft.'
-        : 'Noch keine Prognose.',
-    );
+    out.push(g.monthlyCents === null ? tt('noForecastYetA') : tt('noForecastYet'));
   return out;
 }
 
@@ -593,13 +624,13 @@ function sourceOf(f: GoalForm, errors: GoalFormErrors, savedCents: number): Goal
       return { kind: 'manual', savedCents };
     case 'firefly_piggy':
       if (!/^\d{1,12}$/.test(f.piggyBankId)) {
-        errors.piggyBankId = 'Sparschwein auswählen';
+        errors.piggyBankId = tt('chooseAPiggyBank');
         return undefined;
       }
       return { kind: 'firefly_piggy', piggyBankId: f.piggyBankId };
     case 'firefly_account':
       if (!/^\d{1,12}$/.test(f.accountId)) {
-        errors.accountId = 'Konto auswählen';
+        errors.accountId = tt('chooseAnAccount');
         return undefined;
       }
       return { kind: 'firefly_account', accountId: f.accountId };
@@ -612,23 +643,23 @@ function sourceOf(f: GoalForm, errors: GoalFormErrors, savedCents: number): Goal
 export function buildGoal(f: GoalForm): { body?: GoalCreate; errors: GoalFormErrors } {
   const errors: GoalFormErrors = {};
   const name = goalNameSchema.safeParse(f.name);
-  if (!name.success)
-    errors.name = f.name.trim() ? 'Höchstens 60 Zeichen, keine spitzen Klammern' : 'Name fehlt';
+  if (!name.success) errors.name = f.name.trim() ? tt('atMost60Characters') : tt('nameMissing');
   const target = parseEuro(f.target);
-  if (target === null || target < 1) errors.target = 'Betrag in €, z. B. 8.000';
+  if (target === null || target < 1) errors.target = tt('amountInEG2');
   let saved = 0;
   if (f.sourceKind === 'manual' && f.saved.trim()) {
     const s = parseEuro(f.saved);
-    if (s === null || s < 0) errors.saved = 'Betrag in €, z. B. 1.250,50';
+    if (s === null || s < 0) errors.saved = tt('amountInEG3');
     else saved = s;
   }
   let monthly: number | null = null;
   if (f.monthly.trim()) {
     monthly = parseEuro(f.monthly);
-    if (monthly === null || monthly < 1) errors.monthly = 'Betrag in €, z. B. 250';
+    if (monthly === null || monthly < 1) errors.monthly = tt('amountInEG4');
   }
   const deadline = f.deadline.trim() || null;
-  if (deadline !== null && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) errors.deadline = 'Datum wählen';
+  if (deadline !== null && !/^\d{4}-\d{2}-\d{2}$/.test(deadline))
+    errors.deadline = tt('chooseADate');
   const source = sourceOf(f, errors, saved);
   if (Object.keys(errors).length || !name.success || target === null || !source) return { errors };
   const parsed = goalCreateSchema.safeParse({
@@ -639,7 +670,7 @@ export function buildGoal(f: GoalForm): { body?: GoalCreate; errors: GoalFormErr
     deadline,
     monthlyCents: monthly,
   });
-  if (!parsed.success) return { errors: { name: 'Eingabe prüfen' } };
+  if (!parsed.success) return { errors: { name: tt('checkTheInput') } };
   return { body: parsed.data, errors };
 }
 
@@ -685,15 +716,15 @@ export function isGoalImageType(t: string): t is GoalImageType {
 export async function checkGoalImage(
   file: Blob,
 ): Promise<{ ok: true; type: GoalImageType } | { ok: false; error: string }> {
-  if (file.size === 0) return { ok: false, error: 'Datei ist leer.' };
+  if (file.size === 0) return { ok: false, error: tt('theFileIsEmpty') };
   if (file.size > FINANCE_IMAGE_MAX_BYTES)
     return {
       ok: false,
-      error: `Bild ist ${formatNumber(file.size / 1024 / 1024, 1)} MB groß, erlaubt ist 1 MB. Kleiner speichern und erneut wählen.`,
+      error: tt('theImageIsMb', { number: formatNumber(file.size / 1024 / 1024, 1) }),
     };
   const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const type = detectGoalImageType(head);
-  if (!type) return { ok: false, error: 'Nur PNG, JPEG oder WebP.' };
+  if (!type) return { ok: false, error: tt('onlyPngJpegOr') };
   return { ok: true, type };
 }
 
@@ -746,13 +777,13 @@ export function buildServicePatch(
   if (token) {
     const r = financeTokenSchema.safeParse(token);
     if (r.success) patch.token = r.data;
-    else errors.token = 'Token ohne Leerzeichen, mindestens 16 Zeichen';
+    else errors.token = tt('tokenWithoutSpacesAt');
   }
   const ca = f.caCert.trim();
   if (ca) {
     const r = caCertSchema.safeParse(ca);
     if (r.success) patch.caCert = r.data;
-    else errors.caCert = 'PEM-Zertifikat erwartet (-----BEGIN CERTIFICATE-----)';
+    else errors.caCert = tt('pemCertificateExpectedBegin');
   }
   if (Object.keys(errors).length) return { errors };
   if (Object.keys(patch).length === 0) return { errors };
@@ -762,15 +793,12 @@ export function buildServicePatch(
 /** Texts for the fixed answers of the goal routes (upload, deposit, limit). */
 export function goalErrorText(err: unknown, action: 'save' | 'image' | 'deposit'): string {
   if (isApiError(err) && !err.hint) {
-    if (action === 'image' && err.status === 413) return 'Bild ist größer als 1 MB.';
+    if (action === 'image' && err.status === 413) return tt('theImageIsLarger');
     if (action === 'image' && (err.status === 415 || err.status === 400))
-      return 'Nur PNG, JPEG oder WebP. Die Datei passt nicht zu ihrem Typ.';
-    if (action === 'deposit' && err.status === 400)
-      return 'So viel ist nicht angespart. Betrag prüfen.';
-    if (action === 'deposit' && err.status === 409)
-      return 'Einzahlungen gehen nur bei manuellen Zielen.';
-    if (action === 'save' && err.status === 409)
-      return 'Höchstens 30 Sparziele. Ein altes löschen oder archivieren.';
+      return tt('onlyPngJpegOr2');
+    if (action === 'deposit' && err.status === 400) return tt('thatMuchHasNot');
+    if (action === 'deposit' && err.status === 409) return tt('depositsOnlyWorkFor');
+    if (action === 'save' && err.status === 409) return tt('atMost30Savings');
   }
   return errorText(err);
 }

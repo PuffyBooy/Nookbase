@@ -17,17 +17,21 @@ import {
   vulnscanSentence,
   vulnStatus,
 } from '../../lib/ops.js';
+import { tr, useT } from '../../i18n/dict.js';
+import { securityDict } from './i18n.js';
 
 export function runErrorText(err: unknown): string {
+  const t = tr(securityDict);
   // 409 busy (contract), conflict as fallback for a 409 without a known code.
-  if (isApiError(err, 'busy') || isApiError(err, 'conflict')) return 'Prüfung läuft schon.';
+  if (isApiError(err, 'busy') || isApiError(err, 'conflict')) return t('busy');
   if (isApiError(err, 'rate_limited'))
-    return `Höchstens eine Prüfung alle 10 Min. Wieder möglich in ${retryMinutes(err.retryAfter)} Min.`;
+    return t('rateLimited', { min: retryMinutes(err.retryAfter) });
   return errorText(err);
 }
 
 /** Sicherheit → Schwachstellen (module vulnscan). Polls every 5 s while a scan runs. */
 export function VulnscanSection(): ReactElement {
+  const t = useT(securityDict);
   const qc = useQueryClient();
   const state = useQuery({
     queryKey: vulnscanKey,
@@ -41,15 +45,15 @@ export function VulnscanSection(): ReactElement {
 
   if (state.isError && !state.data) {
     return (
-      <Tile title="Schwachstellen" icon="lock" span={4}>
+      <Tile title={t('vulns')} icon="lock" span={4}>
         <FormError title={errorText(state.error)} />
       </Tile>
     );
   }
   if (!state.data) {
     return (
-      <Tile title="Schwachstellen" icon="lock" span={4}>
-        <p className="app-empty">Lade Scan-Ergebnisse …</p>
+      <Tile title={t('vulns')} icon="lock" span={4}>
+        <p className="app-empty">{t('loadingScan')}</p>
       </Tile>
     );
   }
@@ -80,46 +84,50 @@ export function VulnscanTile({
   runBusy: boolean;
   runError: string | null;
 }): ReactElement {
+  const t = useT(securityDict);
   const crit = state.results.some((r) => r.scan.counts.critical > 0);
   const high = state.results.some((r) => r.scan.counts.high > 0);
   const p = state.progress;
   return (
     <Tile
-      title="Schwachstellen"
+      title={t('vulns')}
       icon="lock"
       span={4}
       count={state.results.length ? formatNumber(state.results.length, 0) : undefined}
       status={
         running ? 'busy' : crit ? 'crit' : high ? 'warn' : state.results.length ? 'ok' : undefined
       }
-      statusLabel={running ? 'prüft' : vulnscanSentence(state)}
+      statusLabel={running ? t('scanning') : vulnscanSentence(state)}
       actions={
         <Button size="sm" variant="primary" onClick={onRun} disabled={runBusy || running}>
-          {running ? 'Prüft …' : 'Jetzt prüfen'}
+          {running ? t('scanningBtn') : t('scanNow')}
         </Button>
       }
       flush
     >
       <div className="app-pad app-stack">
         <dl className="app-kv">
-          <dt>Letzter Lauf</dt>
+          <dt>{t('lastRun')}</dt>
           <dd>
             {state.lastRunAt
               ? `${formatWhen(new Date(state.lastRunAt))} · ${formatAgo(new Date(state.lastRunAt))}`
-              : 'noch nie'}
+              : t('never')}
           </dd>
-          <dt>Nächster Lauf</dt>
+          <dt>{t('nextRun')}</dt>
           <dd>{state.nextRunAt ? formatWhen(new Date(state.nextRunAt)) : '—'}</dd>
         </dl>
         {running ? (
           <div role="status">
             <UsageBar
-              label="Fortschritt"
+              label={t('progress')}
               value={p && p.total ? (p.done / p.total) * 100 : 0}
               detail={
                 p
-                  ? `${formatNumber(p.done, 0)} von ${plural(p.total, 'Container', 'Containern')}`
-                  : 'startet …'
+                  ? t('progressOf', {
+                      done: formatNumber(p.done, 0),
+                      total: plural(p.total, t('containerOne'), t('containerMany')),
+                    })
+                  : t('starting')
               }
             />
           </div>
@@ -128,18 +136,14 @@ export function VulnscanTile({
         {state.skippedServers.length ? (
           <Alert
             tone="warn"
-            title={`Nicht geprüft: ${state.skippedServers.map((s) => s.name).join(', ')}.`}
+            title={t('notScanned', { names: state.skippedServers.map((s) => s.name).join(', ') })}
           >
-            Server offline oder Agent zu alt für den Scan. Agent aktualisieren, dann erneut prüfen.
+            {t('notScannedText')}
           </Alert>
         ) : null}
       </div>
       {state.results.length === 0 ? (
-        <p className="app-empty app-pad">
-          {state.lastRunAt
-            ? 'Keine laufenden Container geprüft.'
-            : 'Noch kein Scan gelaufen. „Jetzt prüfen“ startet den ersten.'}
-        </p>
+        <p className="app-empty app-pad">{state.lastRunAt ? t('noRunning') : t('noScan')}</p>
       ) : (
         state.results.map((r) => <VulnRow key={`${r.serverId}:${r.containerName}`} result={r} />)
       )}
@@ -154,6 +158,7 @@ export function VulnRow({
   result: VulnScanResult;
   initialOpen?: boolean;
 }): ReactElement {
+  const t = useT(securityDict);
   const [open, setOpen] = useState(initialOpen);
   const listId = useId();
   const st = vulnStatus(result);
@@ -182,10 +187,13 @@ export function VulnRow({
               variant="ghost"
               aria-expanded={open}
               aria-controls={listId}
-              aria-label={`Lücken in ${result.containerName} ${open ? 'zuklappen' : 'zeigen'}`}
+              aria-label={t('vulnsToggle', {
+                name: result.containerName,
+                action: open ? t('collapseVerb') : t('showVerb'),
+              })}
               onClick={() => setOpen((o) => !o)}
             >
-              {open ? 'Zuklappen' : 'Lücken'}
+              {open ? t('collapse') : t('vulnsBtn')}
             </Button>
           ) : null}
         </div>
@@ -196,11 +204,11 @@ export function VulnRow({
             <thead>
               <tr>
                 <th scope="col">CVE</th>
-                <th scope="col">Stufe</th>
-                <th scope="col">Paket</th>
-                <th scope="col">installiert</th>
-                <th scope="col">behoben in</th>
-                <th scope="col">Titel</th>
+                <th scope="col">{t('colSeverity')}</th>
+                <th scope="col">{t('colPackage')}</th>
+                <th scope="col">{t('colInstalled')}</th>
+                <th scope="col">{t('colFixed')}</th>
+                <th scope="col">{t('colTitle')}</th>
               </tr>
             </thead>
             <tbody>
@@ -229,6 +237,7 @@ export function VulnRow({
 }
 
 function VulnscanSettingsTile({ settings }: { settings: VulnScanSettings }): ReactElement {
+  const tt = useT(securityDict);
   const qc = useQueryClient();
   const [time, setTime] = useState(settings.time);
   const [alertFrom, setAlertFrom] = useState(settings.alertFrom);
@@ -246,7 +255,7 @@ function VulnscanSettingsTile({ settings }: { settings: VulnScanSettings }): Rea
     e.preventDefault();
     const t = time.trim();
     if (!TIME_RE.test(t)) {
-      setTimeError('Uhrzeit wie 03:30 eintragen.');
+      setTimeError(tt('timeError'));
       return;
     }
     setTimeError(null);
@@ -255,11 +264,11 @@ function VulnscanSettingsTile({ settings }: { settings: VulnScanSettings }): Rea
 
   const dirty = time !== settings.time || alertFrom !== settings.alertFrom;
   return (
-    <Tile title="Scan-Einstellungen" icon="refresh" span={2}>
+    <Tile title={tt('scanSettings')} icon="refresh" span={2}>
       <form className="hz-form" onSubmit={submit} noValidate>
         <div className="app-fields">
           <Field
-            label="Uhrzeit"
+            label={tt('time')}
             mono
             inputMode="numeric"
             maxLength={5}
@@ -268,32 +277,32 @@ function VulnscanSettingsTile({ settings }: { settings: VulnScanSettings }): Rea
               setTime(e.target.value);
               setSaved(false);
             }}
-            hint="Jede Nacht, Zeitzone der Zentrale."
+            hint={tt('timeHint')}
             error={timeError}
           />
           <SelectField
-            label="Melden ab"
+            label={tt('alertFrom')}
             value={alertFrom}
             onChange={(e) => {
               setAlertFrom(e.target.value === 'high' ? 'high' : 'critical');
               setSaved(false);
             }}
             options={[
-              { value: 'critical', label: 'kritisch' },
-              { value: 'high', label: 'hoch' },
+              { value: 'critical', label: tt('critical') },
+              { value: 'high', label: tt('high') },
             ]}
-            hint="Meldung pro Container mit Lücken ab dieser Stufe."
+            hint={tt('alertFromHint')}
           />
         </div>
         {save.error ? <FormError title={errorText(save.error)} /> : null}
         {saved && !dirty ? (
           <p className="app-text" role="status">
-            Gespeichert.
+            {tt('saved')}
           </p>
         ) : null}
         <div className="hz-form-actions">
           <Button type="submit" disabled={save.isPending || !dirty}>
-            Speichern
+            {tt('save')}
           </Button>
         </div>
       </form>

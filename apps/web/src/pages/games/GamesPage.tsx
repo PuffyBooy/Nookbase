@@ -9,11 +9,14 @@ import { sortGames } from '../../lib/games.js';
 import { useLiveTopic } from '../../lib/live.js';
 import { ALL_SERVERS } from '../../lib/servers.js';
 import { GameTile } from './GameTile.js';
+import { useT } from '../../i18n/dict.js';
+import { gameUiDict } from './i18n.js';
 
 export const NEW_GAME_HREF = '/games/new';
 
 /** /games (SPEC 6.3): one GameServer tile per game, problems first, live over `games`. */
 export function GamesPage(): ReactElement | null {
+  const t = useT(gameUiDict);
   useLiveTopic('games');
   const games = useGames();
   const [filter] = useServerFilter();
@@ -36,18 +39,14 @@ export function GamesPage(): ReactElement | null {
         void navigate(one ? `${NEW_GAME_HREF}?server=${encodeURIComponent(one)}` : NEW_GAME_HREF)
       }
     >
-      Neuer Gameserver
+      {t('newGame')}
     </Button>
   );
 
   if (list.length === 0) {
     return (
-      <Tile title="Gameserver" icon="gamepad" span={4}>
-        <p className="app-text">
-          {one
-            ? 'Auf diesem Server läuft noch kein Gameserver.'
-            : 'Noch keine Gameserver. Aus einer Vorlage (Minecraft, Valheim, Terraria, CS2 …) steht einer in wenigen Minuten.'}
-        </p>
+      <Tile title={t('title')} icon="gamepad" span={4}>
+        <p className="app-text">{one ? t('noneOnServer') : t('noneYet')}</p>
         <div className="hz-form-actions">{create}</div>
       </Tile>
     );
@@ -57,7 +56,7 @@ export function GamesPage(): ReactElement | null {
     <>
       <div className="app-toolbar">
         <Button icon="users" onClick={() => void navigate(FRIENDS_HREF)}>
-          Freunde
+          {t('friends')}
         </Button>
         {create}
       </div>
@@ -66,7 +65,7 @@ export function GamesPage(): ReactElement | null {
           <div key={g.id} className="hz-span-2 app-game">
             <GameTile game={g} onConsole={() => void navigate(`/games/${g.id}#konsole`)} />
             <Link className="app-more" to={`/games/${g.id}`}>
-              {g.name}: Konsole, Backups, Einstellungen
+              {t('moreLink', { name: g.name })}
             </Link>
           </div>
         ))}

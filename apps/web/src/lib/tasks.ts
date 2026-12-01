@@ -30,6 +30,10 @@ import type { Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatNumber, formatWhen, plural } from './format.js';
 import { daysText, normalizeTime } from './gameFeatures.js';
+import { tr } from '../i18n/dict.js';
+import { automationDict } from '../pages/automation/i18n.js';
+
+const tt = tr(automationDict);
 
 /**
  * M20 "Geplante Aufgaben" (packages/shared/src/api/tasks.ts). Queries, German texts for
@@ -83,11 +87,11 @@ export async function fetchTaskCommand(id: string): Promise<string> {
 
 /** "alle 5 Min", "jede Stunde", "alle 6 Std", "alle 2 Tage". */
 export function intervalText(minutes: number): string {
-  if (minutes % 60 !== 0) return `alle ${formatNumber(minutes, 0)} Min`;
+  if (minutes % 60 !== 0) return tt('everyMin', { number: formatNumber(minutes, 0) });
   const h = minutes / 60;
-  if (h === 1) return 'jede Stunde';
-  if (h % 24 === 0 && h > 24) return `alle ${formatNumber(h / 24, 0)} Tage`;
-  return `alle ${formatNumber(h, 0)} Std`;
+  if (h === 1) return tt('everyHour');
+  if (h % 24 === 0 && h > 24) return tt('everyDays', { number: formatNumber(h / 24, 0) });
+  return tt('everyH', { number: formatNumber(h, 0) });
 }
 
 /** "täglich um 04:00", "Mo–Fr um 06:00 und 18:00", "alle 30 Min". */
@@ -95,8 +99,8 @@ export function scheduleText(s: TaskSchedule): string {
   if (s.type === 'interval') return intervalText(s.minutes);
   const times = [...s.times].sort();
   const last = times.pop() ?? '';
-  const t = times.length ? `${times.join(', ')} und ${last}` : last;
-  return `${daysText(s.days)} um ${t}`;
+  const t = times.length ? tt('timesAnd', { times: times.join(', '), last }) : last;
+  return tt('daysAt', { days: daysText(s.days), times: t });
 }
 
 /** "Container neu starten · nextcloud", "Befehl ausführen · #1a2b3c4d". */
@@ -124,15 +128,25 @@ export const RUN_STATE_STATUS: Record<TaskRunState, Status> = {
 };
 
 export const RUN_STATE_TEXT: Record<TaskRunState, string> = {
-  running: 'läuft',
+  get running() {
+    return tt('running');
+  },
   ok: 'OK',
-  failed: 'fehlgeschlagen',
-  skipped: 'übersprungen',
+  get failed() {
+    return tt('failed');
+  },
+  get skipped() {
+    return tt('skipped');
+  },
 };
 
 export const TRIGGER_TEXT: Record<TaskRun['trigger'], string> = {
-  schedule: 'Zeitplan',
-  manual: 'von Hand',
+  get schedule() {
+    return tt('schedule2');
+  },
+  get manual() {
+    return tt('manual');
+  },
 };
 
 /** "0,8 s", "42 s", "3 Min 4 s". */
@@ -142,7 +156,7 @@ export function durationText(ms: number | null): string {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
-  return s % 60 ? `${m} Min ${s % 60} s` : `${m} Min`;
+  return s % 60 ? tt('minS', { m, v: s % 60 }) : `${m} Min`;
 }
 
 /** Status of the task row: last run, paused, or never run. */
@@ -154,38 +168,42 @@ export function taskStatus(t: Pick<Task, 'enabled' | 'lastRun'>): Status {
 }
 
 export function taskStatusLabel(t: Pick<Task, 'enabled' | 'lastRun'>): string {
-  if (t.lastRun?.state === 'running') return 'läuft gerade';
-  if (!t.enabled) return 'pausiert';
-  if (!t.lastRun) return 'noch nie gelaufen';
-  return `letzter Lauf ${RUN_STATE_TEXT[t.lastRun.state]}`;
+  if (t.lastRun?.state === 'running') return tt('runningNow');
+  if (!t.enabled) return tt('paused');
+  if (!t.lastRun) return tt('neverRun');
+  return tt('lastRun', { RUN_STATE_TEXT: RUN_STATE_TEXT[t.lastRun.state] });
 }
 
 /** "nächster Lauf 23:04", "pausiert", "kein Lauf geplant". */
 export function nextRunText(t: Pick<Task, 'enabled' | 'nextRunAt'>, now: Date): string {
-  if (!t.enabled) return 'pausiert';
-  if (t.nextRunAt == null) return 'kein Lauf geplant';
-  return `nächster Lauf ${formatWhen(new Date(t.nextRunAt), now)}`;
+  if (!t.enabled) return tt('paused');
+  if (t.nextRunAt == null) return tt('noRunPlanned');
+  return tt('nextRun', { when: formatWhen(new Date(t.nextRunAt), now) });
 }
 
 /** "zuletzt 23:04 · OK" or "noch nie gelaufen". */
 export function lastRunText(run: TaskRun | null, now: Date): string {
-  if (!run) return 'noch nie gelaufen';
+  if (!run) return tt('neverRun');
   const when = formatWhen(new Date(run.startedAt), now);
-  if (run.state === 'running') return `läuft seit ${when}`;
-  return `zuletzt ${when} · ${run.summary || RUN_STATE_TEXT[run.state]}`;
+  if (run.state === 'running') return tt('runningSince', { when });
+  return tt('lastRunSummary', { when, summary: run.summary || RUN_STATE_TEXT[run.state] });
 }
 
 /** Statussatz of the tasks section. */
 export function tasksSentence(tasks: readonly Task[]): { em: string | null; rest: string } {
-  if (tasks.length === 0) return { em: null, rest: 'Noch keine geplanten Aufgaben.' };
+  if (tasks.length === 0) return { em: null, rest: tt('noScheduledTasksYet') };
   const failed = tasks.filter((t) => t.enabled && t.lastRun?.state === 'failed');
   const active = tasks.filter((t) => t.enabled).length;
-  const rest = `${active} von ${plural(tasks.length, 'Aufgabe', 'Aufgaben')} aktiv`;
+  const rest = tt('ofActive', { active, plural: plural(tasks.length, tt('task'), tt('tasks')) });
   const one = failed.length === 1 ? failed[0] : undefined;
-  if (one) return { em: `${one.name} auf ${one.serverName} fehlgeschlagen`, rest: ` · ${rest}` };
+  if (one)
+    return {
+      em: tt('onFailed', { name: one.name, serverName: one.serverName }),
+      rest: ` · ${rest}`,
+    };
   if (failed.length) {
     return {
-      em: `${plural(failed.length, 'Aufgabe', 'Aufgaben')} fehlgeschlagen`,
+      em: `${plural(failed.length, tt('task'), tt('tasks'))} fehlgeschlagen`,
       rest: ` · ${rest}`,
     };
   }
@@ -287,12 +305,24 @@ export function taskToDraft(t: Task): TaskDraft {
 }
 
 const SHORT_KIND: Record<TaskKind, string> = {
-  'container.restart': 'Neustart',
-  'container.start': 'Start',
-  'container.stop': 'Stopp',
-  'compose.update': 'Update',
-  'system.cleanup': 'Aufräumen',
-  command: 'Befehl',
+  get 'container.restart'() {
+    return tt('restart');
+  },
+  get 'container.start'() {
+    return tt('start');
+  },
+  get 'container.stop'() {
+    return tt('stop');
+  },
+  get 'compose.update'() {
+    return tt('update');
+  },
+  get 'system.cleanup'() {
+    return tt('cleanUp');
+  },
+  get command() {
+    return tt('command');
+  },
 };
 
 /** Name used when the field stays empty: "Neustart nextcloud", "Aufräumen heimserver". */
@@ -333,11 +363,11 @@ type DraftResult =
  */
 function checkDraft(d: TaskDraft, serverName: string, keepCommand: boolean): DraftResult {
   const errors: TaskDraftErrors = {};
-  if (!d.serverId) errors.serverId = 'Server wählen.';
+  if (!d.serverId) errors.serverId = tt('chooseAServer');
 
   const rawName = d.name.trim() || defaultTaskName(d, serverName);
   if (!taskNameSchema.safeParse(rawName).success) {
-    errors.name = 'Höchstens 60 Zeichen: Buchstaben, Ziffern, Leerzeichen und . , : ( ) _ + / -';
+    errors.name = tt('atMost60Characters');
   }
 
   let action: TaskAction | null = null;
@@ -346,13 +376,13 @@ function checkDraft(d: TaskDraft, serverName: string, keepCommand: boolean): Dra
     case 'container.start':
     case 'container.stop':
       if (!containerRefSchema.safeParse(d.container).success)
-        errors.container = 'Container wählen.';
+        errors.container = tt('chooseAContainer');
       else action = { kind: d.kind, container: d.container };
       break;
     case 'compose.update': {
       const dir = d.dir.trim();
       if (!homelabPathSchema.safeParse(dir).success || dir.includes('..')) {
-        errors.dir = 'Ordner unter /opt/homelab/, z. B. /opt/homelab/apps/nextcloud';
+        errors.dir = tt('folderUnderOptHomelab');
       } else action = { kind: 'compose.update', dir };
       break;
     }
@@ -362,11 +392,11 @@ function checkDraft(d: TaskDraft, serverName: string, keepCommand: boolean): Dra
     case 'command': {
       const timeout = Number(d.timeoutSec);
       if (!Number.isInteger(timeout) || timeout < 5 || timeout > TASK_MAX_TIMEOUT_SEC) {
-        errors.timeoutSec = `5 bis ${TASK_MAX_TIMEOUT_SEC} s`;
+        errors.timeoutSec = tt('n5ToS', { TASK_MAX_TIMEOUT_SEC });
       }
       if (keepCommand && d.command === '') break;
       if (!taskCommandSchema.safeParse(d.command).success) {
-        errors.command = 'Eine Zeile, höchstens 2000 Zeichen.';
+        errors.command = tt('oneLineAtMost');
       } else if (!errors.timeoutSec) {
         action = { kind: 'command', command: d.command, timeoutSec: timeout };
       }
@@ -378,13 +408,13 @@ function checkDraft(d: TaskDraft, serverName: string, keepCommand: boolean): Dra
   if (d.scheduleType === 'weekly') {
     const days = [...new Set(d.days)].sort((a, b) => a - b);
     const times = parseTimes(d.times);
-    if (days.length === 0) errors.days = 'Mindestens einen Wochentag wählen.';
+    if (days.length === 0) errors.days = tt('chooseAtLeastOne');
     if (times.length === 0 || times.some((t) => t === null)) {
-      errors.times = 'Uhrzeiten wie 04:00, mehrere mit Komma.';
+      errors.times = tt('timesLike0400');
     } else if (times.length > 6) {
-      errors.times = 'Höchstens 6 Uhrzeiten.';
+      errors.times = tt('atMost6Times');
     } else if (new Set(times).size !== times.length) {
-      errors.times = 'Jede Uhrzeit nur einmal.';
+      errors.times = tt('eachTimeOnlyOnce');
     }
     if (!errors.days && !errors.times) {
       schedule = { type: 'weekly', days, times: (times as string[]).sort() };
@@ -392,7 +422,10 @@ function checkDraft(d: TaskDraft, serverName: string, keepCommand: boolean): Dra
   } else {
     const m = Number(d.minutes);
     if (!Number.isInteger(m) || m < TASK_MIN_INTERVAL_MINUTES || m > TASK_MAX_INTERVAL_MINUTES) {
-      errors.minutes = `${TASK_MIN_INTERVAL_MINUTES} bis ${formatNumber(TASK_MAX_INTERVAL_MINUTES, 0)} Min`;
+      errors.minutes = tt('toMin', {
+        TASK_MIN_INTERVAL_MINUTES,
+        number: formatNumber(TASK_MAX_INTERVAL_MINUTES, 0),
+      });
     } else schedule = { type: 'interval', minutes: m };
   }
 
@@ -406,7 +439,7 @@ export function draftToCreate(
 ): { ok: true; body: TaskCreateRequest } | { ok: false; errors: TaskDraftErrors } {
   const res = checkDraft(d, serverName, false);
   if (!res.ok) return res;
-  if (!res.action) return { ok: false, errors: { command: 'Befehl eintragen.' } };
+  if (!res.action) return { ok: false, errors: { command: tt('enterACommand') } };
   return {
     ok: true,
     body: {
@@ -429,7 +462,7 @@ export function draftToUpdate(
   const keep = saved.action.kind === 'command' && d.kind === 'command';
   const res = checkDraft(d, serverName, keep);
   if (!res.ok) return res;
-  if (!res.action && !keep) return { ok: false, errors: { command: 'Befehl eintragen.' } };
+  if (!res.action && !keep) return { ok: false, errors: { command: tt('enterACommand') } };
   const body: TaskUpdateRequest = {
     name: res.name,
     schedule: res.schedule,

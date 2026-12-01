@@ -1,5 +1,5 @@
 import { download, request, type Credentials, type RequestSpec, type Result } from './api.js';
-import { alertBox, append, button, field, h, icon, statusDot, tile } from './dom.js';
+import { alertBox, append, button, field, h, icon, qrSvg, statusDot, tile } from './dom.js';
 import {
   ACTION_TEXT,
   commandError,
@@ -54,8 +54,20 @@ import {
   type WishTarget,
 } from './logic.js';
 import {
+  canAddPlayers,
   canStart,
+  inviteShareText,
+  portalQuotaText,
+  createBlocked,
+  createErrorLine,
+  createQuotaText,
+  CREATE_STATE_TEXT,
+  freeRamGb,
   hasMore,
+  isFriendCreateInfo,
+  suggestRamGb,
+  validateCreateForm,
+  type FriendCreateInfo,
   INVITE_KIND_TEXT,
   inviteFailure,
   inviteTerms,
@@ -75,6 +87,15 @@ import {
   type InviteInfo,
   type PortalGame,
 } from './portal-logic.js';
+import { loadShareLang, tr } from './i18n.js';
+import { friendOwnDict, mainDict, portalDict } from './texts.js';
+
+const tm = tr(mainDict);
+const tf = tr(friendOwnDict);
+const tp = tr(portalDict);
+// M42: installation language first, else the browser language (i18n.ts).
+await loadShareLang();
+document.title = tm('userLink');
 
 /**
  * Share page for friends (SPEC 6.4): one game server, only the buttons the link allows.
@@ -177,16 +198,16 @@ function heading(text: string): HTMLHeadingElement {
 }
 
 function loadingScreen(): HTMLElement {
-  return h('main', { class: 'sh-page sh-narrow' }, h('p', { class: 'sh-sub' }, 'Lade …'));
+  return h('main', { class: 'sh-page sh-narrow' }, h('p', { class: 'sh-sub' }, tm('loading')));
 }
 
 function messageScreen(s: Screen): HTMLElement {
   const m = messageFor(s) ?? {
     tone: 'crit' as const,
-    title: 'Link ungültig.',
-    text: 'Prüf, ob der Link vollständig kopiert ist.',
+    title: tm('fbTitle'),
+    text: tm('fbText'),
   };
-  document.title = `${m.title} · Benutzerlink`;
+  document.title = tm('docTitle', { title: m.title });
   return h(
     'main',
     { class: 'sh-page sh-narrow' },
@@ -196,7 +217,7 @@ function messageScreen(s: Screen): HTMLElement {
 }
 
 function pinScreen(s: Extract<Screen, { kind: 'pin' }>): HTMLElement {
-  document.title = 'PIN eingeben · Benutzerlink';
+  document.title = tm('docTitle', { title: tm('pinEnter') });
   const pin = field(
     'PIN',
     {
@@ -207,10 +228,10 @@ function pinScreen(s: Extract<Screen, { kind: 'pin' }>): HTMLElement {
       required: true,
       'data-focus': true,
     },
-    'Die 4 Ziffern hast du zusammen mit dem Link bekommen.',
+    tm('pinHint'),
   );
   pin.setError(pinText(s));
-  const submit = button({ label: 'Öffnen', variant: 'primary', type: 'submit', icon: 'lock' });
+  const submit = button({ label: tm('open'), variant: 'primary', type: 'submit', icon: 'lock' });
   const form = h(
     'form',
     { class: 'hz-form', novalidate: true },
@@ -221,7 +242,7 @@ function pinScreen(s: Extract<Screen, { kind: 'pin' }>): HTMLElement {
     e.preventDefault();
     const v = pin.input.value.trim();
     if (!/^\d{4}$/.test(v)) {
-      pin.setError('Genau 4 Ziffern.');
+      pin.setError(tm('pin4'));
       pin.input.focus();
       return;
     }
@@ -232,11 +253,11 @@ function pinScreen(s: Extract<Screen, { kind: 'pin' }>): HTMLElement {
   return h(
     'main',
     { class: 'sh-page sh-narrow' },
-    h('h1', { class: 'display sh-title' }, 'PIN eingeben'),
+    h('h1', { class: 'display sh-title' }, tm('pinEnter')),
     tile({
-      title: 'Benutzerlink mit PIN',
+      title: tm('pinTile'),
       icon: 'lock',
-      body: [h('p', { class: 'sh-text' }, 'Dieser Link ist mit einer PIN geschützt.'), form],
+      body: [h('p', { class: 'sh-text' }, tm('pinText')), form],
     }),
   );
 }
@@ -318,10 +339,10 @@ class ReadyView {
 
   private render(): void {
     const { game, person, expiresAt } = this.status;
-    document.title = `${game.name} · Benutzerlink`;
+    document.title = tm('docTitle', { title: game.name });
     this.title.textContent = game.name;
     this.sub.textContent = statusLine(game);
-    this.foot.textContent = `Benutzerlink für ${person} · ${expiresText(expiresAt)}`;
+    this.foot.textContent = tm('footFor', { person, expires: expiresText(expiresAt) });
     this.requestPart?.render(this.status.whitelistRequests);
     this.renderGame();
   }
@@ -334,20 +355,20 @@ class ReadyView {
 
     const addr = g.address
       ? addressButton(g.address)
-      : h('div', { class: 'sh-text' }, 'Keine Adresse hinterlegt.');
+      : h('div', { class: 'sh-text' }, tm('noAddress'));
     const pl = g.players;
     const players = h(
       'div',
       { class: 'hz-game-players' },
       h('span', { class: 'hz-num' }, pl ? String(pl.online) : '0'),
       h('span', { class: 'hz-unit' }, `/${pl ? pl.max : 0}`),
-      h('div', { class: 'hz-label' }, 'Spieler'),
+      h('div', { class: 'hz-label' }, tm('players')),
     );
     const online =
       pl && pl.names.length
         ? h(
             'div',
-            { class: 'hz-game-online', 'aria-label': 'Spieler online' },
+            { class: 'hz-game-online', 'aria-label': tm('playersOnline') },
             ...pl.names.map((n) => h('span', {}, n)),
           )
         : null;
@@ -361,7 +382,7 @@ class ReadyView {
         { class: 'hz-tile-head' },
         h('div', { class: 'hz-tile-title' }, icon('gamepad', 12), h('span', {}, g.name)),
         isSleeping(g)
-          ? statusDot(g.status, 'Schläft – Starten weckt den Server', 'Schläft')
+          ? statusDot(g.status, tm('sleepingLong'), tm('sleepingShort'))
           : statusDot(g.status, g.statusText),
       ),
       h(
@@ -392,7 +413,7 @@ class ReadyView {
     if (c.power === 'start') {
       list.push(
         button({
-          label: 'Starten',
+          label: ACTION_TEXT.start.verb,
           variant: 'primary',
           size: 'sm',
           icon: 'play',
@@ -404,7 +425,7 @@ class ReadyView {
     } else if (c.power === 'stop') {
       list.push(
         button({
-          label: 'Stoppen',
+          label: ACTION_TEXT.stop.verb,
           size: 'sm',
           icon: 'stop',
           disabled: off,
@@ -416,7 +437,7 @@ class ReadyView {
     if (c.restart) {
       list.push(
         button({
-          label: 'Neu starten',
+          label: ACTION_TEXT.restart.verb,
           size: 'sm',
           icon: 'refresh',
           disabled: off || this.status.game.status === 'off',
@@ -460,7 +481,7 @@ class ReadyView {
 
 function backButton(): HTMLButtonElement {
   return button({
-    label: 'Alle Gameserver',
+    label: tm('allGames'),
     size: 'sm',
     variant: 'ghost',
     onClick: () => {
@@ -483,21 +504,21 @@ function friendGameTile(g: PortalGame): HTMLElement {
   const footer: HTMLButtonElement[] = [];
   if (canStart(g)) {
     const go = button({
-      label: 'Starten',
+      label: ACTION_TEXT.start.verb,
       variant: 'primary',
       size: 'sm',
       icon: 'play',
-      attrs: { 'aria-label': `${g.game.name} starten` },
+      attrs: { 'aria-label': tm('startName', { name: g.game.name }) },
     });
     go.addEventListener('click', () => void startFromPortal(g, go, out));
     footer.push(go);
   }
   footer.push(
     button({
-      label: hasMore(g) ? 'Öffnen' : 'Details',
+      label: hasMore(g) ? tm('open') : tm('details'),
       size: 'sm',
       onClick: () => openGame(g.key),
-      attrs: { 'aria-label': `${g.game.name} öffnen` },
+      attrs: { 'aria-label': tm('openName', { name: g.game.name }) },
     }),
   );
   return tile({
@@ -505,19 +526,88 @@ function friendGameTile(g: PortalGame): HTMLElement {
     icon: 'gamepad',
     meta: [
       isSleeping(g.game)
-        ? statusDot(g.game.status, 'Schläft – Starten weckt den Server', 'Schläft')
+        ? statusDot(g.game.status, tm('sleepingLong'), tm('sleepingShort'))
         : statusDot(g.game.status, g.game.statusText),
     ],
     body: [
       h('p', { class: 'sh-text' }, g.game.game + (g.game.version ? ` · ${g.game.version}` : '')),
       h('p', { class: 'sh-text' }, statusLine(g.game)),
-      g.game.address ? addressButton(g.game.address) : null,
-      h('p', { class: 'sh-text' }, `Du darfst: ${rightsText(g.perms)}`),
+      g.game.address ? addressBlock(g.game.address, g.game.name) : null,
+      h(
+        'p',
+        { class: 'sh-text' },
+        g.own
+          ? tf('ownServer', { rights: rightsText(g.perms) })
+          : tm('mayDo', { rights: rightsText(g.perms) }),
+      ),
       wl ? h('p', { class: 'sh-text' }, wl) : null,
       out,
     ],
     footer,
   });
+}
+
+/**
+ * M26c: the address players type in (click copies it) and a QR code (behind a toggle,
+ * so the tiles stay calm). The QR code is always dark on light, so phones can scan it.
+ */
+function addressBlock(address: string, name: string): HTMLElement {
+  const svg = qrSvg(address, tf('qrLabel', { name }));
+  // The address button copies on click (one copy button only).
+  const root = h('div', { class: 'sh-addr' }, addressButton(address));
+  if (!svg) return root;
+  const box = h('div', { class: 'sh-qr', 'data-theme': 'light', hidden: true }, svg);
+  const qrBtn = button({ label: tf('qrButton'), size: 'sm', variant: 'ghost' });
+  qrBtn.setAttribute('aria-expanded', 'false');
+  qrBtn.addEventListener('click', () => {
+    box.hidden = !box.hidden;
+    qrBtn.setAttribute('aria-expanded', String(!box.hidden));
+  });
+  root.append(qrBtn);
+  return h('div', { class: 'hz-form' }, root, box);
+}
+
+/**
+ * M26c: on an own server the friend invites players without the admin: a text to share
+ * (phone share menu, else copy) and, for Minecraft with whitelist, the player form.
+ */
+function ownInviteTile(g: PortalGame): HTMLElement | null {
+  const text = inviteShareText(g);
+  const players = canAddPlayers(g);
+  if (!text && !players) return null;
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const body: HTMLElement[] = [];
+  if (text) {
+    const share = button({ label: tf('share'), icon: 'link' });
+    share.addEventListener('click', () => void shareInvite(text, out));
+    body.push(
+      h('p', { class: 'sh-text' }, tf('sendThis')),
+      h('p', { class: 'sh-share-text' }, text),
+      h('div', { class: 'hz-form-actions' }, share),
+      out,
+    );
+  } else {
+    body.push(h('p', { class: 'sh-text' }, tf('noAddress')));
+  }
+  if (players) body.push(whitelistForm(g.key, tf('addPlayer')));
+  return tile({ title: tf('inviteTitle', { name: g.game.name }), icon: 'users', body });
+}
+
+async function shareInvite(text: string, out: HTMLElement): Promise<void> {
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ text });
+      return;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    }
+  }
+  const ok = await copy(text);
+  out.replaceChildren(
+    ok
+      ? alertBox('ok', tf('copiedTitle'), tf('copiedText'))
+      : alertBox('warn', tf('copyFailTitle'), tf('copyFailText')),
+  );
 }
 
 /** M38: start a game right from the portal (same API and checks as on the game page). */
@@ -545,11 +635,11 @@ async function startFromPortal(
 
 function minecraftTile(o: FriendPortal): HTMLElement {
   const name = field(
-    'Minecraft-Name',
+    tm('mcName'),
     { autocomplete: 'off', maxlength: 16, spellcheck: 'false', value: o.minecraftName ?? '' },
-    'Damit kommst du auf die Whitelist. Der Admin bestätigt das.',
+    tm('mcHint'),
   );
-  const submit = button({ label: 'Eintragen', variant: 'primary', type: 'submit' });
+  const submit = button({ label: tm('enter'), variant: 'primary', type: 'submit' });
   const form = h(
     'form',
     { class: 'hz-form', novalidate: true },
@@ -574,14 +664,14 @@ function minecraftTile(o: FriendPortal): HTMLElement {
     }).then((r) => {
       submit.disabled = false;
       if (r.ok) {
-        say(`${v} eingetragen.`);
+        say(tm('entered', { name: v }));
         void start();
       } else if (!fail(r.failure)) {
         name.setError(errorLine(r.failure));
       }
     });
   });
-  return tile({ title: 'Whitelist', icon: 'users', body: [form] });
+  return tile({ title: tm('whitelist'), icon: 'users', body: [form] });
 }
 
 /** One row per print job (own jobs only; no printer name, no other people). */
@@ -593,11 +683,11 @@ function printJobRows(
     const st = PRINT_STATE_TEXT[j.state];
     const extra =
       j.progress !== null
-        ? ` · ${j.progress} %${j.remainingMin !== null ? ` · noch ${j.remainingMin} min` : ''}`
+        ? ` · ${j.progress} %${j.remainingMin !== null ? tm('minLeft', { n: j.remainingMin }) : ''}`
         : '';
     let back: HTMLButtonElement | null = null;
     if (j.state === 'pending' && onWithdraw) {
-      back = button({ label: 'Zurückziehen', variant: 'ghost', size: 'sm' });
+      back = button({ label: tm('withdraw'), variant: 'ghost', size: 'sm' });
       back.addEventListener('click', () => onWithdraw(j.id));
     }
     return h(
@@ -624,20 +714,14 @@ function portalPrintTile(p: NonNullable<FriendPortal['print']>): HTMLElement {
   const own = portalOwnPrint(p);
   if (own) return own;
   return tile({
-    title: 'Deine Druckaufträge',
+    title: tm('yourPrintJobs'),
     icon: 'plug',
     body: [
       h('p', { class: 'sh-text' }, quotaText(p)),
       p.jobs.length
         ? h('div', { class: 'sh-requests' }, ...printJobRows(p.jobs))
-        : h('p', { class: 'sh-text' }, 'Noch keine Druckaufträge.'),
-      h(
-        'p',
-        { class: 'sh-text' },
-        p.own
-          ? 'Neue Aufträge sendest du über deinen Link im Heimnetz (Tailnet).'
-          : 'Neue Aufträge sendest du beim Gameserver mit 3D-Druck, über den Link im Heimnetz.',
-      ),
+        : h('p', { class: 'sh-text' }, tm('noPrintJobs')),
+      h('p', { class: 'sh-text' }, p.own ? tm('printOwn') : tm('printViaGame')),
     ],
   });
 }
@@ -645,7 +729,7 @@ function portalPrintTile(p: NonNullable<FriendPortal['print']>): HTMLElement {
 /** M38: hosted projects shared with the friend (read only). */
 function portalProjectsTile(projects: FriendPortal['projects']): HTMLElement {
   return tile({
-    title: 'Mit dir geteilt',
+    title: tm('sharedWithYou'),
     icon: 'link',
     body: [
       h(
@@ -664,7 +748,10 @@ function portalProjectsTile(projects: FriendPortal['projects']): HTMLElement {
               h(
                 'span',
                 { class: 'hz-row-sub' },
-                `Projekt · ${pr.statusText} · ${untilText(pr.expiresAt, true)}`,
+                tm('projectRow', {
+                  status: pr.statusText,
+                  until: untilText(pr.expiresAt, true),
+                }),
               ),
               url
                 ? h(
@@ -691,7 +778,7 @@ function portalInvitesTile(p: FriendPortal): HTMLElement | null {
   const redeem = portalRedeemForm();
   if (!p.invitations.length && !redeem) return null;
   return tile({
-    title: 'Deine Einladungen',
+    title: tm('yourInvites'),
     icon: 'users',
     body: [
       p.invitations.length
@@ -704,8 +791,8 @@ function portalInvitesTile(p: FriendPortal): HTMLElement | null {
                 { class: 'hz-row' },
                 statusDot(
                   i.active ? 'ok' : 'off',
-                  i.active ? 'aktiv' : 'beendet',
-                  i.active ? 'Aktiv' : 'Beendet',
+                  i.active ? tm('activeLow') : tm('endedLow'),
+                  i.active ? tm('activeTag') : tm('endedTag'),
                 ),
                 h(
                   'div',
@@ -714,7 +801,11 @@ function portalInvitesTile(p: FriendPortal): HTMLElement | null {
                   h(
                     'span',
                     { class: 'hz-row-sub' },
-                    `${INVITE_KIND_TEXT[i.kind]} · eingelöst ${formatWhen(new Date(i.redeemedAt))} · ${untilText(i.expiresAt, i.active)}`,
+                    tm('inviteRow', {
+                      kind: INVITE_KIND_TEXT[i.kind],
+                      when: formatWhen(new Date(i.redeemedAt)),
+                      until: untilText(i.expiresAt, i.active),
+                    }),
                   ),
                 ),
               ),
@@ -726,21 +817,185 @@ function portalInvitesTile(p: FriendPortal): HTMLElement | null {
   });
 }
 
+/** Only screen-changing failures (revoked, PIN, locked …) leave the portal. */
+function failHard(f: Failure): boolean {
+  return screenFor(f) ? fail(f) : false;
+}
+
+/**
+ * M26b: "Server erstellen". Loaded after the portal; stays empty when the friend has no
+ * quota (404). The friend never sees which server it lands on.
+ */
+function portalCreateSlot(): HTMLElement {
+  const slot = h('div', { class: 'sh-slot' });
+  const myGen = gen;
+  void call({ path: '/s/api/friend/create', guard: isFriendCreateInfo }).then((r) => {
+    if (myGen !== gen) return;
+    if (r.ok) slot.replaceChildren(createTile(r.data, slot));
+    else if (r.failure.error !== 'not_found' && !failHard(r.failure)) {
+      slot.replaceChildren(
+        tile({
+          title: tf('createTitle'),
+          icon: 'plus',
+          body: [alertBox('warn', errorLine(r.failure))],
+        }),
+      );
+    }
+  });
+  return slot;
+}
+
+function createRequestRows(requests: FriendCreateInfo['requests']): HTMLElement[] {
+  return requests.map((q) => {
+    const st = CREATE_STATE_TEXT[q.state];
+    return h(
+      'div',
+      { class: 'hz-row' },
+      statusDot(st.status, st.text),
+      h(
+        'div',
+        { class: 'hz-row-main' },
+        h('span', { class: 'hz-row-name' }, q.name),
+        h(
+          'span',
+          { class: 'hz-row-sub' },
+          tf('requestRow', {
+            state: st.text,
+            template: q.templateName,
+            ram: q.memoryGb,
+            when: formatWhen(new Date(q.createdAt)),
+          }),
+        ),
+        q.reason ? h('span', { class: 'hz-row-sub' }, q.reason) : null,
+      ),
+    );
+  });
+}
+
+function createTile(info: FriendCreateInfo, slot: HTMLElement): HTMLElement {
+  const blocked = createBlocked(info);
+  const body: HTMLElement[] = [h('p', { class: 'sh-text' }, createQuotaText(info.quota))];
+  if (blocked) {
+    body.push(alertBox('info', blocked));
+  } else {
+    body.push(createForm(info, slot));
+  }
+  body.push(
+    info.requests.length
+      ? h('div', { class: 'sh-requests' }, ...createRequestRows(info.requests))
+      : h('p', { class: 'sh-text' }, tf('noOwnServers')),
+  );
+  return tile({ title: tf('createTitle'), icon: 'plus', body });
+}
+
+function createForm(info: FriendCreateInfo, slot: HTMLElement): HTMLFormElement {
+  const game = select(
+    tf('game'),
+    info.templates.map((t) => ({ value: t.id, label: t.name })),
+  );
+  const gameErr = h('span', { class: 'hz-field-error', hidden: true });
+  game.root.append(gameErr);
+  const name = field(
+    tf('name'),
+    {
+      autocomplete: 'off',
+      autocapitalize: 'none',
+      spellcheck: 'false',
+      maxlength: 32,
+    },
+    tf('nameHint'),
+  );
+  const free = freeRamGb(info.quota);
+  const ram = field(
+    tf('ramGb'),
+    {
+      type: 'number',
+      inputmode: 'numeric',
+      min: 1,
+      max: free,
+      step: 1,
+      value: String(suggestRamGb(info, game.el.value)),
+    },
+    tf('ramFree', { n: free }),
+  );
+  game.el.addEventListener('change', () => {
+    ram.input.value = String(suggestRamGb(info, game.el.value));
+  });
+  const submit = button({ label: tf('createTitle'), variant: 'primary', type: 'submit' });
+  const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
+  const form = h(
+    'form',
+    { class: 'hz-form', novalidate: true },
+    game.root,
+    name.root,
+    ram.root,
+    h(
+      'p',
+      { class: 'sh-text' },
+      info.quota.approval === 'confirm' ? tf('approvalConfirm') : tf('approvalAuto'),
+    ),
+    h('div', { class: 'hz-form-actions' }, submit),
+    out,
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { errors, body } = validateCreateForm(info, {
+      templateId: game.el.value,
+      name: name.input.value,
+      memoryGb: ram.input.value,
+    });
+    gameErr.textContent = errors.templateId ?? '';
+    gameErr.hidden = !errors.templateId;
+    name.setError(errors.name ?? null);
+    ram.setError(errors.memoryGb ?? null);
+    if (!body) {
+      (errors.name ? name.input : ram.input).focus();
+      return;
+    }
+    submit.disabled = true;
+    out.replaceChildren();
+    const myGen = gen;
+    void call({
+      method: 'POST',
+      path: '/s/api/friend/create',
+      body,
+      guard: isFriendCreateInfo,
+    }).then((r) => {
+      if (myGen !== gen) return;
+      submit.disabled = false;
+      if (r.ok) {
+        say(
+          info.quota.approval === 'confirm'
+            ? tf('requested', { name: body.name })
+            : tf('creating', { name: body.name }),
+        );
+        slot.replaceChildren(createTile(r.data, slot));
+      } else if (!failHard(r.failure)) {
+        out.replaceChildren(alertBox('crit', createErrorLine(r.failure)));
+      }
+    });
+  });
+  return form;
+}
+
 function friendScreen(o: FriendPortal): HTMLElement {
-  document.title = 'Dein Portal · Benutzerlink';
+  document.title = tm('docTitle', { title: tm('yourPortal') });
   const games = o.games.length
-    ? o.games.map(friendGameTile)
-    : [alertBox('info', 'Noch kein Gameserver freigegeben.', 'Frag den Admin.')];
+    ? o.games.flatMap((g) => [friendGameTile(g), g.own ? ownInviteTile(g) : null])
+    : [alertBox('info', tf('noGamesYet'), tf('noGamesYetText'))];
   return h(
     'main',
     { class: 'sh-page' },
     h(
       'header',
       { class: 'sh-head' },
-      heading(`Hallo ${o.person}`),
-      h('p', { class: 'sh-sub' }, 'Deine Gameserver, Druckaufträge und was mit dir geteilt ist'),
+      heading(tm('hello', { name: o.person })),
+      h('p', { class: 'sh-sub' }, tm('portalSub')),
+      o.quota ? h('p', { class: 'sh-quota' }, portalQuotaText(o.quota)) : null,
     ),
     ...games,
+    // Only friends with a create quota ask for it (saves a call against the rate limit).
+    o.quota ? portalCreateSlot() : null,
     o.print ? portalPrintTile(o.print) : null,
     o.projects.length ? portalProjectsTile(o.projects) : null,
     portalInvitesTile(o),
@@ -749,7 +1004,7 @@ function friendScreen(o: FriendPortal): HTMLElement {
       'div',
       { class: 'hz-form-actions' },
       button({
-        label: 'Aktualisieren',
+        label: tm('refresh'),
         size: 'sm',
         icon: 'refresh',
         onClick: () => void start(),
@@ -758,7 +1013,7 @@ function friendScreen(o: FriendPortal): HTMLElement {
     h(
       'p',
       { class: 'sh-foot' },
-      `Persönlicher Link für ${o.person} · ${expiresText(o.expiresAt)} · Tipp: „Zum Startbildschirm hinzufügen“ speichert ihn.`,
+      tm('personalFoot', { person: o.person, expires: expiresText(o.expiresAt) }),
     ),
   );
 }
@@ -787,7 +1042,7 @@ async function start(): Promise<void> {
       h(
         'main',
         { class: 'sh-page sh-narrow' },
-        heading('Benutzerlink'),
+        heading(tm('userLink')),
         alertBox('warn', errorLine(r.failure)),
       ),
       false,
@@ -798,16 +1053,12 @@ async function start(): Promise<void> {
 function addressButton(address: string): HTMLButtonElement {
   const b = h(
     'button',
-    { type: 'button', class: 'hz-addr', title: 'Adresse kopieren', 'data-key': 'addr' },
+    { type: 'button', class: 'hz-addr', title: tm('copyAddr'), 'data-key': 'addr' },
     h('span', {}, address),
     icon('copy', 12),
   );
   b.addEventListener('click', () => {
-    void copy(address).then((ok) =>
-      say(
-        ok ? `Adresse ${address} kopiert.` : 'Kopieren ging nicht. Adresse markieren und kopieren.',
-      ),
-    );
+    void copy(address).then((ok) => say(ok ? tm('copied', { address }) : tm('copyFailed')));
   });
   return b;
 }
@@ -828,7 +1079,7 @@ class ConsolePart {
   private readonly body = h('pre', {
     class: 'hz-term-body sh-term-body',
     tabindex: '0',
-    'aria-label': 'Konsole',
+    'aria-label': tm('console'),
     'aria-live': 'off',
   });
   private lines: ConsoleLine[] = [];
@@ -842,18 +1093,18 @@ class ConsolePart {
       h(
         'div',
         { class: 'hz-term-head' },
-        h('span', {}, 'konsole'),
+        h('span', {}, tm('consoleHead')),
         h(
           'span',
           { class: 'hz-term-host' },
-          canWrite ? 'lesen und schreiben' : blocks ? 'Chat und feste Befehle' : 'nur lesen',
+          canWrite ? tm('readWrite') : blocks ? tm('chatBlocks') : tm('readOnly'),
         ),
       ),
       this.body,
     );
-    this.body.append(h('div', { class: 'hz-term-line hz-term-dim' }, 'Warte auf Ausgabe …'));
+    this.body.append(h('div', { class: 'hz-term-line hz-term-dim' }, tm('waitOutput')));
     this.root = tile({
-      title: 'Konsole',
+      title: tm('console'),
       icon: 'terminal',
       body: [
         term,
@@ -887,14 +1138,14 @@ class ConsolePart {
 function commandForm(onSent: () => void): HTMLElement {
   const input = h('input', {
     class: 'hz-input hz-input-mono',
-    'aria-label': 'Befehl',
-    placeholder: 'z. B. list',
+    'aria-label': tm('command'),
+    placeholder: tm('cmdPh'),
     autocomplete: 'off',
     autocapitalize: 'none',
     spellcheck: 'false',
     maxlength: 200,
   });
-  const send = button({ label: 'Senden', type: 'submit', icon: 'terminal' });
+  const send = button({ label: tm('send'), type: 'submit', icon: 'terminal' });
   const out = h('div', { class: 'hz-field-hint sh-output', 'aria-live': 'polite' });
   const form = h(
     'form',
@@ -928,7 +1179,7 @@ function commandForm(onSent: () => void): HTMLElement {
       send.disabled = false;
       if (r.ok) {
         input.value = '';
-        out.textContent = r.data.output ? `Antwort: ${r.data.output}` : 'Gesendet.';
+        out.textContent = r.data.output ? tm('answer', { text: r.data.output }) : tm('sent');
         onSent();
       } else if (!fail(r.failure)) {
         out.textContent = errorLine(r.failure);
@@ -941,7 +1192,7 @@ function commandForm(onSent: () => void): HTMLElement {
 
 /** M27: the commands this link may send; the server checks every command again. */
 function blockList(): HTMLElement {
-  const list = h('ul', { class: 'sh-blocks', 'aria-label': 'Erlaubte Befehle' });
+  const list = h('ul', { class: 'sh-blocks', 'aria-label': tm('allowedCmds') });
   const myGen = gen;
   void call({ path: '/s/api/console/blocks', guard: isBlocksResponse }).then((r) => {
     if (myGen !== gen || !r.ok) return;
@@ -962,7 +1213,7 @@ async function loadPack(slot: HTMLElement): Promise<void> {
   const link = safePackLink(r.data.pack.link);
   slot.replaceChildren(
     tile({
-      title: 'Modpack',
+      title: tm('modpack'),
       icon: 'gamepad',
       body: [
         h('p', { class: 'sh-text' }, packText(r.data.pack)),
@@ -970,12 +1221,8 @@ async function loadPack(slot: HTMLElement): Promise<void> {
           'p',
           { class: 'sh-text' },
           link
-            ? h(
-                'a',
-                { href: link, target: '_blank', rel: 'noopener noreferrer' },
-                'Pack auf Modrinth öffnen',
-              )
-            : 'Dieses Pack im Launcher (z. B. CurseForge-App) installieren, gleiche Version.',
+            ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, tm('openPack'))
+            : tm('packHint'),
         ),
       ],
     }),
@@ -1003,8 +1250,20 @@ async function loadConsole(): Promise<void> {
 // ---- whitelist ---------------------------------------------------------------------------
 
 function whitelistTile(): HTMLElement {
+  return tile({
+    title: tm('whitelist'),
+    icon: 'users',
+    body: [whitelistForm(null, tm('playerName'))],
+  });
+}
+
+/**
+ * Add or remove a player on the whitelist. `gameKey` set: from the friend portal (M26c,
+ * own server), the game goes along as X-Share-Game and only page-ending errors leave it.
+ */
+function whitelistForm(gameKey: string | null, label: string): HTMLFormElement {
   const player = field(
-    'Spielername',
+    label,
     {
       autocomplete: 'off',
       autocapitalize: 'none',
@@ -1012,10 +1271,10 @@ function whitelistTile(): HTMLElement {
       maxlength: 16,
       placeholder: 'Steve',
     },
-    'Genau so, wie er im Spiel heißt.',
+    tm('playerHint'),
   );
-  const add = button({ label: 'Hinzufügen', type: 'submit', icon: 'plus' });
-  const remove = button({ label: 'Entfernen', variant: 'ghost' });
+  const add = button({ label: tm('add'), type: 'submit', icon: 'plus' });
+  const remove = button({ label: tm('remove'), variant: 'ghost' });
   const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
   const run = (op: 'add' | 'remove'): void => {
     const name = player.input.value.trim();
@@ -1027,7 +1286,7 @@ function whitelistTile(): HTMLElement {
     }
     add.disabled = remove.disabled = true;
     const myGen = gen;
-    void call({
+    void request(gameKey ? { ...cred, game: gameKey } : cred, {
       method: 'POST',
       path: '/s/api/whitelist',
       body: { op, player: name },
@@ -1039,14 +1298,12 @@ function whitelistTile(): HTMLElement {
         out.replaceChildren(
           alertBox(
             'ok',
-            op === 'add'
-              ? `${name} steht auf der Whitelist.`
-              : `${name} ist von der Whitelist entfernt.`,
+            op === 'add' ? tm('wlAdded', { name }) : tm('wlRemoved', { name }),
             r.data.output || undefined,
           ),
         );
         player.input.value = '';
-      } else if (!fail(r.failure)) {
+      } else if (!(gameKey ? failHard(r.failure) : fail(r.failure))) {
         out.replaceChildren(alertBox('crit', errorLine(r.failure)));
       }
     });
@@ -1063,7 +1320,7 @@ function whitelistTile(): HTMLElement {
     run('add');
   });
   remove.addEventListener('click', () => run('remove'));
-  return tile({ title: 'Whitelist', icon: 'users', body: [form] });
+  return form;
 }
 
 // ---- M12: whitelist request -----------------------------------------------------------
@@ -1074,7 +1331,7 @@ class RequestPart {
 
   constructor(onStatus: (s: ShareStatus) => void) {
     const player = field(
-      'Spielername',
+      tm('playerName'),
       {
         autocomplete: 'off',
         autocapitalize: 'none',
@@ -1082,9 +1339,9 @@ class RequestPart {
         maxlength: 16,
         placeholder: 'Steve',
       },
-      'Genau so, wie er im Spiel heißt. Der Admin bestätigt die Anfrage.',
+      tm('reqHint'),
     );
-    const send = button({ label: 'Anfrage senden', type: 'submit', icon: 'plus' });
+    const send = button({ label: tm('sendRequest'), type: 'submit', icon: 'plus' });
     const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
     const form = h(
       'form',
@@ -1114,19 +1371,17 @@ class RequestPart {
         send.disabled = false;
         if (r.ok) {
           player.input.value = '';
-          out.replaceChildren(
-            alertBox('ok', `Anfrage für ${name} gesendet.`, 'Der Admin bekommt eine Meldung.'),
-          );
+          out.replaceChildren(alertBox('ok', tm('reqSent', { name }), tm('adminNotified')));
           onStatus(r.data);
         } else if (r.failure.error === 'busy') {
-          out.replaceChildren(alertBox('warn', `Für ${name} gibt es schon eine Anfrage.`));
+          out.replaceChildren(alertBox('warn', tm('reqExists', { name })));
         } else if (!fail(r.failure)) {
           out.replaceChildren(alertBox('crit', errorLine(r.failure)));
         }
       });
     });
     this.root = tile({
-      title: 'Auf die Whitelist',
+      title: tm('toWhitelist'),
       icon: 'users',
       body: [form, this.list],
     });
@@ -1138,7 +1393,7 @@ class RequestPart {
       return;
     }
     this.list.replaceChildren(
-      h('div', { class: 'hz-label' }, 'Deine Anfragen'),
+      h('div', { class: 'hz-label' }, tm('yourRequests')),
       ...requests.map((r) => {
         const st = REQUEST_STATE_TEXT[r.state];
         return h(
@@ -1174,13 +1429,9 @@ class PrintPart {
 
   constructor(base = '/s/api/print') {
     this.base = base;
-    const pick = field(
-      'Datei',
-      { type: 'file', accept: '.3mf,.gcode' },
-      'Fertig geslict als .3mf oder .gcode, höchstens 200 MB. Der Admin gibt jeden Druck frei.',
-    );
-    const send = button({ label: 'Druckauftrag senden', type: 'submit', icon: 'plus' });
-    const reload = button({ label: 'Aktualisieren', variant: 'ghost', icon: 'refresh' });
+    const pick = field(tm('file'), { type: 'file', accept: '.3mf,.gcode' }, tm('printHint'));
+    const send = button({ label: tm('sendPrint'), type: 'submit', icon: 'plus' });
+    const reload = button({ label: tm('refresh'), variant: 'ghost', icon: 'refresh' });
     const form = h(
       'form',
       { class: 'hz-form', novalidate: true },
@@ -1191,11 +1442,13 @@ class PrintPart {
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const file = pick.input.files?.[0];
-      const err = file ? printFileError(file) : 'Datei wählen.';
+      const err = file ? printFileError(file) : tm('pickFile');
       pick.setError(err);
       if (!file || err) return;
       send.disabled = true;
-      this.out.replaceChildren(h('p', { class: 'sh-text' }, `Lädt ${formatBytes(file.size)} …`));
+      this.out.replaceChildren(
+        h('p', { class: 'sh-text' }, tm('uploading', { size: formatBytes(file.size) })),
+      );
       const myGen = gen;
       void call({
         method: 'POST',
@@ -1208,9 +1461,9 @@ class PrintPart {
         if (r.ok) {
           pick.input.value = '';
           this.out.replaceChildren(
-            alertBox('ok', `${file.name} gesendet.`, 'Der Admin bekommt eine Meldung.'),
+            alertBox('ok', tm('fileSent', { name: file.name }), tm('adminNotified')),
           );
-          say(`${file.name} gesendet.`);
+          say(tm('fileSent', { name: file.name }));
           this.render(r.data);
         } else if (!fail(r.failure)) {
           this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
@@ -1219,7 +1472,7 @@ class PrintPart {
     });
     reload.addEventListener('click', () => this.load());
     this.root = tile({
-      title: '3D-Druck',
+      title: tm('print3d'),
       icon: 'plug',
       body: [this.quota, form, this.list],
     });
@@ -1234,7 +1487,7 @@ class PrintPart {
       // The public gateway does not forward print jobs (yet); the status poll still
       // catches a link that is really gone.
       else if (r.failure.error === 'not_found') {
-        this.quota.textContent = 'Druckaufträge gehen nur über den Link im Heimnetz (Tailnet).';
+        this.quota.textContent = tm('printTailnet');
       } else if (!fail(r.failure))
         this.out.replaceChildren(alertBox('crit', printErrorLine(r.failure)));
     });
@@ -1255,23 +1508,23 @@ class PrintPart {
 
   private render(s: SharePrintStatus): void {
     this.quota.textContent = s.available
-      ? `Diese Woche ${s.usedThisWeek} von ${s.perWeek} Aufträgen.`
-      : 'Der 3D-Drucker nimmt gerade keine Aufträge an.';
+      ? tp('quota', { used: s.usedThisWeek, max: s.perWeek })
+      : tp('printOff');
     if (!s.jobs.length) {
       this.list.replaceChildren();
       return;
     }
     this.list.replaceChildren(
-      h('div', { class: 'hz-label' }, 'Deine Aufträge'),
+      h('div', { class: 'hz-label' }, tm('yourJobs')),
       ...s.jobs.map((j) => {
         const st = PRINT_STATE_TEXT[j.state];
         const extra =
           j.progress !== null
-            ? ` · ${j.progress} %${j.remainingMin !== null ? ` · noch ${j.remainingMin} min` : ''}`
+            ? ` · ${j.progress} %${j.remainingMin !== null ? tm('minLeft', { n: j.remainingMin }) : ''}`
             : '';
         let back: HTMLButtonElement | null = null;
         if (j.state === 'pending') {
-          back = button({ label: 'Zurückziehen', variant: 'ghost', size: 'sm' });
+          back = button({ label: tm('withdraw'), variant: 'ghost', size: 'sm' });
           back.addEventListener('click', () => this.withdraw(j.id));
         }
         return h(
@@ -1310,18 +1563,9 @@ class WishPart {
 
   constructor() {
     this.root = tile({
-      title: 'Wünsche',
+      title: tm('wishes'),
       icon: 'plus',
-      body: [
-        h(
-          'p',
-          { class: 'sh-text' },
-          'Schlag eine Mod, eine Einstellung oder ein neues Spiel vor. Der Admin entscheidet.',
-        ),
-        this.formSlot,
-        this.out,
-        this.list,
-      ],
+      body: [h('p', { class: 'sh-text' }, tm('wishIntro')), this.formSlot, this.out, this.list],
     });
     void this.load();
   }
@@ -1344,11 +1588,11 @@ class WishPart {
   private renderList(): void {
     const wishes = this.data?.wishes ?? [];
     if (!wishes.length) {
-      this.list.replaceChildren(h('p', { class: 'sh-text' }, 'Noch keine Wünsche.'));
+      this.list.replaceChildren(h('p', { class: 'sh-text' }, tm('noWishes')));
       return;
     }
     this.list.replaceChildren(
-      h('div', { class: 'hz-label' }, 'Wünsche'),
+      h('div', { class: 'hz-label' }, tm('wishes')),
       ...wishes.map((w) => {
         const st = WISH_STATE_TEXT[w.state];
         const vote =
@@ -1371,10 +1615,10 @@ class WishPart {
             h(
               'span',
               { class: 'hz-row-sub' },
-              `${votesText(w.votes)} · ${formatWhen(new Date(w.createdAt))}${w.own ? ' · von dir' : ''}`,
+              `${votesText(w.votes)} · ${formatWhen(new Date(w.createdAt))}${w.own ? tm('byYou') : ''}`,
             ),
             w.note ? h('span', { class: 'sh-text', 'data-testid': 'wish-note' }, w.note) : null,
-            w.reply ? h('span', { class: 'sh-text' }, `Antwort: ${w.reply}`) : null,
+            w.reply ? h('span', { class: 'sh-text' }, tm('answer', { text: w.reply })) : null,
           ),
           vote,
         );
@@ -1401,12 +1645,16 @@ type TargetReader = () => WishTarget | null;
 
 function modPicker(detail: HTMLElement): TargetReader {
   let picked: { projectId: string; title: string } | null = null;
-  const q = field('Mod suchen', { autocomplete: 'off', maxlength: 60, placeholder: 'Karte' });
+  const q = field(tm('searchMod'), {
+    autocomplete: 'off',
+    maxlength: 60,
+    placeholder: tm('modPh'),
+  });
   const hits = h('div', { class: 'sh-requests' });
-  const find = button({ label: 'Suchen', size: 'sm' });
+  const find = button({ label: tm('search'), size: 'sm' });
   find.addEventListener('click', () => {
     const text = q.input.value.trim();
-    q.setError(text.length < 2 ? 'Mindestens 2 Zeichen.' : null);
+    q.setError(text.length < 2 ? tm('min2') : null);
     if (text.length < 2) return;
     find.disabled = true;
     const myGen = gen;
@@ -1421,7 +1669,7 @@ function modPicker(detail: HTMLElement): TargetReader {
         return;
       }
       if (!r.data.hits.length) {
-        hits.replaceChildren(h('p', { class: 'sh-text' }, 'Nichts gefunden.'));
+        hits.replaceChildren(h('p', { class: 'sh-text' }, tm('nothingFound')));
         return;
       }
       hits.replaceChildren(
@@ -1453,7 +1701,7 @@ function modPicker(detail: HTMLElement): TargetReader {
 
 function settingPicker(detail: HTMLElement, d: ShareWishes): TargetReader {
   const keySel = select(
-    'Einstellung',
+    tm('setting'),
     d.options.settings.map((o) => ({ value: o.key, label: o.label })),
   );
   const valueSlot = h('div', {});
@@ -1465,15 +1713,15 @@ function settingPicker(detail: HTMLElement, d: ShareWishes): TargetReader {
       const choices =
         opt.type === 'boolean'
           ? [
-              { value: 'true', label: 'an' },
-              { value: 'false', label: 'aus' },
+              { value: 'true', label: tm('on') },
+              { value: 'false', label: tm('off') },
             ]
           : opt.options;
-      const v = select('Wert', choices);
+      const v = select(tm('value'), choices);
       valueSlot.replaceChildren(v.root);
       readValue = () => v.el.value;
     } else {
-      const v = field('Wert', {
+      const v = field(tm('value'), {
         type: 'number',
         min: opt.min ?? undefined,
         max: opt.max ?? undefined,
@@ -1499,12 +1747,12 @@ function wishForm(
   onWishes: (next: ShareWishes) => void,
 ): HTMLElement {
   const kinds: { value: WishTarget['kind']; label: string }[] = [
-    ...(d.options.mods ? [{ value: 'mod' as const, label: 'Mod' }] : []),
-    ...(d.options.settings.length ? [{ value: 'setting' as const, label: 'Einstellung' }] : []),
-    ...(d.options.templates.length ? [{ value: 'game' as const, label: 'Neues Spiel' }] : []),
+    ...(d.options.mods ? [{ value: 'mod' as const, label: tm('mod') }] : []),
+    ...(d.options.settings.length ? [{ value: 'setting' as const, label: tm('setting') }] : []),
+    ...(d.options.templates.length ? [{ value: 'game' as const, label: tm('newGame') }] : []),
   ];
-  if (!kinds.length) return h('p', { class: 'sh-text' }, 'Hier gibt es nichts zu wünschen.');
-  const kindSel = select('Was wünschst du dir?', kinds);
+  if (!kinds.length) return h('p', { class: 'sh-text' }, tm('nothingToWish'));
+  const kindSel = select(tm('whatWish'), kinds);
   const detail = h('div', { class: 'hz-form' });
   let target: TargetReader = () => null;
   const showKind = (): void => {
@@ -1513,7 +1761,7 @@ function wishForm(
     else if (kind === 'setting') target = settingPicker(detail, d);
     else {
       const tplSel = select(
-        'Spiel',
+        tm('game'),
         d.options.templates.map((t) => ({ value: t.id, label: t.name })),
       );
       detail.replaceChildren(tplSel.root);
@@ -1524,11 +1772,11 @@ function wishForm(
   showKind();
 
   const note = field(
-    'Warum? (optional)',
+    tm('why'),
     { autocomplete: 'off', maxlength: WISH_NOTE_MAX },
-    `Höchstens ${WISH_NOTE_MAX} Zeichen. Der Admin sieht deinen Namen.`,
+    tm('whyHint', { n: WISH_NOTE_MAX }),
   );
-  const send = button({ label: 'Wunsch senden', type: 'submit', icon: 'plus' });
+  const send = button({ label: tm('sendWish'), type: 'submit', icon: 'plus' });
   const form = h(
     'form',
     { class: 'hz-form', novalidate: true },
@@ -1545,7 +1793,7 @@ function wishForm(
     if (err) return;
     const t = target();
     if (!t) {
-      out.replaceChildren(alertBox('warn', 'Bitte zuerst auswählen, was du dir wünschst.'));
+      out.replaceChildren(alertBox('warn', tm('pickWish')));
       return;
     }
     send.disabled = true;
@@ -1560,7 +1808,7 @@ function wishForm(
       send.disabled = false;
       if (r.ok) {
         note.input.value = '';
-        out.replaceChildren(alertBox('ok', 'Wunsch gesendet.', 'Der Admin bekommt eine Meldung.'));
+        out.replaceChildren(alertBox('ok', tm('wishSent'), tm('adminNotified')));
         onWishes(r.data);
         return;
       }
@@ -1594,21 +1842,21 @@ function select(
 // ---- M12: world download ------------------------------------------------------------------
 
 function worldTile(gameName: () => string): HTMLElement {
-  const get = button({ label: 'Welt herunterladen', icon: 'cloud' });
+  const get = button({ label: tm('worldDl'), icon: 'cloud' });
   const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
   const progress = h('p', { class: 'sh-text', hidden: true });
   get.addEventListener('click', () => {
     get.disabled = true;
     out.replaceChildren();
     progress.hidden = false;
-    progress.textContent = 'Server packt die Welt …';
+    progress.textContent = tm('packing');
     const myGen = gen;
     let last = 0;
     void download(cred, '/s/api/world', (loaded, total) => {
       // Update the line at most every 256 KB, not on every chunk.
       if (loaded - last < 256 * 1024 && loaded !== total) return;
       last = loaded;
-      progress.textContent = `Lädt … ${progressText(loaded, total)}`;
+      progress.textContent = tm('loadingProgress', { progress: progressText(loaded, total) });
     }).then((r) => {
       if (myGen !== gen) return;
       get.disabled = false;
@@ -1619,25 +1867,21 @@ function worldTile(gameName: () => string): HTMLElement {
         out.replaceChildren(
           alertBox(
             'ok',
-            `${name} gespeichert.`,
-            `${progressText(r.data.blob.size, null)}. Nächster Download in 1 Stunde.`,
+            tm('saved', { name }),
+            tm('savedText', { size: progressText(r.data.blob.size, null) }),
           ),
         );
-        say(`${name} gespeichert.`);
+        say(tm('saved', { name }));
       } else if (!fail(r.failure)) {
         out.replaceChildren(alertBox('crit', downloadErrorLine(r.failure)));
       }
     });
   });
   return tile({
-    title: 'Welt',
+    title: tm('world'),
     icon: 'cloud',
     body: [
-      h(
-        'p',
-        { class: 'sh-text' },
-        'Die Welt als tar.zst. Höchstens 1× pro Stunde, kann mehrere GB groß sein. Die Seite lädt sie zuerst ganz, dann speichert der Browser die Datei.',
-      ),
+      h('p', { class: 'sh-text' }, tm('worldText')),
       h('div', { class: 'hz-form-actions' }, get),
       progress,
       out,
@@ -1658,7 +1902,7 @@ function saveBlob(blob: Blob, name: string): void {
 // ---- M39 Teil 2: invitation page (/s/e/<token>) and redeeming on the portal -------------
 
 function inviteMessage(title: string, text: string): void {
-  document.title = `${title} · Einladung`;
+  document.title = tm('inviteDoc', { title });
   mount(
     h('main', { class: 'sh-page sh-narrow' }, heading(title), alertBox('warn', title, text)),
     true,
@@ -1676,13 +1920,13 @@ async function startInvite(): Promise<void> {
 }
 
 function inviteScreen(i: InviteInfo): HTMLElement {
-  document.title = 'Einladung';
+  document.title = tm('invitation');
   const name = field(
-    'Dein Name',
+    tm('yourName'),
     { autocomplete: 'off', maxlength: 40, value: i.label },
-    'So sieht dich der Admin.',
+    tm('nameHint'),
   );
-  const submit = button({ label: 'Annehmen', variant: 'primary', type: 'submit', icon: 'check' });
+  const submit = button({ label: tm('accept'), variant: 'primary', type: 'submit', icon: 'check' });
   const out = h('div', { class: 'sh-slot', 'aria-live': 'polite' });
   const form = h(
     'form',
@@ -1720,19 +1964,15 @@ function inviteScreen(i: InviteInfo): HTMLElement {
   return h(
     'main',
     { class: 'sh-page sh-narrow' },
-    heading('Einladung'),
+    heading(tm('invitation')),
     tile({
-      title: `Für ${i.label}`,
+      title: tm('forLabel', { name: i.label }),
       icon: 'users',
       body: [
         h('p', { class: 'sh-text' }, inviteWhat(i)),
         h('p', { class: 'sh-text' }, inviteTerms(i)),
         form,
-        h(
-          'p',
-          { class: 'sh-text' },
-          'Schon einen persönlichen Link? Dann öffne ihn und füge diese Einladung dort unter „Einladungslink einlösen“ ein.',
-        ),
+        h('p', { class: 'sh-text' }, tm('haveLink')),
       ],
     }),
   );
@@ -1740,22 +1980,18 @@ function inviteScreen(i: InviteInfo): HTMLElement {
 
 /** The new friend's own link, shown once; then the portal opens on it. */
 function acceptedScreen(friendToken: string): HTMLElement {
-  document.title = 'Willkommen · Benutzerlink';
+  document.title = tm('docTitle', { title: tm('welcome') });
   const path = `/s/${friendToken}`;
   const url = `${window.location.origin}${path}`;
-  const go = button({ label: 'Zu deinem Portal', variant: 'primary', icon: 'play' });
+  const go = button({ label: tm('toPortal'), variant: 'primary', icon: 'play' });
   go.addEventListener('click', () => window.location.replace(path));
   return h(
     'main',
     { class: 'sh-page sh-narrow' },
-    heading('Willkommen'),
-    alertBox(
-      'warn',
-      'Dein persönlicher Link wird nur jetzt angezeigt.',
-      'Speicher ihn (am besten „Zum Startbildschirm hinzufügen“). Die Einladung gilt nicht mehr.',
-    ),
+    heading(tm('welcome')),
+    alertBox('warn', tm('onlyNow'), tm('saveIt')),
     tile({
-      title: 'Dein persönlicher Link',
+      title: tm('yourLink'),
       icon: 'link',
       body: [addressButton(url)],
       footer: [go],
@@ -1766,11 +2002,11 @@ function acceptedScreen(friendToken: string): HTMLElement {
 /** M39 Teil 2: "Einladungslink einlösen" on the portal of an existing friend. */
 function portalRedeemForm(): HTMLElement | null {
   const link = field(
-    'Einladungslink einlösen',
+    tm('redeemLabel'),
     { autocomplete: 'off', spellcheck: 'false', maxlength: 300 },
-    'Den Link aus der Einladung hier einfügen. Das Recht kommt zu deinem Link dazu.',
+    tm('redeemHint'),
   );
-  const submit = button({ label: 'Einlösen', type: 'submit', icon: 'plus' });
+  const submit = button({ label: tm('redeem'), type: 'submit', icon: 'plus' });
   const form = h(
     'form',
     { class: 'hz-form', novalidate: true },
@@ -1780,7 +2016,7 @@ function portalRedeemForm(): HTMLElement | null {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const invite = inviteTokenFromText(link.input.value);
-    link.setError(invite ? null : 'Das ist kein Einladungslink.');
+    link.setError(invite ? null : tm('notInvite'));
     if (!invite) {
       link.input.focus();
       return;
@@ -1795,7 +2031,7 @@ function portalRedeemForm(): HTMLElement | null {
       submit.disabled = false;
       if (r.ok) {
         show({ kind: 'friend', portal: r.data });
-        say('Einladung eingelöst.');
+        say(tm('redeemed'));
         return;
       }
       // 404/410 here are about the invitation (the own link was checked just before).
@@ -1854,7 +2090,7 @@ async function loadStatus(): Promise<void> {
         h(
           'main',
           { class: 'sh-page sh-narrow' },
-          heading('Benutzerlink'),
+          heading(tm('userLink')),
           alertBox('warn', errorLine(r.failure)),
         ),
         false,

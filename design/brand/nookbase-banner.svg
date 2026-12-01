@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="t d">
+  <title id="t">Nookbase</title>
+  <desc id="d">Servers, containers, game servers, websites and your home in one place. The core is reachable only inside your tailnet; an optional share gateway publishes friend links only.</desc>
+  <rect width="1280" height="320" rx="16" fill="#0b0d10"/>
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="16" fill="none" stroke="#272c35"/>
+  <g transform="translate(96 96)">
+    <rect width="128" height="128" rx="22" fill="#13161b"/>
+    <rect x="22" y="22" width="84" height="84" rx="12" fill="none" stroke="#ebe6dc" stroke-width="10"/>
+    <rect x="62" y="62" width="28" height="28" rx="4" fill="#f5a524"/>
+  </g>
+  <g font-family="'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <text x="272" y="168" fill="#ebe6dc" font-size="72" font-weight="600" letter-spacing="-1.5">Nookbase</text>
+    <text x="274" y="216" fill="#a3a9b2" font-size="24">Servers, containers, game servers, websites and your home.</text>
+    <text x="274" y="252" fill="#a3a9b2" font-size="24">The core stays in your tailnet; friend links only via a share gateway.</text>
+  </g>
+  <g font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="16" fill="#848b96">
+    <circle cx="1150" cy="104" r="5" fill="#46d08f"/>
+    <text x="1164" y="110">UP</text>
+    <rect x="1145" y="139" width="10" height="10" fill="#f5a524" transform="rotate(45 1150 144)"/>
+    <text x="1164" y="150">WARN</text>
+    <rect x="1145" y="179" width="10" height="10" rx="1" fill="#ff6b6b"/>
+    <text x="1164" y="190">DOWN</text>
+    <circle cx="1150" cy="224" r="5" fill="none" stroke="#6b727d" stroke-width="2"/>
+    <text x="1164" y="230">OFF</text>
+  </g>
+</svg>

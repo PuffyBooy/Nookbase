@@ -3,6 +3,10 @@ import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/r
 import { isApiError } from '../../lib/api.js';
 import { errorText } from '../../lib/errors.js';
 import { reposKey, startDeploy } from '../../lib/github.js';
+import { tr } from '../../i18n/dict.js';
+import { githubDict } from './i18n.js';
+
+const tt = tr(githubDict);
 
 export interface DeployVars {
   targetIds: string[];
@@ -13,7 +17,7 @@ export interface DeployVars {
 /** 409 on deploy: busy (lock per target), ci_not_green, or conflict (unknown commit). */
 export function deployErrorText(err: unknown): string {
   if (isApiError(err, 'conflict')) {
-    return 'Deploy abgelehnt: Commit nicht auf dem Branch des Ziels oder für Rollback nie erfolgreich deployt.';
+    return tt('deployRefusedCommitNot');
   }
   return errorText(err);
 }

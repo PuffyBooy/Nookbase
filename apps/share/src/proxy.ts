@@ -6,6 +6,8 @@ import {
   inviteAcceptRequestSchema,
   inviteAcceptResponseSchema,
   inviteInfoSchema,
+  friendCreateGameRequestSchema,
+  friendCreateInfoSchema,
   friendGameKeySchema,
   friendMinecraftRequestSchema,
   friendOverviewResponseSchema,
@@ -52,6 +54,7 @@ export interface ApiRoute {
     | 'modpack'
     | 'friend/portal'
     | 'friend/invite'
+    | 'friend/create'
     | 'invite'
     | 'invite/accept'
     | 'door'
@@ -222,6 +225,25 @@ export const API_ROUTES: readonly ApiRoute[] = [
     name: 'friend/invite',
     request: friendInviteRedeemSchema,
     response: friendPortalSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  // M26b: own game servers within the friend's quota (only ids and numbers from lists).
+  {
+    method: 'GET',
+    name: 'friend/create',
+    query: z.strictObject({}),
+    response: friendCreateInfoSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  {
+    method: 'POST',
+    name: 'friend/create',
+    request: friendCreateGameRequestSchema,
+    response: friendCreateInfoSchema,
     freeText: false,
     budget: 'api',
     friend: true,

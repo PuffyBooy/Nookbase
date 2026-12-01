@@ -24,6 +24,10 @@ import type { Status, TerminalLine } from '@hz/ui';
 import { api } from './api.js';
 import { formatAgo, formatNumber, formatWhen, plural } from './format.js';
 import type { StatusSentence } from './servers.js';
+import { tr } from '../i18n/dict.js';
+import { githubDict } from '../pages/github/i18n.js';
+
+const tt = tr(githubDict);
 
 // ---------------------------------------------------------------------------
 // Query keys and REST calls (routes from packages/shared/src/api/github.ts)
@@ -238,10 +242,18 @@ export function deployBlock(
 }
 
 export const DEPLOY_BLOCK_TEXT: Record<Exclude<DeployBlock, 'ok'>, string> = {
-  no_commit: 'Noch kein Commit bekannt.',
-  ci_crit: 'CI ist rot. Erst den Build reparieren.',
-  ci_busy: 'CI läuft noch. Deploy geht, sobald es grün ist.',
-  deploying: 'Deploy läuft.',
+  get no_commit() {
+    return tt('noCommitKnownYet');
+  },
+  get ci_crit() {
+    return tt('ciIsRedFix');
+  },
+  get ci_busy() {
+    return tt('ciIsStillRunning');
+  },
+  get deploying() {
+    return tt('deployRunning2');
+  },
 };
 
 /** Targets the "Deploy" button of a RepoRow deploys to: outdated and not blocked. */
@@ -278,18 +290,30 @@ export function sortRepos<T extends RepoSummary>(list: readonly T[]): T[] {
 
 /** Long German CI state, for tooltips, the detail page and screen readers. */
 export const CI_TEXT: Record<CiStatus, string> = {
-  ok: 'CI grün',
-  crit: 'CI rot',
-  busy: 'CI läuft',
-  off: 'kein CI',
+  get ok() {
+    return tt('ciGreen');
+  },
+  get crit() {
+    return tt('ciRed');
+  },
+  get busy() {
+    return tt('ciRunning');
+  },
+  get off() {
+    return tt('noCi');
+  },
 };
 
 /** Short CI tag next to the status form, same as RepoRow. */
 export const CI_ROW_LABEL: Record<CiStatus, string> = {
   ok: 'CI ✓',
   crit: 'CI ✗',
-  busy: 'CI …',
-  off: 'kein CI',
+  get busy() {
+    return tt('ci');
+  },
+  get off() {
+    return tt('noCi');
+  },
 };
 
 /** Branches worth a history: the default branch first, then the target branches. */
@@ -310,26 +334,26 @@ export function rollbackTargets(
 
 /** "a3f9c21 Lyrics-Sync · vor 2 Std", as in Dashboard.html. */
 export function commitLine(c: CommitInfo | null, now: Date = new Date()): string {
-  if (!c) return 'noch kein Commit';
+  if (!c) return tt('noCommitYet');
   return `${shortSha(c.sha)} ${c.message} · ${formatAgo(new Date(c.at), now)}`;
 }
 
 /** Statussatz for /github: problems (red CI) first, then waiting commits. */
 export function githubSentence(repos: readonly RepoSummary[]): StatusSentence {
-  if (repos.length === 0) return { em: null, rest: 'Noch keine Repos.' };
-  const total = plural(repos.length, 'Repo', 'Repos');
+  if (repos.length === 0) return { em: null, rest: tt('noReposYet') };
+  const total = plural(repos.length, tt('repo2'), tt('repos2'));
   const red = repos.filter((r) => r.ci === 'crit');
   if (red.length) {
     const em =
       red.length === 1 && red[0]
-        ? `CI rot bei ${repoShortName(red[0].fullName)}`
-        : `CI rot bei ${plural(red.length, 'Repo', 'Repos')}`;
+        ? tt('ciRedAt', { repoShortName: repoShortName(red[0].fullName) })
+        : tt('ciRedAt2', { plural: plural(red.length, tt('repo2'), tt('repos2')) });
     return { em, rest: ` · ${total}` };
   }
   const running = repos.filter(isDeploying);
   if (running.length) {
     const names = running.map((r) => repoShortName(r.fullName)).join(', ');
-    return { em: null, rest: `Deploy läuft für ${names} · ${total}` };
+    return { em: null, rest: tt('deployRunningFor', { names, total }) };
   }
   const news = repos.filter((r) => repoBehind(r) > 0);
   if (news.length === 1 && news[0]) {
@@ -341,10 +365,13 @@ export function githubSentence(repos: readonly RepoSummary[]): StatusSentence {
   if (news.length) {
     return {
       em: null,
-      rest: `${plural(news.length, 'Repo', 'Repos')} mit neuen Commits · ${total}`,
+      rest: tt('withNewCommits2', {
+        plural: plural(news.length, tt('repo2'), tt('repos2')),
+        total,
+      }),
     };
   }
-  return { em: null, rest: `Alles aktuell · ${total}` };
+  return { em: null, rest: tt('allUpToDate', { total }) };
 }
 
 /** Statussatz for one repo (detail page). */
@@ -352,7 +379,7 @@ export function repoSentence(r: RepoSummary): StatusSentence {
   const name = repoShortName(r.fullName);
   if (r.ci === 'crit') {
     return {
-      em: `CI rot bei ${name}`,
+      em: tt('ciRedAt3', { name }),
       rest: r.lastCommit ? ` · ${shortSha(r.lastCommit.sha)} ${r.lastCommit.message}` : '',
     };
   }
@@ -360,14 +387,14 @@ export function repoSentence(r: RepoSummary): StatusSentence {
   if (running.length) {
     return {
       em: null,
-      rest: `Deploy von ${name} läuft auf ${running.map((t) => t.serverName).join(', ')}.`,
+      rest: tt('deployOfRunningOn', { name, join: running.map((t) => t.serverName).join(', ') }),
     };
   }
-  if (!r.targets.length) return { em: null, rest: `${name} hat noch kein Deploy-Ziel.` };
+  if (!r.targets.length) return { em: null, rest: tt('hasNoDeployTarget', { name }) };
   const behind = repoBehind(r);
-  if (behind) return { em: null, rest: `${name}: ${behind} neu, noch nicht deployt.` };
-  if (!deployedTo(r)) return { em: null, rest: `${name} ist noch nicht deployt.` };
-  return { em: null, rest: `${name} ist aktuell.` };
+  if (behind) return { em: null, rest: tt('newNotDeployedYet', { name, behind }) };
+  if (!deployedTo(r)) return { em: null, rest: tt('isNotDeployedYet', { name }) };
+  return { em: null, rest: tt('isUpToDate', { name }) };
 }
 
 /** Default target folder (SPEC 7): /opt/homelab/apps/<repo>. */
@@ -391,13 +418,18 @@ export function pollText(
   s: Pick<GithubSettings, 'lastPollAt' | 'rateRemaining'>,
   now: Date = new Date(),
 ): string {
-  const parts = ['Abgleich alle 60 s'];
+  const parts = [tt('syncEvery60S')];
   parts.push(
-    s.lastPollAt ? `zuletzt ${formatWhen(new Date(s.lastPollAt), now)}` : 'noch kein Abgleich',
+    s.lastPollAt
+      ? tt('lastAt', { when: formatWhen(new Date(s.lastPollAt), now) })
+      : tt('noSyncYet'),
   );
   if (s.rateRemaining != null) {
     parts.push(
-      `${formatNumber(s.rateRemaining, 0)} ${s.rateRemaining === 1 ? 'Anfrage' : 'Anfragen'} übrig`,
+      tt('left', {
+        number: formatNumber(s.rateRemaining, 0),
+        v: s.rateRemaining === 1 ? tt('request') : tt('requests'),
+      }),
     );
   }
   return parts.join(' · ');
@@ -410,18 +442,49 @@ export function isDeployRunning(d: Pick<Deploy, 'status'>): boolean {
 }
 
 export const DEPLOY_STATUS: Record<Deploy['status'], { status: Status; label: string }> = {
-  queued: { status: 'busy', label: 'Wartet' },
-  running: { status: 'busy', label: 'Läuft' },
-  ok: { status: 'ok', label: 'Erfolgreich' },
-  failed: { status: 'crit', label: 'Fehlgeschlagen' },
-  cancelled: { status: 'off', label: 'Abgebrochen' },
+  queued: {
+    status: 'busy',
+    get label() {
+      return tt('waiting');
+    },
+  },
+  running: {
+    status: 'busy',
+    get label() {
+      return tt('running2');
+    },
+  },
+  ok: {
+    status: 'ok',
+    get label() {
+      return tt('succeeded');
+    },
+  },
+  failed: {
+    status: 'crit',
+    get label() {
+      return tt('failed');
+    },
+  },
+  cancelled: {
+    status: 'off',
+    get label() {
+      return tt('cancelled');
+    },
+  },
 };
 
 export const TRIGGER_LABEL: Record<Deploy['trigger'], string> = {
-  manual: 'per Knopf',
+  get manual() {
+    return tt('byButton');
+  },
   auto: 'automatisch',
-  rollback: 'Rollback',
-  release: 'Release',
+  get rollback() {
+    return tt('rollback');
+  },
+  get release() {
+    return tt('release');
+  },
 };
 
 /** "42 s", "3 Min 5 s"; null while running. */
@@ -431,7 +494,7 @@ export function deployDuration(d: Pick<Deploy, 'startedAt' | 'finishedAt'>): str
   if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
   const rest = s % 60;
-  return rest ? `${m} Min ${rest} s` : `${m} Min`;
+  return rest ? tt('minS', { m, rest }) : `${m} Min`;
 }
 
 export interface DeployResult {
@@ -442,7 +505,7 @@ export interface DeployResult {
 
 /** Result as Alert text: title = what + where, body = commit, duration, summary. */
 export function deployResult(d: Deploy, repoName: string, serverName: string): DeployResult {
-  const what = d.trigger === 'rollback' ? 'Rollback' : 'Deploy';
+  const what = d.trigger === 'rollback' ? tt('rollback') : tt('deploy2');
   const dur = deployDuration(d);
   const parts = [shortSha(d.sha), dur ? `nach ${dur}` : null, d.summary].filter(Boolean);
   const body = parts.join(' · ');
@@ -452,20 +515,20 @@ export function deployResult(d: Deploy, repoName: string, serverName: string): D
         tone: 'ok',
         title:
           d.trigger === 'rollback'
-            ? `${repoName} auf ${serverName} zurückgesetzt`
-            : `${repoName} auf ${serverName} deployt`,
+            ? tt('rolledBackOn', { repoName, serverName })
+            : tt('deployedOn', { repoName, serverName }),
         body,
       };
     case 'failed':
       return {
         tone: 'crit',
-        title: `${what} von ${repoName} auf ${serverName} fehlgeschlagen`,
+        title: tt('ofOnFailed', { what, repoName, serverName }),
         body,
       };
     case 'cancelled':
-      return { tone: 'warn', title: `${what} von ${repoName} auf ${serverName} abgebrochen`, body };
+      return { tone: 'warn', title: tt('ofOnCancelled', { what, repoName, serverName }), body };
     default:
-      return { tone: 'info', title: `${what} von ${repoName} läuft auf ${serverName}`, body };
+      return { tone: 'info', title: tt('ofRunningOn', { what, repoName, serverName }), body };
   }
 }
 
@@ -597,11 +660,11 @@ export function formToTarget(
   const errors: TargetFormErrors = {};
   const path = f.path.trim();
   const branch = f.branch.trim();
-  if (!f.serverId) errors.serverId = 'Server auswählen.';
+  if (!f.serverId) errors.serverId = tt('chooseAServer');
   if (!homelabPathSchema.safeParse(path).success) {
-    errors.path = 'Pfad unter /opt/homelab/, ohne „..“ und doppelte Schrägstriche.';
+    errors.path = tt('pathUnderOptHomelab');
   }
-  if (!branchSchema.safeParse(branch).success) errors.branch = 'Branch-Name ungültig.';
+  if (!branchSchema.safeParse(branch).success) errors.branch = tt('invalidBranchName');
   if (Object.keys(errors).length) return { ok: false, errors };
   return {
     ok: true,
@@ -612,9 +675,9 @@ export function formToTarget(
 /** Token format the core accepts (fine-grained PAT or classic). */
 export function tokenError(token: string): string | null {
   const t = token.trim();
-  if (!t) return 'Token eingeben.';
+  if (!t) return tt('enterAToken');
   if (!/^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(t) || t.length < 20 || t.length > 255) {
-    return 'Das ist kein GitHub-Token. Er beginnt mit github_pat_ oder ghp_.';
+    return tt('thisIsNotA');
   }
   return null;
 }

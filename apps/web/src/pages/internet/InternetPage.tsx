@@ -15,24 +15,27 @@ import {
   SpeedtestSummaryTile,
   SpeedtestTableTile,
 } from './SpeedtestTiles.js';
+import { useT } from '../../i18n/dict.js';
+import { internetDict } from './i18n.js';
 
 /**
  * /internet "Internet" (M20): Speedtest-Verlauf (module speedtest) and Domains,
  * DNS-Einträge, Zertifikate (module domains). The page shows while one of them is on.
  */
 export function InternetPage(): ReactElement {
+  const t = useT(internetDict);
   const modules = useModules();
   const now = useNow(30_000);
   const domains = useDomains(modules.domains);
   const speed = modules.speedtest ? (
     <SpeedtestSection key="speed" now={now} />
   ) : (
-    <ModuleOff key="speed" module="speedtest" title="Speedtest" />
+    <ModuleOff key="speed" module="speedtest" title={t('speedTest')} />
   );
   const dns = modules.domains ? (
     <DomainsSection key="dns" now={now} />
   ) : (
-    <ModuleOff key="dns" module="domains" title="Domains und Zertifikate" />
+    <ModuleOff key="dns" module="domains" title={t('domainsAndCertificates')} />
   );
   // Problems first: DNS or certificate trouble goes above the speed test.
   const dnsFirst = modules.domains && !!domainsSentence(domains.data, now).em;

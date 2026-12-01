@@ -22,6 +22,13 @@ import type { Status } from '@hz/ui';
 import { api, isApiError } from './api.js';
 import { errorText } from './errors.js';
 import { formatNumber } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { trLabels } from './labels.js';
+import { securityDict } from '../pages/security/i18n.js';
+import { settingsOpsDict } from '../pages/settings/i18n-ops.js';
+
+const ts = tr(securityDict);
+const to = tr(settingsOpsDict);
 
 /** Operations modules (api/ops.ts): log search, vulnerability scan, fail2ban, Discord, voice. */
 
@@ -226,8 +233,8 @@ export function vulnStatus(r: VulnScanResult): VulnRowStatus {
   const s = r.scan;
   if (!s.scannable) {
     return s.reason === 'local_image'
-      ? { status: 'off', label: 'nicht prüfbar (lokal gebaut)' }
-      : { status: 'warn', label: 'Scan fehlgeschlagen' };
+      ? { status: 'off', label: ts('notScannable') }
+      : { status: 'warn', label: ts('scanFailed') };
   }
   if (s.counts.critical > 0) return { status: 'crit', label: 'CRIT' };
   if (s.counts.high > 0) return { status: 'warn', label: 'HIGH' };
@@ -241,19 +248,31 @@ export function vulnscanSentence(state: VulnScanState): string {
   const high = state.results.filter(
     (r) => r.scan.counts.critical === 0 && r.scan.counts.high > 0,
   ).length;
-  if (crit) return `${formatNumber(crit, 0)} mit kritischen Lücken`;
-  if (high) return `${formatNumber(high, 0)} mit hohen Lücken`;
-  return state.results.length ? 'keine kritischen Lücken' : 'noch kein Ergebnis';
+  if (crit) return ts('withCrit', { n: formatNumber(crit, 0) });
+  if (high) return ts('withHigh', { n: formatNumber(high, 0) });
+  return state.results.length ? ts('noCrit') : ts('noResult');
 }
 
 // ---- fail2ban -------------------------------------------------------------------
 
+function f2bState(
+  status: Status,
+  key: Parameters<typeof ts>[0],
+): { status: Status; label: string } {
+  return {
+    status,
+    get label() {
+      return ts(key);
+    },
+  };
+}
+
 export const FAIL2BAN_STATE: Record<Fail2banServer['state'], { status: Status; label: string }> = {
-  ok: { status: 'ok', label: 'aktiv' },
-  not_installed: { status: 'off', label: 'nicht installiert' },
-  offline: { status: 'crit', label: 'offline' },
-  unsupported: { status: 'warn', label: 'Agent zu alt' },
-  failed: { status: 'crit', label: 'Fehler' },
+  ok: f2bState('ok', 'stOk'),
+  not_installed: f2bState('off', 'stNotInstalled'),
+  offline: f2bState('crit', 'stOffline'),
+  unsupported: f2bState('warn', 'stUnsupported'),
+  failed: f2bState('crit', 'stFailed'),
 };
 
 // ---- Discord --------------------------------------------------------------------
@@ -287,17 +306,26 @@ export function discordInviteUrl(applicationId: string): string | null {
   return `https://discord.com/oauth2/authorize?client_id=${id}&scope=bot%20applications.commands`;
 }
 
-export const SHARE_STATE_TEXT: Record<'active' | 'expired' | 'revoked', string> = {
-  active: 'aktiv',
-  expired: 'abgelaufen',
-  revoked: 'widerrufen',
-};
+export const SHARE_STATE_TEXT: Record<'active' | 'expired' | 'revoked', string> = trLabels(
+  settingsOpsDict,
+  { active: 'shareActive', expired: 'shareExpired', revoked: 'shareRevoked' },
+);
+
+/** The command names are fixed (registered by the core), only the help text follows the language. */
+function help(cmd: string, key: Parameters<typeof to>[0]): { cmd: string; text: string } {
+  return {
+    cmd,
+    get text() {
+      return to(key);
+    },
+  };
+}
 
 export const DISCORD_COMMAND_HELP: readonly { cmd: string; text: string }[] = [
-  { cmd: '/status', text: 'Zustand und Spieler der eigenen Gameserver' },
-  { cmd: '/start spiel', text: 'startet den Gameserver (Recht Starten/Stoppen, RAM-Reserve gilt)' },
-  { cmd: '/stop spiel', text: 'stoppt ihn (Recht Starten/Stoppen)' },
-  { cmd: '/restart spiel', text: 'startet ihn neu (Recht Neustart)' },
+  help('/status', 'helpStatus'),
+  help('/start spiel', 'helpStart'),
+  help('/stop spiel', 'helpStop'),
+  help('/restart spiel', 'helpRestart'),
 ];
 
 // ---- voice ----------------------------------------------------------------------

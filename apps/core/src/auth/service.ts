@@ -1,5 +1,5 @@
 import { and, count, eq, isNull, lt, or } from 'drizzle-orm';
-import type { Modules } from '@hz/shared';
+import type { AppearanceResponse, Modules, PublicAppearance } from '@hz/shared';
 import type { Clock } from '../clock.js';
 import type { SecretBox } from '../crypto.js';
 import { writeAudit, type AuditEntry } from '../db/audit.js';
@@ -32,6 +32,13 @@ export class AuthService {
   wallDevices: WallDeviceResolver | null = null;
   /** Extra fields of /api/auth/state for a signed-in admin (installed by app.ts). */
   bootstrap: (() => { modules: Modules; timeZone: string }) | null = null;
+  /** M42: appearance of the installation (public part and full view). */
+  appearance: {
+    publicPart: () => PublicAppearance;
+    full: () => AppearanceResponse;
+    /** Stores the effective language and wizard state once the admin exists. */
+    pinDefaults: () => void;
+  } | null = null;
   private readonly db: Db;
   private readonly box: SecretBox;
 
@@ -154,6 +161,7 @@ export class AuthService {
         .run();
       return u;
     });
+    this.appearance?.pinDefaults();
     return { user, recoveryCodes: codes };
   }
 

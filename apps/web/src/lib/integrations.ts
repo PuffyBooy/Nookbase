@@ -17,6 +17,11 @@ import { useQuery } from '@tanstack/react-query';
 import type { IconName, Status } from '@hz/ui';
 import { api } from './api.js';
 import { formatAgo, formatWhen } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { trLabels } from './labels.js';
+import { settingsIntegrationsDict } from '../pages/settings/i18n-integrations.js';
+
+const it = tr(settingsIntegrationsDict);
 
 /**
  * Einstellungen → Anbindungen (SPEC 16, packages/shared/src/api/integrations.ts).
@@ -93,25 +98,22 @@ export function fingerprintLines(fp: string): string[] {
 }
 
 /** Where the admin finds the fingerprint on the device itself. */
-export const CERT_COMPARE_HINT: Record<IntegrationId, string> = {
-  fritzbox:
-    'Vergleiche ihn mit der FRITZ!Box: Internet → Freigaben → FRITZ!Box-Dienste → Zertifikat, oder mit dem Schloss-Symbol im Browser auf der Box.',
-  proxmox:
-    'Vergleiche ihn in Proxmox unter Rechenzentrum → Knoten → System → Zertifikate (Fingerabdruck).',
-  dnsfilter: 'Vergleiche ihn mit dem Schloss-Symbol im Browser auf der Oberfläche des DNS-Filters.',
-  uptimekuma:
-    'Vergleiche ihn mit dem Schloss-Symbol im Browser auf der Oberfläche von Uptime Kuma.',
-};
+export const CERT_COMPARE_HINT: Record<IntegrationId, string> = trLabels(settingsIntegrationsDict, {
+  fritzbox: 'cmpFritzbox',
+  proxmox: 'cmpProxmox',
+  dnsfilter: 'cmpDnsfilter',
+  uptimekuma: 'cmpUptimekuma',
+});
 
 // ---------------------------------------------------------------------------
 // Labels
 
-export const INTEGRATION_TITLE: Record<IntegrationId, string> = {
-  proxmox: 'Proxmox',
-  dnsfilter: 'DNS-Filter',
-  fritzbox: 'FRITZ!Box',
-  uptimekuma: 'Uptime Kuma',
-};
+export const INTEGRATION_TITLE: Record<IntegrationId, string> = trLabels(settingsIntegrationsDict, {
+  proxmox: 'titleProxmox',
+  dnsfilter: 'titleDnsfilter',
+  fritzbox: 'titleFritzbox',
+  uptimekuma: 'titleUptimekuma',
+});
 
 export const INTEGRATION_ICON: Record<IntegrationId, IconName> = {
   proxmox: 'cloud',
@@ -134,28 +136,30 @@ export const VARIANT_LABEL: Record<DnsFilterVariant, string> = {
 
 /** Label of the user name field, or null when the integration has none. */
 export function usernameLabel(id: IntegrationId, variant: DnsFilterVariant | null): string | null {
-  if (id === 'proxmox') return 'API-Token-ID (benutzer@realm!name)';
-  if (id === 'fritzbox') return 'Benutzer';
-  if (id === 'dnsfilter' && variant === 'adguard') return 'Benutzer';
+  if (id === 'proxmox') return it('userProxmox');
+  if (id === 'fritzbox') return it('user');
+  if (id === 'dnsfilter' && variant === 'adguard') return it('user');
   return null;
 }
 
 export function secretLabel(id: IntegrationId, variant: DnsFilterVariant | null): string {
-  if (id === 'proxmox') return 'API-Token-Secret';
-  if (id === 'uptimekuma') return 'API-Key';
-  if (id === 'dnsfilter' && variant !== 'adguard') return 'App-Passwort';
-  return 'Passwort';
+  if (id === 'proxmox') return it('secretProxmox');
+  if (id === 'uptimekuma') return it('secretKuma');
+  if (id === 'dnsfilter' && variant !== 'adguard') return it('secretAppPw');
+  return it('secretPw');
 }
 
-export const SECRET_HINT: Record<IntegrationId, string> = {
-  proxmox: 'Datacenter → Berechtigungen → API-Token. Am besten mit der Rolle PVEVMUser statt root.',
-  dnsfilter:
-    'Pi-hole: Einstellungen → Web-Interface/API → App-Passwort. AdGuard: Login des Admins.',
-  fritzbox: 'FRITZ!Box-Benutzer mit dem Recht „FRITZ!Box Einstellungen“. TR-064 muss an sein.',
-  uptimekuma: 'Uptime Kuma: Einstellungen → API-Keys. Gelesen wird nur /metrics.',
-};
+export const SECRET_HINT: Record<IntegrationId, string> = trLabels(settingsIntegrationsDict, {
+  proxmox: 'hintProxmox',
+  dnsfilter: 'hintDnsfilter',
+  fritzbox: 'hintFritzbox',
+  uptimekuma: 'hintUptimekuma',
+});
 
-export const URL_NOTE = 'Wechselt die Adresse, musst du das Token neu eintragen.';
+/** Read where it is shown, so it follows the language. */
+export function urlNote(): string {
+  return it('urlNote');
+}
 
 // ---------------------------------------------------------------------------
 // Status
@@ -184,13 +188,13 @@ export function isIntegrationConfigured(id: IntegrationId, s: IntegrationSetting
 /** "OK", "Fehler: Zeitüberschreitung", "noch nicht geprüft", "nicht eingerichtet". */
 export function integrationStatusText(s: IntegrationSettings): string {
   if (s.status === 'ok') return 'OK';
-  if (s.status === 'error') return `Fehler: ${s.error ?? 'unbekannt'}`;
-  return s.url !== null && s.secretSet ? 'noch nicht geprüft' : 'nicht eingerichtet';
+  if (s.status === 'error') return it('errorWith', { error: s.error ?? it('unknown') });
+  return s.url !== null && s.secretSet ? it('notChecked') : it('notSetUp');
 }
 
 /** "zuletzt OK 23:04 · vor 4 Min" or "noch nie". */
 export function lastOkText(s: IntegrationSettings, now: Date = new Date()): string {
-  if (!s.lastOkAt) return 'noch nie';
+  if (!s.lastOkAt) return it('never');
   const d = new Date(s.lastOkAt);
   return `${formatWhen(d, now)} · ${formatAgo(d, now)}`;
 }
@@ -244,9 +248,8 @@ export function buildIntegrationPatch(
   const url = f.url.trim();
   const urlChanged = url !== (s.url ?? '');
   if (urlChanged) {
-    if (!url) errors.url = `Adresse fehlt, z. B. ${URL_PLACEHOLDER[id]}.`;
-    else if (!integrationUrlSchema.safeParse(url).success)
-      errors.url = 'Adresse mit http:// oder https://, ohne Benutzer, Query oder Anker.';
+    if (!url) errors.url = it('urlMissing', { example: URL_PLACEHOLDER[id] });
+    else if (!integrationUrlSchema.safeParse(url).success) errors.url = it('urlInvalid');
     else patch.url = url;
   }
 
@@ -255,14 +258,13 @@ export function buildIntegrationPatch(
     const u = f.username.trim();
     if (u !== (s.username ?? '')) {
       if (!u && !usernameRequired(id, variant)) patch.username = null;
-      else if (!u) errors.username = `${userLabel.split(' (')[0]} fehlt.`;
+      else if (!u) errors.username = it('missing', { label: userLabel.split(' (')[0] ?? '' });
       else if (id === 'proxmox' && !proxmoxTokenIdSchema.safeParse(u).success)
-        errors.username = 'Format: benutzer@realm!tokenname, z. B. hz@pve!zentrale.';
-      else if (id !== 'proxmox' && !PLAIN_USER_RE.test(u))
-        errors.username = 'Nur Buchstaben, Ziffern und . _ @ -, höchstens 64 Zeichen.';
+        errors.username = it('proxmoxFormat');
+      else if (id !== 'proxmox' && !PLAIN_USER_RE.test(u)) errors.username = it('plainUser');
       else patch.username = u;
     } else if (!u && usernameRequired(id, variant) && (url || s.url)) {
-      errors.username = `${userLabel.split(' (')[0]} fehlt.`;
+      errors.username = it('missing', { label: userLabel.split(' (')[0] ?? '' });
     }
   } else if (s.username !== null && id === 'dnsfilter') {
     // Pi-hole has only a password.
@@ -277,22 +279,20 @@ export function buildIntegrationPatch(
     urlOrigin(url) !== null &&
     urlOrigin(url) !== urlOrigin(s.url);
   if (secret) {
-    if (!integrationSecretSchema.safeParse(secret).success)
-      errors.secret = 'Nur druckbare Zeichen, ohne Leerzeichen am Anfang oder Ende.';
+    if (!integrationSecretSchema.safeParse(secret).success) errors.secret = it('printable');
     else patch.secret = secret;
   } else if (originChanged && s.secretSet) {
-    errors.secret = 'Neue Adresse: Zugangsdaten neu eintragen.';
+    errors.secret = it('newAddress');
   } else if (!s.secretSet && (url || s.url)) {
-    errors.secret = `${secretLabel(id, variant)} fehlt.`;
+    errors.secret = it('missing', { label: secretLabel(id, variant) });
   }
   if (!url && !s.url && (secret || f.username.trim())) {
-    errors.url = `Adresse fehlt, z. B. ${URL_PLACEHOLDER[id]}.`;
+    errors.url = it('urlMissing', { example: URL_PLACEHOLDER[id] });
   }
 
   const ca = f.caCert.trim();
   if (ca) {
-    if (!caCertSchema.safeParse(ca).success)
-      errors.caCert = 'PEM-Zertifikat erwartet (-----BEGIN CERTIFICATE----- …), höchstens 3.';
+    if (!caCertSchema.safeParse(ca).success) errors.caCert = it('pemExpected');
     else patch.caCert = ca;
   } else if (f.removeCa && s.caSet) {
     patch.caCert = null;

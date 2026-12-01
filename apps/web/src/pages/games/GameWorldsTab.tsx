@@ -26,6 +26,8 @@ import {
   worldNameOf,
   worldsKey,
 } from '../../lib/gamePlus.js';
+import { useT } from '../../i18n/dict.js';
+import { gameWorldDict } from './i18n.js';
 
 const TYPES = worldTypeSchema.options;
 
@@ -34,6 +36,7 @@ const TYPES = worldTypeSchema.options;
  * makes a backup, sets the world and starts again. Deleting needs the typed name.
  */
 export function GameWorldsTab({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(gameWorldDict);
   const qc = useQueryClient();
   const worlds = useQuery({
     queryKey: worldsKey(game.id),
@@ -69,9 +72,9 @@ export function GameWorldsTab({ game }: { game: GameSummary }): ReactElement {
 
   return (
     <div className="hz-grid app-grid">
-      <Tile title="Welten" icon="globe" span={4} count={`${data.worlds.length}/${WORLDS_MAX}`}>
+      <Tile title={t('worlds')} icon="globe" span={4} count={`${data.worlds.length}/${WORLDS_MAX}`}>
         {!data.supported ? (
-          <p className="app-empty">Diese Vorlage kennt nur eine Welt.</p>
+          <p className="app-empty">{t('oneWorld')}</p>
         ) : (
           <div className="app-stack" data-testid="worlds">
             {data.job ? (
@@ -82,7 +85,7 @@ export function GameWorldsTab({ game }: { game: GameSummary }): ReactElement {
                 title={data.job.step}
               />
             ) : null}
-            <ul className="app-world-list" aria-label="Welten">
+            <ul className="app-world-list" aria-label={t('worlds')}>
               {data.worlds.map((w) => (
                 <li key={w.name} className="hz-row" data-testid="world">
                   <div className="hz-row-main">
@@ -91,9 +94,9 @@ export function GameWorldsTab({ game }: { game: GameSummary }): ReactElement {
                       {[
                         w.name,
                         WORLD_TYPE_LABEL[w.type],
-                        w.seed ? `Seed ${w.seed}` : null,
-                        w.generated ? null : 'noch nicht gespielt',
-                        `angelegt ${formatWhen(new Date(w.createdAt))}`,
+                        w.seed ? t('seed', { seed: w.seed }) : null,
+                        w.generated ? null : t('notPlayed'),
+                        t('createdAt', { when: formatWhen(new Date(w.createdAt)) }),
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -101,18 +104,18 @@ export function GameWorldsTab({ game }: { game: GameSummary }): ReactElement {
                   </div>
                   <div className="hz-row-meta app-actions">
                     {w.active ? (
-                      <Badge tone="ok">aktiv</Badge>
+                      <Badge tone="ok">{t('active')}</Badge>
                     ) : (
                       <Button size="sm" disabled={running} onClick={() => setActivating(w)}>
-                        Aktivieren
+                        {t('activate')}
                       </Button>
                     )}
                     <Button size="sm" variant="ghost" onClick={() => setRenaming(w)}>
-                      Umbenennen
+                      {t('rename')}
                     </Button>
                     {!w.active && w.name !== 'world' ? (
                       <Button size="sm" variant="ghost" onClick={() => setRemoving(w)}>
-                        Löschen
+                        {t('delete')}
                       </Button>
                     ) : null}
                   </div>
@@ -128,29 +131,28 @@ export function GameWorldsTab({ game }: { game: GameSummary }): ReactElement {
 
       {activating ? (
         <ConfirmDialog
-          title={`${activating.label} aktivieren?`}
-          action="Aktivieren"
+          title={t('activateQ', { label: activating.label })}
+          action={t('activate')}
           busy={activate.isPending}
           error={activate.error}
           onConfirm={() => activate.mutate(activating)}
           onClose={() => setActivating(null)}
         >
-          {game.name} wird gestoppt, gesichert und mit dieser Welt neu gestartet. Wer gerade spielt,
-          fliegt kurz raus.
+          {t('activateText', { name: game.name })}
         </ConfirmDialog>
       ) : null}
       {removing ? (
         <NameConfirmDialog
-          title={`${removing.label} löschen?`}
+          title={t('deleteQ', { label: removing.label })}
           name={removing.name}
-          label="Ordnername zur Bestätigung"
-          action="Endgültig löschen"
+          label={t('folderConfirm')}
+          action={t('deleteForever')}
           busy={remove.isPending}
           error={remove.error}
           onConfirm={() => remove.mutate(removing)}
           onClose={() => setRemoving(null)}
         >
-          Der Ordner worlds/{removing.name} wird auf dem Server gelöscht. Ältere Backups bleiben.
+          {t('deleteText', { name: removing.name })}
         </NameConfirmDialog>
       ) : null}
       {renaming ? (
@@ -169,6 +171,7 @@ function NewWorldTile({
   taken: readonly string[];
   onDone: (data: WorldListResponse) => void;
 }): ReactElement {
+  const t = useT(gameWorldDict);
   const [label, setLabel] = useState('');
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
@@ -179,9 +182,9 @@ function NewWorldTile({
     folder === ''
       ? null
       : !/^[a-z0-9][a-z0-9-]{0,31}$/.test(folder)
-        ? 'Nur Kleinbuchstaben, Ziffern und Bindestrich (1–32 Zeichen).'
+        ? t('folderRule')
         : taken.includes(folder)
-          ? 'Name ist vergeben.'
+          ? t('nameTaken')
           : null;
   const create = useMutation({
     mutationFn: () => createWorld(game.id, { name: folder, label: label.trim(), seed, type }),
@@ -200,23 +203,23 @@ function NewWorldTile({
     create.mutate();
   }
   return (
-    <Tile title="Neue Welt" icon="plus" span={4}>
+    <Tile title={t('newWorld')} icon="plus" span={4}>
       <form className="hz-form" onSubmit={submit} noValidate>
         <div className="app-form-row">
           <Field
-            label="Bezeichnung"
+            label={t('label')}
             value={label}
             maxLength={40}
-            placeholder="Insel am Meer"
+            placeholder={t('labelPlaceholder')}
             onChange={(e) => setLabel(e.target.value)}
             autoComplete="off"
           />
           <Field
-            label="Ordnername"
+            label={t('folderName')}
             mono
             value={folder}
             maxLength={32}
-            hint={`Ordner worlds/${folder || '<name>'}`}
+            hint={t('folderHint', { name: folder || '<name>' })}
             error={nameError}
             onChange={(e) => {
               setNameTouched(true);
@@ -229,19 +232,19 @@ function NewWorldTile({
         </div>
         <div className="app-form-row">
           <Field
-            label="Seed"
+            label={t('seedLabel')}
             mono
             value={seed}
             maxLength={40}
-            hint="Leer: zufällig"
+            hint={t('seedHint')}
             onChange={(e) => setSeed(e.target.value)}
             autoComplete="off"
           />
           <SelectField
-            label="Welttyp"
+            label={t('worldType')}
             value={type}
             onChange={(e) => setType(worldTypeSchema.parse(e.target.value))}
-            options={TYPES.map((t) => ({ value: t, label: WORLD_TYPE_LABEL[t] }))}
+            options={TYPES.map((x) => ({ value: x, label: WORLD_TYPE_LABEL[x] }))}
           />
         </div>
         {create.error ? <FormError title={errorText(create.error)} /> : null}
@@ -250,7 +253,7 @@ function NewWorldTile({
             type="submit"
             disabled={create.isPending || !label.trim() || !folder || nameError !== null}
           >
-            {create.isPending ? 'Wird angelegt …' : 'Welt anlegen'}
+            {create.isPending ? t('creating') : t('createWorld')}
           </Button>
         </div>
       </form>
@@ -269,6 +272,7 @@ function RenameDialog({
   onDone: (data: WorldListResponse) => void;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(gameWorldDict);
   const [label, setLabel] = useState(world.label);
   const rename = useMutation({
     mutationFn: () => renameWorld(game.id, world.name, label.trim()),
@@ -279,19 +283,19 @@ function RenameDialog({
   });
   return (
     <ConfirmDialog
-      title={`${world.label} umbenennen`}
-      action="Speichern"
+      title={t('renameTitle', { label: world.label })}
+      action={t('save')}
       busy={rename.isPending || !label.trim()}
       error={rename.error}
       onConfirm={() => rename.mutate()}
       onClose={onClose}
     >
       <Field
-        label="Bezeichnung"
+        label={t('label')}
         value={label}
         maxLength={40}
         onChange={(e) => setLabel(e.target.value)}
-        hint="Nur der angezeigte Name, der Ordner bleibt."
+        hint={t('renameHint')}
         autoComplete="off"
       />
     </ConfirmDialog>

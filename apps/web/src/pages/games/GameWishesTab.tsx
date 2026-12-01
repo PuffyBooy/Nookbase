@@ -19,6 +19,8 @@ import {
   wishesKey,
 } from '../../lib/wishes.js';
 import { ApplyDialog } from '../suggestions/SuggestionRow.js';
+import { useT } from '../../i18n/dict.js';
+import { gameTabsDict } from './i18n.js';
 
 /**
  * M24 extra "Wunschliste": what friends with the share right `wish` suggested. The
@@ -26,6 +28,7 @@ import { ApplyDialog } from '../suggestions/SuggestionRow.js';
  * suggestion ("Anwenden" asks as by hand), "Ablehnen" may carry a sentence for them.
  */
 export function GameWishesTab({ game }: { game: GameSummary }): ReactElement {
+  const t = useT(gameTabsDict);
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: wishesKey(game.id),
@@ -47,16 +50,12 @@ export function GameWishesTab({ game }: { game: GameSummary }): ReactElement {
 
   return (
     <div className="hz-grid app-grid">
-      <Tile title="Wünsche von Freunden" icon="users" span={4} count={q.data ? open : undefined}>
+      <Tile title={t('wishes')} icon="users" span={4} count={q.data ? open : undefined}>
         {q.isError && !q.data ? <FormError title={errorText(q.error)} /> : null}
         {accept.error ? <FormError title={errorText(accept.error)} /> : null}
-        {q.data && list.length === 0 ? (
-          <p className="app-empty">
-            Noch keine Wünsche. Freunde brauchen dafür einen Link mit „Wünsche äußern“.
-          </p>
-        ) : null}
+        {q.data && list.length === 0 ? <p className="app-empty">{t('noWishes')}</p> : null}
         {list.length ? (
-          <ul className="app-wish-list" aria-label="Wünsche">
+          <ul className="app-wish-list" aria-label={t('wishesAria')}>
             {list.map((w) => (
               <li key={w.id} className="hz-row" data-testid="wish">
                 <div className="hz-row-main">
@@ -64,8 +63,12 @@ export function GameWishesTab({ game }: { game: GameSummary }): ReactElement {
                   <span className="hz-row-sub">
                     {w.person} · {formatWhen(new Date(w.createdAt))} · {votesText(w.votes)}
                   </span>
-                  {w.note ? <span className="app-text">„{w.note}“</span> : null}
-                  {w.reply ? <span className="app-alert-meta">Antwort: {w.reply}</span> : null}
+                  {w.note ? (
+                    <span className="app-text">{t('quoted', { note: w.note })}</span>
+                  ) : null}
+                  {w.reply ? (
+                    <span className="app-alert-meta">{t('reply', { text: w.reply })}</span>
+                  ) : null}
                 </div>
                 <div className="hz-row-meta app-meta-gap">
                   <Badge>{WISH_STATE_TEXT[w.state]}</Badge>
@@ -76,10 +79,10 @@ export function GameWishesTab({ game }: { game: GameSummary }): ReactElement {
                         disabled={accept.isPending}
                         onClick={() => accept.mutate(w)}
                       >
-                        Annehmen
+                        {t('accept')}
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setRejecting(w)}>
-                        Ablehnen …
+                        {t('rejectDots')}
                       </Button>
                     </>
                   ) : null}
@@ -106,6 +109,7 @@ function RejectDialog({
   wish: Wish;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(gameTabsDict);
   const qc = useQueryClient();
   const [reply, setReply] = useState('');
   const reject = useMutation({
@@ -116,10 +120,10 @@ function RejectDialog({
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`${wish.label} ablehnen?`}>
+    <Dialog open onClose={onClose} title={t('rejectQ', { label: wish.label })}>
       <div className="hz-dialog-body app-stack">
         <Field
-          label="Ein Satz für die Freunde (optional)"
+          label={t('replyLabel')}
           value={reply}
           maxLength={WISH_NOTE_MAX}
           onChange={(e) => setReply(e.target.value)}
@@ -127,10 +131,10 @@ function RejectDialog({
         {reject.error ? <FormError title={errorText(reject.error)} /> : null}
         <div className="hz-dialog-foot">
           <Button onClick={onClose} data-autofocus="">
-            Abbrechen
+            {t('cancel')}
           </Button>
           <Button variant="danger" disabled={reject.isPending} onClick={() => reject.mutate()}>
-            Ablehnen
+            {t('reject')}
           </Button>
         </div>
       </div>
