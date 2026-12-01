@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { friendPortalAccountSchema } from './accounts.js';
 import { friendOverviewResponseSchema } from './friends.js';
 import { sharePrintJobSchema } from './printer-jobs.js';
 import { sharePlayerNameSchema } from './share.js';
@@ -26,6 +27,8 @@ export const friendPortalProjectSchema = z.strictObject({
 
 export const friendPortalSchema = z.strictObject({
   person: z.string(),
+  /** M44: the account (null user name: no login yet, the page offers to make one). */
+  account: friendPortalAccountSchema,
   expiresAt: z.iso.datetime().nullable(),
   minecraftName: sharePlayerNameSchema.nullable(),
   games: friendOverviewResponseSchema.shape.games,

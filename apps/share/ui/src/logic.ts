@@ -33,7 +33,12 @@ export type ShareErrorCode =
   | 'busy'
   | 'unavailable'
   /** M10: the game does not fit into free RAM minus the reserve (no numbers for links). */
-  | 'insufficient_ram';
+  | 'insufficient_ram'
+  /** M44 accounts. */
+  | 'login_required'
+  | 'login_failed'
+  | 'disabled'
+  | 'username_taken';
 
 /** A failed request: share API error codes plus two client-side ones. */
 export interface Failure {
@@ -61,7 +66,13 @@ export type Screen =
   | { kind: 'locked'; until: Date }
   | { kind: 'ready'; status: ShareStatus }
   /** M26/M38: a friend's link, the friend's portal (games, print jobs, shared things). */
-  | { kind: 'friend'; portal: FriendPortal };
+  | { kind: 'friend'; portal: FriendPortal }
+  /** M44: the account login (/s/login), with a line why it is shown again. */
+  | { kind: 'login'; message: string | null }
+  /** M44: the personal link of an account with a login: set a new password (reset). */
+  | { kind: 'setup' }
+  /** M44: the admin locked the account. */
+  | { kind: 'disabled' };
 
 const LOCK_SECONDS = 15 * 60;
 
@@ -83,6 +94,10 @@ export function screenFor(f: Failure, now: Date = new Date()): Screen | null {
         kind: 'locked',
         until: new Date(now.getTime() + (f.retryAfter ?? LOCK_SECONDS) * 1000),
       };
+    case 'login_required':
+      return { kind: 'setup' };
+    case 'disabled':
+      return { kind: 'disabled' };
     default:
       return null;
   }
@@ -90,7 +105,9 @@ export function screenFor(f: Failure, now: Date = new Date()): Screen | null {
 
 /** Screens after which nothing is polled any more. */
 export function isFinal(s: Screen): boolean {
-  return s.kind === 'invalid' || s.kind === 'expired' || s.kind === 'revoked';
+  return (
+    s.kind === 'invalid' || s.kind === 'expired' || s.kind === 'revoked' || s.kind === 'disabled'
+  );
 }
 
 export interface Message {
@@ -115,6 +132,8 @@ export function messageFor(s: Screen): Message | null {
       };
     case 'revoked':
       return { tone: 'warn', title: t('revokedTitle'), text: t('revokedText') };
+    case 'disabled':
+      return { tone: 'warn', title: t('disabledTitle'), text: t('disabledText') };
     case 'locked':
       return {
         tone: 'warn',
@@ -150,6 +169,12 @@ export function errorLine(f: Failure): string {
       return t('unavailable');
     case 'network':
       return t('network');
+    case 'login_failed':
+      return t('loginFailed');
+    case 'username_taken':
+      return t('usernameTaken');
+    case 'disabled':
+      return t('disabledTitle');
     default:
       return t('unexpected');
   }
@@ -523,6 +548,10 @@ const CODES = new Set<string>([
   'busy',
   'unavailable',
   'insufficient_ram',
+  'login_required',
+  'login_failed',
+  'disabled',
+  'username_taken',
 ]);
 
 function fallbackCode(status: number): Failure['error'] {

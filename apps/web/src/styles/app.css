@@ -1112,6 +1112,11 @@ body,
   .app-main .app-wrap-row > .hz-badge:first-of-type {
     margin-left: auto;
   }
+  /* M44 account rows: many actions and two selects wrap instead of overflowing. */
+  .app-main .app-wrap-row > .hz-row-actions,
+  .app-main .app-wrap-row .app-inline-field {
+    flex-wrap: wrap;
+  }
 }
 
 /* M6 Gameserver */
@@ -1579,6 +1584,9 @@ body,
 }
 .app-rows {
   display: grid;
+  /* Long sub lines end in an ellipsis instead of widening the tile. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 }
 .app-threshold-grid {
   display: grid;

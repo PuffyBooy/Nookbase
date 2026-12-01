@@ -111,6 +111,10 @@ export type ShareErrorCode =
   | 'invalid_input'
   | 'busy'
   | 'unavailable'
+  | 'login_required'
+  | 'login_failed'
+  | 'disabled'
+  | 'username_taken'
   | 'insufficient_ram';
 export type ShareAuditAction = z.infer<typeof shareAuditEntrySchema>['action'];
 export type ShareLinkView = z.infer<typeof shareLinkSchema>;
@@ -621,6 +625,12 @@ export class ShareService {
       link = { ...row, lastUsedAt };
     }
     return { link, perms: parsePerms(row.permsJson), ip, via };
+  }
+
+  /** M44: rights of a link (empty when it does not exist). */
+  permsOf(shareId: string): SharePerm[] {
+    const row = this.row(shareId);
+    return row ? parsePerms(row.permsJson) : [];
   }
 
   /** M26: status of a grant for the friend overview (no audit entry, fixed texts only). */

@@ -120,10 +120,14 @@ test('M39 Teil 2: a game invitation becomes a new friend, a revoked one is dead'
   await guest.goto(`${ORIGIN}/s/e/${token}`);
   await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Einladung');
   await expect(guest.locator('body')).toContainText(GAME);
+  // M44: the invitation makes a lasting account (user name and password).
+  await guest.getByLabel('Benutzername').fill('jonas');
+  await guest.getByLabel('Passwort', { exact: true }).fill('jonas-passwort-42');
+  await guest.getByLabel('Passwort wiederholen').fill('jonas-passwort-42');
   await guest.getByRole('button', { name: 'Annehmen' }).click();
-  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Willkommen');
-  await guest.getByRole('button', { name: 'Zu deinem Portal' }).click();
   await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Hallo Jonas');
+  await expect(guest).toHaveURL(`${ORIGIN}/s/login`);
+  await expect(guest.locator('body')).toContainText('Angemeldet als jonas');
   await expect(
     guest.locator('.hz-tile').filter({ hasText: GAME }).filter({ hasText: 'Du darfst' }),
   ).toContainText('Du darfst: Wünsche');
@@ -131,6 +135,14 @@ test('M39 Teil 2: a game invitation becomes a new friend, a revoked one is dead'
   await expect(guest.locator('.hz-tile').filter({ hasText: 'Deine Einladungen' })).toContainText(
     GAME,
   );
+
+  // Sign out, then back in with user name and password.
+  await guest.getByRole('button', { name: 'Abmelden' }).click();
+  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Anmelden');
+  await guest.getByLabel('Benutzername').fill('jonas');
+  await guest.getByLabel('Passwort').fill('jonas-passwort-42');
+  await guest.getByRole('button', { name: 'Anmelden' }).click();
+  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Hallo Jonas');
 
   // Used once: the same invitation page now says it is no longer valid.
   await guest.goto(`${ORIGIN}/s/e/${token}`);

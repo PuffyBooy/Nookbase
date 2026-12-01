@@ -117,9 +117,9 @@ export async function inviteApi(app: FastifyInstance, o: InviteApiOptions): Prom
   });
 
   app.post('/invite/accept', async (request) => {
-    const { name } = inviteAcceptRequestSchema.parse(request.body);
+    const body = inviteAcceptRequestSchema.parse(request.body);
     return guarded(request, ipLimit, async (token, ip) =>
-      strictOut(inviteAcceptResponseSchema, { token: await inv.accept(token, name, ip) }),
+      strictOut(inviteAcceptResponseSchema, await inv.accept(token, body, ip)),
     );
   });
 

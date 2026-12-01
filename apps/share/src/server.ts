@@ -75,7 +75,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
 };
 
-const PAGE_PATH = /^\/s\/[A-Za-z0-9_-]{43}$/;
+const PAGE_PATH = /^\/s\/(?:[A-Za-z0-9_-]{43}|login)$/;
 /** M39 Teil 2: invitation page (same UI) and guest door page (door.html). */
 const INVITE_PAGE_PATH = /^\/s\/e\/[A-Za-z0-9_-]{43}$/;
 const DOOR_PAGE_PATH = /^\/s\/d\/[A-Za-z0-9_-]{43}$/;
@@ -345,9 +345,11 @@ export function createGateway(deps: GatewayDeps): http.Server {
     search: string,
     ctx: Ctx,
   ): Promise<void> {
-    const token = shareTokenFrom(headerValue(req.headers.authorization));
+    // M44: the account login takes no token (an Authorization header is not forwarded).
+    const tokenless = route.token === 'none';
+    const token = tokenless ? null : shareTokenFrom(headerValue(req.headers.authorization));
     // Same answer as an unknown token: the core never sees malformed ones.
-    if (!token) return sendError(res, 404, { ok: false, error: 'not_found' });
+    if (!tokenless && !token) return sendError(res, 404, { ok: false, error: 'not_found' });
     const pin = sharePinFrom(req.headers['x-share-pin']);
     if (pin === null) return sendError(res, 400, { ok: false, error: 'invalid_input' });
     const game = shareGameFrom(req.headers['x-share-game']);
@@ -404,9 +406,9 @@ export function createGateway(deps: GatewayDeps): http.Server {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       Authorization: `Bearer ${config.gatewayToken}`,
-      'X-Share-Token': token,
       'X-Share-Client-Ip': ctx.ip,
     };
+    if (token) headers['X-Share-Token'] = token;
     if (pin !== undefined) headers['X-Share-Pin'] = pin;
     if (game !== undefined) headers['X-Share-Game'] = game;
     if (body !== undefined) headers['Content-Type'] = 'application/json';

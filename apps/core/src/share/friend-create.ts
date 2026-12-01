@@ -13,6 +13,7 @@ import {
   type FriendCreateInfo,
   type FriendCreateQuota,
   type GameTemplate,
+  type RoleCreate,
   type SharePerm,
 } from '@hz/shared';
 import type { AlertService } from '../alerts/service.js';
@@ -272,6 +273,80 @@ export class FriendCreateService {
 
   // ---- quota -------------------------------------------------------------------------
 
+  private roleCreate: ((f: StoredFriend) => RoleCreate | null) | null = null;
+
+  /** M44: the create right of the friend's role (accounts.ts). */
+  setRoleCreate(fn: (f: StoredFriend) => RoleCreate | null): void {
+    this.roleCreate = fn;
+  }
+
+  private allServerIds(): string[] {
+    return this.deps.db
+      .select({ id: servers.id, name: servers.name })
+      .from(servers)
+      .all()
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((x) => x.id);
+  }
+
+  /**
+   * M44: a role's create right as a quota. Empty lists mean every game and every server;
+   * games or servers that no longer exist are left out. Null when nothing is left.
+   */
+  resolveRole(rc: RoleCreate): FriendCreateQuota | null {
+    const templateIds =
+      rc.templateIds.length > 0
+        ? rc.templateIds.filter((id) => this.deps.games.templates.has(id))
+        : [...this.deps.games.templates.keys()].sort();
+    const known = new Set(this.allServerIds());
+    const serverIds =
+      rc.serverIds.length > 0 ? rc.serverIds.filter((id) => known.has(id)) : [...known];
+    if (templateIds.length === 0 || serverIds.length === 0) return null;
+    return {
+      maxServers: rc.maxServers,
+      maxRamGb: rc.maxRamGb,
+      templateIds,
+      serverIds,
+      approval: rc.approval,
+      connect: rc.connect,
+    };
+  }
+
+  /** M44: admin check of a role's create right (same rules as a friend's quota). */
+  checkRoleCreate(rc: RoleCreate): void {
+    for (const id of rc.templateIds) {
+      if (!this.deps.games.templates.has(id)) {
+        throw new HttpError(400, 'invalid_input', undefined, 'Unbekanntes Spiel im Kontingent');
+      }
+    }
+    const known = new Set(this.allServerIds());
+    for (const id of rc.serverIds) {
+      if (!known.has(id)) {
+        throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter Server im Kontingent');
+      }
+    }
+    this.checkQuota({
+      maxServers: rc.maxServers,
+      maxRamGb: rc.maxRamGb,
+      templateIds: [],
+      serverIds: rc.serverIds.length > 0 ? rc.serverIds : [...known],
+      approval: rc.approval,
+      connect: rc.connect,
+    });
+  }
+
+  /** The friend's own quota first (M26b), else the role's create right (M44). */
+  quotaFor(f: StoredFriend): FriendCreateQuota | null {
+    if (f.create !== null) return f.create;
+    const rc = this.roleCreate?.(f) ?? null;
+    return rc === null ? null : this.resolveRole(rc);
+  }
+
+  /** M44: the create right ended (role changed): open requests are refused. */
+  cleared(friendId: string): void {
+    this.closePending(friendId, CLEARED_REASON);
+  }
+
   /** Admin side: every game and server of the quota must exist (400 otherwise). */
   checkQuota(q: FriendCreateQuota): void {
     for (const id of q.templateIds) {
@@ -322,12 +397,13 @@ export class FriendCreateService {
   quotaSummary(
     f: StoredFriend,
   ): { maxServers: number; usedServers: number; maxRamGb: number; usedRamGb: number } | null {
-    if (f.create === null) return null;
+    const q = this.quotaFor(f);
+    if (q === null) return null;
     const used = this.usage(this.load(), f.id);
     return {
-      maxServers: f.create.maxServers,
+      maxServers: q.maxServers,
       usedServers: used.servers,
-      maxRamGb: f.create.maxRamGb,
+      maxRamGb: q.maxRamGb,
       usedRamGb: used.ramGb,
     };
   }
@@ -413,8 +489,9 @@ export class FriendCreateService {
   // ---- friend side ---------------------------------------------------------------------
 
   private quotaOf(f: StoredFriend): FriendCreateQuota {
-    if (f.create === null) throw new ShareError(404, 'not_found');
-    return f.create;
+    const q = this.quotaFor(f);
+    if (q === null) throw new ShareError(404, 'not_found');
+    return q;
   }
 
   private templateName(templateId: string): string {
@@ -426,14 +503,16 @@ export class FriendCreateService {
     const q = this.quotaOf(f);
     const s = this.load();
     const used = this.usage(s, f.id);
-    const templates = q.templateIds.flatMap((id) => {
-      const t = this.template(q, id);
-      const ramGb = t ? this.suggestedGb(t, q.maxRamGb) : null;
-      // Only games that can fit the quota and need no setting from the admin.
-      return t && ramGb !== null && this.creatable(t, ramGb)
-        ? [{ id, name: t.name.slice(0, 60), ramGb }]
-        : [];
-    });
+    const templates = q.templateIds
+      .flatMap((id) => {
+        const t = this.template(q, id);
+        const ramGb = t ? this.suggestedGb(t, q.maxRamGb) : null;
+        // Only games that can fit the quota and need no setting from the admin.
+        return t && ramGb !== null && this.creatable(t, ramGb)
+          ? [{ id, name: t.name.slice(0, 60), ramGb }]
+          : [];
+      })
+      .slice(0, 20);
     const requests = s.requests
       .filter((r) => r.friendId === f.id)
       .sort((a, b) => b.createdAt - a.createdAt)
@@ -618,7 +697,7 @@ export class FriendCreateService {
     if (!f || f.revokedAt !== null || (f.expiresAt !== null && f.expiresAt <= now)) {
       return fail(REVOKED_REASON);
     }
-    const q = f.create;
+    const q = this.quotaFor(f);
     const t = q === null ? null : this.template(q, r.templateId);
     if (q === null || t === null) return fail(CLEARED_REASON);
     const used = this.usage(this.load(), f.id, id);
