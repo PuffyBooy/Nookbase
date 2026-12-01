@@ -130,7 +130,7 @@ function ServerNameForm({
         label={t('name')}
         mono
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => setName(e.target.value.toLowerCase())}
         hint={t('nameHint')}
         error={nameError ?? (conflict ? enrollConflictText(error) : null)}
         autoComplete="off"
