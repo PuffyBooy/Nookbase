@@ -725,7 +725,9 @@ describe('share tokens stay secret', () => {
     ]);
     expect(audit).not.toContain(link.token);
     expect(audit).not.toContain(gw);
-    expect(audit).not.toContain(pin);
+    // The PIN as a number of its own: timestamps and ids are digit runs that can
+    // contain the same four digits by chance.
+    expect(audit).not.toMatch(new RegExp(`(?<![0-9])${pin}(?![0-9])`));
     const dump = JSON.stringify(s.t.db.db.select().from(shareLinks).all());
     expect(dump).not.toContain(link.token);
     expect(dump).not.toContain(`"${pin}"`);
