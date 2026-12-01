@@ -5,6 +5,7 @@ import { Button, Tile, Toggle } from '@hz/ui';
 import { shownError } from '../../components/ConfirmDialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
+import { SelectField, type SelectOption } from '../../components/SelectField.js';
 import {
   doorEntityError,
   doorKey,
@@ -14,6 +15,8 @@ import {
   type DoorEntityField,
 } from '../../lib/door.js';
 import { errorText } from '../../lib/errors.js';
+import { fetchModules, isModuleOn, modulesKey } from '../../lib/modules.js';
+import { fetchSwitchbot, switchbotKey } from '../../lib/switchbot.js';
 import { fetchWallDevices, wallDevicesKey, type WallDevice } from '../../lib/wall.js';
 import { useT } from '../../i18n/dict.js';
 import { doorDict } from './i18n.js';
@@ -53,6 +56,17 @@ export function DoorSettingsTile(): ReactElement {
     queryKey: wallDevicesKey,
     queryFn: ({ signal }) => fetchWallDevices(signal),
   });
+  const modules = useQuery({ queryKey: modulesKey, queryFn: ({ signal }) => fetchModules(signal) });
+  const switchbotOn = isModuleOn(modules.data, 'switchbot');
+  const switchbot = useQuery({
+    queryKey: switchbotKey,
+    queryFn: ({ signal }) => fetchSwitchbot(signal),
+    enabled: switchbotOn,
+  });
+  // Cloud Bots only (they press the door key of intercoms without an API).
+  const bots: SelectOption[] = (switchbotOn ? (switchbot.data?.devices ?? []) : [])
+    .filter((d) => d.source === 'cloud' && d.kind === 'bot')
+    .map((d) => ({ value: d.id, label: d.name }));
   return (
     <Tile span={4} title={t('settings')} icon="door">
       {settings.data ? (
@@ -61,6 +75,7 @@ export function DoorSettingsTile(): ReactElement {
           key={JSON.stringify(settings.data)}
           saved={settings.data}
           devices={devices.data ?? []}
+          bots={bots}
         />
       ) : settings.isError ? (
         <FormError title={errorText(settings.error)} />
@@ -74,9 +89,11 @@ export function DoorSettingsTile(): ReactElement {
 function DoorSettingsForm({
   saved,
   devices,
+  bots,
 }: {
   saved: DoorSettings;
   devices: WallDevice[];
+  bots: SelectOption[];
 }): ReactElement {
   const t = useT(doorDict);
   const qc = useQueryClient();
@@ -88,6 +105,7 @@ function DoorSettingsForm({
     announceEntity: saved.announceEntity ?? '',
     arrivalEntity: saved.arrivalEntity ?? '',
   });
+  const [bot, setBot] = useState(saved.openerBot ?? '');
   const [days, setDays] = useState(String(saved.retentionDays));
   const [errors, setErrors] = useState<Partial<Record<DoorEntityField | 'days', string>>>({});
   const save = useMutation({
@@ -105,6 +123,8 @@ function DoorSettingsForm({
       const err = doorEntityError(f.field, entities[f.field]);
       if (err) next[f.field] = err;
     }
+    // One opener only: an HA entity or a SwitchBot Bot.
+    if (bot !== '' && entities.openerEntity.trim() !== '') next.openerEntity = t('errOneOpener');
     const n = Number(days);
     if (!Number.isInteger(n) || n < 1 || n > 30) next.days = t('daysRange');
     setErrors(next);
@@ -114,6 +134,7 @@ function DoorSettingsForm({
       ...draft,
       ringEntity: v('ringEntity'),
       openerEntity: v('openerEntity'),
+      openerBot: bot || null,
       cameraEntity: v('cameraEntity'),
       announceEntity: v('announceEntity'),
       arrivalEntity: v('arrivalEntity'),
@@ -133,11 +154,20 @@ function DoorSettingsForm({
   }
 
   const err = shownError(save.error);
+  // A saved Bot the list does not know right now (module off, cloud unreachable) stays.
+  const botOptions: SelectOption[] = [
+    { value: '', label: t('botNone') },
+    ...bots,
+    ...(saved.openerBot !== null && !bots.some((b) => b.value === saved.openerBot)
+      ? [{ value: saved.openerBot, label: saved.openerBot }]
+      : []),
+  ];
   return (
     <form className="app-stack" onSubmit={submit} noValidate data-testid="door-settings">
       <ol className="app-howto">
         <li>{t('howto1')}</li>
         <li>{t('howto2')}</li>
+        <li>{t('howto3')}</li>
       </ol>
       <div className="app-fields">
         {FIELDS.map((f) => (
@@ -155,6 +185,14 @@ function DoorSettingsForm({
             error={errors[f.field]}
           />
         ))}
+        <SelectField
+          label={t('fBot')}
+          value={bot}
+          options={botOptions}
+          onChange={(e) => setBot(e.target.value)}
+          hint={bots.length === 0 && bot === '' ? t('fBotNone') : t('fBotHint')}
+          data-testid="door-opener-bot"
+        />
         <Field
           label={t('keepDays')}
           inputMode="numeric"

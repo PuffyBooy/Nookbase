@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { switchbotCloudIdSchema } from './switchbot.js';
 
 /**
  * M31 Tür und Gegensprechanlage (docs/M31-TUER-PLAN.md), module `door` (default
@@ -22,6 +23,14 @@ import { z } from 'zod';
  *   "Tür öffnen?" that leads to /door. It never opens anything.
  * - History: every ring, open and failure in `audit_log` (`door.*`), the last 50
  *   with images on the page "Tür".
+ *
+ * Older intercoms without any cloud API (BTicino Classe 100X with firmware 1.x and
+ * the "Door Entry" app: BTicino removed the third-party API and offers no move to
+ * Netatmo) open through a SwitchBot Bot that presses a mechanical door key
+ * (`openerBot`, module `switchbot`, cloud). It is an opener like the HA one: same
+ * step-up, same interval, same history, and the SwitchBot page cannot press it
+ * (that would skip step-up). Ring for such a device: a Shelly input in HA
+ * (`binary_sensor.*`).
  *
  * Later (M39, not built yet): a guest door link (TOTP protected, one use plus a
  * 5 min re-press window, at most 24 h, push on every open, revocable, through
@@ -67,14 +76,19 @@ export const doorArrivalEntitySchema = z
   .max(80)
   .regex(/^(?:person|device_tracker)\.[a-z0-9_]{1,64}$/);
 
+/** SwitchBot Bot (cloud device id) that presses the door key. */
+export const doorOpenerBotSchema = switchbotCloudIdSchema;
+
 const wallDeviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
 // GET /api/door/settings, PUT /api/door/settings (full replace) -> doorSettingsSchema
-// Step-up when openerEntity or cameraEntity changes or a wall device is added to
+// Step-up when openerEntity, openerBot or cameraEntity changes or a wall device is added to
 // wallOpenDevices (doorSettingsNeedStepUp).
 export const doorSettingsSchema = z.strictObject({
   ringEntity: doorRingEntitySchema.nullable(),
   openerEntity: doorOpenerEntitySchema.nullable(),
+  /** SwitchBot Bot instead of an HA opener (never both; core answers 400). */
+  openerBot: doorOpenerBotSchema.nullable(),
   cameraEntity: doorCameraEntitySchema.nullable(),
   announceEntity: doorAnnounceEntitySchema.nullable(),
   arrivalEntity: doorArrivalEntitySchema.nullable(),
@@ -92,6 +106,7 @@ export type DoorSettings = z.infer<typeof doorSettingsSchema>;
 export const DOOR_SETTINGS_DEFAULTS: DoorSettings = {
   ringEntity: null,
   openerEntity: null,
+  openerBot: null,
   cameraEntity: null,
   announceEntity: null,
   arrivalEntity: null,
@@ -104,6 +119,7 @@ export const DOOR_SETTINGS_DEFAULTS: DoorSettings = {
 /** A new opener or camera, or a wall device that may newly open, needs step-up. */
 export function doorSettingsNeedStepUp(prev: DoorSettings, next: DoorSettings): boolean {
   if (next.openerEntity !== prev.openerEntity) return true;
+  if (next.openerBot !== prev.openerBot) return true;
   if (next.cameraEntity !== prev.cameraEntity) return true;
   return next.wallOpenDevices.some((id) => !prev.wallOpenDevices.includes(id));
 }
@@ -111,7 +127,7 @@ export function doorSettingsNeedStepUp(prev: DoorSettings, next: DoorSettings): 
 // ---- state ---------------------------------------------------------------------------
 
 export const doorStatusSchema = z.enum([
-  /** Home Assistant module off or not connected. */
+  /** Home Assistant module off or not connected (and no SwitchBot opener). */
   'ha_off',
   /** No opener and no ring entity chosen yet. */
   'not_configured',
@@ -139,7 +155,9 @@ export const doorStateSchema = z.strictObject({
   lastOpenAt: z.iso.datetime().nullable(),
   opener: z
     .strictObject({
-      entityId: doorOpenerEntitySchema,
+      /** `ha`: HA entity; `switchbot`: SwitchBot Bot (cloud id). */
+      kind: z.enum(['ha', 'switchbot']),
+      entityId: z.union([doorOpenerEntitySchema, doorOpenerBotSchema]),
       label: z.string().max(200),
       available: z.boolean(),
     })
