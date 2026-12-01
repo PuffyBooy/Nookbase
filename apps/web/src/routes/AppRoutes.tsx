@@ -121,6 +121,10 @@ const MapPage = page(
   () => import('../pages/map/MapPage.js'),
   (m) => m.MapPage,
 );
+const RackPage = page(
+  () => import('../pages/rack/RackPage.js'),
+  (m) => m.RackPage,
+);
 
 const PrinterPage = page(
   () => import('../pages/printer/PrinterPage.js'),
@@ -354,6 +358,7 @@ export function AppRoutes(): ReactElement {
         <Route path="suggestions" element={<L c={SuggestionsPage} />} />
         <Route path="suggestions/ask" element={<G m="ai" c={AskPage} />} />
         <Route path="map" element={<L c={MapPage} />} />
+        <Route path="rack" element={<L c={RackPage} />} />
         <Route path="finance" element={<G m="finance" c={FinancePage} />} />
         <Route path="door" element={<G m="door" c={DoorPage} />} />
         <Route path="switchbot" element={<G m="switchbot" c={SwitchbotPage} />} />

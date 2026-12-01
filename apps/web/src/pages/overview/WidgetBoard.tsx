@@ -43,7 +43,7 @@ const ICON: Record<WidgetId, IconName> = {
 const LINK: Record<WidgetId, string> = {
   games: '/games',
   map: '/map',
-  rack: '/servers',
+  rack: '/rack',
   servers: '/servers',
   alerts: '/alerts',
   websites: '/websites',

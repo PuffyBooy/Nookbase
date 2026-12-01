@@ -48,6 +48,7 @@ describe('navigation', () => {
       '3D-Drucker',
       'Vorschläge',
       'Karte',
+      'Schrank',
       'Finanzen',
       'Tür',
       'Projekte',
@@ -110,6 +111,7 @@ describe('shortcuts', () => {
       'd',
       'v',
       'm',
+      'r',
       'f',
       't',
       'p',
@@ -200,6 +202,7 @@ describe('shortcuts', () => {
       'console',
       'suggestions',
       'map',
+      'rack',
       'friends',
     ]);
     expect(shortcutTarget('5', items)).toBe('/websites');
@@ -277,7 +280,12 @@ describe('navigation sections', () => {
       'Zuhause',
       'Werkzeuge',
     ]);
-    expect(all[0]?.items.map((i) => i.label)).toEqual(['Übersicht', 'Meldungen', 'Karte']);
+    expect(all[0]?.items.map((i) => i.label)).toEqual([
+      'Übersicht',
+      'Meldungen',
+      'Karte',
+      'Schrank',
+    ]);
     // Fresh install: only the always-on items.
     const fresh = groupNavItems(
       visibleNavItems(navItems, {

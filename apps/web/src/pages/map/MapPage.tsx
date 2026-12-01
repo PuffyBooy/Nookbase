@@ -578,6 +578,9 @@ export function MapPage(): ReactElement {
           <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/map?wand=1" onClick={refit}>
             {t('wall')}
           </Link>
+          <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/rack">
+            {t('rack')}
+          </Link>
         </>
       ) : (
         <Link className="hz-btn hz-btn-ghost hz-btn-sm" to="/map" onClick={refit}>

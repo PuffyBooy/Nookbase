@@ -1,5 +1,7 @@
 import type { CatalogEntry } from '@hz/shared';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
+import { Toggle } from '@hz/ui';
+import { GameCover } from '../../components/GameCover.js';
 import { bestPlacement, catalogArt } from '../../lib/gamePlus.js';
 import { tr, useT } from '../../i18n/dict.js';
 import { gameUiDict } from './i18n.js';
@@ -29,7 +31,24 @@ export function runsOnText(e: CatalogEntry): { text: string; fits: boolean } {
   return { text: tx('noServer'), fits: false };
 }
 
-/** M27 catalog: a tile per game with image, players, RAM and where it runs. */
+/** Store filter: search in name and summary, optionally only games that fit a server. */
+export function filterCatalog(
+  entries: readonly CatalogEntry[],
+  query: string,
+  fitsOnly: boolean,
+): CatalogEntry[] {
+  const q = query.trim().toLowerCase();
+  return entries.filter(
+    (e) =>
+      (!q || e.name.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q)) &&
+      (!fitsOnly || runsOnText(e).fits),
+  );
+}
+
+/**
+ * M27 catalog as a store (new design): a big cover per game, players, RAM and where it
+ * runs. Picking a game opens its page with profiles and "Bestellen".
+ */
 export function CatalogGrid({
   entries,
   onPick,
@@ -38,28 +57,49 @@ export function CatalogGrid({
   onPick: (id: string) => void;
 }): ReactElement {
   const t = useT(gameUiDict);
+  const [query, setQuery] = useState('');
+  const [fitsOnly, setFitsOnly] = useState(false);
+  const shown = filterCatalog(entries, query, fitsOnly);
   return (
-    <div className="hz-tpl-grid app-gcat" data-testid="catalog">
-      {entries.map((e) => {
-        const runs = runsOnText(e);
-        return (
-          <button
-            key={e.id}
-            type="button"
-            className="hz-tpl app-gcat-tile"
-            onClick={() => onPick(e.id)}
-          >
-            <CatalogArt id={e.id} name={e.name} />
-            <span className="hz-tpl-name">{e.name}</span>
-            <span className="app-gcat-summary">{e.summary}</span>
-            <span className="hz-tpl-req">
-              <span>{`RAM ${e.ramRecommendedGb} GB`}</span>
-              <span>{t('players', { n: e.players })}</span>
-            </span>
-            <span className={runs.fits ? 'hz-tpl-meta' : 'hz-tpl-warn'}>{runs.text}</span>
-          </button>
-        );
-      })}
+    <div className="app-store">
+      <div className="app-store-bar">
+        <input
+          className="hz-input app-store-search"
+          type="search"
+          value={query}
+          placeholder={t('storeSearch')}
+          aria-label={t('storeSearch')}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <Toggle label={t('fitsOnly')} checked={fitsOnly} onChange={setFitsOnly} />
+        <span className="app-foot-text">{t('storeCount', { n: shown.length })}</span>
+      </div>
+      {shown.length ? (
+        <div className="app-store-grid" data-testid="catalog">
+          {shown.map((e) => {
+            const runs = runsOnText(e);
+            return (
+              <button
+                key={e.id}
+                type="button"
+                className="hz-tpl app-store-card"
+                onClick={() => onPick(e.id)}
+              >
+                <GameCover id={e.id} className="app-store-cover" />
+                <span className="hz-tpl-name">{e.name}</span>
+                <span className="app-gcat-summary">{e.summary}</span>
+                <span className="hz-tpl-req">
+                  <span>{`RAM ${e.ramRecommendedGb} GB`}</span>
+                  <span>{t('players', { n: e.players })}</span>
+                </span>
+                <span className={runs.fits ? 'hz-tpl-meta' : 'hz-tpl-warn'}>{runs.text}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="app-empty">{t('noMatch')}</p>
+      )}
     </div>
   );
 }

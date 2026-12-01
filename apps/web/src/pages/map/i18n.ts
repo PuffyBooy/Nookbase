@@ -25,6 +25,7 @@ export const mapDict = defineDict({
     map: 'Map',
     list: 'List',
     wall: 'Wall view',
+    rack: 'Rack',
     wallEnd: 'Leave wall view',
     viewport:
       'Map: arrow keys pan, plus and minus zoom, 0 fits. Tab jumps from device to device, Enter shows details.',
@@ -78,6 +79,7 @@ export const mapDict = defineDict({
     map: 'Karte',
     list: 'Liste',
     wall: 'Wandansicht',
+    rack: 'Schrank',
     wallEnd: 'Wandansicht beenden',
     viewport:
       'Karte: Pfeiltasten verschieben, Plus und Minus zoomen, 0 passt ein. Tab springt von Gerät zu Gerät, Eingabe zeigt Details.',
