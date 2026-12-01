@@ -79,7 +79,6 @@ export function CatalogGrid({
           type="button"
           className="app-store-hero"
           onClick={() => onPick(featured.id)}
-          aria-label={`${featured.name}: ${t('storeOpen')}`}
         >
           <GameCover id={featured.id} photo="hero" className="app-store-hero-art" />
           <span className="app-store-hero-text">
