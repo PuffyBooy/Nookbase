@@ -23,6 +23,17 @@ const AGENT_NAME = `pi-m38-${RUN}`;
 const GAME = `portal-${RUN}`;
 const FRIEND = 'Mia';
 
+let guestSeq = 0;
+/**
+ * Each friend browser comes from its own address (the e2e core trusts X-Forwarded-For
+ * from loopback): the share API allows 10 calls per IP and minute, and every spec runs
+ * from 127.0.0.1, so friends of earlier tests would use up the budget of later ones.
+ */
+function guestOptions(): { extraHTTPHeaders: Record<string, string> } {
+  guestSeq += 1;
+  return { extraHTTPHeaders: { 'x-forwarded-for': `198.51.100.${String(10 + guestSeq)}` } };
+}
+
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
 let admin: BrowserContext;
@@ -89,7 +100,11 @@ test('the friend portal shows the game with rights and starts it from the tile',
   expect(stop.status).toBe(200);
   await expect.poll(() => gameStatus(gameId), { timeout: 30_000 }).toBe('off');
 
-  friendCtx = await browser.newContext({ colorScheme: 'dark', timezoneId: 'Europe/Vienna' });
+  friendCtx = await browser.newContext({
+    ...guestOptions(),
+    colorScheme: 'dark',
+    timezoneId: 'Europe/Vienna',
+  });
   const friend = await friendCtx.newPage();
   await friend.goto(`${ORIGIN}/s/${token}`);
   await expect(friend.getByRole('heading', { level: 1 })).toHaveText(`Hallo ${FRIEND}`);
@@ -116,7 +131,11 @@ test('M39 Teil 2: a game invitation becomes a new friend, a revoked one is dead'
   const token = made.data.urls.tailnet.split('/s/e/')[1] ?? '';
   expect(token).toHaveLength(43);
 
-  const ctx = await browser.newContext({ colorScheme: 'dark', timezoneId: 'Europe/Vienna' });
+  const ctx = await browser.newContext({
+    ...guestOptions(),
+    colorScheme: 'dark',
+    timezoneId: 'Europe/Vienna',
+  });
   const guest = await ctx.newPage();
   await guest.goto(`${ORIGIN}/s/e/${token}`);
   await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Einladung');
@@ -184,7 +203,11 @@ test('sign-up link: the admin picks only a role, the person registers and lands 
   expect(token, url).toHaveLength(43);
   await done.getByRole('button', { name: 'Fertig' }).click();
 
-  const ctx = await browser.newContext({ colorScheme: 'dark', timezoneId: 'Europe/Vienna' });
+  const ctx = await browser.newContext({
+    ...guestOptions(),
+    colorScheme: 'dark',
+    timezoneId: 'Europe/Vienna',
+  });
   const guest = await ctx.newPage();
   await guest.goto(`${ORIGIN}/s/e/${token}`);
   await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Registrieren');
