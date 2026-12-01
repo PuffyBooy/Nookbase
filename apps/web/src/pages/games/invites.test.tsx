@@ -20,6 +20,7 @@ const base: Invite = {
   kind: 'door',
   label: 'Oma',
   target: 'Haustür',
+  roleId: null,
   perms: [],
   state: 'redeemed',
   createdAt: '2026-11-30T10:00:00.000Z',
@@ -34,20 +35,32 @@ const base: Invite = {
 
 describe('invite form', () => {
   it('builds the request per kind', () => {
+    // Default: a sign-up link with the role friend, nothing else.
+    expect(validateInvite({ ...emptyInviteDraft(), label: 'Lena' }).body).toEqual({
+      kind: 'account',
+      label: 'Lena',
+      expires: '7d',
+      roleId: 'friend',
+    });
     const d = {
       ...emptyInviteDraft(),
+      kind: 'game' as const,
       label: 'Lena',
       gameId: 'game_abcdef',
       perms: ['wish', 'power'] as const,
     };
+    // Without the exception the role decides: no rights in the request.
     expect(validateInvite({ ...d, perms: [...d.perms] }).body).toEqual({
       kind: 'game',
       label: 'Lena',
       expires: '7d',
       access: '30d',
+      roleId: 'friend',
       gameId: 'game_abcdef',
-      perms: ['power', 'wish'],
     });
+    expect(
+      validateInvite({ ...d, perms: [...d.perms], except: true, roleId: 'guest' }).body,
+    ).toMatchObject({ roleId: 'guest', perms: ['power', 'wish'] });
     expect(
       validateInvite({ ...emptyInviteDraft(), kind: 'door', label: 'Oma', hours: '99' }).body,
     ).toEqual({
@@ -63,14 +76,23 @@ describe('invite form', () => {
   });
 
   it('errors: name, target, rights', () => {
-    expect(validateInvite(emptyInviteDraft()).errors).toMatchObject({
+    expect(validateInvite(emptyInviteDraft()).errors).toEqual({
+      label: 'Für wen? Namen eingeben.',
+    });
+    expect(validateInvite({ ...emptyInviteDraft(), kind: 'game' }).errors).toMatchObject({
       label: 'Für wen? Namen eingeben.',
       target: 'Gameserver wählen.',
     });
-    expect(
-      validateInvite({ ...emptyInviteDraft(), label: 'Lena', gameId: 'g_abcdefgh', perms: [] })
-        .errors.perms,
-    ).toBe('Mindestens ein Recht wählen.');
+    const game = {
+      ...emptyInviteDraft(),
+      kind: 'game' as const,
+      label: 'Lena',
+      gameId: 'g_abcdefgh',
+    };
+    expect(validateInvite({ ...game, perms: [] }).errors.perms).toBeUndefined();
+    expect(validateInvite({ ...game, perms: [], except: true }).errors.perms).toBe(
+      'Mindestens ein Recht wählen.',
+    );
     expect(
       validateInvite({ ...emptyInviteDraft(), kind: 'project', label: 'Lena' }).errors.target,
     ).toBe('Projekt wählen.');
@@ -83,6 +105,12 @@ describe('invite texts', () => {
     expect(inviteSub(base)).toBe('Haustür (Gast-Link): Haustür · 2× geöffnet');
     expect(inviteActive(base)).toBe(true);
     expect(inviteState({ ...base, state: 'used' }).tag).toBe('VERBRAUCHT');
+    const reg = { ...base, kind: 'account' as const, target: 'Freund', roleId: 'friend' };
+    expect(inviteSub(reg)).toBe('Konto (Registrierungslink): Freund');
+    expect(inviteState({ ...reg, state: 'used', friend: 'Lena' })).toMatchObject({
+      tag: 'EINGELÖST',
+      when: 'von Lena',
+    });
     expect(inviteActive({ ...base, state: 'revoked' })).toBe(false);
     expect(inviteState({ ...base, kind: 'game', state: 'redeemed', friend: 'Lena' }).when).toBe(
       'von Lena',

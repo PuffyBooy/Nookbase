@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
+  answerStepUpIfAsked,
   enrollServer,
   ORIGIN,
   pageFetch,
@@ -21,6 +22,17 @@ const RUN = Date.now().toString(36);
 const AGENT_NAME = `pi-m38-${RUN}`;
 const GAME = `portal-${RUN}`;
 const FRIEND = 'Mia';
+
+let guestSeq = 0;
+/**
+ * Each friend browser comes from its own address (the e2e core trusts X-Forwarded-For
+ * from loopback): the share API allows 10 calls per IP and minute, and every spec runs
+ * from 127.0.0.1, so friends of earlier tests would use up the budget of later ones.
+ */
+function guestOptions(): { extraHTTPHeaders: Record<string, string> } {
+  guestSeq += 1;
+  return { extraHTTPHeaders: { 'x-forwarded-for': `198.51.100.${String(10 + guestSeq)}` } };
+}
 
 test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
@@ -88,7 +100,11 @@ test('the friend portal shows the game with rights and starts it from the tile',
   expect(stop.status).toBe(200);
   await expect.poll(() => gameStatus(gameId), { timeout: 30_000 }).toBe('off');
 
-  friendCtx = await browser.newContext({ colorScheme: 'dark', timezoneId: 'Europe/Vienna' });
+  friendCtx = await browser.newContext({
+    ...guestOptions(),
+    colorScheme: 'dark',
+    timezoneId: 'Europe/Vienna',
+  });
   const friend = await friendCtx.newPage();
   await friend.goto(`${ORIGIN}/s/${token}`);
   await expect(friend.getByRole('heading', { level: 1 })).toHaveText(`Hallo ${FRIEND}`);
@@ -115,7 +131,11 @@ test('M39 Teil 2: a game invitation becomes a new friend, a revoked one is dead'
   const token = made.data.urls.tailnet.split('/s/e/')[1] ?? '';
   expect(token).toHaveLength(43);
 
-  const ctx = await browser.newContext({ colorScheme: 'dark', timezoneId: 'Europe/Vienna' });
+  const ctx = await browser.newContext({
+    ...guestOptions(),
+    colorScheme: 'dark',
+    timezoneId: 'Europe/Vienna',
+  });
   const guest = await ctx.newPage();
   await guest.goto(`${ORIGIN}/s/e/${token}`);
   await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Einladung');
@@ -161,5 +181,42 @@ test('M39 Teil 2: a game invitation becomes a new friend, a revoked one is dead'
   expect(revoked.status).toBe(200);
   await guest.goto(`${ORIGIN}/s/e/${second.data.urls.tailnet.split('/s/e/')[1] ?? ''}`);
   await expect(guest.locator('body')).toContainText('Diese Einladung gilt nicht mehr.');
+  await ctx.close();
+});
+
+test('sign-up link: the admin picks only a role, the person registers and lands signed in', async ({
+  browser,
+}) => {
+  await page.goto('/games/friends');
+  await page.getByRole('button', { name: 'Freund einladen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Einladungslink erstellen' });
+  await expect(dialog.getByLabel('Wofür')).toHaveValue('account');
+  await dialog.getByLabel('Für wen').fill('Mia');
+  await dialog.getByLabel('Rolle').selectOption('trusted');
+  // No rights per game here: the role decides.
+  await expect(dialog.getByRole('switch')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Link erstellen' }).click();
+  await answerStepUpIfAsked(page, totp);
+  const done = page.getByRole('dialog', { name: 'Einladung für Mia' });
+  const url = ((await done.locator('.app-copy-inline').last().textContent()) ?? '').trim();
+  const token = /\/s\/e\/([A-Za-z0-9_-]{43})$/.exec(url)?.[1] ?? '';
+  expect(token, url).toHaveLength(43);
+  await done.getByRole('button', { name: 'Fertig' }).click();
+
+  const ctx = await browser.newContext({
+    ...guestOptions(),
+    colorScheme: 'dark',
+    timezoneId: 'Europe/Vienna',
+  });
+  const guest = await ctx.newPage();
+  await guest.goto(`${ORIGIN}/s/e/${token}`);
+  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Registrieren');
+  await expect(guest.locator('body')).toContainText('Deine Rolle: Vertraut.');
+  await guest.getByLabel('Benutzername').fill('mia');
+  await guest.getByLabel('Passwort', { exact: true }).fill('mia-passwort-4242');
+  await guest.getByLabel('Passwort wiederholen').fill('mia-passwort-4242');
+  await guest.getByRole('button', { name: 'Konto anlegen' }).click();
+  await expect(guest.getByRole('heading', { level: 1 })).toHaveText('Hallo Mia');
+  await expect(guest.locator('body')).toContainText('Angemeldet als mia');
   await ctx.close();
 });

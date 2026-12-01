@@ -303,7 +303,11 @@ describe('edit friend', () => {
   it('switching it off sends create: null', () => {
     const d = draftOfFriend(friend);
     expect(d.canCreate).toBe(true);
-    expect(validateFriendUpdate({ ...d, canCreate: false }, true).errors.grants).toBeDefined();
+    // No game and no create right is fine now: the role decides what the account may do.
+    expect(validateFriendUpdate({ ...d, canCreate: false }, true).body).toMatchObject({
+      grants: [],
+      create: null,
+    });
     const withGame = { ...d, canCreate: false, grants: { game_abcdefgh: ['power' as const] } };
     expect(validateFriendUpdate(withGame, true).body).toEqual({
       autoWhitelist: false,

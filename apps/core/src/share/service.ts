@@ -343,6 +343,16 @@ export class ShareService {
     }
   }
 
+  /** Every right this game supports (a grant whose rights the role decides). */
+  supportedPerms(gameId: string): SharePerm[] {
+    if (!this.deps.games.row(gameId)) throw new HttpError(404, 'not_found');
+    return PERM_ORDER.filter((p) => {
+      if (p === 'whitelist_request') return this.deps.whitelist?.supported(gameId) === true;
+      if (p === 'world_download') return this.worldSupported(gameId);
+      return true;
+    });
+  }
+
   /** Creates a link. The plain token is returned once and never stored. */
   async create(
     gameId: string,

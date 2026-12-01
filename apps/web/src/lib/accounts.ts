@@ -201,10 +201,16 @@ export function printOf(choice: PrintChoice): boolean | null {
   return choice === 'role' ? null : choice === 'on';
 }
 
-/** Select options; '' stands for "Ohne Rolle". */
-export function roleOptions(roles: readonly Role[]): { value: string; label: string }[] {
+/**
+ * Select options; '' stands for "Ohne Rolle", offered only to an account that has no role
+ * yet (one with a role never goes back: its grants may rely on the role's cap).
+ */
+export function roleOptions(
+  roles: readonly Role[],
+  withNone = true,
+): { value: string; label: string }[] {
   return [
-    { value: '', label: t('noRole') },
+    ...(withNone ? [{ value: '', label: t('noRole') }] : []),
     ...roles.map((r) => ({ value: r.id, label: roleName(r) })),
   ];
 }

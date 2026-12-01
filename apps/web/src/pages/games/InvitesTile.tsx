@@ -31,6 +31,7 @@ import {
   type InviteDraftErrors,
   type InviteKind,
 } from '../../lib/invites.js';
+import { fetchRoles, roleName, rolesKey } from '../../lib/accounts.js';
 import { fetchProjects, projectsKey } from '../../lib/projects.js';
 import { encodeQr, qrPath } from '../../lib/qr.js';
 import { EXPIRY_OPTIONS, PERM_TEXT, permsFor, type ShareExpiry } from '../../lib/shares.js';
@@ -81,7 +82,7 @@ export function InvitesTile({ games }: { games: GameSummary[] }): ReactElement {
         ) : null}
       </Tile>
       {creating ? (
-        <CreateDialog
+        <InviteCreateDialog
           games={games}
           onClose={() => setCreating(false)}
           onCreated={(c) => {
@@ -90,7 +91,7 @@ export function InvitesTile({ games }: { games: GameSummary[] }): ReactElement {
           }}
         />
       ) : null}
-      {created ? <CreatedDialog created={created} onClose={() => setCreated(null)} /> : null}
+      {created ? <InviteCreatedDialog created={created} onClose={() => setCreated(null)} /> : null}
       {revoking ? <RevokeDialog invite={revoking} onClose={() => setRevoking(null)} /> : null}
     </>
   );
@@ -151,7 +152,7 @@ function RevokeDialog({ invite, onClose }: { invite: Invite; onClose: () => void
   );
 }
 
-function CreateDialog({
+export function InviteCreateDialog({
   games,
   onClose,
   onCreated,
@@ -170,6 +171,7 @@ function CreateDialog({
     enabled: modules.projects,
   });
   const [draft, setDraft] = useState<InviteDraft>(emptyInviteDraft);
+  const roles = useQuery({ queryKey: rolesKey, queryFn: ({ signal }) => fetchRoles(signal) });
   const [errors, setErrors] = useState<InviteDraftErrors>({});
   const create = useMutation({
     mutationFn: createInvite,
@@ -183,6 +185,7 @@ function CreateDialog({
     setErrors({});
   };
   const kinds: { value: InviteKind; label: string }[] = [
+    { value: 'account', label: KIND_TEXT.account },
     { value: 'game', label: KIND_TEXT.game },
     ...(modules.printer ? [{ value: 'print' as const, label: KIND_TEXT.print }] : []),
     ...(modules.projects ? [{ value: 'project' as const, label: KIND_TEXT.project }] : []),
@@ -224,35 +227,57 @@ function CreateDialog({
             data-autofocus=""
           />
         </div>
+        {draft.kind === 'account' ? <p className="app-text">{t('registerIntro')}</p> : null}
+        {draft.kind === 'door' ? null : (
+          <SelectField
+            label={t('role')}
+            value={draft.roleId}
+            onChange={(e) => set('roleId', e.target.value)}
+            options={(roles.data ?? []).map((r) => ({ value: r.id, label: roleName(r) }))}
+            hint={draft.kind === 'account' ? t('roleHint') : `${t('roleHint')} ${t('roleKeep')}`}
+          />
+        )}
         {draft.kind === 'game' ? (
-          <fieldset className="app-fieldset">
-            <legend className="hz-label">{t('gameAndRights')}</legend>
-            <SelectField
-              label={t('gameserver')}
-              value={draft.gameId}
-              onChange={(e) => set('gameId', e.target.value)}
-              options={[
-                { value: '', label: t('pleasePick') },
-                ...games.map((g) => ({ value: g.id, label: g.name })),
-              ]}
-              error={errors.target}
-            />
-            {allowed.map((p) => (
+          <SelectField
+            label={t('gameserver')}
+            value={draft.gameId}
+            onChange={(e) => set('gameId', e.target.value)}
+            options={[
+              { value: '', label: t('pleasePick') },
+              ...games.map((g) => ({ value: g.id, label: g.name })),
+            ]}
+            error={errors.target}
+          />
+        ) : null}
+        {draft.kind === 'game' ? (
+          <details className="app-advanced">
+            <summary>{t('advanced')}</summary>
+            <div className="app-stack">
               <Toggle
-                key={p}
-                label={PERM_TEXT[p]}
-                checked={draft.perms.includes(p)}
-                onChange={(on) =>
-                  set('perms', on ? [...draft.perms, p] : draft.perms.filter((x) => x !== p))
-                }
+                label={t('except')}
+                hint={t('exceptHint')}
+                checked={draft.except}
+                onChange={(on) => set('except', on)}
               />
-            ))}
-            {errors.perms ? (
-              <span className="hz-field-error" role="alert">
-                {errors.perms}
-              </span>
-            ) : null}
-          </fieldset>
+              {draft.except
+                ? allowed.map((p) => (
+                    <Toggle
+                      key={p}
+                      label={PERM_TEXT[p]}
+                      checked={draft.perms.includes(p)}
+                      onChange={(on) =>
+                        set('perms', on ? [...draft.perms, p] : draft.perms.filter((x) => x !== p))
+                      }
+                    />
+                  ))
+                : null}
+              {errors.perms ? (
+                <span className="hz-field-error" role="alert">
+                  {errors.perms}
+                </span>
+              ) : null}
+            </div>
+          </details>
         ) : null}
         {draft.kind === 'project' ? (
           <SelectField
@@ -287,12 +312,14 @@ function CreateDialog({
               onChange={(e) => set('expires', e.target.value as InviteDraft['expires'])}
               options={LINK_EXPIRY_OPTIONS}
             />
-            <SelectField
-              label={t('rightValid')}
-              value={draft.access}
-              onChange={(e) => set('access', e.target.value as ShareExpiry)}
-              options={EXPIRY_OPTIONS}
-            />
+            {draft.kind === 'account' ? null : (
+              <SelectField
+                label={t('rightValid')}
+                value={draft.access}
+                onChange={(e) => set('access', e.target.value as ShareExpiry)}
+                options={EXPIRY_OPTIONS}
+              />
+            )}
           </div>
         )}
         {shownError(create.error) ? <FormError title={shownError(create.error) ?? ''} /> : null}
@@ -307,7 +334,7 @@ function CreateDialog({
   );
 }
 
-function CreatedDialog({
+export function InviteCreatedDialog({
   created,
   onClose,
 }: {
