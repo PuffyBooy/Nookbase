@@ -51,6 +51,10 @@ import { serverIdSchema } from './servers.js';
  * `:id` of an installed app is its database id (not the folder name).
  */
 
+/** Import configurations per app the hub keeps track of (and writes). */
+export const APP_IMPORT_CONFIG_MAX = 10;
+export const APP_IMPORT_CONFIG_MAX_BYTES = 64 * 1024;
+
 export const appTemplateIdSchema = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])$/);
 export const appTemplateIdParamsSchema = z.strictObject({ id: appTemplateIdSchema });
 export const installedAppIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
@@ -337,6 +341,13 @@ export const appTemplateMetaSchema = z
       .min(1)
       .max(3)
       .optional(),
+    /**
+     * 2026-12-01: the app reads saved import configurations (JSON) from
+     * <app>/data/import; the hub uploads them by button (POST
+     * /api/apps/:id/import-configs). Built-in templates only. `firefly-importer`:
+     * Firefly III Data Importer, the date range is always set to a relative one.
+     */
+    importConfigs: z.literal('firefly-importer').optional(),
     /** M29 search words, German and English ("passwort", "password"). */
     keywords: z.array(appKeywordSchema).max(24).default([]),
     /** M29 "Erste Schritte" checklist after the install (German). */
@@ -579,8 +590,35 @@ export const installedAppSchema = z.strictObject({
     )
     .max(4)
     .default([]),
+  /** Import configurations uploaded through the hub (template `importConfigs`), else null. */
+  importConfigs: z
+    .strictObject({
+      files: z
+        .array(z.strictObject({ name: z.string().max(60), at: z.number().int() }))
+        .max(APP_IMPORT_CONFIG_MAX),
+    })
+    .nullable()
+    .default(null),
 });
 export type InstalledApp = z.infer<typeof installedAppSchema>;
+
+/**
+ * POST /api/apps/:id/import-configs (step-up): one import configuration (JSON
+ * text as downloaded from the app). `name` is the original file name; the hub
+ * turns it into a safe one (lower case, a-z 0-9 -, .json).
+ */
+export const appImportConfigRequestSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  content: z.string().min(2).max(APP_IMPORT_CONFIG_MAX_BYTES),
+});
+export type AppImportConfigRequest = z.infer<typeof appImportConfigRequestSchema>;
+
+export const appImportConfigResponseSchema = z.strictObject({
+  app: installedAppSchema,
+  /** The date range was not relative and is now "90 days back". */
+  rangeFixed: z.boolean(),
+});
+export type AppImportConfigResponse = z.infer<typeof appImportConfigResponseSchema>;
 
 /** POST /api/apps/:id/https (step-up): share one `https` port on the tailnet or stop it. */
 export const appHttpsRequestSchema = z.strictObject({

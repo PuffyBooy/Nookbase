@@ -11,6 +11,7 @@ import {
   appTemplateMetaSchema,
   appTemplatesResponseSchema,
   appsResponseSchema,
+  appImportConfigResponseSchema,
   installedAppSchema,
   type AppBind,
   type AppCategory,
@@ -23,6 +24,7 @@ import {
   type AppTemplateDetail,
   type AppTemplateMeta,
   type AppTemplateSummary,
+  type AppImportConfigResponse,
   type InstalledApp,
   type ServerSummary,
 } from '@hz/shared';
@@ -149,6 +151,19 @@ export function setAppHttps(id: string, key: string, enable: boolean): Promise<I
     method: 'POST',
     body: { key, enable },
     schema: installedAppSchema,
+  });
+}
+
+/** Step-up: one import configuration (JSON text) into the app's data/import. */
+export function uploadImportConfig(
+  id: string,
+  name: string,
+  content: string,
+): Promise<AppImportConfigResponse> {
+  return api(`/api/apps/${enc(id)}/import-configs`, {
+    method: 'POST',
+    body: { name, content },
+    schema: appImportConfigResponseSchema,
   });
 }
 

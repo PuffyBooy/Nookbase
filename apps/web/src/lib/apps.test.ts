@@ -104,6 +104,7 @@ const tpl: AppTemplateDetail = {
 function app(over: Partial<InstalledApp> = {}): InstalledApp {
   return {
     https: [],
+    importConfigs: null,
     id: 'app-00000001',
     appId: 'jellyfin',
     name: 'Jellyfin',

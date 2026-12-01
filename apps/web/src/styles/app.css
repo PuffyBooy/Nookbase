@@ -4578,3 +4578,14 @@ a.hz-btn {
 .app-app-card .hz-tpl-name {
   font-size: 15px;
 }
+
+/* Import configurations of an app (InstalledAppsTile). */
+.app-import-files {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink-muted);
+}

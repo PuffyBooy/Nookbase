@@ -457,6 +457,17 @@ export const installedDict = defineDict({
     httpsDisable: 'Turn off',
     httpsDisableLabel: 'Turn off HTTPS sharing for {label} of {name} (with code)',
     httpsNeedsRun: 'Start the app first.',
+    importTitle: 'Automatic bank import',
+    importText:
+      'Import once per bank in the importer (date range "Go back some time"), download the configuration (JSON) at the end and upload it here. The server then imports every night by itself.',
+    importNone: 'No import settings uploaded yet.',
+    importFile: '{name} · uploaded {when}',
+    importUpload: 'Upload import setting',
+    importUploading: 'Uploading …',
+    importUploadLabel: '{name}: upload import setting (JSON)',
+    importDone: '{name} saved. It is imported every night.',
+    importRangeFixed: 'The date range was set to the last 90 days, so the bank accepts it.',
+    importTooLarge: 'The file is larger than 64 KB.',
     httpsAddress: 'Address',
     httpsNoName:
       'Shared, but the server did not report its tailnet name. Turn it off and on again after a moment.',
@@ -537,6 +548,18 @@ export const installedDict = defineDict({
     httpsDisable: 'Ausschalten',
     httpsDisableLabel: 'Ausschalten: HTTPS-Freigabe für {label} von {name} (mit Code)',
     httpsNeedsRun: 'Erst die App starten.',
+    importTitle: 'Automatischer Bank-Import',
+    importText:
+      'Im Importer einmal pro Bank importieren (Zeitraum „Go back some time“), am Ende die Konfiguration (JSON) herunterladen und hier hochladen. Ab dann importiert der Server jede Nacht von selbst.',
+    importNone: 'Noch keine Import-Einstellung hochgeladen.',
+    importFile: '{name} · hochgeladen {when}',
+    importUpload: 'Import-Einstellung hochladen',
+    importUploading: 'Lädt hoch …',
+    importUploadLabel: '{name}: Import-Einstellung (JSON) hochladen',
+    importDone: '{name} gespeichert. Wird jede Nacht importiert.',
+    importRangeFixed:
+      'Der Zeitraum wurde auf die letzten 90 Tage gesetzt, damit die Bank ihn annimmt.',
+    importTooLarge: 'Die Datei ist größer als 64 KB.',
     httpsAddress: 'Adresse',
     httpsNoName:
       'Freigegeben, aber der Server hat seinen Tailnet-Namen nicht gemeldet. Gleich noch einmal aus- und einschalten.',

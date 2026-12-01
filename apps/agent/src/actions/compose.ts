@@ -307,6 +307,11 @@ export async function composeWrite(
       throw new ActionError('invalid_params', 'invalid file name');
     }
   }
+  // Readable files are for another user in a container: never the secrets file.
+  const readable = params.readable === true;
+  if (readable && names.includes(ENV_FILE_NAME)) {
+    throw new ActionError('invalid_params', '.env is never written readable');
+  }
   return withDirLock(params.dir, async () => {
     // The dispatcher passes the resolved path; check again before creating anything.
     const before = await resolveHomelabPath(params.dir, ctx.homelabRoot);
@@ -315,7 +320,7 @@ export async function composeWrite(
     }
     if (names.includes(ENV_FILE_NAME)) await assertEnvAllowed(before.path, ctx.homelabRoot);
     try {
-      await mkdir(params.dir, { recursive: true, mode: 0o750 });
+      await mkdir(params.dir, { recursive: true, mode: readable ? 0o755 : 0o750 });
     } catch {
       throw new ActionError('failed', 'creating the directory failed');
     }
@@ -329,7 +334,8 @@ export async function composeWrite(
     if (!st.isDirectory()) throw new ActionError('bad_path', 'dir is not a directory');
     for (const name of names) {
       try {
-        await writeFileAtomic(params.dir, name, params.files[name] ?? '', fileMode(name));
+        const mode = readable ? 0o644 : fileMode(name);
+        await writeFileAtomic(params.dir, name, params.files[name] ?? '', mode);
       } catch (err) {
         // Never log or echo the content (.env holds secrets); only the name.
         if (err instanceof ActionError) throw err;

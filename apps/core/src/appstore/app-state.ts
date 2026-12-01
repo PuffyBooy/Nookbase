@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   APP_BACKUP_MAX_FILES,
+  APP_IMPORT_CONFIG_MAX,
   APP_BACKUP_SCHEDULE_DEFAULT,
   APP_HISTORY_MAX,
   appBackupScheduleSchema,
@@ -23,6 +24,8 @@ import { eq } from 'drizzle-orm';
  * - apps.backup.<id>: backup schedule, last backup time and error.
  * - apps.https.<id> (M43): ports shared as HTTPS on the tailnet (app.https), by
  *   parameter key: the HTTPS port, the loopback port and the host's ts.net name.
+ * - apps.imports.<id> (2026-12-01): names and times of the import configurations
+ *   the hub wrote to <app>/data/import (template `importConfigs`).
  */
 
 const valueSchema = z.union([z.string().max(8192), z.number(), z.boolean()]);
@@ -61,7 +64,12 @@ const httpsStateSchema = z.record(
 );
 export type HttpsState = z.infer<typeof httpsStateSchema>;
 
-const key = (kind: 'history' | 'backup' | 'https', id: string): string => {
+const importsStateSchema = z
+  .array(z.strictObject({ name: z.string().max(60), at: z.number().int() }))
+  .max(APP_IMPORT_CONFIG_MAX);
+export type ImportsState = z.infer<typeof importsStateSchema>;
+
+const key = (kind: 'history' | 'backup' | 'https' | 'imports', id: string): string => {
   // Only database ids of apps (A-Z a-z 0-9 _ -) ever become part of a key.
   const parsed = installedAppIdSchema.parse(id);
   return `apps.${kind}.${parsed}`;
@@ -131,8 +139,20 @@ export function writeHttpsState(db: Db, id: string, s: HttpsState, now: number):
   writeSetting(db, key('https', id), s, now);
 }
 
+export function readImportsState(db: Db, id: string): ImportsState {
+  const p = importsStateSchema.safeParse(readSetting(db, key('imports', id)));
+  return p.success ? p.data : [];
+}
+
+export function writeImportsState(db: Db, id: string, s: ImportsState, now: number): void {
+  writeSetting(db, key('imports', id), s, now);
+}
+
 /** Drops the rows of a removed app. */
 export function forgetApp(db: Db, id: string): void {
+  db.delete(settings)
+    .where(eq(settings.key, key('imports', id)))
+    .run();
   db.delete(settings)
     .where(eq(settings.key, key('https', id)))
     .run();

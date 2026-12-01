@@ -26,6 +26,7 @@ function html(el: ReactElement): string {
 function app(over: Partial<InstalledApp> = {}): InstalledApp {
   return {
     https: [],
+    importConfigs: null,
     id: 'app-00000001',
     appId: 'vaultwarden',
     name: 'Vaultwarden',
@@ -244,6 +245,25 @@ describe('install dialog', () => {
 });
 
 describe('installed apps', () => {
+  it('row: import settings upload only for apps that read them', () => {
+    expect(html(<AppRow app={app()} />)).not.toContain('app-import-configs');
+    const out = html(
+      <AppRow
+        app={app({
+          name: 'Firefly III',
+          importConfigs: { files: [{ name: 'bank-austria.json', at: Date.UTC(2026, 11, 1, 19) }] },
+        })}
+      />,
+    );
+    expect(out).toContain('data-testid="app-import-configs"');
+    expect(out).toContain('Automatischer Bank-Import');
+    expect(out).toContain('bank-austria.json · hochgeladen');
+    expect(out).toContain('aria-label="Firefly III: Import-Einstellung (JSON) hochladen"');
+    expect(out).toContain('accept=".json,application/json"');
+    const empty = html(<AppRow app={app({ importConfigs: { files: [] } })} />);
+    expect(empty).toContain('Noch keine Import-Einstellung hochgeladen.');
+  });
+
   it('row: status with shape and text, ports, Öffnen, actions, passwords with code', () => {
     const out = html(<AppRow app={app()} />);
     expect(out).toContain('heimserver · Vaultwarden 1.32.5 · Tailnet · 8081/tcp Web');
