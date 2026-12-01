@@ -2466,7 +2466,7 @@ export const gameAccountsDict = defineDict({
     fsRemoveOf: 'Remove server {name} of {friend}',
     fsRemoveQ: 'Remove server {name}?',
     fsRemoveBody:
-      'Cannot be undone. The server disappears from {product} and an open install command stops working. {friend} can connect it again later.',
+      'Cannot be undone. The server disappears from {product}, game servers on it are deleted and an open install command stops working. {friend} can connect it again later.',
   },
   de: {
     title: 'Konten & Rechte',
@@ -2610,6 +2610,6 @@ export const gameAccountsDict = defineDict({
     fsRemoveOf: 'Server {name} von {friend} entfernen',
     fsRemoveQ: 'Server {name} entfernen?',
     fsRemoveBody:
-      'Nicht umkehrbar. Der Server verschwindet aus {product}, ein offener Installationsbefehl gilt nicht mehr. {friend} kann ihn später wieder verbinden.',
+      'Nicht umkehrbar. Der Server verschwindet aus {product}, Gameserver darauf werden gelöscht und ein offener Installationsbefehl gilt nicht mehr. {friend} kann ihn später wieder verbinden.',
   },
 });

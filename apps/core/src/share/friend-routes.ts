@@ -574,7 +574,6 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
         ...(o.friendCreate ? { friendCreate: o.friendCreate } : {}),
         ...(o.accounts ? { accounts: o.accounts } : {}),
         ...(o.friendServers ? { friendServers: o.friendServers } : {}),
-        ...(o.friendServers ? { friendServers: o.friendServers } : {}),
       });
     },
     { prefix: '/api' },
@@ -697,5 +696,6 @@ export const shareGatewayRoutes: FastifyPluginAsync<ShareGatewayOptions> = async
     ...(o.invites ? { invites: o.invites } : {}),
     ...(o.friendCreate ? { friendCreate: o.friendCreate } : {}),
     ...(o.accounts ? { accounts: o.accounts } : {}),
+    ...(o.friendServers ? { friendServers: o.friendServers } : {}),
   });
 };

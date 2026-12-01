@@ -820,7 +820,7 @@ export const serversDict = defineDict({
     online: 'online',
     offline: 'offline',
     values: 'CPU {cpu} · RAM {ram} · disk {disk}',
-    games: '{n} game servers',
+    games: 'Game servers: {n}',
     remove: 'Remove',
     removeConfirm: 'Remove {name}? It is no longer managed here; game servers on it are deleted.',
     removeYes: 'Yes, remove',
@@ -852,7 +852,7 @@ export const serversDict = defineDict({
     online: 'online',
     offline: 'offline',
     values: 'CPU {cpu} · RAM {ram} · Platte {disk}',
-    games: '{n} Gameserver',
+    games: 'Gameserver: {n}',
     remove: 'Entfernen',
     removeConfirm:
       '{name} entfernen? Er wird hier nicht mehr verwaltet; Gameserver darauf werden gelöscht.',

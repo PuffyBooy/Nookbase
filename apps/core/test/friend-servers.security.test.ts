@@ -17,7 +17,7 @@ import {
   friendServerIds,
   mergeFriendServerAcl,
 } from '../src/share/friend-servers.js';
-import { helloMsg, stepUp, WsClient } from './agent-helpers.js';
+import { enrollAgent, helloMsg, stepUp, WsClient } from './agent-helpers.js';
 import { gameRequest, withGames, type GameSetup } from './games-helpers.js';
 import { HOST } from './helpers.js';
 import { friend } from './share-helpers.js';
@@ -170,6 +170,19 @@ describe('tailnet rule', () => {
     expect(() => mergeFriendServerAcl([], CORE_IP)).toThrow();
   });
 
+  it('warns about sources that cover friend servers', () => {
+    for (const src of ['autogroup:tagged', '100.64.0.0/10', FRIEND_SERVER_TAG]) {
+      expect(
+        friendAclWarnings({ acls: [{ action: 'accept', src: [src], dst: ['*:*'] }] }),
+      ).not.toEqual([]);
+    }
+    expect(
+      friendAclWarnings({
+        acls: [{ action: 'accept', src: ['autogroup:member', '100.64.0.5/32'], dst: ['*:*'] }],
+      }),
+    ).toEqual([]);
+  });
+
   it('warns about src "*" and wider rules for the friend tag', () => {
     expect(
       friendAclWarnings({ acls: [{ action: 'accept', src: ['*'], dst: ['*:*'] }] }),
@@ -306,6 +319,8 @@ describe('friend side', () => {
     expect(errorOf(second.body)).toBe('limit_reached');
 
     const serverId = await connectFriendServer(g, e.command, e.name);
+    // Bound on connect, before anyone opens a list (isolation must not wait for a read).
+    expect(friendServerIds(g.t.app.hzCore.db.db).has(serverId)).toBe(true);
     const list = await listOf(g, a.session);
     expect(list.servers).toHaveLength(1);
     expect(list.servers[0]).toMatchObject({ id: serverId, state: 'connected', online: true });
@@ -361,6 +376,37 @@ describe('friend side', () => {
     expect(rm.statusCode).toBe(200);
     expect(friendServerListSchema.parse(rm.json()).servers).toEqual([]);
     expect(g.t.app.hzCore.servers.summary(serverId)).toBeNull();
+  });
+
+  it('never the name of an existing server; parallel commands respect the limit', async () => {
+    const g = await setup();
+    await connectTailscale(g);
+    await setAcl(g);
+    // An admin server whose name a friend could build (`max` + `pi`).
+    const other = await enrollAgent(g.t, g.url, g.cookie, 'max-pi');
+    clients.push(other.agent);
+    const a = await account(g, 'max');
+    const taken = await enroll(g, a.session, 'pi');
+    expect(taken.statusCode).toBe(409);
+    expect(errorOf(taken.body)).toBe('name_taken');
+
+    const results = await Promise.all(['a1', 'a2', 'a3'].map((n) => enroll(g, a.session, n)));
+    expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
+    expect((await listOf(g, a.session)).servers).toHaveLength(1);
+  });
+
+  it('the gateway serves the same routes', async () => {
+    const g = await setup();
+    const routes = g.t.app.hzRoutes.map((r) => `${r.method} ${r.url}`);
+    for (const r of [
+      'GET account/servers',
+      'POST account/servers',
+      'POST account/servers/remove',
+    ]) {
+      const [method, path] = r.split(' ');
+      expect(routes).toContain(`${method} /api/share-gateway/${path}`);
+      expect(routes).toContain(`${method} /s/api/${path}`);
+    }
   });
 
   it('revoking the friend removes their servers', async () => {

@@ -919,6 +919,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       alerts.resolveAllForServer(id);
       servers.delete(id);
     },
+    takenOver: (id) => {
+      tokens.revoke(id);
+      hub.disconnect(id, 'deleted');
+    },
     coreHost: () =>
       config.baseUrl?.startsWith('https://') ? new URL(config.baseUrl).hostname : null,
     ...(deps.shareSetupOptions?.resolveCoreIp
@@ -926,6 +930,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<Fast
       : {}),
   });
   friendServersRef = friendServers;
+  // Bind a finished command to its server at once (isolation must not wait for a read).
+  servers.onAgentConnected((id) => {
+    friendServers.connected(id);
+  });
   friends.onEnded((id) => {
     friendServers.friendRemoved(id);
   });

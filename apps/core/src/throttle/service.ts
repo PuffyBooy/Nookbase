@@ -64,6 +64,7 @@ import {
   unthrottledText,
   type Load,
 } from './texts.js';
+import { friendServerIds } from '../share/friend-servers.js';
 
 const MIN = 60_000;
 const LIMIT_TIMEOUT_MS = 30_000;
@@ -881,11 +882,13 @@ export class ThrottleService {
    * restart) on the other servers.
    */
   async tick(): Promise<void> {
+    const friendOwned = friendServerIds(this.deps.db);
     const list = this.deps.db
       .select()
       .from(servers)
       .all()
-      .filter((s) => this.deps.hub.isConnected(s.id));
+      // M45: a friend's own server is the friend's: no throttling or stopping there.
+      .filter((s) => this.deps.hub.isConnected(s.id) && !friendOwned.has(s.id));
     const results = await Promise.allSettled(list.map((s) => this.tickServer(s)));
     for (const r of results) if (r.status === 'rejected') this.logErr(r.reason, 'tick');
   }

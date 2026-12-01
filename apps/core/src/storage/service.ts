@@ -12,6 +12,7 @@ import type { AlertService } from '../alerts/service.js';
 import type { Clock } from '../clock.js';
 import type { Db } from '../db/index.js';
 import { alerts, servers, serverStorage } from '../db/schema.js';
+import { friendServerIds } from '../share/friend-servers.js';
 
 /**
  * NAS und Speicher (ROADMAP M13, contract in @hz/shared api/storage.ts).
@@ -62,7 +63,10 @@ export class StorageService {
       .from(servers)
       .where(eq(servers.id, serverId))
       .get();
-    if (server && this.enabled) this.reconcile(serverId, server.name, parsed);
+    // M45: a friend's own server raises no alert or push for the admin.
+    if (server && this.enabled && !friendServerIds(this.deps.db).has(serverId)) {
+      this.reconcile(serverId, server.name, parsed);
+    }
   }
 
   private reconcile(serverId: string, name: string, storage: StorageInfo): void {

@@ -17,7 +17,7 @@ import {
 import type { Clock } from '../clock.js';
 import { writeAudit } from '../db/audit.js';
 import type { Db } from '../db/index.js';
-import { gameServers } from '../db/schema.js';
+import { gameServers, servers } from '../db/schema.js';
 import { readSetting, writeSetting } from '../db/settings.js';
 import { HttpError } from '../http/errors.js';
 import { OnboardingError, withAuthKey, type OnboardingService } from '../servers/onboarding.js';
@@ -142,19 +142,28 @@ export function mergeFriendServerAcl(policy: unknown, coreIp: string, ownerTag?:
   return next;
 }
 
+/** A source that also matches friend servers: everything, every tagged node, a range. */
+function coversFriendServers(src: unknown): boolean {
+  if (typeof src !== 'string') return false;
+  if (src === '*' || src === 'autogroup:tagged' || src === FRIEND_SERVER_TAG) return true;
+  const m = /\/(\d{1,3})$/.exec(src);
+  return m !== null && Number(m[1]) < (src.includes(':') ? 128 : 32);
+}
+
 /**
- * Rules that would let a friend server reach more than the core: `src: ["*"]`, or a rule
- * naming the friend tag with any other destination.
+ * Rules that would let a friend server reach more than the core: a rule whose source
+ * covers friend servers (`*`, `autogroup:tagged`, the friend tag, an IP range) with any
+ * other destination, plus the share warnings (src "*", Funnel for other nodes).
  */
 export function friendAclWarnings(policy: unknown): string[] {
   if (!isObj(policy)) return [];
-  const out = aclWarnings(policy).filter((w) => !w.startsWith('"nodeAttrs"'));
+  const out = aclWarnings(policy);
   for (const key of ['acls', 'grants'] as const) {
     const rules = Array.isArray(policy[key]) ? (policy[key] as unknown[]) : [];
     for (const r of rules) {
-      if (!isObj(r) || !Array.isArray(r['src']) || !r['src'].includes(FRIEND_SERVER_TAG)) continue;
+      if (!isObj(r) || !Array.isArray(r['src']) || !r['src'].some(coversFriendServers)) continue;
       const dst = Array.isArray(r['dst']) ? r['dst'] : [];
-      if (dst.some((d) => d !== `${SHARE_CORE_HOST}:443`)) {
+      if (dst.length === 0 || dst.some((d) => d !== `${SHARE_CORE_HOST}:443`)) {
         out.push(
           `"${key}": a rule lets ${FRIEND_SERVER_TAG} reach more than ${SHARE_CORE_HOST}:443.`,
         );
@@ -186,7 +195,9 @@ export interface FriendServerDeps {
     TailscaleJoin,
     'configured' | 'mintTagged' | 'revoke' | 'changePolicy' | 'readPolicy' | 'clientTag'
   >;
-  servers: Pick<ServerService, 'summary'>;
+  servers: Pick<ServerService, 'summary' | 'row'>;
+  /** Cuts off the agent of a server a friend command tried to take over (token, connection). */
+  takenOver: (serverId: string) => void;
   /** Removes a server for good (agent token, connection, alerts, row), like DELETE /servers/:id. */
   removeServer: (serverId: string) => void;
   /** Host name of the core in the tailnet (from HZ_BASE_URL), null without one. */
@@ -226,8 +237,19 @@ export class FriendServerService {
       }
       const st = this.deps.onboarding.status(e.id);
       if (st?.state === 'connected' && st.serverId !== null) {
-        next.push({ ...e, serverId: st.serverId, keyId: null });
         changed = true;
+        // The enrollment re-used a row that existed before the command (an admin server
+        // whose agent was revoked, same name): never hand it over. Its new agent is cut off.
+        const row = this.deps.servers.row(st.serverId);
+        if (row && row.createdAt < e.createdAt) {
+          this.deps.takenOver(st.serverId);
+          this.audit('system', 'friend.server_refused', e.friendId, {
+            name: e.name,
+            serverId: st.serverId,
+          });
+          continue;
+        }
+        next.push({ ...e, serverId: st.serverId, keyId: null });
       } else if (st === null || st.state === 'expired') {
         changed = true;
       } else {
@@ -236,6 +258,13 @@ export class FriendServerService {
     }
     if (changed) this.save(next);
     return next;
+  }
+
+  /** An agent connected: bind a finished command to its server right away. */
+  connected(serverId: string): void {
+    if (readEntries(this.deps.db).some((e) => e.serverId === null || e.serverId === serverId)) {
+      this.entries();
+    }
   }
 
   ids(): Set<string> {
@@ -322,6 +351,10 @@ export class FriendServerService {
     const hub = this.deps.onboarding.hub();
     if (!hub) throw new ShareError(409, 'not_ready');
     const full = this.fullName(f, name);
+    // Never the name of an existing server (also one whose agent was revoked).
+    if (this.deps.db.select({ id: servers.id }).from(servers).where(eq(servers.name, full)).get()) {
+      throw new ShareError(409, 'name_taken');
+    }
     let created;
     try {
       created = this.deps.onboarding.create(full, 'friend');
@@ -331,6 +364,24 @@ export class FriendServerService {
       if (err.reason === 'too_many') throw new ShareError(409, 'busy');
       throw new ShareError(409, 'not_ready');
     }
+    // Reserve the slot before the key is made, so parallel requests see it.
+    const createdAt = this.deps.now();
+    this.save([
+      ...readEntries(this.deps.db),
+      {
+        id: created.id,
+        friendId: f.id,
+        name: full,
+        createdAt,
+        expiresAt: Date.parse(created.expiresAt),
+        keyId: null,
+        serverId: null,
+      },
+    ]);
+    const release = (): void => {
+      this.deps.onboarding.cancel(created.id);
+      this.save(readEntries(this.deps.db).filter((x) => x.id !== created.id));
+    };
     let key;
     try {
       key = await this.deps.tailscale.mintTagged(
@@ -339,29 +390,18 @@ export class FriendServerService {
         ONBOARDING_TTL_MINUTES * 60,
       );
     } catch (err) {
-      this.deps.onboarding.cancel(created.id);
+      release();
       if (err instanceof TailscaleError) throw new ShareError(503, 'unavailable');
       throw err;
     }
     // Never without the friend tag: a key-less command would ask for a tailnet login.
     if (!key) {
-      this.deps.onboarding.cancel(created.id);
+      release();
       throw new ShareError(409, 'not_ready');
     }
     const withKey = withAuthKey(created, hub.origin, key.key);
-    const expiresAt = Date.parse(created.expiresAt);
-    this.save([
-      ...readEntries(this.deps.db),
-      {
-        id: created.id,
-        friendId: f.id,
-        name: full,
-        createdAt: this.deps.now(),
-        expiresAt,
-        keyId: key.id,
-        serverId: null,
-      },
-    ]);
+    const keyId = key.id;
+    this.save(readEntries(this.deps.db).map((x) => (x.id === created.id ? { ...x, keyId } : x)));
     this.audit(`friend:${f.id}`, 'friend.server_enroll', f.id, { name: full, ip, via });
     return { id: created.id, name: full, command: withKey.oneLiner, expiresAt: created.expiresAt };
   }
