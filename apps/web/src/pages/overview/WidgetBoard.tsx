@@ -1,5 +1,5 @@
 import type { Alert, CheckSummary, ContainerSummary, GameSummary, ServerSummary } from '@hz/shared';
-import { Button, StatusDot, STATUS_TAG, Tile, type IconName } from '@hz/ui';
+import { Button, Icon, StatusDot, STATUS_TAG, type IconName } from '@hz/ui';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { GameCover } from '../../components/GameCover.js';
@@ -177,13 +177,18 @@ export function WidgetBoard({
           if (body === null || (p.hidden && !editing)) return null;
           const name = t(p.id);
           return (
-            <Tile
+            // Own markup, not hz-tile: the detailed tiles below share these titles.
+            <section
               key={p.id}
               className={`app-w app-w-${p.size}${p.hidden ? ' app-w-hidden' : ''}`}
-              title={name}
-              icon={ICON[p.id]}
-              actions={
-                editing ? (
+              aria-label={name}
+            >
+              <div className="app-w-head">
+                <span className="app-w-title">
+                  <Icon name={ICON[p.id]} />
+                  {name}
+                </span>
+                {editing ? (
                   <span className="app-w-tools">
                     <Button
                       size="sm"
@@ -223,11 +228,10 @@ export function WidgetBoard({
                   <Link className="app-w-open" to={LINK[p.id]}>
                     {p.id === 'games' ? t('openStore') : t('open')}
                   </Link>
-                )
-              }
-            >
-              {body}
-            </Tile>
+                )}
+              </div>
+              <div className="app-w-body">{body}</div>
+            </section>
           );
         })}
       </div>

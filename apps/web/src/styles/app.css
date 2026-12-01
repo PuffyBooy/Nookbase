@@ -3630,6 +3630,39 @@ a.hz-btn {
   grid-auto-flow: dense;
   gap: var(--space-4);
 }
+.app-w {
+  background: var(--bg-100);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.app-w-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.app-w-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+  font-size: 14px;
+  min-width: 0;
+}
+.app-w-title .hz-icon {
+  color: var(--ink-faint);
+}
+.app-w-body {
+  padding: var(--space-4);
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
 .app-w-w,
 .app-w-l {
   grid-column: span 2;

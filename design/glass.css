@@ -66,11 +66,12 @@
 
 /* ---------- Frosted surfaces ---------- */
 :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
-  :is(.hz-tile, .hz-game, .hz-nav, .app-rail-foot, .hz-bottombar) {
+  :is(.hz-tile, .hz-game, .app-w, .hz-nav, .app-rail-foot, .hz-bottombar) {
   -webkit-backdrop-filter: blur(22px) saturate(1.4);
   backdrop-filter: blur(22px) saturate(1.4);
 }
-:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light']) .hz-tile {
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+  :is(.hz-tile, .app-w) {
   border-color: var(--glass-edge);
 }
 :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
@@ -78,7 +79,13 @@
   border-color: var(--crit);
 }
 
-/* The nav rail floats as one glass panel with a gap to the page edge. */
+/* The nav rail floats as one glass panel with a gap to the page edge (nav stays 210 px). */
+@media (min-width: 700px) {
+  :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+    .app-shell.hz-page {
+    grid-template-columns: 222px minmax(0, 1fr);
+  }
+}
 :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light']) .app-rail {
   padding: var(--space-3) 0 var(--space-3) var(--space-3);
   box-sizing: border-box;
@@ -89,13 +96,11 @@
   border: 1px solid var(--glass-edge);
   border-bottom: 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  width: auto;
 }
 :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
   .app-rail-foot {
   border: 1px solid var(--glass-edge);
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  width: auto;
 }
 
 /* Overlays stay readable whatever lies behind them. */
