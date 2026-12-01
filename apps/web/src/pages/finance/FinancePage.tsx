@@ -1,15 +1,32 @@
 import type { FinanceOverview, GoalView } from '@hz/shared';
 import { useState, type ReactElement } from 'react';
-import { Alert, Badge, Button, Metric, MonthBars, StatusDot, Tile } from '@hz/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Donut,
+  Metric,
+  MonthBars,
+  SplitBar,
+  StatusDot,
+  Tile,
+  TrendArea,
+  vizClass,
+  vizSlot,
+  type DonutSegment,
+  type VizColor,
+} from '@hz/ui';
 import { FormError } from '../../components/FormError.js';
 import { errorText } from '../../lib/errors.js';
 import {
-  accountStatus,
   accountSub,
   categoryChange,
+  categorySlices,
+  cumulativeSurplus,
   currentMonth,
   financeErrorText,
   formatMoney,
+  formatMoneyWhole,
   formatRate,
   formatSignedPercent,
   hintStatus,
@@ -23,7 +40,7 @@ import {
   useFinanceSettings,
   useGoals,
 } from '../../lib/finance.js';
-import { formatTime } from '../../lib/format.js';
+import { formatNumber, formatTime } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
 import { DepositDialog } from './DepositDialog.js';
 import { FinanceSetupTile } from './FinanceSetupTile.js';
@@ -35,9 +52,11 @@ import { financeDict } from './i18n.js';
 type GoalEdit = { kind: 'new' } | { kind: 'edit'; goal: GoalView } | null;
 
 /**
- * /finance (M43, module finance): connection problems first, then the month in numbers,
- * the savings goals as pictures that fill up, 12 months, categories, accounts, hints, the
- * depot and at the end the connections. Without Firefly the setup guide comes first.
+ * /finance (M43, module finance; graphical since 2026-12): connection problems first,
+ * then the month as one ring (spent and left over), the savings goals with forecast,
+ * the 12 months with the running surplus, categories as a ring, the accounts as one
+ * split bar, the depot, hints and at the end the connections. Without Firefly the
+ * setup guide comes first.
  */
 export function FinancePage(): ReactElement | null {
   const now = useNow(60_000);
@@ -46,6 +65,8 @@ export function FinancePage(): ReactElement | null {
   const [month, setMonth] = useState<string | null>(null);
   // Always asked: with HZ_DEMO=1 the core answers with demo data while nothing is set up.
   const overview = useFinanceOverview(month, !!settings.data);
+  // Goal estimates always use the 12 months up to now, not the month browsed to.
+  const currentOverview = useFinanceOverview(null, !!settings.data);
   const goals = useGoals();
   const [edit, setEdit] = useState<GoalEdit>(null);
   const [deposit, setDeposit] = useState<GoalView | null>(null);
@@ -68,6 +89,8 @@ export function FinancePage(): ReactElement | null {
       goals={goals.data}
       error={goals.isError ? errorText(goals.error) : null}
       currency={ov?.currency ?? 'EUR'}
+      overview={currentOverview.data}
+      month={latest}
       onNew={() => setEdit({ kind: 'new' })}
       onEdit={(goal) => setEdit({ kind: 'edit', goal })}
       onDeposit={setDeposit}
@@ -102,8 +125,8 @@ export function FinancePage(): ReactElement | null {
                 <YearTile overview={ov} onMonth={(m) => setMonth(m === latest ? null : m)} />
                 <CategoriesTile overview={ov} />
                 <AccountsTile overview={ov} now={now} />
-                <HintsTile overview={ov} />
                 {ov.portfolio ? <PortfolioTile overview={ov} /> : null}
+                <HintsTile overview={ov} />
               </>
             ) : null}
             <FinanceSetupTile settings={s} now={now} guideOpen={false} />
@@ -178,6 +201,29 @@ function MonthSwitch({
   );
 }
 
+/** Legend entry: coloured key, label in ink, value in mono. */
+function Figure({
+  color,
+  label,
+  value,
+  tone,
+}: {
+  color?: VizColor | undefined;
+  label: string;
+  value: string;
+  tone?: 'crit' | undefined;
+}): ReactElement {
+  return (
+    <div className="app-fin-fig">
+      <span className="hz-label app-fin-fig-label">
+        {color ? <i className={`hz-viz-key ${vizClass(color)}`} aria-hidden="true" /> : null}
+        {label}
+      </span>
+      <span className={`app-fin-fig-val hz-mono${tone ? ` hz-delta-${tone}` : ''}`}>{value}</span>
+    </div>
+  );
+}
+
 function MonthTile({
   overview: ov,
   month,
@@ -192,14 +238,20 @@ function MonthTile({
   const t = useT(financeDict);
   const cur = ov?.currency ?? 'EUR';
   const unit = moneyUnit(cur);
-  const rateTone =
-    ov?.savingsRate == null
-      ? undefined
-      : ov.savingsRate < 0
-        ? 'crit'
-        : ov.savingsRate >= 0.1
-          ? 'ok'
-          : 'warn';
+  const money = (c: number): string => formatMoney(c, cur);
+  let ring: DonutSegment[] = [];
+  if (ov) {
+    ring =
+      ov.netCents >= 0
+        ? [
+            { label: t('leftOver'), value: ov.netCents, tone: 'ok' },
+            { label: t('expenses'), value: ov.expenseCents, tone: 'muted' },
+          ]
+        : [
+            { label: t('deficit'), value: -ov.netCents, tone: 'crit' },
+            { label: t('coveredByIncome'), value: ov.incomeCents, tone: 'muted' },
+          ];
+  }
   return (
     <Tile
       title={monthTitle(month)}
@@ -213,25 +265,59 @@ function MonthTile({
       }
     >
       {ov ? (
-        <div className="app-finance-metrics" data-testid="finance-metrics">
-          <Metric label={t('balance')} value={moneyValue(ov.balanceCents)} unit={unit} />
-          <Metric label={t('income')} value={moneyValue(ov.incomeCents)} unit={unit} />
-          <Metric label={t('expenses')} value={moneyValue(ov.expenseCents)} unit={unit} />
-          <Metric
-            label={t('savingsRate')}
-            value={formatRate(ov.savingsRate)}
-            delta={`${ov.netCents >= 0 ? '+' : ''}${formatMoney(ov.netCents, cur)}`}
-            deltaTone={rateTone}
-            hint={ov.netCents >= 0 ? t('left') : t('deficit')}
+        <div className="app-fin-hero" data-testid="finance-metrics">
+          <div className="app-fin-hero-main">
+            <div className="app-fin-hero-top">
+              {ov.portfolio ? (
+                <Metric
+                  label={t('netWorth')}
+                  value={moneyValue(ov.netWorthCents)}
+                  unit={unit}
+                  hint={t('accountsPortfolio')}
+                />
+              ) : null}
+              <Metric
+                className={ov.portfolio ? 'app-fin-sub' : undefined}
+                label={t('balance')}
+                value={moneyValue(ov.balanceCents)}
+                unit={unit}
+              />
+            </div>
+            <div className="app-fin-figs">
+              <Figure label={t('income')} value={money(ov.incomeCents)} />
+              <Figure
+                color={{ tone: 'muted' }}
+                label={t('expenses')}
+                value={money(ov.expenseCents)}
+              />
+              {ov.netCents >= 0 ? (
+                <Figure
+                  color={{ tone: 'ok' }}
+                  label={t('leftOver')}
+                  value={`+${money(ov.netCents)}`}
+                />
+              ) : (
+                <Figure
+                  color={{ tone: 'crit' }}
+                  label={t('deficit')}
+                  value={money(ov.netCents)}
+                  tone="crit"
+                />
+              )}
+            </div>
+          </div>
+          <Donut
+            className="app-fin-ring"
+            size={156}
+            thickness={14}
+            segments={ring}
+            formatValue={money}
+            centerValue={formatRate(ov.savingsRate)}
+            centerLabel={t('savingsRate')}
+            label={t(ov.netCents >= 0 ? 'savingsRing' : 'savingsRingDeficit', {
+              month: monthTitle(ov.month),
+            })}
           />
-          {ov.portfolio ? (
-            <Metric
-              label={t('netWorth')}
-              value={moneyValue(ov.netWorthCents)}
-              unit={unit}
-              hint={t('accountsPortfolio')}
-            />
-          ) : null}
         </div>
       ) : (
         <p className="app-empty">{t('loadingNumbersFromFirefly')}</p>
@@ -249,23 +335,49 @@ function YearTile({
 }): ReactElement {
   const t = useT(financeDict);
   const idx = ov.months.findIndex((m) => m.month === ov.month);
+  const sums = cumulativeSurplus(ov.months);
+  const total = sums[sums.length - 1] ?? 0;
+  const n = formatNumber(ov.months.length, 0);
   return (
-    <Tile title={t('n12Months')} icon="cpu" span={2}>
+    <Tile title={t('history')} icon="cpu" span={2}>
       {ov.months.length ? (
-        <MonthBars
-          months={ov.months.map((m) => ({
-            label: monthShort(m.month),
-            title: monthTitle(m.month),
-            income: m.incomeCents,
-            expense: m.expenseCents,
-          }))}
-          activeIndex={idx >= 0 ? idx : undefined}
-          onSelect={(i) => {
-            const m = ov.months[i];
-            if (m) onMonth(m.month);
-          }}
-          formatValue={(c) => formatMoney(c, ov.currency)}
-        />
+        <div className="app-fin-year">
+          <MonthBars
+            months={ov.months.map((m) => ({
+              label: monthShort(m.month),
+              title: monthTitle(m.month),
+              income: m.incomeCents,
+              expense: m.expenseCents,
+            }))}
+            activeIndex={idx >= 0 ? idx : undefined}
+            onSelect={(i) => {
+              const m = ov.months[i];
+              if (m) onMonth(m.month);
+            }}
+            formatValue={(c) => formatMoney(c, ov.currency)}
+            incomeLabel={t('income')}
+            expenseLabel={t('expenses')}
+          />
+          <div className="app-fin-trend">
+            <p className="app-fin-caption">
+              {total >= 0
+                ? t('savedOverMonths', { n, amount: formatMoneyWhole(total, ov.currency) })
+                : t('lostOverMonths', { n, amount: formatMoneyWhole(-total, ov.currency) })}
+            </p>
+            <TrendArea
+              height={72}
+              points={ov.months.map((m, i) => ({
+                label: monthShort(m.month),
+                title: monthTitle(m.month),
+                value: sums[i] ?? 0,
+              }))}
+              formatValue={(c) => formatMoneyWhole(c, ov.currency)}
+              label={t('cumulativeSurplus')}
+              nameHeader={t('month')}
+              valueHeader={t('cumulativeSurplus')}
+            />
+          </div>
+        </div>
       ) : (
         <p className="app-empty">{t('noTransactionsYet')}</p>
       )}
@@ -275,33 +387,54 @@ function YearTile({
 
 function CategoriesTile({ overview: ov }: { overview: FinanceOverview }): ReactElement {
   const t = useT(financeDict);
-  const max = Math.max(1, ...ov.categories.map((c) => c.expenseCents));
+  const slices = categorySlices(ov);
+  const money = (c: number): string => formatMoney(c, ov.currency);
+  const colorOf = (i: number, rest: boolean): VizColor => ({
+    slot: rest ? 'rest' : vizSlot(i),
+  });
   return (
-    <Tile title={t('expensesByCategory')} icon="cpu" span={2} count={ov.categories.length}>
-      {ov.categories.length ? (
-        <ul className="app-cats" data-testid="finance-categories">
-          {ov.categories.map((c) => {
-            const ch = categoryChange(c.expenseCents, c.prevExpenseCents);
-            return (
-              <li key={c.name} className="app-cat">
-                <span className="app-cat-name">{c.name}</span>
-                <span className="app-cat-val hz-mono">
-                  {formatMoney(c.expenseCents, ov.currency)}
-                </span>
-                <span
-                  className={`app-cat-delta hz-delta${ch.tone ? ` hz-delta-${ch.tone}` : ''}`}
-                  title={ch.sr}
-                >
-                  <span aria-hidden="true">{ch.text}</span>
-                  <span className="hz-sr">{ch.sr}</span>
-                </span>
-                <span className="app-cat-bar" aria-hidden="true">
-                  <i style={{ width: `${Math.round((c.expenseCents / max) * 100)}%` }} />
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+    <Tile title={t('expensesByCategory')} icon="cpu" span={2} count={slices.length}>
+      {slices.length ? (
+        <div className="app-fin-split">
+          <Donut
+            size={168}
+            thickness={18}
+            segments={slices.map((c, i) => ({
+              label: c.name,
+              value: c.expenseCents,
+              ...colorOf(i, c.rest),
+            }))}
+            formatValue={money}
+            centerValue={formatMoneyWhole(ov.expenseCents, ov.currency)}
+            centerLabel={t('expenses')}
+            label={t('expensesByCategory')}
+            nameHeader={t('category')}
+            valueHeader={t('amountCol')}
+          />
+          <ul className="app-cats" data-testid="finance-categories">
+            {slices.map((c, i) => {
+              const ch = c.rest ? null : categoryChange(c.expenseCents, c.prevExpenseCents);
+              return (
+                <li key={c.name} className="app-cat">
+                  <i className={`hz-viz-key ${vizClass(colorOf(i, c.rest))}`} aria-hidden="true" />
+                  <span className="app-cat-name">{c.name}</span>
+                  <span className="app-cat-val hz-mono">{money(c.expenseCents)}</span>
+                  {ch ? (
+                    <span
+                      className={`app-cat-delta hz-delta${ch.tone ? ` hz-delta-${ch.tone}` : ''}`}
+                      title={ch.sr}
+                    >
+                      <span aria-hidden="true">{ch.text}</span>
+                      <span className="hz-sr">{ch.sr}</span>
+                    </span>
+                  ) : (
+                    <span className="app-cat-delta" />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ) : (
         <p className="app-empty">{t('noExpensesIn', { monthTitle: monthTitle(ov.month) })}</p>
       )}
@@ -318,6 +451,20 @@ function AccountsTile({
 }): ReactElement {
   const t = useT(financeDict);
   const stale = ov.accounts.filter((a) => a.stale).length;
+  // Largest first; only positive balances in the main currency are part of the bar.
+  const sorted = [...ov.accounts].sort((a, b) => {
+    const ia = a.currency === ov.currency ? 0 : 1;
+    const ib = b.currency === ov.currency ? 0 : 1;
+    return ia - ib || b.balanceCents - a.balanceCents;
+  });
+  const colors = new Map<string, VizColor>();
+  let slot = 0;
+  for (const a of sorted) {
+    if (a.currency === ov.currency && a.balanceCents > 0)
+      colors.set(a.id, { slot: vizSlot(slot++) });
+  }
+  const inBar = sorted.filter((a) => colors.has(a.id));
+  const money = (c: number): string => formatMoney(c, ov.currency);
   return (
     <Tile
       title={t('accounts')}
@@ -328,24 +475,47 @@ function AccountsTile({
       statusLabel={stale ? t('checkSync', { stale }) : undefined}
     >
       {ov.accounts.length ? (
-        <ul className="app-accounts" data-testid="finance-accounts">
-          {ov.accounts.map((a) => {
-            const st = accountStatus(a);
-            return (
-              <li key={a.id} className="app-account">
-                <StatusDot status={st.status} label={st.label} hideLabel />
-                <span className="app-account-main">
-                  <span className="app-account-name">{a.name}</span>
-                  <span className="app-account-sub">{accountSub(a, now)}</span>
-                </span>
-                {a.stale ? <Badge tone="warn">{t('checkSync2')}</Badge> : null}
-                <span className="app-account-val hz-mono">
-                  {formatMoney(a.balanceCents, a.currency)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="app-fin-accounts">
+          <Metric
+            label={t('totalBalance')}
+            value={moneyValue(ov.balanceCents)}
+            unit={moneyUnit(ov.currency)}
+          />
+          <SplitBar
+            label={t('accountShares')}
+            formatValue={money}
+            parts={inBar.map((a) => ({
+              label: a.name,
+              value: a.balanceCents,
+              ...colors.get(a.id),
+            }))}
+          />
+          <ul className="app-accounts" data-testid="finance-accounts">
+            {sorted.map((a) => {
+              const color = colors.get(a.id) ?? { tone: 'muted' as const };
+              return (
+                <li key={a.id} className="app-account">
+                  <i className={`hz-viz-key ${vizClass(color)}`} aria-hidden="true" />
+                  <span className="app-account-main">
+                    <span className="app-account-name">{a.name}</span>
+                    <span className="app-account-sub">
+                      {accountSub(a, now)}
+                      {a.currency !== ov.currency ? ` · ${t('notSummed')}` : ''}
+                    </span>
+                    {a.stale ? (
+                      <span className="app-account-badge">
+                        <Badge tone="warn">{t('checkSync2')}</Badge>
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="app-account-val hz-mono">
+                    {formatMoney(a.balanceCents, a.currency)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ) : (
         <p className="app-empty">{t('noAccountsInFirefly')}</p>
       )}
@@ -381,6 +551,8 @@ function PortfolioTile({ overview: ov }: { overview: FinanceOverview }): ReactEl
   const p = ov.portfolio;
   if (!p) return null;
   const gain = p.valueCents - p.investedCents;
+  const money = (c: number): string => formatMoney(c, p.currency);
+  const sign = gain > 0 ? '+' : '';
   return (
     <Tile
       title={t('portfolio')}
@@ -390,23 +562,38 @@ function PortfolioTile({ overview: ov }: { overview: FinanceOverview }): ReactEl
       statusLabel={ov.ghostfolio.ok ? undefined : t('stateOutdated')}
       footer={<span>{t('ghostfolioPricesViaYahoo')}</span>}
     >
-      <div className="app-metrics" data-testid="finance-portfolio">
+      <div className="app-fin-accounts" data-testid="finance-portfolio">
         <Metric
           label={t('portfolioValue')}
           value={moneyValue(p.valueCents)}
           unit={moneyUnit(p.currency)}
-        />
-        <Metric
-          label={t('paidIn')}
-          value={moneyValue(p.investedCents)}
-          unit={moneyUnit(p.currency)}
-        />
-        <Metric
-          label={t('performance')}
-          value={p.performance === null ? '—' : formatSignedPercent(p.performance)}
-          delta={`${gain >= 0 ? '+' : ''}${formatMoney(gain, p.currency)}`}
+          delta={p.performance === null ? undefined : formatSignedPercent(p.performance)}
           deltaTone={gain >= 0 ? 'ok' : 'crit'}
+          hint={p.performance === null ? undefined : t('sinceStart')}
         />
+        <SplitBar
+          label={t('portfolioSplit')}
+          formatValue={money}
+          parts={
+            gain >= 0
+              ? [
+                  { label: t('paidIn'), value: p.investedCents, tone: 'muted' },
+                  { label: t('gain'), value: gain, tone: 'ok' },
+                ]
+              : [
+                  { label: t('portfolioValue'), value: p.valueCents, tone: 'muted' },
+                  { label: t('loss'), value: -gain, tone: 'crit' },
+                ]
+          }
+        />
+        <div className="app-fin-figs">
+          <Figure color={{ tone: 'muted' }} label={t('paidIn')} value={money(p.investedCents)} />
+          {gain >= 0 ? (
+            <Figure color={{ tone: 'ok' }} label={t('gain')} value={`${sign}${money(gain)}`} />
+          ) : (
+            <Figure color={{ tone: 'crit' }} label={t('loss')} value={money(gain)} tone="crit" />
+          )}
+        </div>
       </div>
     </Tile>
   );

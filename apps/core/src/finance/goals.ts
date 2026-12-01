@@ -96,14 +96,21 @@ export interface SourceValue {
 
 /** Saving per month of a goal (deposits of the last 90 days, else the plan). */
 export function goalPace(goal: Goal, now: number): number | null {
+  return goalPaceOf(goal, now)?.cents ?? null;
+}
+
+function goalPaceOf(
+  goal: Goal,
+  now: number,
+): { cents: number; source: 'deposits' | 'plan' } | null {
   if (goal.source.kind === 'manual') {
     const from = Math.max(goal.createdAt, now - PACE_WINDOW_MS);
     const sum = goal.deposits.filter((d) => d.at >= from).reduce((a, d) => a + d.amountCents, 0);
     const months = Math.max(1, (now - from) / MONTH_MS);
     const pace = Math.round(sum / months);
-    if (pace > 0) return pace;
+    if (pace > 0) return { cents: Math.min(FINANCE_MAX_CENTS, pace), source: 'deposits' };
   }
-  return goal.monthlyCents;
+  return goal.monthlyCents === null ? null : { cents: goal.monthlyCents, source: 'plan' };
 }
 
 export function goalView(goal: Goal, value: SourceValue, now: number): GoalView {
@@ -112,15 +119,15 @@ export function goalView(goal: Goal, value: SourceValue, now: number): GoalView 
   const progress = current === null ? 0 : Math.min(1, Math.max(0, current / goal.targetCents));
   let forecastMonth: string | null = null;
   let neededPerMonthCents: number | null = null;
+  const pace = goalPaceOf(goal, now);
   if (current !== null) {
     const remaining = goal.targetCents - current;
     if (remaining <= 0) {
       forecastMonth = goal.reachedAt === null ? month : currentMonth(goal.reachedAt);
       neededPerMonthCents = goal.deadline === null ? null : 0;
     } else {
-      const pace = goalPace(goal, now);
-      if (pace !== null && pace > 0) {
-        const months = Math.ceil(remaining / pace);
+      if (pace !== null && pace.cents > 0) {
+        const months = Math.ceil(remaining / pace.cents);
         if (months <= MAX_FORECAST_MONTHS) forecastMonth = addMonths(month, months);
       }
       if (goal.deadline !== null) {
@@ -136,6 +143,8 @@ export function goalView(goal: Goal, value: SourceValue, now: number): GoalView 
     progress,
     forecastMonth,
     neededPerMonthCents,
+    paceCents: pace?.cents ?? null,
+    paceSource: pace?.source ?? null,
     sourceError: value.error,
   };
 }
