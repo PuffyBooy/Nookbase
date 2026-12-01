@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { APP_HTTPS_PORT_MAX, APP_HTTPS_PORT_MIN } from '../agent-apps.js';
 import { appIdSchema } from '../agent-automation.js';
 import { serverIdSchema } from './servers.js';
 
@@ -184,6 +185,23 @@ export const appParamSchema = z.discriminatedUnion('type', [
      * 11434: the core calls exactly this port.
      */
     fixed: z.boolean().optional(),
+    /**
+     * M43 (2026-12-01): a port the compose file publishes on 127.0.0.1 only, which
+     * the hub can share as HTTPS on the tailnet by button (`tailscale serve
+     * --https=<port>` on the server, agent action app.https). Built-in templates
+     * only. `path` + `pathLabel`: an address shown ready to copy (e.g. the redirect
+     * URL a bank service needs).
+     */
+    https: z
+      .strictObject({
+        port: z.number().int().min(APP_HTTPS_PORT_MIN).max(APP_HTTPS_PORT_MAX),
+        path: z
+          .string()
+          .regex(/^\/[a-z0-9-]{1,40}$/)
+          .optional(),
+        pathLabel: textLabel.optional(),
+      })
+      .optional(),
   }),
   z
     .strictObject({
@@ -357,7 +375,14 @@ export const appTemplateMetaSchema = z
   .refine((t) => !t.related.includes(t.id), { message: 'related to itself' })
   .refine((t) => t.params.filter((p) => p.type === 'port' && p.web).length <= 1, {
     message: 'at most one web port',
-  });
+  })
+  .refine(
+    (t) => {
+      const ports = t.params.flatMap((p) => (p.type === 'port' && p.https ? [p.https.port] : []));
+      return new Set(ports).size === ports.length;
+    },
+    { message: 'duplicate https port' },
+  );
 export type AppTemplateMeta = z.infer<typeof appTemplateMetaSchema>;
 
 /** M29: `catalog` = imported from a foreign catalog (CasaOS/Umbrel, see apps-catalog.ts). */
@@ -538,8 +563,31 @@ export const installedAppSchema = z.strictObject({
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
   lastError: z.string().max(300).nullable(),
+  /** M43: ports this app can share as HTTPS on the tailnet (template `https`). */
+  https: z
+    .array(
+      z.strictObject({
+        key: appParamKeySchema,
+        label: z.string().max(80),
+        httpsPort: z.number().int().min(APP_HTTPS_PORT_MIN).max(APP_HTTPS_PORT_MAX),
+        enabled: z.boolean(),
+        /** https://<server>.<tailnet>.ts.net:<httpsPort>, when on and the name is known. */
+        url: z.string().max(300).nullable(),
+        /** url + template path (e.g. the redirect URL), with its label. */
+        link: z.strictObject({ label: z.string().max(80), url: z.string().max(340) }).nullable(),
+      }),
+    )
+    .max(4)
+    .default([]),
 });
 export type InstalledApp = z.infer<typeof installedAppSchema>;
+
+/** POST /api/apps/:id/https (step-up): share one `https` port on the tailnet or stop it. */
+export const appHttpsRequestSchema = z.strictObject({
+  key: appParamKeySchema,
+  enable: z.boolean(),
+});
+export type AppHttpsRequest = z.infer<typeof appHttpsRequestSchema>;
 
 export const appsResponseSchema = z.strictObject({ apps: z.array(installedAppSchema) });
 export type AppsResponse = z.infer<typeof appsResponseSchema>;

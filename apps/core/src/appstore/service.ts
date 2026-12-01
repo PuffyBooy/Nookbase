@@ -7,6 +7,7 @@ import {
   APP_BACKUP_MAX_FILES,
   appBackupDataSchema,
   appBackupsDataSchema,
+  appHttpsDataSchema,
   appIdSchema,
   appRestoreDataSchema,
   appTemplateMetaSchema,
@@ -14,6 +15,7 @@ import {
   type AppBackupSchedule,
   type AppBackupsResponse,
   type AppBind,
+  type AppHttpsData,
   type AppBundleSummary,
   type AppPreviewResponse,
   type AppStatus,
@@ -26,6 +28,7 @@ import {
   type ListeningPort,
   type PortMapping,
 } from '@hz/shared';
+import { RpcError } from '../agents/hub.js';
 import type { FeatureContext } from '../features.js';
 import { localTime } from '../calendar.js';
 import { randomToken } from '../crypto.js';
@@ -53,9 +56,11 @@ import {
   pushVersion,
   readBackupState,
   readHistory,
+  readHttpsState,
   setSchedule,
   writeBackupState,
   writeHistory,
+  writeHttpsState,
 } from './app-state.js';
 import type { CatalogService } from './catalog.js';
 import { analyzeCompose } from './compose-check.js';
@@ -119,6 +124,8 @@ export interface InstallInput {
   /** M29: the admin accepted the template's exceptions (the route also asks for step-up). */
   acceptExceptions?: boolean;
 }
+
+type HttpsSpec = NonNullable<Extract<AppTemplateMeta['params'][number], { type: 'port' }>['https']>;
 
 interface StoredPort {
   key: string;
@@ -841,7 +848,152 @@ export class AppService {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       lastError: row.lastError,
+      https: this.httpsOf(row, ports),
     };
+  }
+
+  // ---- M43 HTTPS on the tailnet (app.https) --------------------------------------------
+
+  /** Port parameters with `https` of a built-in template, with the current host port. */
+  private httpsParams(
+    row: AppRow,
+    ports: readonly StoredPort[],
+  ): { key: string; label: string; port: number; https: HttpsSpec }[] {
+    const template = this.template(row.templateId);
+    if (!template || template.source !== 'builtin' || row.source !== 'builtin') return [];
+    return template.meta.params.flatMap((p) => {
+      if (p.type !== 'port' || p.https === undefined || p.protocol !== 'tcp') return [];
+      const stored = ports.find((x) => x.key === p.key);
+      if (!stored) return [];
+      return [{ key: p.key, label: p.label, port: stored.port, https: p.https }];
+    });
+  }
+
+  /**
+   * Shares of the app: every `https` port of the template plus shares whose
+   * template port is gone (update/rollback), so each running share can be
+   * switched off. A share counts as on while its state row exists; the stored
+   * ports are the ones on the host.
+   */
+  private httpsOf(row: AppRow, ports: readonly StoredPort[]): InstalledApp['https'] {
+    const state = readHttpsState(this.ctx.db, row.id);
+    const params = this.httpsParams(row, ports);
+    const entry = (
+      key: string,
+      label: string,
+      httpsPort: number,
+      path: { path: string; label: string } | null,
+    ): InstalledApp['https'][number] => {
+      const st = state[key];
+      const url =
+        st !== undefined && st.dnsName !== null ? `https://${st.dnsName}:${st.httpsPort}` : null;
+      return {
+        key,
+        label,
+        httpsPort: st?.httpsPort ?? httpsPort,
+        enabled: st !== undefined,
+        url,
+        link:
+          url !== null && path !== null ? { label: path.label, url: `${url}${path.path}` } : null,
+      };
+    };
+    const fromTemplate = params.map((p) => {
+      const st = state[p.key];
+      const same = st === undefined || (st.port === p.port && st.httpsPort === p.https.port);
+      const path =
+        same && p.https.path !== undefined
+          ? { path: p.https.path, label: p.https.pathLabel ?? p.label }
+          : null;
+      return entry(p.key, p.label, p.https.port, path);
+    });
+    const known = new Set(params.map((p) => p.key));
+    const orphans = Object.entries(state)
+      .filter(([k]) => !known.has(k))
+      .map(([k, st]) => entry(k, k, st.httpsPort, null));
+    return [...fromTemplate, ...orphans].slice(0, 4);
+  }
+
+  private async callHttps(
+    row: AppRow,
+    port: number,
+    httpsPort: number,
+    enable: boolean,
+  ): Promise<AppHttpsData> {
+    let raw: unknown;
+    try {
+      raw = await this.ctx.hub.call(
+        row.serverId,
+        'app.https',
+        { appId: row.appId, port, httpsPort, enable },
+        { timeoutMs: LIST_TIMEOUT_MS },
+      );
+    } catch (err) {
+      if (err instanceof RpcError && err.code === 'busy') {
+        throw new HttpError(
+          409,
+          'conflict',
+          undefined,
+          `Port ${httpsPort} wird auf dem Server schon für etwas anderes freigegeben.`,
+        );
+      }
+      throw new HttpError(502, 'agent_error', undefined, rpcReason(err, 'HTTPS-Freigabe'));
+    }
+    const data = appHttpsDataSchema.safeParse(raw);
+    if (!data.success) throw new HttpError(502, 'agent_error');
+    return data.data;
+  }
+
+  /** Shares one `https` port of the app on the tailnet (or stops it). Step-up in the route. */
+  async setHttps(id: string, key: string, enable: boolean): Promise<InstalledApp> {
+    const row = this.requireRow(id);
+    this.assertIdle(row);
+    const ports = parse<StoredPort[]>(row.portsJson) ?? [];
+    const p = this.httpsParams(row, ports).find((x) => x.key === key);
+    const state = readHttpsState(this.ctx.db, row.id);
+    const st = state[key];
+    const rest = Object.fromEntries(Object.entries(state).filter(([k]) => k !== key));
+    if (!enable) {
+      if (st === undefined && !p) throw new HttpError(404, 'not_found');
+      // Always the ports stored when it was switched on: those are on the host.
+      if (st !== undefined) await this.callHttps(row, st.port, st.httpsPort, false);
+      writeHttpsState(this.ctx.db, row.id, rest, this.ctx.now());
+      this.audit('app.https_off', row.id, { appId: row.appId, key });
+      return this.summary(this.requireRow(id));
+    }
+    if (!p) throw new HttpError(404, 'not_found');
+    if (row.status !== 'running') {
+      throw new HttpError(409, 'conflict', undefined, 'Erst die App starten.');
+    }
+    // Ports changed since (update/rollback): drop the old share first.
+    if (st !== undefined && (st.port !== p.port || st.httpsPort !== p.https.port)) {
+      await this.callHttps(row, st.port, st.httpsPort, false);
+      writeHttpsState(this.ctx.db, row.id, rest, this.ctx.now());
+    }
+    const data = await this.callHttps(row, p.port, p.https.port, true);
+    writeHttpsState(
+      this.ctx.db,
+      row.id,
+      { ...rest, [key]: { httpsPort: p.https.port, port: p.port, dnsName: data.dnsName } },
+      this.ctx.now(),
+    );
+    this.audit('app.https_on', row.id, {
+      appId: row.appId,
+      httpsPort: p.https.port,
+      port: p.port,
+    });
+    return this.summary(this.requireRow(id));
+  }
+
+  /** Before removing the app: stops every share it has; throws when one fails. */
+  private async httpsOffAll(row: AppRow): Promise<void> {
+    const state = readHttpsState(this.ctx.db, row.id);
+    for (const [key, st] of Object.entries(state)) {
+      await this.callHttps(row, st.port, st.httpsPort, false);
+      const left = Object.fromEntries(
+        Object.entries(readHttpsState(this.ctx.db, row.id)).filter(([k]) => k !== key),
+      );
+      writeHttpsState(this.ctx.db, row.id, left, this.ctx.now());
+    }
   }
 
   list(): InstalledApp[] {
@@ -1058,6 +1210,20 @@ export class AppService {
           'invalid_input',
           undefined,
           `„${p.label}“ kann nach der Installation nicht geändert werden.`,
+        );
+      }
+    }
+    // M43: a port shared as HTTPS keeps its number until the share is off.
+    const shared = this.httpsOf(row, parse<StoredPort[]>(row.portsJson) ?? []);
+    for (const h of shared) {
+      const v = input[h.key];
+      const current = (parse<StoredPort[]>(row.portsJson) ?? []).find((x) => x.key === h.key);
+      if (h.enabled && v !== undefined && current !== undefined && Number(v) !== current.port) {
+        throw new HttpError(
+          409,
+          'conflict',
+          undefined,
+          `Erst die HTTPS-Freigabe von „${h.label}“ ausschalten.`,
         );
       }
     }
@@ -1505,6 +1671,18 @@ export class AppService {
     this.setStatus(row.id, 'removing', null);
     const secrets = Object.values(this.secretsOf(row));
     this.run(row.id, async () => {
+      try {
+        await this.httpsOffAll(row);
+      } catch (err) {
+        // Never remove an app whose port may stay shared on the tailnet.
+        const why = err instanceof HttpError && err.userMessage ? err.userMessage : 'Agent-Fehler';
+        this.fail(
+          row.id,
+          'app.remove_failed',
+          `HTTPS-Freigabe ließ sich nicht abschalten (${why}). Nichts entfernt.`,
+        );
+        return;
+      }
       try {
         await this.ctx.hub.call(
           row.serverId,

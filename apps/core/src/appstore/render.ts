@@ -284,11 +284,17 @@ export function renderEnv(
     },
   ): void => {
     const text = String(v);
+    // An optional key that was not pasted yet (resolveValues already refused a
+    // required one) is written empty; an empty value is no PEM key (2026-12-01).
+    if (secret?.multiline === true && text === '') {
+      lines.push(`${k}=''`);
+      return;
+    }
     // Defense in depth: values were validated, but never write anything unsafe.
     if (secret ? secretProblem(text, secret) !== null : valueProblem(text) !== null) {
       throw new RenderError(k);
     }
-    const out = secret?.multiline === true && text !== '' ? pemBody(text) : text;
+    const out = secret?.multiline === true ? pemBody(text) : text;
     if (out === null) throw new RenderError(k);
     lines.push(`${k}='${out}'`);
   };

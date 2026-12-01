@@ -12,6 +12,11 @@ import { appIdSchema } from './agent-automation.js';
  */
 
 export const APP_BACKUPS_DIR = 'app-backups';
+
+/** HTTPS ports an app may get on the tailnet (`app.https`); 443 stays the hub's. */
+export const APP_HTTPS_PORT_MIN = 8443;
+export const APP_HTTPS_PORT_MAX = 8499;
+
 export const APP_BACKUP_MAX_FILES = 60;
 
 const appBackupFileName = z
@@ -39,7 +44,34 @@ export const appBackupRpcParams = {
    * (label homelab.app). Never starts the app. Result: appRestoreDataSchema.
    */
   'app.restore': z.strictObject({ appId: appIdSchema, fileName: appBackupFileName }),
+  /**
+   * M43 (2026-12-01): HTTPS on the tailnet for a loopback-only port of an app, so
+   * the admin needs no command line (e.g. the Firefly Data Importer, whose bank
+   * redirect needs HTTPS). On: `tailscale serve --bg --https=<httpsPort>
+   * http://127.0.0.1:<port>` on the host. Off: `tailscale serve --https=<httpsPort> off`.
+   * The agent refuses unless a running container of /opt/homelab/apps/<appId>
+   * publishes exactly 127.0.0.1:<port>, refuses an httpsPort that serves anything
+   * else, and never turns on funnel. Off only removes its own handler.
+   * Result: appHttpsDataSchema.
+   */
+  'app.https': z.strictObject({
+    appId: appIdSchema,
+    port: z.number().int().min(1024).max(65535),
+    httpsPort: z.number().int().min(APP_HTTPS_PORT_MIN).max(APP_HTTPS_PORT_MAX),
+    enable: z.boolean(),
+  }),
 } as const;
+
+export const appHttpsDataSchema = z.strictObject({
+  enabled: z.boolean(),
+  /** The host's MagicDNS name ("heimserver.tail1234.ts.net"), null when unknown. */
+  dnsName: z
+    .string()
+    .max(253)
+    .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/)
+    .nullable(),
+});
+export type AppHttpsData = z.infer<typeof appHttpsDataSchema>;
 
 export const appBackupDataSchema = z.strictObject({
   fileName: appBackupFileName,

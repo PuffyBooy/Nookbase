@@ -143,6 +143,15 @@ export function updateAppParams(id: string, body: AppParamsUpdateRequest): Promi
   });
 }
 
+/** M43, step-up: share one loopback port of the app as HTTPS on the tailnet, or stop it. */
+export function setAppHttps(id: string, key: string, enable: boolean): Promise<InstalledApp> {
+  return api(`/api/apps/${enc(id)}/https`, {
+    method: 'POST',
+    body: { key, enable },
+    schema: installedAppSchema,
+  });
+}
+
 /** Step-up. */
 export function fetchAppSecrets(id: string): Promise<AppSecrets> {
   return api(`/api/apps/${enc(id)}/secrets`, { schema: appSecretsResponseSchema });

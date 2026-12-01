@@ -58,15 +58,14 @@ export const financeDict = defineDict({
     theHubKeepsNo:
       'The hub keeps no ledger of its own. Firefly III fetches the transactions through the PSD2 interface of your banks (Enable Banking, free for your own accounts). The hub only reads and shows everything here. No bank login ends up in the hub.',
     itBringsTheData: '. It brings the Data Importer and the daily auto import.',
-    shareFireflyIiiAnd: 'Share Firefly III and the importer via',
-    httpsOn: '(HTTPS on',
-    neverPublicAndCreate: ', never public) and create an account in Firefly.',
-    createAFreeAccount:
-      'Create a free account at enablebanking.com, an app (Production, restricted) with the redirect',
-    andDownloadTheKey:
-      'and download the key. Under “Link accounts” link each bank once (e.g. Erste Bank/George, Bank Austria).',
-    enterTheAppId:
-      'Enter the app ID and key in the Firefly app, import once per bank in the importer and save the configuration. From then on the import runs daily.',
+    stepAccount:
+      'Open Firefly III (“Open” under My apps) and create an account. The first user becomes admin.',
+    stepHttps:
+      'Under My apps press “Set up HTTPS sharing” at Firefly III. The hub then shows the redirect URL for Enable Banking, ready to copy. No command line needed.',
+    stepBank:
+      'Create a free account at enablebanking.com and an app (Production) with exactly this redirect URL, let the browser create the key (.pem). Under “Link accounts” link each bank once (e.g. Erste Bank/George, Bank Austria).',
+    stepImporter:
+      'Under My apps choose “Change values” at Firefly III and paste the app ID, the content of the .pem file and a Firefly token for the importer. Then open the importer address and import once per bank.',
     inFireflyIiiCreate:
       'In Firefly III create a personal access token under Options → Profile → OAuth and enter it below with the address. Saving needs a code.',
     optionalForThePortfolio:
@@ -314,15 +313,14 @@ export const financeDict = defineDict({
       'Die Zentrale führt kein eigenes Haushaltsbuch. Die Buchungen holt Firefly III über die PSD2-Schnittstelle deiner Banken (Enable Banking, gratis für eigene Konten). Die Zentrale liest nur und zeigt alles hier. Kein Bank-Login landet in der Zentrale.',
     itBringsTheData:
       'installieren. Sie bringt den Data Importer und den täglichen Auto-Import mit.',
-    shareFireflyIiiAnd: 'Firefly III und den Importer per',
-    httpsOn: 'freigeben (HTTPS auf',
-    neverPublicAndCreate: ', nie öffentlich) und in Firefly ein Konto anlegen.',
-    createAFreeAccount:
-      'Bei enablebanking.com ein kostenloses Konto anlegen, eine App (Production, restricted) mit Redirect',
-    andDownloadTheKey:
-      'erstellen und den Schlüssel herunterladen. Unter „Link accounts“ jede Bank einmal verknüpfen (z. B. Erste Bank/George, Bank Austria).',
-    enterTheAppId:
-      'App-ID und Schlüssel bei der Firefly-App eintragen, im Importer einmal pro Bank importieren und die Konfiguration speichern. Ab dann läuft der Import täglich.',
+    stepAccount:
+      'Firefly III öffnen („Öffnen“ unter Meine Apps) und ein Konto anlegen. Der erste Benutzer wird Admin.',
+    stepHttps:
+      'Unter Meine Apps bei Firefly III „HTTPS-Freigabe einrichten“ drücken. Die Zentrale zeigt dann die Redirect-URL für Enable Banking zum Kopieren. Keine Kommandozeile nötig.',
+    stepBank:
+      'Bei enablebanking.com ein kostenloses Konto und eine App (Production) mit genau dieser Redirect-URL anlegen, den Schlüssel im Browser erzeugen lassen (.pem). Unter „Link accounts“ jede Bank einmal verknüpfen (z. B. Erste Bank/George, Bank Austria).',
+    stepImporter:
+      'Unter Meine Apps bei Firefly III „Werte ändern“ wählen und App-ID, den Inhalt der .pem-Datei und ein Firefly-Token für den Importer einfügen. Dann die Importer-Adresse öffnen und einmal pro Bank importieren.',
     inFireflyIiiCreate:
       'In Firefly III unter Optionen → Profil → OAuth ein Personal Access Token erzeugen und unten mit der Adresse eintragen. Speichern braucht einen Code.',
     optionalForThePortfolio: 'Optional für das Depot (z. B. Trade Republic): Vorlage',

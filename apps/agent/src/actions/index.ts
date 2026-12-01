@@ -12,6 +12,7 @@ import {
 import { resolveHomelabPath } from '../paths.js';
 import { appRemove } from './app-remove.js';
 import { appBackup, appBackups, appRestore } from './app-backup.js';
+import { appHttps } from './app-https.js';
 import { certRemove, certWrite } from './certs.js';
 import { checkHttp, checkPing, checkTcp } from './checks.js';
 import { composeDown, composePull, composeUp, composeWrite } from './compose.js';
@@ -155,6 +156,7 @@ export const handlers: ActionHandlers = {
   'app.remove': appRemove,
   'app.backup': (p, ctx) => appBackup(p, ctx),
   'app.backups': appBackups,
+  'app.https': appHttps,
   'app.restore': (p, ctx) => appRestore(p, ctx),
   'backup.target.status': (p, ctx) => backupTargetStatus(p, ctx),
   'backup.target.sync': (p, ctx) => backupTargetSync(p, ctx),

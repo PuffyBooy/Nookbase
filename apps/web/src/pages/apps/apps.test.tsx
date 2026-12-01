@@ -25,6 +25,7 @@ function html(el: ReactElement): string {
 
 function app(over: Partial<InstalledApp> = {}): InstalledApp {
   return {
+    https: [],
     id: 'app-00000001',
     appId: 'vaultwarden',
     name: 'Vaultwarden',

@@ -43,7 +43,9 @@ export const PROGRAMS = new Set([
   // printer from the agent's own 127.0.0.1 bridge (printer/rtsps.ts, fixed arguments).
   'ffmpeg',
   // M26 share.status: host `tailscale funnel status --json` (read-only, fixed argv,
-  // actions/share.ts), so funnel on the host's own node is noticed.
+  // actions/share.ts), so funnel on the host's own node is noticed. M43 app.https:
+  // `status --json`, `serve status --json` and serve on/off of one HTTPS port to one
+  // loopback port (actions/app-https.ts); never funnel, never anything else.
   'tailscale',
   // M41 nas.mount / nas.unmount: host `mount -t cifs -o <fixed options> //<host>/<share>
   // /opt/homelab/nas/<name>` and `umount /opt/homelab/nas/<name>` (actions/nas-mount.ts,
@@ -52,8 +54,34 @@ export const PROGRAMS = new Set([
   'umount',
 ]);
 
-/** The only host tailscale call (M26 share.status). */
+/** Host tailscale call of M26 share.status. */
 export const TAILSCALE_FUNNEL_STATUS = ['funnel', 'status', '--json'] as const;
+/** M43 app.https: the node's own MagicDNS name. */
+export const TAILSCALE_STATUS = ['status', '--json'] as const;
+/** M43 app.https: what `tailscale serve` already serves. */
+export const TAILSCALE_SERVE_STATUS = ['serve', 'status', '--json'] as const;
+
+const HTTPS_PORT_RE = /^--https=(84(?:4[3-9]|[5-9]\d))$/;
+const LOOPBACK_TARGET_RE = /^http:\/\/127\.0\.0\.1:([1-9]\d{3,4})$/;
+
+/**
+ * The only host tailscale calls: the three read-only status calls, and
+ * `serve --bg --https=<8443-8499> http://127.0.0.1:<1024-65535>` /
+ * `serve --https=<8443-8499> off` (M43 app.https). No funnel, no up/down/set.
+ */
+export function isTailscaleCall(args: readonly string[]): boolean {
+  const same = (fixed: readonly string[]): boolean =>
+    args.length === fixed.length && fixed.every((a, i) => args[i] === a);
+  if (same(TAILSCALE_FUNNEL_STATUS) || same(TAILSCALE_STATUS) || same(TAILSCALE_SERVE_STATUS)) {
+    return true;
+  }
+  if (args[0] !== 'serve') return false;
+  if (args.length === 4 && args[1] === '--bg' && HTTPS_PORT_RE.test(args[2] ?? '')) {
+    const m = (args[3] ?? '').match(LOOPBACK_TARGET_RE);
+    return m !== null && Number(m[1]) >= 1024 && Number(m[1]) <= 65535;
+  }
+  return args.length === 3 && HTTPS_PORT_RE.test(args[1] ?? '') && args[2] === 'off';
+}
 
 export const CHILD_ENV: Readonly<Record<string, string>> = Object.freeze({
   PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
@@ -180,8 +208,8 @@ function checkArgs(
   programs: ReadonlySet<string> = PROGRAMS,
 ): void {
   if (!programs.has(file)) throw new ExecPolicyError(`program not allowed: ${file.slice(0, 40)}`);
-  // tailscale only ever reads the funnel status: one fixed argv, nothing else.
-  if (file === 'tailscale' && args.join(' ') !== TAILSCALE_FUNNEL_STATUS.join(' ')) {
+  // tailscale: fixed status reads and serve of one loopback port (isTailscaleCall).
+  if (file === 'tailscale' && !isTailscaleCall(args)) {
     throw new ExecPolicyError('tailscale call not allowed');
   }
   for (const a of args) {

@@ -26,6 +26,7 @@ import {
   useAppTemplates,
   portsText,
   removeApp,
+  setAppHttps,
   sortApps,
   type AppAction,
   type AppSecrets,
@@ -205,6 +206,9 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
           </>
         }
       />
+      {a.https.map((h) => (
+        <HttpsShare key={h.key} app={a} share={h} />
+      ))}
       {a.lastError ? (
         <div className="app-ctr-error">
           <Alert tone="crit" title={t('nameError', { name: a.name, error: a.lastError })} />
@@ -223,6 +227,66 @@ export function AppRow({ app: a }: { app: InstalledApp }): ReactElement {
         <UpdateAppDialog app={a} exceptions={exceptions} onClose={() => setUpdating(false)} />
       ) : null}
     </>
+  );
+}
+
+/**
+ * M43: a loopback-only port of the app (e.g. the Firefly Data Importer) shared as
+ * HTTPS on the tailnet by button, with its address (and e.g. the bank redirect URL)
+ * ready to copy. Both directions ask for the code (api() handles step_up_required).
+ */
+function HttpsShare({
+  app: a,
+  share: h,
+}: {
+  app: InstalledApp;
+  share: InstalledApp['https'][number];
+}): ReactElement {
+  const t = useT(installedDict);
+  const qc = useQueryClient();
+  const set = useMutation({
+    mutationFn: (enable: boolean) => setAppHttps(a.id, h.key, enable),
+    onSuccess: (next) =>
+      qc.setQueryData<InstalledApp[]>(appsKey, (old) =>
+        old?.map((x) => (x.id === next.id ? next : x)),
+      ),
+  });
+  const running = a.status === 'running';
+  const err = shownError(set.error, text);
+  return (
+    <div className="app-ctr-error app-stack" data-testid={`app-https-${h.key}`}>
+      <p className="app-text">
+        <strong>{t('httpsTitle', { label: h.label })}</strong>{' '}
+        {h.enabled ? t('httpsOn', { port: String(h.httpsPort) }) : t('httpsOff')}
+      </p>
+      {h.enabled && h.url ? <CopyBlock inline label={t('httpsAddress')} text={h.url} /> : null}
+      {h.enabled && h.link ? <CopyBlock inline label={h.link.label} text={h.link.url} /> : null}
+      {h.enabled && !h.url ? <Alert tone="warn" title={t('httpsNoName')} /> : null}
+      <div>
+        {h.enabled ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t('httpsDisableLabel', { label: h.label, name: a.name })}
+            disabled={set.isPending}
+            onClick={() => set.mutate(false)}
+          >
+            {t('httpsDisable')}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            aria-label={t('httpsEnableLabel', { label: h.label, name: a.name })}
+            disabled={set.isPending || !running}
+            title={running ? undefined : t('httpsNeedsRun')}
+            onClick={() => set.mutate(true)}
+          >
+            {t('httpsEnable')}
+          </Button>
+        )}
+      </div>
+      {err ? <Alert tone="crit" title={err} /> : null}
+    </div>
   );
 }
 

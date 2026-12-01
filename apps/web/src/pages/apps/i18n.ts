@@ -256,6 +256,10 @@ export const installDict = defineDict({
     exceptionsText: 'Docker socket and privileged are never allowed. {doing} asks for your code.',
     exceptionsAccept: 'Exceptions read and allowed',
     stepAbout: 'What it is about',
+    alreadyInstalled: '{name} is already installed: {where}',
+    alreadyText:
+      'You usually do not need a second copy. Find it under My apps; a second install gets its own folder and free ports.',
+    alreadyOpen: 'Open {name}',
     stepSetup: 'Set up',
     stepCheck: 'Check and install',
     stepOf: 'Step {n} of 3 · {title}',
@@ -331,6 +335,10 @@ export const installDict = defineDict({
       'Docker-Socket und privileged gibt es nie. {doing} fragt die Zentrale nach deinem Code.',
     exceptionsAccept: 'Ausnahmen gelesen und erlaubt',
     stepAbout: 'Worum es geht',
+    alreadyInstalled: '{name} ist schon installiert: {where}',
+    alreadyText:
+      'Eine zweite Kopie brauchst du meistens nicht. Du findest sie unter Meine Apps; eine zweite Installation bekommt einen eigenen Ordner und freie Ports.',
+    alreadyOpen: '{name} öffnen',
     stepSetup: 'Einrichten',
     stepCheck: 'Prüfen und installieren',
     stepOf: 'Schritt {n} von 3 · {title}',
@@ -441,6 +449,17 @@ export const installedDict = defineDict({
     doingSave: 'Saving',
     saving: 'Saving …',
     saveWithCode: 'Save with code',
+    httpsTitle: 'HTTPS on the tailnet: {label}',
+    httpsOff: 'Not shared yet. Only this server can reach it.',
+    httpsOn: 'Shared as HTTPS on port {port}, only inside your tailnet.',
+    httpsEnable: 'Set up HTTPS sharing',
+    httpsEnableLabel: 'Set up HTTPS sharing for {label} of {name} (with code)',
+    httpsDisable: 'Turn off',
+    httpsDisableLabel: 'Turn off HTTPS sharing for {label} of {name} (with code)',
+    httpsNeedsRun: 'Start the app first.',
+    httpsAddress: 'Address',
+    httpsNoName:
+      'Shared, but the server did not report its tailnet name. Turn it off and on again after a moment.',
   },
   de: {
     pStart: 'startet …',
@@ -510,6 +529,17 @@ export const installedDict = defineDict({
     doingSave: 'Zum Speichern',
     saving: 'Speichert …',
     saveWithCode: 'Mit Code speichern',
+    httpsTitle: 'HTTPS im Tailnet: {label}',
+    httpsOff: 'Noch nicht freigegeben. Nur der Server selbst erreicht ihn.',
+    httpsOn: 'Per HTTPS auf Port {port} freigegeben, nur in deinem Tailnet.',
+    httpsEnable: 'HTTPS-Freigabe einrichten',
+    httpsEnableLabel: 'HTTPS-Freigabe einrichten für {label} von {name} (mit Code)',
+    httpsDisable: 'Ausschalten',
+    httpsDisableLabel: 'Ausschalten: HTTPS-Freigabe für {label} von {name} (mit Code)',
+    httpsNeedsRun: 'Erst die App starten.',
+    httpsAddress: 'Adresse',
+    httpsNoName:
+      'Freigegeben, aber der Server hat seinen Tailnet-Namen nicht gemeldet. Gleich noch einmal aus- und einschalten.',
   },
 });
 
