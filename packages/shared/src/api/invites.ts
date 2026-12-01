@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { accountPasswordSchema, accountSessionSchema, accountUsernameSchema } from './accounts.js';
 import { projectIdSchema } from './projects.js';
 import {
   shareExpirySchema,
@@ -169,8 +170,16 @@ export const inviteInfoSchema = z.strictObject({
 export type InviteInfo = z.infer<typeof inviteInfoSchema>;
 
 // POST /s/api/invite/accept { name } -> { token } (the new friend's own link, shown once)
-export const inviteAcceptRequestSchema = z.strictObject({ name: sharePersonSchema });
-export const inviteAcceptResponseSchema = z.strictObject({ token: shareTokenSchema });
+/**
+ * M44: a new person makes a lasting account (user name and password); the answer is a
+ * session token (api/accounts.ts), not a link.
+ */
+export const inviteAcceptRequestSchema = z.strictObject({
+  name: sharePersonSchema,
+  username: accountUsernameSchema,
+  password: accountPasswordSchema,
+});
+export const inviteAcceptResponseSchema = accountSessionSchema;
 
 // POST /s/api/friend/invite { invite } (friend token) -> FriendPortal
 export const friendInviteRedeemSchema = z.strictObject({ invite: shareTokenSchema });

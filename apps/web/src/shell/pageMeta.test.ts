@@ -148,6 +148,7 @@ describe('pageMeta for game servers', () => {
     expect(m.sub).toBe('Gameserver · Minecraft Paper 1.21.4 · oracle-a1');
     expect(pageMeta('/games/new', {}).title.rest).toBe('Neuer Gameserver');
     expect(gameDetailId('/games/new')).toBeNull();
+    expect(gameDetailId('/games/accounts')).toBeNull();
     expect(needsGames('/games/game-abcdef01')).toBe(true);
     expect(needsGames('/github')).toBe(false);
   });

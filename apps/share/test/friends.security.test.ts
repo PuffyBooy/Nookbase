@@ -42,6 +42,9 @@ describe('friend routes on the gateway', () => {
       // M26b: own game servers (friend-create.security.test.ts)
       'GET friend/create',
       'POST friend/create',
+      // M44: own password from the personal link, logout (accounts.security.test.ts)
+      'POST account/setup',
+      'POST account/logout',
     ]);
   });
 

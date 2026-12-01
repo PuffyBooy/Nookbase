@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  accountLoginRequestSchema,
+  accountLogoutResponseSchema,
+  accountSessionSchema,
+  accountSetupRequestSchema,
   doorGuestOpenRequestSchema,
   doorGuestStateSchema,
   friendInviteRedeemSchema,
@@ -58,7 +62,10 @@ export interface ApiRoute {
     | 'invite'
     | 'invite/accept'
     | 'door'
-    | 'door/open';
+    | 'door/open'
+    | 'account/login'
+    | 'account/setup'
+    | 'account/logout';
   request?: z.ZodType;
   query?: z.ZodType;
   response: z.ZodType;
@@ -75,9 +82,10 @@ export interface ApiRoute {
   friend?: true;
   /**
    * M39 Teil 2: the token is an invitation or a guest door link, not a friend or a share
-   * link. These routes never take X-Share-Game or X-Share-Pin.
+   * link. These routes never take X-Share-Game or X-Share-Pin. M44 `none`: no token at
+   * all (account login); an Authorization header is not forwarded.
    */
-  token?: 'invite' | 'door';
+  token?: 'invite' | 'door' | 'none';
 }
 
 export const API_ROUTES: readonly ApiRoute[] = [
@@ -244,6 +252,34 @@ export const API_ROUTES: readonly ApiRoute[] = [
     name: 'friend/create',
     request: friendCreateGameRequestSchema,
     response: friendCreateInfoSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  // M44 accounts: login (no token), password from the personal link, logout.
+  {
+    method: 'POST',
+    name: 'account/login',
+    request: accountLoginRequestSchema,
+    response: accountSessionSchema,
+    freeText: false,
+    budget: 'api',
+    token: 'none',
+  },
+  {
+    method: 'POST',
+    name: 'account/setup',
+    request: accountSetupRequestSchema,
+    response: accountSessionSchema,
+    freeText: false,
+    budget: 'api',
+    friend: true,
+  },
+  {
+    method: 'POST',
+    name: 'account/logout',
+    request: z.strictObject({}),
+    response: accountLogoutResponseSchema,
     freeText: false,
     budget: 'api',
     friend: true,

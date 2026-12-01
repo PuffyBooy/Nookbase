@@ -12,6 +12,10 @@ import type {
 import fastifyRateLimit from '@fastify/rate-limit';
 import { z } from 'zod';
 import {
+  accountLoginRequestSchema,
+  accountLogoutResponseSchema,
+  accountSessionSchema,
+  accountSetupRequestSchema,
   FRIEND_GAME_HEADER,
   friendCreateGameRequestSchema,
   friendCreateInfoSchema,
@@ -43,6 +47,7 @@ import { FailureLimiter, loginLimits } from '../auth/rate-limit.js';
 import type { Clock } from '../clock.js';
 import { sendError } from '../http/errors.js';
 import type { PrintJobService } from '../printer/jobs.js';
+import type { AccountService } from './accounts.js';
 import type { FriendCreateService } from './friend-create.js';
 import type { FriendService } from './friends.js';
 import { WindowLimiter } from './limits.js';
@@ -161,7 +166,13 @@ interface FriendApiOptions {
   invites?: InviteService;
   /** M26b: friends create own game servers (GET/POST friend/create). */
   friendCreate?: FriendCreateService;
+  /** M44: login, password setup and logout of accounts. */
+  accounts?: AccountService;
 }
+
+/** M44: login tries per IP and 15 minutes (on top of the per-account lock). */
+export const ACCOUNT_LOGIN_IP_LIMIT = 10;
+const ACCOUNT_LOGIN_WINDOW_MS = 15 * 60_000;
 
 /**
  * status, action, console (GET/POST), whitelist. Same handlers for the
@@ -275,6 +286,50 @@ async function friendApi(app: FastifyInstance, o: FriendApiOptions): Promise<voi
       const { friend, ip } = await friendOf(request);
       const body = friendCreateGameRequestSchema.parse(request.body);
       return strictOut(friendCreateInfoSchema, await fc.request(friend, body, ip, o.via));
+    });
+  }
+
+  // M44: accounts. Login needs no token; setup takes the personal link (and its PIN).
+  const accounts = o.accounts;
+  if (accounts) {
+    const loginLimit = new WindowLimiter(ACCOUNT_LOGIN_IP_LIMIT, ACCOUNT_LOGIN_WINDOW_MS, o.now);
+    app.post('/account/login', async (request) => {
+      const ip = o.ip(request);
+      const waitIp = limits.api.ip.hit(ip) ?? loginLimit.hit(ip);
+      if (waitIp !== null) throw new ShareError(429, 'rate_limited', { retryAfter: waitIp });
+      if (header(request, FRIEND_GAME_HEADER) !== undefined) {
+        throw new ShareError(400, 'invalid_input');
+      }
+      const parsed = accountLoginRequestSchema.safeParse(request.body);
+      // A malformed name is a failed login like an unknown one (no hint which it was).
+      if (!parsed.success) throw new ShareError(401, 'login_failed');
+      const { username, password } = parsed.data;
+      return strictOut(accountSessionSchema, await accounts.login(username, password, ip, o.via));
+    });
+    app.post('/account/setup', async (request) => {
+      const ip = o.ip(request);
+      const waitIp = limits.api.ip.hit(ip) ?? loginLimit.hit(ip);
+      if (waitIp !== null) throw new ShareError(429, 'rate_limited', { retryAfter: waitIp });
+      if (header(request, FRIEND_GAME_HEADER) !== undefined) {
+        throw new ShareError(400, 'invalid_input');
+      }
+      const body = accountSetupRequestSchema.parse(request.body);
+      const friend = await o.friends.authenticateLink(
+        o.token(request),
+        header(request, 'x-share-pin'),
+        ip,
+        o.via,
+      );
+      return strictOut(accountSessionSchema, await accounts.setup(friend, body, ip, o.via));
+    });
+    app.post('/account/logout', async (request) => {
+      const { friend } = await friendOf(request);
+      const token = o.token(request);
+      // Only a session ends here; a personal link stays as it is.
+      if (token !== undefined && accounts.sessionFriend(token) === friend.id) {
+        accounts.logout(token);
+      }
+      return strictOut(accountLogoutResponseSchema, { ok: true });
     });
   }
 
@@ -445,6 +500,7 @@ export interface ShareTailnetOptions {
   portal?: FriendPortalService;
   invites?: InviteService;
   friendCreate?: FriendCreateService;
+  accounts?: AccountService;
 }
 
 function shareTokenFromAuthorization(request: FastifyRequest): string | undefined {
@@ -488,6 +544,7 @@ export const shareTailnetRoutes: FastifyPluginAsync<ShareTailnetOptions> = async
         ...(o.portal ? { portal: o.portal } : {}),
         ...(o.invites ? { invites: o.invites } : {}),
         ...(o.friendCreate ? { friendCreate: o.friendCreate } : {}),
+        ...(o.accounts ? { accounts: o.accounts } : {}),
       });
     },
     { prefix: '/api' },
@@ -560,6 +617,7 @@ export interface ShareGatewayOptions {
   portal?: FriendPortalService;
   invites?: InviteService;
   friendCreate?: FriendCreateService;
+  accounts?: AccountService;
 }
 
 function bearer(request: FastifyRequest): string | undefined {
@@ -607,5 +665,6 @@ export const shareGatewayRoutes: FastifyPluginAsync<ShareGatewayOptions> = async
     ...(o.portal ? { portal: o.portal } : {}),
     ...(o.invites ? { invites: o.invites } : {}),
     ...(o.friendCreate ? { friendCreate: o.friendCreate } : {}),
+    ...(o.accounts ? { accounts: o.accounts } : {}),
   });
 };

@@ -30,6 +30,7 @@ export const navDict = defineDict({
     switchbot: 'SwitchBot',
     rack: 'Rack',
     friends: 'Friends',
+    accounts: 'Accounts & roles',
     settings: 'Settings',
   },
   de: {
@@ -60,6 +61,7 @@ export const navDict = defineDict({
     switchbot: 'SwitchBot',
     rack: 'Schrank',
     friends: 'Freunde',
+    accounts: 'Konten & Rechte',
     settings: 'Einstellungen',
   },
 });

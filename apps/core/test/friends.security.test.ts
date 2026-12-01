@@ -130,7 +130,6 @@ describe('friends admin routes', () => {
       },
       { name: '<script>', expires: '7d', grants: [{ gameId: g.id, perms: ['power'] }] },
       { name: 'Max', expires: '7d', grants: [{ gameId: g.id, perms: ['create'] }] },
-      { name: 'Max', expires: '7d', grants: [] },
     ]) {
       const res = await gameRequest(s, 'POST', '/api/friends', body);
       expect(res.statusCode, JSON.stringify(body)).toBe(400);

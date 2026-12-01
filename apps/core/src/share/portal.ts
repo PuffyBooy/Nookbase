@@ -22,6 +22,8 @@ export interface FriendPortalDeps {
   extras?: () => PortalExtras | null;
   /** M26c: create quota at a glance (null: no right to create servers). */
   quota?: (f: StoredFriend) => FriendPortal['quota'];
+  /** M44: the account (user name, role). */
+  account?: (f: StoredFriend) => FriendPortal['account'];
 }
 
 const JOBS_MAX = 50;
@@ -39,6 +41,11 @@ export class FriendPortalService {
     const extras = this.deps.extras?.() ?? null;
     return strictOut(friendPortalSchema, {
       person: overview.person,
+      account: this.deps.account?.(f) ?? {
+        username: f.login?.username ?? null,
+        roleId: null,
+        role: null,
+      },
       expiresAt: overview.expiresAt,
       minecraftName: overview.minecraftName,
       games: overview.games,

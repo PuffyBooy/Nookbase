@@ -49,13 +49,14 @@ import { tr } from '../i18n/dict.js';
 import { navDict } from '../i18n/shell.js';
 import { overviewDict } from '../pages/overview/i18n.js';
 import { pageMetaDict } from './i18n.js';
-import { gameFriendCreateDict, gameFriendsDict } from '../pages/games/i18n.js';
+import { gameAccountsDict, gameFriendCreateDict, gameFriendsDict } from '../pages/games/i18n.js';
 
 const ov = tr(overviewDict);
 const t = tr(pageMetaDict);
 const nav = tr(navDict);
 const fr = tr(gameFriendsDict);
 const frc = tr(gameFriendCreateDict);
+const acc = tr(gameAccountsDict);
 
 export interface PageMeta {
   /** Statussatz in the display style. Problems first. */
@@ -136,7 +137,8 @@ export function repoDetailId(pathname: string): string | null {
 
 export function gameDetailId(pathname: string): string | null {
   const m = /^\/games\/([A-Za-z0-9_-]{8,64})\/?$/.exec(pathname);
-  return m?.[1] && m[1] !== 'new' ? m[1] : null;
+  // Fixed sub pages of /games are no game ids ("accounts" has 8 letters, like an id).
+  return m?.[1] && m[1] !== 'new' && m[1] !== 'accounts' ? m[1] : null;
 }
 
 /** Pages that read the game list in the shell header. */
@@ -344,6 +346,14 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
     return {
       title: plain(fr('title')),
       sub: frc('pageSub'),
+      serverSwitch: false,
+    };
+  }
+
+  if (pathname === '/games/accounts') {
+    return {
+      title: plain(acc('title')),
+      sub: acc('pageSub'),
       serverSwitch: false,
     };
   }

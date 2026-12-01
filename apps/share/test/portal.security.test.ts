@@ -10,6 +10,7 @@ import type { Harness } from './helpers.js';
 
 const portal = {
   person: 'Max',
+  account: { username: 'max', roleId: 'friend', role: 'Freund' },
   expiresAt: null,
   minecraftName: null,
   games: [

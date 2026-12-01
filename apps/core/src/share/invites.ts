@@ -14,6 +14,7 @@ import {
   type InviteCreateRequest,
   type InviteInfo,
   type InviteLinkExpiry,
+  type AccountSession,
   type SharePerm,
 } from '@hz/shared';
 import type { Clock } from '../clock.js';
@@ -27,6 +28,7 @@ import { HttpError } from '../http/errors.js';
 import type { ModuleService } from '../modules/service.js';
 import type { FriendLink, PrintJobService } from '../printer/jobs.js';
 import type { ProjectService } from '../projects/service.js';
+import type { AccountService } from './accounts.js';
 import type { FriendService, StoredFriend } from './friends.js';
 import type { PortalExtras } from './portal.js';
 import { ShareError, type ShareService } from './service.js';
@@ -343,11 +345,28 @@ export class InviteService implements PortalExtras {
     return this.view(next);
   }
 
+  /** M44: own print access from the account's role (accounts.ts). */
+  private accountPrint: (f: StoredFriend) => boolean = () => false;
+  private accounts: Pick<AccountService, 'prepareNew' | 'sessionFor'> | null = null;
+
+  setAccounts(
+    a: Pick<AccountService, 'prepareNew' | 'sessionFor'>,
+    print: (f: StoredFriend) => boolean,
+  ): void {
+    this.accounts = a;
+    this.accountPrint = print;
+  }
+
+  /** M44: the role's print right may have ended (accounts.ts). */
+  printCleared(friendId: string): void {
+    this.withdrawPrints(friendId);
+  }
+
   /** Without any print access left, the friend's waiting jobs are withdrawn. */
   private withdrawPrints(friendId: string): void {
     const jobs = this.deps.printJobs;
     const f = this.deps.friends.stored(friendId);
-    if (!jobs || !f || this.mine(f, 'print').length > 0) return;
+    if (!jobs || !f || this.mine(f, 'print').length > 0 || this.accountPrint(f)) return;
     const link = { id: ownPrintId(f.id), person: f.name };
     void jobs.withdrawPending(link).catch(() => undefined);
   }
@@ -434,26 +453,40 @@ export class InviteService implements PortalExtras {
   }
 
   /**
-   * A new person redeems: a new friend (M26) with the invitation's right. Returns the
-   * friend's own token (shown once on the page). The friend lasts as long as the right.
+   * A new person redeems: M44 a lasting account (user name, password, default role) with
+   * the invitation's right; the right itself ends as the invitation says. Returns a
+   * session of the new account.
    */
-  async accept(token: string | undefined, name: string, ip: string | null): Promise<string> {
+  async accept(
+    token: string | undefined,
+    req: { name: string; username: string; password: string },
+    ip: string | null,
+  ): Promise<AccountSession> {
+    const accounts = this.accounts;
+    if (!accounts) throw new ShareError(503, 'unavailable');
     const x = this.claim(token);
-    let friendToken: string;
+    let session: AccountSession;
     try {
+      const account = await accounts.prepareNew(
+        req.username,
+        req.password,
+        x.kind === 'game' ? x.perms : [],
+      );
       const made = await this.deps.friends.create({
-        name,
-        expires: x.access ?? 'never',
+        name: req.name,
+        expires: 'never',
         autoWhitelist: false,
         grants: [],
+        account,
       });
-      friendToken = made.token;
       const f = this.deps.friends.stored(made.friend.id);
       if (!f) throw new ShareError(503, 'unavailable');
       try {
         await this.attach(x, f);
       } catch (err) {
+        // The new account goes again (its user name is free for the next try).
         this.deps.friends.revoke(f.id);
+        this.deps.friends.remove(f.id);
         throw err;
       }
       this.audit('invite.redeemed', `friend:${f.id}`, x.id, {
@@ -462,11 +495,12 @@ export class InviteService implements PortalExtras {
         newFriend: true,
         ip,
       });
+      session = accounts.sessionFor(f.id);
     } catch (err) {
       this.unclaim(x.id);
       this.redeemFailed(err);
     }
-    return friendToken;
+    return session;
   }
 
   /** An existing friend redeems on the portal: the right is added to the friend. */
@@ -499,7 +533,9 @@ export class InviteService implements PortalExtras {
 
   ownPrint(f: StoredFriend): FriendLink | null {
     if (!this.deps.printJobs || !this.deps.modules.enabled('printer')) return null;
-    return this.mine(f, 'print').length > 0 ? { id: ownPrintId(f.id), person: f.name } : null;
+    return this.mine(f, 'print').length > 0 || this.accountPrint(f)
+      ? { id: ownPrintId(f.id), person: f.name }
+      : null;
   }
 
   projects(f: StoredFriend): FriendPortal['projects'] {

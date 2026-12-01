@@ -46,6 +46,19 @@ export const friendCreateRequestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64
 
 const unique = (xs: string[]): boolean => new Set(xs).size === xs.length;
 
+export const friendConnectSchema = z
+  .strictObject({
+    address: z
+      .string()
+      .trim()
+      .max(253)
+      .regex(/^$|^[A-Za-z0-9.-]+$/, { message: 'Nur ein Name oder eine IPv4-Adresse' })
+      .default(''),
+    ingressServerId: serverIdSchema.nullable().default(null),
+    portForward: z.boolean().default(false),
+  })
+  .default({ address: '', ingressServerId: null, portForward: false });
+
 export const friendCreateQuotaSchema = z.strictObject({
   maxServers: z.number().int().min(1).max(FRIEND_CREATE_SERVERS_MAX).default(1),
   maxRamGb: z.number().int().min(1).max(FRIEND_CREATE_RAM_GB_MAX).default(4),
@@ -70,18 +83,7 @@ export const friendCreateQuotaSchema = z.strictObject({
    *   portForward (M32, module fritzbox) the ports open on the router while it runs.
    * Never a tailnet address (rejected).
    */
-  connect: z
-    .strictObject({
-      address: z
-        .string()
-        .trim()
-        .max(253)
-        .regex(/^$|^[A-Za-z0-9.-]+$/, { message: 'Nur ein Name oder eine IPv4-Adresse' })
-        .default(''),
-      ingressServerId: serverIdSchema.nullable().default(null),
-      portForward: z.boolean().default(false),
-    })
-    .default({ address: '', ingressServerId: null, portForward: false }),
+  connect: friendConnectSchema,
 });
 export type FriendCreateQuota = z.infer<typeof friendCreateQuotaSchema>;
 export type FriendCreateQuotaInput = z.input<typeof friendCreateQuotaSchema>;

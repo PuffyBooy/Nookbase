@@ -207,6 +207,14 @@ export const shareErrorCodeSchema = z.enum([
   'busy',
   /** Server cannot be reached right now (503). */
   'unavailable',
+  /** M44: the personal link of an account with a login no longer opens it (401). */
+  'login_required',
+  /** M44: user name or password wrong (401), same answer for both. */
+  'login_failed',
+  /** M44: the admin locked the account (403). */
+  'disabled',
+  /** M44: the user name is taken (409). */
+  'username_taken',
   /** Game start refused, not enough RAM free on the server (409). No details for friends. */
   'insufficient_ram',
 ]);

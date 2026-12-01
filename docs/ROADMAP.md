@@ -457,3 +457,16 @@ Wunsch des Eigentümers vom 27.11.2026: Jeder mit dem GitHub-Repo (auch Freunde)
 - **WP README**: neu auf Englisch mit Logo, Banner (`design/brand/`), Screenshots, Schnellstart, Modulen, Sicherheits- und Netzmodell.
 
 **Abnahme:** Eine neue Installation startet auf Englisch; nach dem ersten Admin öffnet sich der Assistent, setzt Name, Logo, Akzent, Theme, Sprache, Module und Startseite und kommt nach „Fertig“ oder „Überspringen“ nicht wieder. Umschalten auf Deutsch wirkt sofort, Zahlen stehen dann als `7,8 GB`. Eine Installation mit Admin aus der Zeit vor M42 bleibt nach dem Update Deutsch und ohne Assistent. Eine Gerätesprache überschreibt die Sprache der Installation. Akzent nur über CSS-Variablen aus `design/tokens.css`, Kontrast pro Preset und Theme getestet. E2E-Smoke `e2e/m42-setup.spec.ts`; ältere Specs laufen weiter auf Deutsch (`E2E_LEGACY_UI_ENV`). Sicherheitstests (`appearance.security.test.ts`): ohne Session 401, Name nur aus erlaubten Zeichen (kein `<`, `>`, keine doppelten Anführungszeichen, keine Steuerzeichen), Fehler ohne Echo der Eingabe, nur bekannte Akzente/Themes/Sprachen, Logo nur PNG/WebP nach Magic Bytes, SVG und HTML 415, falscher Typ 400, zu groß 413, Auslieferung mit `nosniff` und CSP `sandbox`, der öffentliche Auth-State zeigt nur Sprache, Akzent und Theme.
+
+---
+
+## M44: Konten und Rechte für Freunde
+Wunsch des Admins vom 01.12.2026: Ein Freund über einen Einladungslink sah nur den eingeladenen Server und konnte keinen erstellen (Ursache: Einladungen legten Freunde ohne Erstell-Recht an, und das Recht ging nur von Hand mit PIN). Statt temporärer Links ein dauerhaftes Konto und ein Zugriffssystem. Plan: `docs/M44-ACCOUNTS-PLAN.md`. Schemas: `packages/shared/src/api/accounts.ts`. Keine Migration (Login, Rolle, Sperre am Freund in `share.friends`, Rollen in `share.roles`, Sitzungen in `share.sessions`).
+
+- **WP Schema** (`packages/shared`): Benutzername, Passwort, Rollen mit Spielrechten, Druck und Erstell-Kontingent, Sitzung, Admin-Anfragen, neue Fehlercodes.
+- **WP Core** (`apps/core/src/share/accounts.ts`, `accounts-routes.ts`): Login mit Sperre, Sitzungen, Konto aus dem Link, Passwort-Link, Rollen mit Deckel, Erstell-Recht und Druckzugang aus der Rolle, Sperren/Abmelden/Löschen.
+- **WP Share** (`apps/share`): `/s/login`, Konto anlegen im Portal, Einladung mit Benutzername und Passwort, Passwort-Link, Abmelden; Gateway-Route ohne Token für den Login.
+- **WP Web ∥** (`apps/web`): Seite „Konten & Rechte“ (`/games/accounts`): Nutzer mit Rolle, Druck, Sperren, Abmelden, Passwort-Link, Löschen; Rollen-Editor.
+
+**Abnahme:** Eine Einladung legt ein Konto mit Benutzername und Passwort an; der Freund meldet sich auf jedem Gerät unter `/s/login` an und hat mit der Rolle „Freund“ sofort „Server erstellen“ (der Admin bestätigt). Ein Freund mit Link legt im Portal sein Konto an, danach gilt der Link nicht mehr. Der Admin sieht alle Konten, ändert Rolle und Rechte (sofort wirksam), sperrt, meldet ab, schickt einen Passwort-Link und löscht. Sicherheitstests siehe `docs/SECURITY.md` (M44).
+

@@ -9,6 +9,7 @@ import { Dialog } from '../../components/Dialog.js';
 import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
 import { SelectField } from '../../components/SelectField.js';
+import { accountLine, ACCOUNTS_HREF, fetchRoles, rolesKey, type Role } from '../../lib/accounts.js';
 import { isApiError } from '../../lib/api.js';
 import { useGames, useServers, useTemplates } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
@@ -71,6 +72,7 @@ export function FriendsPage(): ReactElement {
   const t = useT(gameFriendsDict);
   const friends = useQuery({ queryKey: friendsKey, queryFn: ({ signal }) => fetchFriends(signal) });
   const games = useGames();
+  const roles = useQuery({ queryKey: rolesKey, queryFn: ({ signal }) => fetchRoles(signal) });
   const [inviting, setInviting] = useState(false);
   const [created, setCreated] = useState<FriendCreated | null>(null);
   const [editing, setEditing] = useState<Friend | null>(null);
@@ -82,6 +84,9 @@ export function FriendsPage(): ReactElement {
   return (
     <>
       <div className="app-toolbar">
+        <Link className="hz-btn hz-btn-secondary hz-btn-md" to={ACCOUNTS_HREF}>
+          {t('accounts')}
+        </Link>
         <Button variant="primary" icon="users" onClick={() => setInviting(true)}>
           {t('invite')}
         </Button>
@@ -102,6 +107,7 @@ export function FriendsPage(): ReactElement {
                 <FriendRow
                   key={f.id}
                   friend={f}
+                  roles={roles.data}
                   onAction={(kind) => (kind === 'edit' ? setEditing(f) : setConfirm({ kind, f }))}
                 />
               ))}
@@ -142,9 +148,12 @@ export function FriendsPage(): ReactElement {
 
 function FriendRow({
   friend: f,
+  roles,
   onAction,
 }: {
   friend: Friend;
+  /** M44: roles for the account line; left out until loaded. */
+  roles: readonly Role[] | undefined;
   onAction: (kind: 'edit' | 'revoke' | 'link' | 'delete') => void;
 }): ReactElement {
   const st = friendState(f);
@@ -164,6 +173,7 @@ function FriendRow({
           </span>
         ))}
         {f.create ? <span className="hz-row-sub">{friendQuotaText(f.create)}</span> : null}
+        {roles ? <span className="hz-row-sub">{accountLine(f, roles)}</span> : null}
       </div>
       <div className="hz-row-meta">
         <StatusDot status={st.status} label={st.tag} />
