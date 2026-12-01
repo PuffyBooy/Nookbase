@@ -308,6 +308,7 @@ export const gameExtrasDict = defineDict({
     kindPrint: '3D print',
     kindProject: 'Project (read only)',
     kindDoor: 'Front door (guest link)',
+    kindAccount: 'Account (sign-up link)',
     hour1: '1 hour',
     day1: '1 day',
     days7: '7 days',
@@ -337,6 +338,7 @@ export const gameExtrasDict = defineDict({
     pickPerm: 'Choose at least one right.',
     shareDoor: 'Hi {name}, with this link you can open the front door once.',
     shareInvite: 'Hi {name}, here is your invitation: {target}.',
+    shareRegister: 'Hi {name}, here is your link to sign up. Choose a user name and password.',
     doorHint:
       'No sign-in, once, then for 5 more minutes. Every opening sends you a push and shows in the door history, with a picture if a camera is set up.',
     // migrate
@@ -377,6 +379,7 @@ export const gameExtrasDict = defineDict({
     kindPrint: '3D-Druck',
     kindProject: 'Projekt (nur lesen)',
     kindDoor: 'Haustür (Gast-Link)',
+    kindAccount: 'Konto (Registrierungslink)',
     hour1: '1 Stunde',
     day1: '1 Tag',
     days7: '7 Tage',
@@ -406,6 +409,8 @@ export const gameExtrasDict = defineDict({
     pickPerm: 'Mindestens ein Recht wählen.',
     shareDoor: 'Hallo {name}, mit diesem Link kannst du einmal die Haustür öffnen.',
     shareInvite: 'Hallo {name}, hier ist deine Einladung: {target}.',
+    shareRegister:
+      'Hallo {name}, hier ist dein Link zum Registrieren. Wähl Benutzername und Passwort.',
     doorHint:
       'Ohne Anmeldung, einmal, danach noch 5 Minuten. Jedes Öffnen schickt dir eine Push und steht im Verlauf der Tür, mit Bild, wenn eine Kamera eingestellt ist.',
     phaseBackup: 'Sichern',
@@ -1936,6 +1941,14 @@ export const gameInviteDict = defineDict({
     validUntil: 'Valid until',
     share: 'Share',
     done: 'Done',
+    role: 'Role',
+    roleHint: 'The role sets every right. Change roles under Accounts & rights.',
+    roleKeep: 'Whoever already has an account keeps their role.',
+    registerIntro:
+      'The person opens the link, chooses user name and password and is signed in right away. What they may do comes from the role.',
+    advanced: 'Advanced',
+    except: 'Fewer rights on this game than the role',
+    exceptHint: 'Only for an exception. Usually the role decides.',
   },
   de: {
     title: 'Einladungen',
@@ -1977,6 +1990,14 @@ export const gameInviteDict = defineDict({
     validUntil: 'Gilt bis',
     share: 'Teilen',
     done: 'Fertig',
+    role: 'Rolle',
+    roleHint: 'Die Rolle legt alle Rechte fest. Rollen änderst du unter Konten & Rechte.',
+    roleKeep: 'Wer schon ein Konto hat, behält seine Rolle.',
+    registerIntro:
+      'Die Person öffnet den Link, wählt Benutzername und Passwort und ist gleich angemeldet. Was sie darf, kommt aus der Rolle.',
+    advanced: 'Erweitert',
+    except: 'Weniger Rechte auf diesem Gameserver als die Rolle',
+    exceptHint: 'Nur für eine Ausnahme. Normal entscheidet die Rolle.',
   },
 });
 
@@ -2208,6 +2229,11 @@ export const gameFriendCreateDict = defineDict({
     none: 'none',
     ownServers: 'Own servers',
     grantsOptional: 'Game servers and rights (optional)',
+    gamesRole: 'Game servers (rights from the role {role})',
+    fromRole: 'Rights from the role: {perms}',
+    exceptGame: 'Fewer rights on {name} than the role',
+    advancedPerson: 'Advanced: exceptions for this person',
+    advancedHint: 'Usually the role decides everything. Only for exceptions.',
     ownServerHint: '{game} · own server',
     ownStays: '{perms}. Stays as long as the friend has access.',
     noPinHint: '{rule} {name} has none. Invite again with a PIN to give the right.',
@@ -2282,6 +2308,11 @@ export const gameFriendCreateDict = defineDict({
     none: 'keine',
     ownServers: 'Eigene Server',
     grantsOptional: 'Gameserver und Rechte (optional)',
+    gamesRole: 'Gameserver (Rechte aus der Rolle {role})',
+    fromRole: 'Rechte aus der Rolle: {perms}',
+    exceptGame: 'Weniger Rechte auf {name} als die Rolle',
+    advancedPerson: 'Erweitert: Ausnahmen für diese Person',
+    advancedHint: 'Normal legt die Rolle alles fest. Nur für Ausnahmen.',
     ownServerHint: '{game} · eigener Server',
     ownStays: '{perms}. Bleibt, solange der Freund Zugang hat.',
     noPinHint: '{rule} {name} hat keine. Lade neu mit PIN ein, um das Recht zu geben.',

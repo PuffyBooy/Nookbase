@@ -30,6 +30,8 @@ const isIsoOrNull = (x: unknown): boolean => x === null || isIso(x);
 
 const PROJECT_STATUS = new Set(['up', 'warn', 'down', 'off']);
 const INVITE_KINDS = new Set(['game', 'print', 'project']);
+/** The invitation page also knows the registration link. */
+const INFO_KINDS = new Set([...INVITE_KINDS, 'account']);
 
 /** Answer of GET /s/api/friend/portal. */
 export function isFriendPortal(x: unknown): x is FriendPortal {
@@ -173,8 +175,9 @@ const PERMS = new Set(Object.keys(RIGHT_TEXT));
 const ACCESS = new Set(['1d', '7d', '14d', '30d', 'never']);
 
 export function isInviteInfo(x: unknown): x is InviteInfo {
-  if (!isObj(x) || !isStr(x.kind) || !INVITE_KINDS.has(x.kind)) return false;
+  if (!isObj(x) || !isStr(x.kind) || !INFO_KINDS.has(x.kind)) return false;
   if (!isStr(x.label) || !isStr(x.target) || !isIso(x.expiresAt)) return false;
+  if (x.role !== null && !isStr(x.role)) return false;
   if (!isStr(x.access) || !ACCESS.has(x.access)) return false;
   return Array.isArray(x.perms) && x.perms.every((p) => isStr(p) && PERMS.has(p));
 }
@@ -193,12 +196,21 @@ const ACCESS_TEXT: Record<InviteInfo['access'], string> = lazyRecord(() => ({
 
 /** "Gameserver survival: Starten und Stoppen · Wünsche" */
 export function inviteWhat(i: InviteInfo): string {
+  if (i.kind === 'account') return tp('whatAccount');
   if (i.kind === 'game') return tp('whatGame', { target: i.target, rights: rightsText(i.perms) });
   if (i.kind === 'print') return tp('whatPrint');
   return tp('whatProject', { target: i.target });
 }
 
+/** "Deine Rolle: Freund. …" (null: invitations without a role). */
+export function inviteRole(i: InviteInfo): string | null {
+  return i.role === null ? null : tp('roleLine', { role: i.role });
+}
+
 export function inviteTerms(i: InviteInfo, now: Date = new Date()): string {
+  if (i.kind === 'account') {
+    return tp('termsAccount', { when: formatWhen(new Date(i.expiresAt), now) });
+  }
   const dur = i.access === 'never' ? tp('noEnd') : tp('forDur', { dur: ACCESS_TEXT[i.access] });
   return tp('terms', { when: formatWhen(new Date(i.expiresAt), now), dur });
 }

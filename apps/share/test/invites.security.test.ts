@@ -42,6 +42,7 @@ beforeEach(() => {
               perms: ['power'],
               expiresAt: '2026-12-01T10:00:00.000Z',
               access: '30d',
+              role: null,
             },
           },
   );

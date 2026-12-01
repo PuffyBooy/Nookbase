@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   DOOR_GUEST_MAX_HOURS,
   DOOR_GUEST_WINDOW_MS,
+  DEFAULT_ROLE_ID,
   INVITES_MAX,
   inviteKindSchema,
   inviteSchema,
@@ -90,6 +91,11 @@ const storedSchema = z.object({
    * null. Fixed per link: choosing a guest lock later never widens a link already out.
    */
   lockKey: z.string().max(100).nullable().optional().catch(null),
+  /**
+   * Role a new person gets. Null: door links and invitations from before roles were part
+   * of them (then the old rule: default role if it covers the rights, else none).
+   */
+  roleId: z.string().nullable().catch(null),
 });
 type Stored = z.infer<typeof storedSchema>;
 
@@ -171,6 +177,7 @@ export class InviteService implements PortalExtras {
 
   private accessActive(x: Stored, now: number): boolean {
     if (x.revokedAt !== null || x.redeemedAt === null || x.friendId === null) return false;
+    if (x.kind === 'account') return false;
     if (x.kind === 'game') {
       const row = x.grantKey === null ? undefined : this.deps.shares.row(x.grantKey);
       return row !== undefined && this.deps.shares.linkState(row) === 'active';
@@ -187,6 +194,9 @@ export class InviteService implements PortalExtras {
       }
       return now < x.expiresAt ? 'open' : 'expired';
     }
+    // A registration link is done once the account exists (the account is managed on
+    // its own page, revoking the link does not delete it).
+    if (x.kind === 'account' && x.redeemedAt !== null) return 'used';
     if (x.redeemedAt !== null) return this.accessActive(x, now) ? 'redeemed' : 'expired';
     return now < x.expiresAt ? 'open' : 'expired';
   }
@@ -204,6 +214,7 @@ export class InviteService implements PortalExtras {
       kind: x.kind,
       label: x.label,
       target: x.target,
+      roleId: x.roleId,
       perms: x.perms,
       state: this.stateOf(x, now),
       createdAt: iso(x.createdAt),
@@ -249,15 +260,33 @@ export class InviteService implements PortalExtras {
     return new HttpError(409, 'conflict', undefined, text);
   }
 
-  private targetOf(req: InviteCreateRequest): {
+  /** The role of a new person (400 when it does not exist). */
+  private roleOf(req: InviteCreateRequest): { roleId: string | null; roleName: string } {
+    if (req.kind === 'door') return { roleId: null, roleName: '' };
+    const roleId = req.roleId ?? DEFAULT_ROLE_ID;
+    const role = this.accounts?.role(roleId);
+    if (!role) throw new HttpError(400, 'invalid_input', undefined, 'Diese Rolle gibt es nicht');
+    return { roleId, roleName: role.name };
+  }
+
+  private targetOf(
+    req: InviteCreateRequest,
+    roleName: string,
+  ): {
     target: string;
     gameId: string | null;
     perms: SharePerm[];
     projectId: string | null;
   } {
     switch (req.kind) {
+      case 'account':
+        return { target: roleName, gameId: null, perms: [], projectId: null };
       case 'game': {
-        const perms = z.array(sharePermSchema).parse(req.perms);
+        // Without an exception every right of the game: the role caps them.
+        const perms =
+          req.perms === undefined
+            ? this.deps.shares.supportedPerms(req.gameId)
+            : z.array(sharePermSchema).parse(req.perms);
         // Same checks as a friend grant (unknown game 404, impossible rights 400).
         this.deps.shares.checkPerms(req.gameId, perms);
         const name = this.deps.games.row(req.gameId)?.name ?? 'Gameserver';
@@ -291,7 +320,8 @@ export class InviteService implements PortalExtras {
 
   /** Creates an invitation. The plain token is returned once and never stored. */
   create(req: InviteCreateRequest): { invite: Invite; token: string } {
-    const { target, gameId, perms, projectId } = this.targetOf(req);
+    const { roleId, roleName } = this.roleOf(req);
+    const { target, gameId, perms, projectId } = this.targetOf(req, roleName);
     const now = this.deps.now();
     const list = this.pruned(this.all(), now);
     if (list.length >= INVITES_MAX) throw this.conflict('Zu viele Einladungslinks');
@@ -306,7 +336,7 @@ export class InviteService implements PortalExtras {
       tokenHash: door ? doorGuestTokenHash(token) : inviteTokenHash(token),
       createdAt: now,
       expiresAt: door ? now + hours * HOUR : now + LINK_MS[req.expires],
-      access: door ? null : req.access,
+      access: door ? null : req.kind === 'account' ? 'never' : req.access,
       revokedAt: null,
       gameId,
       perms,
@@ -318,13 +348,14 @@ export class InviteService implements PortalExtras {
       firstUsedAt: null,
       opens: 0,
       lockKey: door ? (this.deps.door?.guestLockKey() ?? null) : null,
+      roleId,
     };
     this.save([...list, x]);
     this.audit(door ? 'door.guest_link_created' : 'invite.created', 'admin', x.id, {
       kind: x.kind,
       label: x.label,
       target,
-      ...(door ? { hours } : { expires: req.expires, access: x.access, perms }),
+      ...(door ? { hours } : { expires: req.expires, access: x.access, perms, roleId }),
     });
     return { invite: this.view(x), token };
   }
@@ -347,10 +378,10 @@ export class InviteService implements PortalExtras {
 
   /** M44: own print access from the account's role (accounts.ts). */
   private accountPrint: (f: StoredFriend) => boolean = () => false;
-  private accounts: Pick<AccountService, 'prepareNew' | 'sessionFor'> | null = null;
+  private accounts: Pick<AccountService, 'prepareNew' | 'sessionFor' | 'role'> | null = null;
 
   setAccounts(
-    a: Pick<AccountService, 'prepareNew' | 'sessionFor'>,
+    a: Pick<AccountService, 'prepareNew' | 'sessionFor' | 'role'>,
     print: (f: StoredFriend) => boolean,
   ): void {
     this.accounts = a;
@@ -391,13 +422,16 @@ export class InviteService implements PortalExtras {
   info(token: string | undefined): InviteInfo {
     const x = this.openInvite(token);
     if (x.kind === 'door' || x.access === null) throw new ShareError(404, 'not_found');
+    const role = x.roleId === null ? null : (this.accounts?.role(x.roleId) ?? null);
     return {
       kind: x.kind,
       label: x.label,
       target: x.target,
-      perms: x.perms,
+      // What a new person really gets: the role caps the game's rights.
+      perms: role ? x.perms.filter((p) => role.gamePerms.includes(p)) : x.perms,
       expiresAt: iso(x.expiresAt),
       access: x.access,
+      role: role?.name ?? null,
     };
   }
 
@@ -430,7 +464,15 @@ export class InviteService implements PortalExtras {
     let grantKey: string | null = null;
     if (x.kind === 'game') {
       if (x.gameId === null) throw new ShareError(503, 'unavailable');
-      grantKey = await this.deps.friends.addInviteGrant(f.id, x.gameId, x.perms, access);
+      // A friend without a role (from before M44) is not capped by one: the invitation's
+      // role caps this grant instead, so a role invitation never gives more than its role.
+      let perms = x.perms;
+      if (f.roleId === null && x.roleId !== null) {
+        const cap = this.accounts?.role(x.roleId)?.gamePerms ?? [];
+        perms = perms.filter((p) => cap.includes(p));
+        if (perms.length === 0) throw new ShareError(403, 'forbidden');
+      }
+      grantKey = await this.deps.friends.addInviteGrant(f.id, x.gameId, perms, access);
     }
     const ttl = ACCESS_MS[access];
     const next = this.change(x.id, (cur) => ({
@@ -471,6 +513,7 @@ export class InviteService implements PortalExtras {
         req.username,
         req.password,
         x.kind === 'game' ? x.perms : [],
+        x.roleId,
       );
       const made = await this.deps.friends.create({
         name: req.name,
@@ -505,6 +548,8 @@ export class InviteService implements PortalExtras {
 
   /** An existing friend redeems on the portal: the right is added to the friend. */
   async redeemFor(f: StoredFriend, token: string, ip: string | null): Promise<StoredFriend> {
+    // A registration link is for new people only (an account already exists here).
+    if (this.openInvite(token).kind === 'account') throw new ShareError(400, 'invalid_input');
     const x = this.claim(token);
     try {
       await this.attach(x, f);
@@ -564,7 +609,10 @@ export class InviteService implements PortalExtras {
   invitations(f: StoredFriend): FriendPortal['invitations'] {
     const now = this.deps.now();
     return this.all()
-      .filter((x) => x.friendId === f.id && x.redeemedAt !== null && x.kind !== 'door')
+      .filter(
+        (x) =>
+          x.friendId === f.id && x.redeemedAt !== null && x.kind !== 'door' && x.kind !== 'account',
+      )
       .sort((a, b) => (b.redeemedAt ?? 0) - (a.redeemedAt ?? 0))
       .slice(0, 50)
       .map((x) => {

@@ -6,18 +6,22 @@ import { Alert, Button, StatusDot, Tile, Toggle } from '@hz/ui';
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
 import { CopyBlock } from '../../components/CopyBlock.js';
 import { Dialog } from '../../components/Dialog.js';
-import { Field } from '../../components/Field.js';
 import { FormError } from '../../components/FormError.js';
-import { SelectField } from '../../components/SelectField.js';
-import { accountLine, ACCOUNTS_HREF, fetchRoles, rolesKey, type Role } from '../../lib/accounts.js';
+import {
+  accountLine,
+  ACCOUNTS_HREF,
+  fetchRoles,
+  roleName,
+  rolesKey,
+  type Role,
+} from '../../lib/accounts.js';
 import { isApiError } from '../../lib/api.js';
 import { useGames, useServers, useTemplates } from '../../lib/data.js';
 import { errorText } from '../../lib/errors.js';
 import {
-  createFriend,
+  allGrantPerms,
   defaultGrantPerms,
   draftOfFriend,
-  emptyFriendDraft,
   fetchCreateRequests,
   friendCreateRequestsKey,
   friendQuotaText,
@@ -33,7 +37,6 @@ import {
   renewFriendLink,
   revokeFriend,
   updateFriend,
-  validateFriend,
   validateFriendUpdate,
   type Friend,
   type FriendCreated,
@@ -45,14 +48,9 @@ import { encodeQr, qrPath } from '../../lib/qr.js';
 import { fetchIngresses, ingressesKey } from '../../lib/relay.js';
 import { useModules } from '../../lib/useModules.js';
 import { CreateQuotaFields, CreateRequestsTile } from './FriendCreateParts.js';
-import { InvitesTile } from './InvitesTile.js';
-import {
-  EXPIRY_OPTIONS,
-  PERM_TEXT,
-  permsFor,
-  permsText,
-  type ShareExpiry,
-} from '../../lib/shares.js';
+import { InviteCreateDialog, InviteCreatedDialog, InvitesTile } from './InvitesTile.js';
+import type { InviteCreated } from '../../lib/invites.js';
+import { PERM_TEXT, permsFor, permsText } from '../../lib/shares.js';
 import { common } from '../../i18n/common.js';
 import { tr, useT } from '../../i18n/dict.js';
 import { gameFriendCreateDict, gameFriendsDict, gameInviteDict } from './i18n.js';
@@ -74,6 +72,7 @@ export function FriendsPage(): ReactElement {
   const games = useGames();
   const roles = useQuery({ queryKey: rolesKey, queryFn: ({ signal }) => fetchRoles(signal) });
   const [inviting, setInviting] = useState(false);
+  const [invited, setInvited] = useState<InviteCreated | null>(null);
   const [created, setCreated] = useState<FriendCreated | null>(null);
   const [editing, setEditing] = useState<Friend | null>(null);
   const [confirm, setConfirm] = useState<{ kind: 'revoke' | 'link' | 'delete'; f: Friend } | null>(
@@ -118,17 +117,24 @@ export function FriendsPage(): ReactElement {
         <InvitesTile games={games.data ?? []} />
       </div>
       {inviting ? (
-        <InviteDialog
+        // Inviting = a sign-up link with a role (the role decides every right).
+        <InviteCreateDialog
           games={games.data ?? []}
           onClose={() => setInviting(false)}
           onCreated={(c) => {
             setInviting(false);
-            setCreated(c);
+            setInvited(c);
           }}
         />
       ) : null}
+      {invited ? <InviteCreatedDialog created={invited} onClose={() => setInvited(null)} /> : null}
       {editing ? (
-        <EditDialog friend={editing} games={games.data ?? []} onClose={() => setEditing(null)} />
+        <EditDialog
+          friend={editing}
+          games={games.data ?? []}
+          roles={roles.data}
+          onClose={() => setEditing(null)}
+        />
       ) : null}
       {created ? <CreatedDialog created={created} onClose={() => setCreated(null)} /> : null}
       {confirm ? (
@@ -144,6 +150,17 @@ export function FriendsPage(): ReactElement {
       ) : null}
     </>
   );
+}
+
+/** What the friend really may do on a game: the role caps the grant (no role: the grant). */
+function effectivePerms(
+  f: Friend,
+  perms: readonly SharePerm[],
+  roles: readonly Role[] | undefined,
+): SharePerm[] {
+  if (f.account.roleId === null) return [...perms];
+  const role = roles?.find((r) => r.id === f.account.roleId);
+  return role ? perms.filter((p) => role.gamePerms.includes(p)) : [];
 }
 
 function FriendRow({
@@ -169,7 +186,8 @@ function FriendRow({
         </span>
         {f.grants.map((g) => (
           <span className="hz-row-sub" key={g.key}>
-            {g.gameName}: {g.state === 'active' ? permsText(g.perms) : t('takenAway')}
+            {g.gameName}:{' '}
+            {g.state === 'active' ? permsText(effectivePerms(f, g.perms, roles)) : t('takenAway')}
           </span>
         ))}
         {f.create ? <span className="hz-row-sub">{friendQuotaText(f.create)}</span> : null}
@@ -280,156 +298,23 @@ function FriendConfirm({
   );
 }
 
-function InviteDialog({
-  games,
-  onClose,
-  onCreated,
-}: {
-  games: GameSummary[];
-  onClose: () => void;
-  onCreated: (c: FriendCreated) => void;
-}): ReactElement {
-  const t = useT(gameFriendsDict);
-  const ti2 = useT(gameInviteDict);
-  const tc = useT(common);
-  const qc = useQueryClient();
-  const [draft, setDraft] = useState<FriendDraft>(emptyFriendDraft);
-  const [errors, setErrors] = useState<FriendDraftErrors>({});
-  const templates = useTemplates();
-  const servers = useServers();
-  const modules = useModules();
-  const ingresses = useQuery({
-    queryKey: ingressesKey,
-    queryFn: ({ signal }) => fetchIngresses(signal),
-    enabled: draft.canCreate,
-  });
-  const create = useMutation({
-    mutationFn: createFriend,
-    onSuccess: (res) => {
-      void qc.invalidateQueries({ queryKey: friendsKey });
-      onCreated(res);
-    },
-  });
-  const set = <K extends keyof FriendDraft>(key: K, value: FriendDraft[K]): void => {
-    setDraft((d) => ({ ...d, [key]: value }));
-    setErrors((e) => ({ ...e, [key]: undefined }));
-  };
-  const setGrant = (gameId: string, perms: SharePerm[] | null): void => {
-    const next = Object.fromEntries(Object.entries(draft.grants).filter(([id]) => id !== gameId));
-    if (perms !== null) next[gameId] = perms;
-    set('grants', next);
-  };
-  const setQuota = (q: FriendDraft['quota']): void => {
-    setDraft((d) => ({ ...d, quota: q }));
-    setErrors((e) => ({
-      ...e,
-      maxRamGb: undefined,
-      templateIds: undefined,
-      serverIds: undefined,
-      address: undefined,
-    }));
-  };
-
-  function submit(e: FormEvent): void {
-    e.preventDefault();
-    const { errors: errs, body } = validateFriend(draft, isModuleOn(modules, 'fritzbox'));
-    setErrors(errs);
-    if (body && !create.isPending) create.mutate(body);
-  }
-
-  return (
-    <Dialog open onClose={onClose} title={t('invite')} className="app-dialog-wide">
-      <form className="hz-dialog-body" onSubmit={submit} noValidate>
-        <p className="hz-dialog-text">{t('intro')}</p>
-        <div className="app-form-row">
-          <Field
-            label={t('name')}
-            value={draft.name}
-            onChange={(e) => set('name', e.target.value)}
-            placeholder={ti2('forWhomPh')}
-            maxLength={40}
-            autoComplete="off"
-            error={errors.name}
-            data-autofocus=""
-          />
-          <Field
-            label={t('discord')}
-            mono
-            inputMode="numeric"
-            autoComplete="off"
-            maxLength={20}
-            value={draft.discordId}
-            onChange={(e) => set('discordId', e.target.value.replace(/\s/g, ''))}
-            error={errors.discordId}
-          />
-        </div>
-        <GrantsFieldset
-          games={games}
-          grants={draft.grants}
-          optional={draft.canCreate}
-          error={errors.grants}
-          onGrant={setGrant}
-        />
-        <CreateQuotaFields
-          canCreate={draft.canCreate}
-          quota={draft.quota}
-          errors={errors}
-          templates={templates.data ?? []}
-          servers={servers.data ?? []}
-          ingresses={ingresses.data}
-          fritzbox={isModuleOn(modules, 'fritzbox')}
-          onToggle={(on) => set('canCreate', on)}
-          onQuota={setQuota}
-        />
-        <Toggle
-          label={t('autoWl')}
-          hint={t('autoWlHint')}
-          checked={draft.autoWhitelist}
-          onChange={(v) => set('autoWhitelist', v)}
-        />
-        <div className="app-form-row">
-          <SelectField
-            label={t('expiresAfter')}
-            value={draft.expires}
-            onChange={(e) => set('expires', e.target.value as ShareExpiry)}
-            options={EXPIRY_OPTIONS}
-          />
-          <Field
-            label={draft.canCreate ? t('pinLabel') : t('pin')}
-            mono
-            inputMode="numeric"
-            autoComplete="off"
-            maxLength={4}
-            required={draft.canCreate}
-            value={draft.pin}
-            onChange={(e) => set('pin', e.target.value.replace(/\s/g, ''))}
-            placeholder={t('pinPh')}
-            hint={draft.canCreate ? `${pinForCreate()} ${t('pinHint')}` : t('pinHint')}
-            error={errors.pin}
-          />
-        </div>
-        {shownError(create.error) ? <FormError title={shownError(create.error) ?? ''} /> : null}
-        <div className="hz-dialog-foot">
-          <Button onClick={onClose}>{tc('cancel')}</Button>
-          <Button variant="primary" type="submit" icon="link" disabled={create.isPending}>
-            {create.isPending ? t('inviting') : t('inviteBtn')}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
 export function GrantsFieldset({
   games,
   grants,
   optional,
   own,
+  role,
   error,
   onGrant,
 }: {
   games: GameSummary[];
   grants: FriendDraft['grants'];
+  /**
+   * The friend's role: it decides the rights. A game is then only on or off; fewer
+   * rights on one game are an exception under "Erweitert". Null/left out: no role, the
+   * rights per game are set here (friends from before roles).
+   */
+  role?: { name: string; perms: readonly SharePerm[] } | null | undefined;
   /** M26b: servers the friend created; the core keeps these grants, so they are locked. */
   own?: ReadonlySet<string> | undefined;
   /** With "Darf Server erstellen" the friend may start without any shared game. */
@@ -442,7 +327,13 @@ export function GrantsFieldset({
   const fc = useT(gameFriendCreateDict);
   return (
     <fieldset className="app-fieldset">
-      <legend className="hz-label">{optional ? fc('grantsOptional') : ti2('gameAndRights')}</legend>
+      <legend className="hz-label">
+        {role
+          ? fc('gamesRole', { role: role.name })
+          : optional
+            ? fc('grantsOptional')
+            : ti2('gameAndRights')}
+      </legend>
       {games.length === 0 ? <p className="app-text">{t('noGames')}</p> : null}
       {games.map((g) => {
         const perms = grants[g.id];
@@ -458,6 +349,52 @@ export function GrantsFieldset({
               <span className="hz-field-hint">
                 {fc('ownStays', { perms: permsText(perms ?? [...FRIEND_OWN_PERMS]) })}
               </span>
+            </div>
+          );
+        }
+        if (role) {
+          const all = allGrantPerms(g.templateId, g.rcon);
+          const except = perms !== undefined && all.some((p) => !perms.includes(p));
+          return (
+            <div key={g.id} className="app-stack">
+              <Toggle
+                label={g.name}
+                hint={g.game}
+                checked={perms !== undefined}
+                onChange={(on) => onGrant(g.id, on ? all : null)}
+              />
+              {perms !== undefined ? (
+                <>
+                  <span className="hz-field-hint">
+                    {fc('fromRole', {
+                      perms: permsText(perms.filter((p) => role.perms.includes(p))),
+                    })}
+                  </span>
+                  <details className="app-advanced" open={except || undefined}>
+                    <summary>{ti2('advanced')}</summary>
+                    <div className="app-stack">
+                      <Toggle
+                        label={fc('exceptGame', { name: g.name })}
+                        hint={ti2('exceptHint')}
+                        checked={except}
+                        onChange={(on) => onGrant(g.id, on ? ['power'] : all)}
+                      />
+                      {except
+                        ? all.map((p) => (
+                            <Toggle
+                              key={p}
+                              label={PERM_TEXT[p]}
+                              checked={perms.includes(p)}
+                              onChange={(on) =>
+                                onGrant(g.id, on ? [...perms, p] : perms.filter((x) => x !== p))
+                              }
+                            />
+                          ))
+                        : null}
+                    </div>
+                  </details>
+                </>
+              ) : null}
             </div>
           );
         }
@@ -505,12 +442,16 @@ export function GrantsFieldset({
 function EditDialog({
   friend,
   games,
+  roles,
   onClose,
 }: {
   friend: Friend;
   games: GameSummary[];
+  roles: readonly Role[] | undefined;
   onClose: () => void;
 }): ReactElement {
+  const ti2 = useT(gameInviteDict);
+  const role = roles?.find((r) => r.id === friend.account.roleId) ?? null;
   const t = useT(gameFriendsDict);
   const fc = useT(gameFriendCreateDict);
   const tc = useT(common);
@@ -571,6 +512,20 @@ function EditDialog({
   const noPin = friend.hasPin
     ? undefined
     : fc('noPinHint', { rule: pinForCreate(), name: friend.name });
+  const quotaFields = (
+    <CreateQuotaFields
+      canCreate={draft.canCreate}
+      quota={draft.quota}
+      errors={errors}
+      templates={templates.data ?? []}
+      servers={servers.data ?? []}
+      ingresses={ingresses.data}
+      fritzbox={isModuleOn(modules, 'fritzbox')}
+      disabledHint={noPin}
+      onToggle={(on) => set('canCreate', on)}
+      onQuota={setQuota}
+    />
+  );
   return (
     <Dialog
       open
@@ -580,26 +535,28 @@ function EditDialog({
     >
       <form className="hz-dialog-body" onSubmit={submit} noValidate>
         <p className="hz-dialog-text">{fc('editIntro')}</p>
+        {role ? <p className="hz-field-hint">{ti2('roleHint')}</p> : null}
         <GrantsFieldset
           games={games}
           grants={draft.grants}
           optional={draft.canCreate}
           own={own}
+          role={role ? { name: roleName(role), perms: role.gamePerms } : null}
           error={errors.grants}
           onGrant={setGrant}
         />
-        <CreateQuotaFields
-          canCreate={draft.canCreate}
-          quota={draft.quota}
-          errors={errors}
-          templates={templates.data ?? []}
-          servers={servers.data ?? []}
-          ingresses={ingresses.data}
-          fritzbox={isModuleOn(modules, 'fritzbox')}
-          disabledHint={noPin}
-          onToggle={(on) => set('canCreate', on)}
-          onQuota={setQuota}
-        />
+        {role ? (
+          // The role decides; the own quota of this person is only an exception.
+          <details className="app-advanced" open={draft.canCreate || undefined}>
+            <summary>{fc('advancedPerson')}</summary>
+            <div className="app-stack">
+              <p className="hz-field-hint">{fc('advancedHint')}</p>
+              {quotaFields}
+            </div>
+          </details>
+        ) : (
+          quotaFields
+        )}
         {errors.pin ? <FormError title={errors.pin} /> : null}
         <Toggle
           label={t('autoWl')}

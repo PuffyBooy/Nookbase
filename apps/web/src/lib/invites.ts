@@ -1,4 +1,5 @@
 import {
+  DEFAULT_ROLE_ID,
   DOOR_GUEST_MAX_HOURS,
   inviteCreateResponseSchema,
   inviteListResponseSchema,
@@ -52,6 +53,7 @@ export const KIND_TEXT: Record<InviteKind, string> = lazyLabels(gx, {
   print: 'kindPrint',
   project: 'kindProject',
   door: 'kindDoor',
+  account: 'kindAccount',
 });
 
 const EXPIRY_LABEL = lazyLabels(gx, {
@@ -114,7 +116,14 @@ export function inviteState(i: Invite, now: Date = new Date()): InviteStateView 
             when: i.friend ? gx('byFriend', { name: i.friend }) : gx('redeemed'),
           };
     case 'used':
-      return { status: 'off', tag: gx('tagSpent'), when: gx('windowOver') };
+      // A registration link is done once the account exists.
+      return i.kind === 'account'
+        ? {
+            status: 'ok',
+            tag: gx('tagRedeemed'),
+            when: i.friend ? gx('byFriend', { name: i.friend }) : gx('redeemed'),
+          }
+        : { status: 'off', tag: gx('tagSpent'), when: gx('windowOver') };
     case 'expired':
       return { status: 'off', tag: gx('tagExpired'), when: gx('expired') };
     case 'revoked':
@@ -145,6 +154,10 @@ export function inviteActive(i: Invite): boolean {
 export interface InviteDraft {
   kind: InviteKind;
   label: string;
+  /** Role of a new person: it decides every right. */
+  roleId: string;
+  /** "Erweitert": fewer rights on this game than the role (off: the role decides). */
+  except: boolean;
   expires: InviteLinkExpiry;
   access: ShareExpiry;
   gameId: string;
@@ -154,8 +167,10 @@ export interface InviteDraft {
 }
 
 export const emptyInviteDraft = (): InviteDraft => ({
-  kind: 'game',
+  kind: 'account',
   label: '',
+  roleId: DEFAULT_ROLE_ID,
+  except: false,
   expires: '7d',
   access: '30d',
   gameId: '',
@@ -178,12 +193,26 @@ export function validateInvite(d: InviteDraft): {
   if (d.kind === 'game' && !d.gameId) errors.target = gx('pickGame');
   if (d.kind === 'project' && !d.projectId) errors.target = gx('pickProject');
   const perms = PERM_ORDER.filter((p) => d.perms.includes(p));
-  if (d.kind === 'game' && perms.length === 0) errors.perms = gx('pickPerm');
+  if (d.kind === 'game' && d.except && perms.length === 0) errors.perms = gx('pickPerm');
   if (Object.keys(errors).length || !label.success) return { errors, body: null };
-  const common = { label: label.data, expires: d.expires, access: d.access };
+  const common = { label: label.data, expires: d.expires, access: d.access, roleId: d.roleId };
   switch (d.kind) {
+    case 'account':
+      return {
+        errors,
+        body: { kind: 'account', label: label.data, expires: d.expires, roleId: d.roleId },
+      };
     case 'game':
-      return { errors, body: { kind: 'game', ...common, gameId: d.gameId, perms } };
+      return {
+        errors,
+        body: {
+          kind: 'game',
+          ...common,
+          gameId: d.gameId,
+          // Without the exception the role decides (the core gives every game right).
+          ...(d.except ? { perms } : {}),
+        },
+      };
     case 'print':
       return { errors, body: { kind: 'print', ...common } };
     case 'project':
@@ -202,9 +231,9 @@ export function validateInvite(d: InviteDraft): {
 
 /** Text for the phone's share menu. */
 export function inviteShareText(c: InviteCreated): string {
-  return c.invite.kind === 'door'
-    ? gx('shareDoor', { name: c.invite.label })
-    : gx('shareInvite', { name: c.invite.label, target: c.invite.target });
+  if (c.invite.kind === 'door') return gx('shareDoor', { name: c.invite.label });
+  if (c.invite.kind === 'account') return gx('shareRegister', { name: c.invite.label });
+  return gx('shareInvite', { name: c.invite.label, target: c.invite.target });
 }
 
 /** Hint in the create dialog of a guest door link (the picture needs a camera). */

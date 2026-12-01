@@ -3,6 +3,7 @@ import { doorFailure, doorStateText, doorTokenFromPath, isDoorGuestState } from 
 import { tokenFromPath } from './logic.js';
 import {
   inviteFailure,
+  inviteRole,
   inviteTerms,
   inviteTokenFromPath,
   inviteTokenFromText,
@@ -44,6 +45,7 @@ const info: InviteInfo = {
   perms: ['power', 'wish'],
   expiresAt: '2026-12-01T10:00:00.000Z',
   access: '30d',
+  role: null,
 };
 
 describe('invitation', () => {
@@ -52,6 +54,8 @@ describe('invitation', () => {
     expect(isInviteInfo({ ...info, kind: 'door' })).toBe(false);
     expect(isInviteInfo({ ...info, perms: ['admin'] })).toBe(false);
     expect(isInviteInfo({ ...info, access: 'forever' })).toBe(false);
+    expect(isInviteInfo({ ...info, kind: 'account', role: 'Freund' })).toBe(true);
+    expect(isInviteInfo({ ...info, role: 7 })).toBe(false);
     expect(isInviteAccepted({ token: T })).toBe(true);
     expect(isInviteAccepted({ token: 'short' })).toBe(false);
   });
@@ -61,6 +65,11 @@ describe('invitation', () => {
     expect(inviteWhat({ ...info, kind: 'print', perms: [] })).toContain('3D-Drucker');
     expect(inviteTerms(info)).toContain('Das Recht gilt für 30 Tage.');
     expect(inviteTerms({ ...info, access: 'never' })).toContain('ohne Ende');
+    const reg: InviteInfo = { ...info, kind: 'account', perms: [], role: 'Freund' };
+    expect(inviteWhat(reg)).toContain('eigenes Konto');
+    expect(inviteRole(reg)).toBe('Deine Rolle: Freund. Sie legt fest, was du darfst.');
+    expect(inviteRole(info)).toBeNull();
+    expect(inviteTerms(reg)).toMatch(/^Einmal nutzbar, bis /);
     expect(personError('')).toBe('Name eingeben.');
     expect(personError('<b>')).not.toBeNull();
     expect(personError('Lena B.')).toBeNull();

@@ -671,6 +671,7 @@ export class AccountService {
     username: string,
     password: string,
     perms: readonly SharePerm[],
+    roleId: string | null = null,
   ): Promise<{ username: string; passwordHash: string; roleId: string | null }> {
     const name = accountUsernameSchema.parse(username);
     if (!accountPasswordSchema.safeParse(password).success) {
@@ -680,7 +681,9 @@ export class AccountService {
     return {
       username: name,
       passwordHash: await hashPassword(password),
-      roleId: this.defaultRoleFor(perms),
+      // The invitation's role decides (deleted since: guest, the safest); invitations from
+      // before roles were part of them fall back to the old rule.
+      roleId: roleId === null ? this.defaultRoleFor(perms) : this.role(roleId) ? roleId : 'guest',
     };
   }
 
