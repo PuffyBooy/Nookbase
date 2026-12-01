@@ -180,6 +180,10 @@ export async function withApps(
       case 'app.restore':
         ok({ entries: 3 });
         return;
+      // M43 HTTPS on the tailnet
+      case 'app.https':
+        ok({ enabled: params.enable === true, dnsName: 'heimserver.tail1234.ts.net' });
+        return;
       default:
         e.agent.send({
           type: 'rpc.result',

@@ -12,6 +12,7 @@ import {
   appCatalogIdParamsSchema,
   appCatalogsResponseSchema,
   appCatalogToggleRequestSchema,
+  appHttpsRequestSchema,
   appInstallRequestSchema,
   appParamsUpdateRequestSchema,
   appPreviewResponseSchema,
@@ -197,6 +198,13 @@ export function appRoutes(
       const body = appParamsUpdateRequestSchema.parse(request.body);
       const res = svc.updateParams(id, body.params, body.acceptExceptions);
       return reply.code(202).send(installedAppSchema.parse(res));
+    });
+
+    // M43: share a loopback port of the app as HTTPS on the tailnet (tailscale serve).
+    app.post('/apps/:id/https', { preHandler: stepUp }, async (request) => {
+      const { id } = installedAppIdParamsSchema.parse(request.params);
+      const body = appHttpsRequestSchema.parse(request.body);
+      return installedAppSchema.parse(await svc.setHttps(id, body.key, body.enable));
     });
 
     app.get('/apps/:id/secrets', { preHandler: stepUp }, async (request) => {

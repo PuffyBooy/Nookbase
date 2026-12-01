@@ -119,6 +119,7 @@ describe('agent protocol allowlist', () => {
         'cert.remove',
         'app.backup',
         'app.backups',
+        'app.https',
         'app.remove',
         // M30 (agent-printer.ts)
         'printer.probe',

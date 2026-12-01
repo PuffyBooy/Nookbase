@@ -192,6 +192,7 @@ Die erste Nachricht muss innerhalb von 10 s ein gültiges `hello` sein. Danach a
 | `app.remove` | `{appId, deleteData}`: `compose down` in `/opt/homelab/apps/<appId>/`, mit `deleteData` Ordner löschen (M21) |
 | `app.backup` | `{appId, keep}`: `data/` der App als `tar.zst` nach `/opt/homelab/app-backups/<appId>/`, nur die neuesten `keep` bleiben (M29) |
 | `app.backups` | `{appId}`: Archive der App (nur reguläre Dateien mit eigenem Namensmuster) (M29) |
+| `app.https` | `{appId, port, httpsPort, enable}`: `tailscale serve` auf dem Host für einen 127.0.0.1-Port der App, HTTPS-Port 8443-8499, nie Funnel (M43) |
 | `app.restore` | `{appId, fileName}`: gestoppte App, Archiv geprüft (keine Links, Geräte, `..`), `data/` getauscht, alte Daten als `.data-before-restore` (M29) |
 
 Pfade werden im Agent normalisiert und müssen mit `/opt/homelab/` beginnen. Kein `exec` beliebiger Strings: Jede Aktion ruft feste Programme mit Argument-Arrays auf (`execFile`, nie `shell: true`).

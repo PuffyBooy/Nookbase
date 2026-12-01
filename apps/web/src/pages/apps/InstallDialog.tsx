@@ -149,6 +149,8 @@ export function InstallForm({
   const exceptions = tpl.source === 'builtin' ? tpl.meta.exceptions : [];
   const [accept, setAccept] = useState(false);
   const blocked = tpl.problems ?? [];
+  /** 2026-12-01: the same template is already installed (a second copy is rarely meant). */
+  const already = apps.filter((a) => a.templateId === tpl.meta.id && a.source === tpl.source);
 
   const check = useMutation({ mutationFn: previewApp });
   const install = useMutation({
@@ -329,6 +331,27 @@ export function InstallForm({
               <span className="hz-mono">{tpl.origin.commit.slice(0, 7)}</span>
               {t('importedB', { path: tpl.origin.path })}
             </p>
+          ) : null}
+          {already.length ? (
+            <Alert
+              tone="info"
+              title={t('alreadyInstalled', {
+                name: tpl.meta.name,
+                where: already.map((a) => `${a.serverName} (${a.appId})`).join(', '),
+              })}
+            >
+              <span className="app-alert-line">{t('alreadyText')}</span>
+              {already[0]?.url && already[0].status === 'running' ? (
+                <a
+                  className="hz-btn hz-btn-ghost hz-btn-sm"
+                  href={already[0].url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>{t('alreadyOpen', { name: tpl.meta.name })}</span>
+                </a>
+              ) : null}
+            </Alert>
           ) : null}
           {blocked.length ? (
             <Alert tone="crit" title={t('blocked')}>

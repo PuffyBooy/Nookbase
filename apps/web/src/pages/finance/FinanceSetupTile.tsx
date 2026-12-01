@@ -41,8 +41,8 @@ const PLACEHOLDER: Record<FinanceService, string> = {
 };
 
 /**
- * Einrichtung: the step-by-step guide (Firefly III from the App-Store, tailscale serve,
- * Enable Banking, token) and one form per connection. Tokens are write-only; every change
+ * Einrichtung: the step-by-step guide (Firefly III from the App-Store, HTTPS sharing by
+ * button, Enable Banking, token) and one form per connection. Tokens are write-only; every change
  * needs a code (api() asks on step_up_required).
  */
 export function FinanceSetupTile({
@@ -91,16 +91,10 @@ function Guide(): ReactElement {
         <li>
           {t('under')} {apps} {t('theTemplate')} <strong>Firefly III</strong> {t('itBringsTheData')}
         </li>
-        <li>
-          {t('shareFireflyIiiAnd')} <code>tailscale serve</code> {t('httpsOn')}
-          <code>*.ts.net</code>
-          {t('neverPublicAndCreate')}
-        </li>
-        <li>
-          {t('createAFreeAccount')} <code>https://&lt;importer&gt;/eb-callback</code>{' '}
-          {t('andDownloadTheKey')}
-        </li>
-        <li>{t('enterTheAppId')}</li>
+        <li>{t('stepAccount')}</li>
+        <li>{t('stepHttps')}</li>
+        <li>{t('stepBank')}</li>
+        <li>{t('stepImporter')}</li>
         <li>{t('inFireflyIiiCreate')}</li>
         <li>
           {t('optionalForThePortfolio')} <strong>Ghostfolio</strong> {t('importTheStatementsAnd')}
