@@ -1,4 +1,5 @@
 import {
+  BUILTIN_ROLE_IDS,
   DEFAULT_ROLE_ID,
   DOOR_GUEST_MAX_HOURS,
   inviteCreateResponseSchema,
@@ -12,6 +13,7 @@ import {
   type SharePerm,
 } from '@hz/shared';
 import type { Status } from '@hz/ui';
+import { roleName } from './accounts.js';
 import { api } from './api.js';
 import { formatWhen } from './format.js';
 import { PERM_ORDER, type ShareExpiry } from './shares.js';
@@ -139,7 +141,16 @@ export function inviteState(i: Invite, now: Date = new Date()): InviteStateView 
 
 /** "Gameserver survival · 2× geöffnet" */
 export function inviteSub(i: Invite): string {
-  const parts = [`${KIND_TEXT[i.kind]}: ${i.target}`];
+  // A sign-up link names its role: built-in roles in the UI language.
+  const target =
+    i.kind === 'account' && i.roleId !== null
+      ? roleName({
+          id: i.roleId,
+          name: i.target,
+          builtin: (BUILTIN_ROLE_IDS as readonly string[]).includes(i.roleId),
+        })
+      : i.target;
+  const parts = [`${KIND_TEXT[i.kind]}: ${target}`];
   if (i.kind === 'door')
     parts.push(i.opens === 1 ? gx('openedOnce') : gx('openedN', { n: i.opens }));
   return parts.join(' · ');

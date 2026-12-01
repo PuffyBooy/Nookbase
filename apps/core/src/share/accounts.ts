@@ -330,6 +330,16 @@ export class AccountService {
     if (roleId !== null && !this.role(roleId)) {
       throw new HttpError(400, 'invalid_input', undefined, 'Unbekannte Rolle');
     }
+    // Grants given under a role may hold every right of a game (the role caps them), so
+    // an account with a role never goes back to "no role" (that would lift the cap).
+    if (roleId === null && f.roleId !== null) {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        undefined,
+        'Ein Konto mit Rolle braucht eine Rolle',
+      );
+    }
     const before = new Map([[f.id, this.effective(f)] as const]);
     this.deps.friends.mutate(id, (cur) => ({ ...cur, roleId, printOverride: print }));
     this.audit('account.access_changed', id, { name: f.name, roleId, print });

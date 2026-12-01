@@ -574,12 +574,15 @@ export function validateFriendUpdate(
   };
 }
 
-/** Rights a new grant starts with: start/stop, plus the whitelist request for Minecraft. */
-/** Every right of a game: with a role the role caps them (the role decides). */
+/**
+ * Every right of a game: with a role the role caps them, so the role decides. For an
+ * account with a role the core drops what the game cannot do (e.g. world download).
+ */
 export function allGrantPerms(templateId: string, rcon: boolean): SharePerm[] {
   return permsFor(templateId).filter((p) => p !== 'whitelist_request' || rcon);
 }
 
+/** Rights a new grant starts with: start/stop, plus the whitelist request for Minecraft. */
 export function defaultGrantPerms(templateId: string, rcon: boolean): SharePerm[] {
   return templateId === 'minecraft-java' && rcon ? ['power', 'whitelist_request'] : ['power'];
 }

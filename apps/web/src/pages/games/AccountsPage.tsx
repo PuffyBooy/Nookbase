@@ -244,7 +244,7 @@ export function AccountRow({
               value={roleId}
               onChange={(e) => setRoleId(e.target.value)}
             >
-              {roleOptions(roles).map((o) => (
+              {roleOptions(roles, f.account.roleId === null).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>

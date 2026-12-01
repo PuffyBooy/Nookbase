@@ -423,14 +423,18 @@ export class InviteService implements PortalExtras {
     const x = this.openInvite(token);
     if (x.kind === 'door' || x.access === null) throw new ShareError(404, 'not_found');
     const role = x.roleId === null ? null : (this.accounts?.role(x.roleId) ?? null);
+    // What a new person really gets: the role caps the game's rights (a deleted role:
+    // the new account becomes a guest, so nothing).
+    let perms = x.perms;
+    if (x.roleId !== null) perms = role ? perms.filter((p) => role.gamePerms.includes(p)) : [];
     return {
       kind: x.kind,
       label: x.label,
       target: x.target,
-      // What a new person really gets: the role caps the game's rights.
-      perms: role ? x.perms.filter((p) => role.gamePerms.includes(p)) : x.perms,
+      perms,
       expiresAt: iso(x.expiresAt),
       access: x.access,
+      roleId: role ? x.roleId : null,
       role: role?.name ?? null,
     };
   }
@@ -464,10 +468,11 @@ export class InviteService implements PortalExtras {
     let grantKey: string | null = null;
     if (x.kind === 'game') {
       if (x.gameId === null) throw new ShareError(503, 'unavailable');
-      // A friend without a role (from before M44) is not capped by one: the invitation's
-      // role caps this grant instead, so a role invitation never gives more than its role.
+      // A friend whose role is not the invitation's (an existing account, or one from
+      // before roles): the invitation's role caps this grant as well, so redeeming never
+      // gives more than the invitation's role (the friend's own role caps at runtime).
       let perms = x.perms;
-      if (f.roleId === null && x.roleId !== null) {
+      if (x.roleId !== null && f.roleId !== x.roleId) {
         const cap = this.accounts?.role(x.roleId)?.gamePerms ?? [];
         perms = perms.filter((p) => cap.includes(p));
         if (perms.length === 0) throw new ShareError(403, 'forbidden');

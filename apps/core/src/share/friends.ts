@@ -414,7 +414,18 @@ export class FriendService {
         : req.create === null
           ? null
           : this.checkCreate(req.create, f.pinHash !== null || f.login !== null);
-    const byGame = new Map(req.grants.map((g) => [g.gameId, g.perms]));
+    // With a role the dialog sends every right of a game (the role caps them): what the
+    // game cannot do (no whitelist, no world folders) is dropped instead of refused.
+    const grants =
+      f.roleId === null
+        ? req.grants
+        : req.grants.map((g) => {
+            const can = this.deps.shares.supportedPerms(g.gameId);
+            const perms = g.perms.filter((p) => can.includes(p));
+            if (perms.length === 0) throw new HttpError(400, 'invalid_input');
+            return { ...g, perms };
+          });
+    const byGame = new Map(grants.map((g) => [g.gameId, g.perms]));
     const keep: string[] = [];
     const drop: string[] = [];
     const seen = new Set<string>();
@@ -451,7 +462,7 @@ export class FriendService {
     });
     const added = await this.createGrants(
       f.name,
-      req.grants.filter((g) => !seen.has(g.gameId)),
+      grants.filter((g) => !seen.has(g.gameId)),
     );
     for (const k of kept) this.deps.shares.setPerms(k.key, k.perms);
     for (const key of drop) this.deps.shares.revoke(key);
@@ -462,7 +473,7 @@ export class FriendService {
       create: quota,
     }));
     this.audit('friend.updated', id, {
-      games: req.grants.map((g) => ({ gameId: g.gameId, perms: g.perms })),
+      games: grants.map((g) => ({ gameId: g.gameId, perms: g.perms })),
       autoWhitelist: req.autoWhitelist,
       ...(req.create === undefined ? {} : { create: quota }),
     });

@@ -99,7 +99,7 @@ export const inviteCreateRequestSchema = z.discriminatedUnion('kind', [
     ...roleField,
     gameId: gameIdSchema,
     /** Optional exception: fewer rights on this game than the role (omitted: the role). */
-    perms: z.array(sharePermSchema).min(1).max(7).optional(),
+    perms: z.array(sharePermSchema).min(1).max(sharePermSchema.options.length).optional(),
   }),
   z.strictObject({
     kind: z.literal('print'),
@@ -192,7 +192,8 @@ export const inviteInfoSchema = z.strictObject({
   perms: z.array(sharePermSchema),
   expiresAt: z.iso.datetime(),
   access: shareExpirySchema,
-  /** Name of the role a new account gets (null: the default rule). */
+  /** Role a new account gets (null: the default rule); built-in ones are named by the page. */
+  roleId: roleIdSchema.nullable(),
   role: z.string().max(40).nullable(),
 });
 export type InviteInfo = z.infer<typeof inviteInfoSchema>;

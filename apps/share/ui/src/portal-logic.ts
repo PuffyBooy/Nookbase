@@ -178,6 +178,7 @@ export function isInviteInfo(x: unknown): x is InviteInfo {
   if (!isObj(x) || !isStr(x.kind) || !INFO_KINDS.has(x.kind)) return false;
   if (!isStr(x.label) || !isStr(x.target) || !isIso(x.expiresAt)) return false;
   if (x.role !== null && !isStr(x.role)) return false;
+  if (x.roleId !== null && !isStr(x.roleId)) return false;
   if (!isStr(x.access) || !ACCESS.has(x.access)) return false;
   return Array.isArray(x.perms) && x.perms.every((p) => isStr(p) && PERMS.has(p));
 }
@@ -204,7 +205,15 @@ export function inviteWhat(i: InviteInfo): string {
 
 /** "Deine Rolle: Freund. …" (null: invitations without a role). */
 export function inviteRole(i: InviteInfo): string | null {
-  return i.role === null ? null : tp('roleLine', { role: i.role });
+  if (i.role === null) return null;
+  // Built-in roles in the page's language, own roles as the admin named them.
+  const builtin: Record<string, string> = {
+    guest: tp('roleGuest'),
+    friend: tp('roleFriend'),
+    trusted: tp('roleTrusted'),
+  };
+  const role = (i.roleId === null ? undefined : builtin[i.roleId]) ?? i.role;
+  return tp('roleLine', { role });
 }
 
 export function inviteTerms(i: InviteInfo, now: Date = new Date()): string {

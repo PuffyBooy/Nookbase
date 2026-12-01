@@ -45,6 +45,7 @@ const info: InviteInfo = {
   perms: ['power', 'wish'],
   expiresAt: '2026-12-01T10:00:00.000Z',
   access: '30d',
+  roleId: null,
   role: null,
 };
 
@@ -65,7 +66,16 @@ describe('invitation', () => {
     expect(inviteWhat({ ...info, kind: 'print', perms: [] })).toContain('3D-Drucker');
     expect(inviteTerms(info)).toContain('Das Recht gilt für 30 Tage.');
     expect(inviteTerms({ ...info, access: 'never' })).toContain('ohne Ende');
-    const reg: InviteInfo = { ...info, kind: 'account', perms: [], role: 'Freund' };
+    const reg: InviteInfo = {
+      ...info,
+      kind: 'account',
+      perms: [],
+      roleId: 'friend',
+      role: 'Freund',
+    };
+    expect(inviteRole({ ...reg, roleId: 'crew', role: 'Crew' })).toBe(
+      'Deine Rolle: Crew. Sie legt fest, was du darfst.',
+    );
     expect(inviteWhat(reg)).toContain('eigenes Konto');
     expect(inviteRole(reg)).toBe('Deine Rolle: Freund. Sie legt fest, was du darfst.');
     expect(inviteRole(info)).toBeNull();

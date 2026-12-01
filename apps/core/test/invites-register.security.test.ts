@@ -196,4 +196,80 @@ describe('the role decides the game rights', () => {
     expect(perms).toContain('power');
     expect(perms).not.toContain('console_write');
   });
+
+  it('an account with a higher role redeeming a guest invitation gets at most guest', async () => {
+    const s = await setup();
+    const g = await readyGame(s);
+    const reg = await createInvite(s, { kind: 'account', roleId: 'trusted' });
+    const session = inviteAcceptResponseSchema.parse((await accept(s, reg.token)).json()).token;
+    const { token } = await createInvite(s, {
+      kind: 'game',
+      gameId: g.id,
+      access: '30d',
+      roleId: 'guest',
+    });
+    const r = await friend(s, 'POST', 'friend/invite', {
+      token: session,
+      payload: { invite: token },
+    });
+    // Guest allows no game right: nothing to give.
+    expect(r.statusCode).toBe(403);
+    const { token: t2 } = await createInvite(s, {
+      kind: 'game',
+      gameId: g.id,
+      access: '30d',
+      roleId: 'friend',
+    });
+    const ok = await friend(s, 'POST', 'friend/invite', {
+      token: session,
+      payload: { invite: t2 },
+    });
+    expect(ok.statusCode, ok.body).toBe(200);
+    const perms = friendPortalSchema.parse(ok.json()).games[0]?.perms ?? [];
+    expect(perms).toContain('power');
+    expect(perms).not.toContain('console_write');
+  });
+
+  it('an account with a role never goes back to no role', async () => {
+    const s = await setup();
+    const { token } = await createInvite(s, { kind: 'account', roleId: 'guest' });
+    await accept(s, token);
+    const [f] = await friends(s);
+    await stepUp(s.t, s.secret, s.cookie);
+    const r = await gameRequest(s, 'PUT', `/api/friends/${f?.id ?? ''}/access`, {
+      roleId: null,
+      print: null,
+    });
+    expect(r.statusCode).toBe(400);
+    expect((await friends(s))[0]?.account.roleId).toBe('guest');
+  });
+
+  it('editing an account with a role: every right of the game is fine, unsupported ones dropped', async () => {
+    const s = await setup();
+    const g = await readyGame(s);
+    const { token } = await createInvite(s, { kind: 'account', roleId: 'friend' });
+    await accept(s, token);
+    const [f] = await friends(s);
+    await stepUp(s.t, s.secret, s.cookie);
+    const all = [
+      'power',
+      'restart',
+      'console_read',
+      'console',
+      'console_write',
+      'whitelist',
+      'whitelist_request',
+      'world_download',
+      'print',
+      'wish',
+    ];
+    const r = await gameRequest(s, 'PUT', `/api/friends/${f?.id ?? ''}`, {
+      autoWhitelist: false,
+      grants: [{ gameId: g.id, perms: all }],
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const stored = (await friends(s))[0]?.grants[0]?.perms ?? [];
+    expect(stored).toContain('power');
+    expect(stored.every((p) => all.includes(p))).toBe(true);
+  });
 });
