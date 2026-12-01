@@ -110,6 +110,7 @@ export const errorsDict = defineDict({
     over_budget: 'Cloud budget used up. Only with explicit confirmation.',
     cloud_error: 'Cloud provider not reachable or it refused. Details on the Cloud page.',
     ai_error: 'AI provider not reachable or answer discarded. The rule suggestions keep running.',
+    switchbot_error: 'SwitchBot not reachable or it refused. Details on the SwitchBot page.',
     bad_response: 'Unexpected answer from the hub. Check the versions of core and web.',
     fallback: 'Error in the hub. Check the log of the core container.',
   },
@@ -144,6 +145,8 @@ export const errorsDict = defineDict({
     cloud_error: 'Azure nicht erreichbar oder hat abgelehnt. Details auf der Seite Cloud.',
     ai_error:
       'KI-Anbieter nicht erreichbar oder Antwort verworfen. Die Regel-Vorschläge laufen weiter.',
+    switchbot_error:
+      'SwitchBot nicht erreichbar oder hat abgelehnt. Details auf der Seite SwitchBot.',
     bad_response: 'Antwort der Zentrale unerwartet. Versionen von Core und Web prüfen.',
     fallback: 'Fehler in der Zentrale. Log des Core-Containers prüfen.',
   },

@@ -84,6 +84,32 @@ async function openDetail(): Promise<void> {
   await expect(tileByTitle(page, 'Auslastung')).toBeVisible({ timeout: 15_000 });
 }
 
+/**
+ * The default update window (03:00-05:00 in the core's time zone, Europe/Vienna) lets
+ * the scheduler update the sim agent on its own when CI runs at that hour, while the
+ * Auto-Update test expects the agent still on the old image. Right after the first
+ * connect (the server row exists only then), put the window 12 h away. No step-up:
+ * the reboot switch stays off, and this page must not have a step-up yet.
+ */
+async function moveUpdateWindowAway(id: string): Promise<void> {
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      hourCycle: 'h23',
+      timeZone: 'Europe/Vienna',
+    }).format(new Date()),
+  );
+  const start = `${String((hour + 12) % 24).padStart(2, '0')}:00`;
+  const res = await pageFetch(page, 'PUT', `/api/servers/${id}/update-policy`, {
+    agent: true,
+    core: true,
+    os: false,
+    reboot: false,
+    window: { days: [1, 2, 3, 4, 5, 6, 7], start, durationMin: 30 },
+  });
+  expect(res.status).toBe(200);
+}
+
 test.beforeAll(async ({ browser }) => {
   // signIn and the step-up session may each wait for a fresh TOTP window.
   test.setTimeout(180_000);
@@ -124,6 +150,7 @@ test.beforeAll(async ({ browser }) => {
   await agent.connect();
   serverId = agent.serverId ?? '';
   expect(serverId).not.toBe('');
+  await moveUpdateWindowAway(serverId);
 });
 
 test.afterAll(async () => {

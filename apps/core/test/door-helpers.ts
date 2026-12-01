@@ -53,7 +53,13 @@ export const FULL_SETTINGS: DoorSettings = {
  * service with one registered phone. `configure: false` leaves the door settings empty.
  */
 export async function withDoor(
-  opts: { modules?: Partial<Modules>; configure?: boolean; captureLogs?: boolean } = {},
+  opts: {
+    modules?: Partial<Modules>;
+    configure?: boolean;
+    captureLogs?: boolean;
+    features?: NonNullable<Parameters<typeof makeApp>[0]>['features'];
+    settings?: DoorSettings;
+  } = {},
 ): Promise<DoorSetup> {
   const ha = new FakeHa();
   const t0 = '2026-11-25T11:00:00.000000+00:00';
@@ -72,6 +78,7 @@ export async function withDoor(
     env: { HZ_DATA_DIR: dataDir },
     modules: { door: true, ...opts.modules },
     ...(opts.captureLogs ? { captureLogs: true } : {}),
+    ...(opts.features ? { features: opts.features } : {}),
   });
   const { cookie, secret } = await completeSetup(t);
   const req: DoorSetup['req'] = (method, url, payload) =>
@@ -93,7 +100,7 @@ export async function withDoor(
   }
   if (opts.configure !== false) {
     await stepUp(t, secret, cookie);
-    const res = await req('PUT', '/api/door/settings', FULL_SETTINGS);
+    const res = await req('PUT', '/api/door/settings', opts.settings ?? FULL_SETTINGS);
     if (res.statusCode !== 200) throw new Error(`door settings ${res.statusCode} ${res.body}`);
   }
   return s;

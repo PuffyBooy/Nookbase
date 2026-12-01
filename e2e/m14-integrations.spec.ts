@@ -133,6 +133,9 @@ test('the four modules are off by default and switch on with step-up', async () 
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Hauptnavigation' });
   await expect(nav.getByRole('link', { name: /VMs/ })).toBeVisible();
+  // Netzwerk sits in "Werkzeuge", folded on first visit (six groups, 2026-11-30).
+  const tools = nav.getByRole('button', { name: /Werkzeuge/ });
+  if ((await tools.getAttribute('aria-expanded')) === 'false') await tools.click();
   await expect(nav.getByRole('link', { name: /Netzwerk/ })).toBeVisible();
 });
 
