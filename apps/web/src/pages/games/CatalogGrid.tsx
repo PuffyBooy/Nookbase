@@ -75,11 +75,7 @@ export function CatalogGrid({
   return (
     <div className="app-store">
       {featured && !query ? (
-        <button
-          type="button"
-          className="app-store-hero"
-          onClick={() => onPick(featured.id)}
-        >
+        <button type="button" className="app-store-hero" onClick={() => onPick(featured.id)}>
           <GameCover id={featured.id} photo="hero" className="app-store-hero-art" />
           <span className="app-store-hero-text">
             <span className="app-store-hero-kicker">{t('storeFeatured')}</span>
