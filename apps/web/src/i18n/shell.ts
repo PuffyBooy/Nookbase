@@ -28,6 +28,7 @@ export const navDict = defineDict({
     projects: 'Projects',
     files: 'File requests',
     switchbot: 'SwitchBot',
+    friends: 'Friends',
     settings: 'Settings',
   },
   de: {
@@ -56,6 +57,7 @@ export const navDict = defineDict({
     projects: 'Projekte',
     files: 'Sammel-Links',
     switchbot: 'SwitchBot',
+    friends: 'Freunde',
     settings: 'Einstellungen',
   },
 });
@@ -85,18 +87,20 @@ export const shellDict = defineDict({
 export const navGroupDict = defineDict({
   en: {
     mainNav: 'Main navigation',
+    overview: 'Overview',
     servers: 'Servers',
-    apps: 'Apps and games',
-    network: 'Network and web',
+    games: 'Games and friends',
+    apps: 'Apps and projects',
     home: 'Home',
     tools: 'Tools',
     general: 'General',
   },
   de: {
     mainNav: 'Hauptnavigation',
+    overview: 'Übersicht',
     servers: 'Server',
-    apps: 'Apps und Spiele',
-    network: 'Netzwerk und Web',
+    games: 'Spiele und Freunde',
+    apps: 'Apps und Projekte',
     home: 'Zuhause',
     tools: 'Werkzeuge',
     general: 'Allgemein',

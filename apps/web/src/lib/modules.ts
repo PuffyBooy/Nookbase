@@ -219,6 +219,7 @@ const NAV_MODULES: Record<string, readonly ModuleId[]> = {
   projects: ['projects'],
   files: ['filerequest'],
   switchbot: ['switchbot'],
+  friends: ['games'],
 };
 
 /** First path segment -> modules behind the page ("Netzwerk" gates itself, isNetworkOn). */

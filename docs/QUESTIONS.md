@@ -400,3 +400,6 @@ Agents tragen hier Fragen ein, wenn die Spezifikation fehlt oder sich widerspric
 - Der Gast-Türlink darf zusätzlich ein SwitchBot-Schloss aufsperren (Wunsch über den Koordinator, „Freunde nie, außer über den Gast-Türlink“). Angenommen, sicherste Variante: nur ein vom Admin mit Step-up gewähltes Gast-Schloss, fest pro Link beim Erstellen gespeichert, nie nachträglich erweitert.
 - Kein Webhook der SwitchBot-Cloud (bräuchte eine öffentliche Adresse); stattdessen Abfrage. Bei mehr als etwa 6 Cloud-Schlössern reicht das Tageslimit der API nicht mehr; dann lokal über Home Assistant.
 
+## Seitenleiste in sechs Gruppen (Web)
+
+- 2026-11-30 (Web): **Gruppen und Taste `g`.** Die Seitenleiste ist nach Tätigkeit gruppiert (Übersicht, Server, Spiele und Freunde, Apps und Projekte, Zuhause, Werkzeuge), so von Alex gewünscht, ohne Favoriten. „Freunde“ (`/games/friends`) ist ein eigener Punkt mit der Taste `g` am Ende der Liste, damit sich die Ziffern 1–9 nicht verschieben. Annahme: Auch die Gruppe „Übersicht“ lässt sich einklappen, wie alle anderen; die Gruppe der offenen Seite bleibt immer offen.

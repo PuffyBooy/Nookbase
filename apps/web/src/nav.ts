@@ -59,17 +59,20 @@ export const navItems: NavItem[] = [
   item('files', 'link', '/files', 'u'),
   // Module switchbot (off by default).
   item('switchbot', 'lock', '/switchbot', 'b'),
+  // Friends of the game servers (module games), own entry since the six-group rail.
+  item('friends', 'users', '/games/friends', 'g'),
 ];
 
 /**
- * Sections of the side navigation (2026-11-30, "Oberfläche ordnen"). The flat `navItems`
+ * Sections of the side navigation: six groups by what the admin wants to do (2026-11-30,
+ * "Oberfläche ordnen", regrouped after the design mockups the same day). The flat `navItems`
  * order above stays the source of the shortcut keys (1–9 by position), so muscle memory
  * and the digits keep working; the rail only shows the items grouped. Items of
  * switched-off modules are left out, empty sections disappear.
  */
 export interface NavGroup {
   id: string;
-  /** Section title; null for the top block (Übersicht, Meldungen) without a heading. */
+  /** Section title; null would render the block without a heading (none uses it now). */
   label: string | null;
   /** Item ids in display order. */
   items: readonly string[];
@@ -81,7 +84,7 @@ const groupLabel = tr(navGroupDict);
 
 /** A section whose heading follows the UI language (getter, like the nav items). */
 function group(
-  id: 'servers' | 'apps' | 'network' | 'home' | 'tools',
+  id: 'overview' | 'servers' | 'games' | 'apps' | 'home' | 'tools',
   items: readonly string[],
   folded?: boolean,
 ): NavGroup {
@@ -96,12 +99,16 @@ function group(
 }
 
 export const navGroups: readonly NavGroup[] = [
-  { id: 'top', label: null, items: ['overview', 'alerts'] },
+  group('overview', ['overview', 'alerts', 'map']),
   group('servers', ['servers', 'containers', 'vms', 'cloud']),
-  group('apps', ['apps', 'games', 'projects', 'github', 'files']),
-  group('network', ['network', 'internet', 'websites']),
+  group('games', ['games', 'friends']),
+  group('apps', ['apps', 'projects', 'github', 'websites']),
   group('home', ['home', 'door', 'switchbot', 'printer', 'finance']),
-  group('tools', ['console', 'logs', 'security', 'automation', 'suggestions', 'map'], true),
+  group(
+    'tools',
+    ['console', 'logs', 'network', 'internet', 'automation', 'security', 'files', 'suggestions'],
+    true,
+  ),
 ];
 
 export interface NavSection<T extends NavItem> {
@@ -171,10 +178,13 @@ export function activeNavId(pathname: string): string {
   if (pathname === settingsItem.href || pathname.startsWith(`${settingsItem.href}/`)) {
     return settingsItem.id;
   }
-  const match = navItems.find((it) => {
+  // Longest match wins: /games/friends is Freunde, not Gameserver.
+  let match: NavItem | undefined;
+  for (const it of navItems) {
     const href = hrefOf(it);
-    return href !== '/' && (pathname === href || pathname.startsWith(`${href}/`));
-  });
+    if (href === '/' || !(pathname === href || pathname.startsWith(`${href}/`))) continue;
+    if (!match || href.length > hrefOf(match).length) match = it;
+  }
   return match?.id ?? 'overview';
 }
 
