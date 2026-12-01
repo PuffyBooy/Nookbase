@@ -494,6 +494,13 @@ export function pageMeta(pathname: string, data: PageData = {}): PageMeta {
       serverSwitch: false,
     };
   }
+  if (pathname === '/rack') {
+    return {
+      title: plain(nav('rack')),
+      sub: t('rackSub'),
+      serverSwitch: false,
+    };
+  }
   if (pathname === '/map') {
     return {
       title: plain(nav('map')),

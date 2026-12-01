@@ -1,0 +1,43 @@
+import { defineDict } from '../../i18n/dict.js';
+
+/** Rack view (/rack, new design). */
+export const rackDict = defineDict({
+  en: {
+    cabinet: 'Rack with {n} servers',
+    unitLabel: '{name}: {status}, open details',
+    load: 'Load',
+    server: 'Server',
+    cpu: 'CPU',
+    ram: 'RAM',
+    disk: 'Disk',
+    temp: 'Temp',
+    up: 'Up',
+    containers: 'Containers',
+    total: 'Total',
+    serversUp: '{up} of {n} servers connected',
+    containersRun: '{run} of {n} containers running',
+    offline: 'offline',
+    noServers: 'No server connected yet.',
+    map: 'Map',
+    legend: 'LEDs: left status, right activity (blinks with CPU load).',
+  },
+  de: {
+    cabinet: 'Schrank mit {n} Servern',
+    unitLabel: '{name}: {status}, Details öffnen',
+    load: 'Auslastung',
+    server: 'Server',
+    cpu: 'CPU',
+    ram: 'RAM',
+    disk: 'Disk',
+    temp: 'Temp',
+    up: 'Läuft seit',
+    containers: 'Container',
+    total: 'Gesamt',
+    serversUp: '{up} von {n} Servern verbunden',
+    containersRun: '{run} von {n} Containern laufen',
+    offline: 'offline',
+    noServers: 'Noch kein Server verbunden.',
+    map: 'Karte',
+    legend: 'LEDs: links Status, rechts Aktivität (blinkt bei CPU-Last).',
+  },
+});

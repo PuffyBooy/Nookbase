@@ -49,6 +49,8 @@ export const navItems: NavItem[] = [
   item('suggestions', 'check', '/suggestions', 'v'),
   // M37 live map (always on).
   item('map', 'link', '/map', 'm'),
+  // Rack view of all servers (new design, always on).
+  item('rack', 'server', '/rack', 'r'),
   // M43, module finance (off by default). No money icon in the set: lock (Tresor).
   item('finance', 'lock', '/finance', 'f'),
   // M31, module door (off by default).
@@ -99,7 +101,7 @@ function group(
 }
 
 export const navGroups: readonly NavGroup[] = [
-  group('overview', ['overview', 'alerts', 'map']),
+  group('overview', ['overview', 'alerts', 'map', 'rack']),
   group('servers', ['servers', 'containers', 'vms', 'cloud']),
   group('games', ['games', 'friends']),
   group('apps', ['apps', 'projects', 'github', 'websites']),
