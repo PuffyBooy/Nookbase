@@ -37,6 +37,7 @@ import { TopConsumersTile } from '../throttle/TopConsumersTile.js';
 import { ChecksTile } from '../websites/ChecksTile.js';
 import { NewDevicesTile } from '../comfort/NewDevicesTile.js';
 import { BriefingTile } from './BriefingTile.js';
+import { WidgetBoard } from './WidgetBoard.js';
 import { useT } from '../../i18n/dict.js';
 import { useStartLayout } from '../../lib/appearance.js';
 import { overviewDict } from './i18n.js';
@@ -154,6 +155,16 @@ export function OverviewPage(): ReactElement | null {
     ) : null,
     internetDown:
       heimnetz && internetDown ? <div className="hz-grid app-grid">{heimnetz}</div> : null,
+    // Design "Mix": widgets for the whole hub; with one server chosen its details matter more.
+    widgets: !one ? (
+      <WidgetBoard
+        servers={servers.data}
+        games={games.data}
+        checks={checks.data}
+        containers={containers.data}
+        alerts={(alerts.data ?? []).filter((a) => a.state === 'open')}
+      />
+    ) : null,
     servers: <ServerListTile servers={list} active={one} />,
     top: top.data ? (
       <div className="hz-grid app-grid">

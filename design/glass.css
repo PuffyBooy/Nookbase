@@ -1,0 +1,127 @@
+/*
+ * Look "Glas" (design/README.md, section "Looks"). Hand-written, not generated.
+ *
+ * A look sits on top of a theme: `data-look="glass"` on <html> together with
+ * `data-theme="dark"` or `data-theme="light"`. The wall theme never gets glass (old
+ * tablets, OLED black at night). Status colours, accent presets and text tokens keep
+ * their meaning; only surfaces, lines and corners change:
+ * - the page shows three soft colour fields (violet, sky, amber) behind everything,
+ * - tiles, the nav rail and the bottom bar are frosted glass (translucent + blur),
+ * - dialogs, the command palette and toasts stay almost opaque, so text on them never
+ *   depends on what lies behind,
+ * - corners are rounder.
+ * Text contrast: tiles are at least 62 % opaque, so ink, ink-muted and ink-faint keep
+ * 4.5:1 on any part of the background (checked in apps/web/src/lib/look.test.ts).
+ */
+
+[data-look='glass'][data-theme='dark'] {
+  --bg-000: #10131c;
+  --bg-100: rgba(22, 26, 38, 0.66);
+  --bg-200: rgba(255, 255, 255, 0.07);
+  --bg-300: rgba(255, 255, 255, 0.13);
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(255, 255, 255, 0.36);
+  --ink-faint: #a3aab6;
+  --glass-solid: rgba(24, 28, 41, 0.94);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+  --glass-field-1: rgba(124, 58, 237, 0.5);
+  --glass-field-2: rgba(14, 165, 233, 0.36);
+  --glass-field-3: rgba(245, 158, 11, 0.28);
+  --raise: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+[data-look='glass'][data-theme='light'] {
+  --bg-000: #eef0f5;
+  --bg-100: rgba(255, 255, 255, 0.7);
+  --bg-200: rgba(20, 24, 40, 0.05);
+  --bg-300: rgba(20, 24, 40, 0.1);
+  --line: rgba(20, 24, 40, 0.1);
+  --line-strong: rgba(20, 24, 40, 0.42);
+  /* Muted text sits on tinted, see-through fields (a badge in a red row): a bit darker. */
+  --ink-muted: #484c54;
+  --ink-faint: #555a62;
+  --glass-solid: rgba(255, 255, 255, 0.95);
+  --glass-edge: rgba(255, 255, 255, 0.85);
+  --glass-field-1: rgba(167, 139, 250, 0.55);
+  --glass-field-2: rgba(56, 189, 248, 0.42);
+  --glass-field-3: rgba(251, 191, 36, 0.42);
+  --raise: 0 0 0 1px rgba(20, 24, 40, 0.12), 0 18px 48px rgba(40, 40, 80, 0.18);
+}
+
+[data-look='glass'][data-theme='dark'],
+[data-look='glass'][data-theme='light'] {
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 18px;
+}
+
+/* ---------- Page background: three soft colour fields ---------- */
+[data-look='glass'][data-theme='dark'] body,
+[data-look='glass'][data-theme='light'] body {
+  background:
+    radial-gradient(48vmax 48vmax at 4% 0%, var(--glass-field-1), transparent 70%),
+    radial-gradient(44vmax 44vmax at 100% 38%, var(--glass-field-2), transparent 70%),
+    radial-gradient(42vmax 42vmax at 42% 104%, var(--glass-field-3), transparent 70%),
+    var(--bg-000);
+  background-attachment: fixed;
+}
+
+/* ---------- Frosted surfaces ---------- */
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+  :is(.hz-tile, .hz-game, .app-w, .hz-nav, .app-rail-foot, .hz-bottombar) {
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+}
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+  :is(.hz-tile, .app-w) {
+  border-color: var(--glass-edge);
+}
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+  .hz-tile-crit {
+  border-color: var(--crit);
+}
+
+/* The nav rail floats as one glass panel with a gap to the page edge (nav stays 210 px). */
+@media (min-width: 700px) {
+  :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+    .app-shell.hz-page {
+    grid-template-columns: 222px minmax(0, 1fr);
+  }
+}
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light']) .app-rail {
+  padding: var(--space-3) 0 var(--space-3) var(--space-3);
+  box-sizing: border-box;
+}
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+  .app-rail
+  > .hz-nav {
+  border: 1px solid var(--glass-edge);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+  .app-rail-foot {
+  border: 1px solid var(--glass-edge);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* Overlays stay readable whatever lies behind them. */
+:is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light'])
+  :is(.hz-dialog, .app-toasts .hz-alert) {
+  background: var(--glass-solid);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  backdrop-filter: blur(28px) saturate(1.3);
+}
+
+/* Old browsers without backdrop-filter: tiles get the solid surface. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light']) {
+    --bg-100: var(--glass-solid);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is([data-look='glass'][data-theme='dark'], [data-look='glass'][data-theme='light']) {
+    --bg-100: var(--glass-solid);
+  }
+}

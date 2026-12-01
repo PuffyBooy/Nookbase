@@ -4,6 +4,19 @@ export type Theme = 'dark' | 'light';
 
 export const THEME_KEY = 'hz-theme';
 
+/** Look on top of dark/light (design/glass.css). Glass is the default, classic is quiet. */
+export type Look = 'glass' | 'classic';
+
+export const LOOK_KEY = 'hz-look';
+
+export function parseStoredLook(value: string | null | undefined): Look {
+  return value === 'classic' ? 'classic' : 'glass';
+}
+
+export function otherLook(look: Look): Look {
+  return look === 'glass' ? 'classic' : 'glass';
+}
+
 export function parseStoredTheme(value: string | null | undefined): Theme | null {
   return value === 'dark' || value === 'light' ? value : null;
 }
@@ -32,6 +45,14 @@ function readStored(): Theme | null {
   }
 }
 
+function readLook(): Look {
+  try {
+    return parseStoredLook(window.localStorage.getItem(LOOK_KEY));
+  } catch {
+    return 'glass';
+  }
+}
+
 /** Dark or light for the theme button (the wall theme counts as dark). */
 function currentTheme(): Theme {
   const stored = readStored();
@@ -53,6 +74,8 @@ export function shownTheme(
 function apply(): void {
   document.documentElement.dataset.theme =
     forced ?? shownTheme(readStored(), instance, window.matchMedia(LIGHT_QUERY).matches);
+  // The wall theme ignores the look (design/glass.css only styles dark and light).
+  document.documentElement.dataset.look = readLook();
   for (const l of listeners) l();
 }
 
@@ -68,7 +91,7 @@ export function initTheme(): void {
   apply();
   window.matchMedia(LIGHT_QUERY).addEventListener('change', apply);
   window.addEventListener('storage', (e) => {
-    if (e.key === THEME_KEY) apply();
+    if (e.key === THEME_KEY || e.key === LOOK_KEY) apply();
   });
 }
 
@@ -95,4 +118,18 @@ function subscribe(cb: () => void): () => void {
 export function useTheme(): [Theme, (t: Theme) => void] {
   const theme = useSyncExternalStore(subscribe, currentTheme, () => 'dark' as const);
   return [theme, setTheme];
+}
+
+export function setLook(look: Look): void {
+  try {
+    window.localStorage.setItem(LOOK_KEY, look);
+  } catch {
+    // Private mode: the choice lasts for this page only.
+  }
+  apply();
+}
+
+export function useLook(): [Look, (l: Look) => void] {
+  const look = useSyncExternalStore(subscribe, readLook, () => 'glass' as const);
+  return [look, setLook];
 }

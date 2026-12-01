@@ -7,6 +7,7 @@ export type OverviewSection =
   | 'newDevices'
   | 'alerts'
   | 'internetDown'
+  | 'widgets'
   | 'servers'
   | 'top'
   | 'storage'
@@ -17,6 +18,7 @@ export type OverviewSection =
 
 const LAYOUTS: Record<StartLayout, readonly OverviewSection[]> = {
   standard: [
+    'widgets',
     'briefing',
     'problems',
     'newDevices',
@@ -32,6 +34,7 @@ const LAYOUTS: Record<StartLayout, readonly OverviewSection[]> = {
   ],
   // No briefing, no "Wer frisst gerade?", no storage and no new devices.
   compact: [
+    'widgets',
     'problems',
     'alerts',
     'internetDown',
@@ -42,6 +45,7 @@ const LAYOUTS: Record<StartLayout, readonly OverviewSection[]> = {
     'home',
   ],
   games: [
+    'widgets',
     'problems',
     'alerts',
     'gamesChecks',
@@ -56,6 +60,7 @@ const LAYOUTS: Record<StartLayout, readonly OverviewSection[]> = {
     'newDevices',
   ],
   home: [
+    'widgets',
     'problems',
     'alerts',
     'home',

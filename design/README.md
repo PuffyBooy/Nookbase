@@ -171,3 +171,19 @@ Jede Installation kann im Einrichtungsassistenten einen Akzent wählen. **Amber 
 - Ein Preset ersetzt nur `--accent`, `--accent-ink`, `--on-accent`, `--accent-soft` und `--focus-ring`. Es gelten dieselben Regeln wie für Amber: nur die eine Hauptaktion, der aktive Nav-Punkt, der Fokus und Git-Hashes.
 - **Statusfarben ändern sich nie** (`ok`, `warn`, `crit`, `info`, `off`). Ein neues Preset muss sich klar von Rot, Grün und Blau unterscheiden.
 - Kontrast mindestens 4,5:1 für `on-accent` auf `accent` und `accent-ink` auf `bg-100`, `bg-200` und `accent-soft`, in jedem Theme (Test `apps/web/src/lib/appearance.test.tsx`).
+
+## Looks (seit Design-Umbau 2026-12)
+
+Ein **Look** liegt über dem Theme: `data-look` auf `<html>`, pro Gerät umschaltbar in der Seitenleiste („Look“).
+
+| Look | Wirkung |
+| --- | --- |
+| **Glas** (Standard) | Drei weiche Farbflächen (Violett, Himmelblau, Bernstein) hinter der Seite, Kacheln und Seitenleiste als Milchglas, rundere Ecken. Datei: `design/glass.css`. |
+| **Klassisch** | Der ruhige Kontrollraum aus diesem Dokument, ohne Verläufe und ohne Glas. |
+
+Bewusste Ausnahme zu „keine Verläufe, keine Glas-Effekte“ (von Alex gewünscht). Es gilt weiter:
+- Statusfarben, Bernstein-Regeln und Texte bleiben gleich. Status immer mit Form und Text.
+- Kacheln sind mindestens 62 % deckend, damit `ink`, `ink-muted` und `ink-faint` überall 4.5:1 erreichen (`apps/web/src/lib/look.test.ts`).
+- Dialoge, Befehlspalette und Meldungen sind fast deckend.
+- Der Wandmodus bekommt nie Glas (echtes Schwarz, alte Tablets).
+- Ohne `backdrop-filter` oder mit „Transparenz reduzieren“ werden Kacheln deckend.
