@@ -201,7 +201,8 @@ test('this device can switch back to English; the wizard opens again from the se
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toContainText('Overview');
   // After a reload too (the device choice is kept in this browser).
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
+  // The sidebar link (the GitHub tile on the overview links to Settings too).
+  await expect(page.locator('a[href="/settings"]', { hasText: 'Settings' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(/läuft|Problem/);
   await shot('overview-dark');
   await page.evaluate("document.documentElement.dataset.theme = 'light'");
@@ -221,5 +222,6 @@ test('this device can switch back to English; the wizard opens again from the se
   // Skipped stays skipped: the start page is not sent back to the wizard.
   await page.goto('/');
   await expect(page).toHaveURL(`${ORIGIN}/`);
-  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
+  // The sidebar link (the GitHub tile on the overview links to Settings too).
+  await expect(page.locator('a[href="/settings"]', { hasText: 'Settings' })).toBeVisible();
 });
