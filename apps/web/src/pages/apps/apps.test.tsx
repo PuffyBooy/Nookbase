@@ -258,7 +258,9 @@ describe('installed apps', () => {
     expect(out).toContain('data-testid="app-import-configs"');
     expect(out).toContain('Automatischer Bank-Import');
     expect(out).toContain('bank-austria.json · hochgeladen');
-    expect(out).toContain('aria-label="Firefly III: Import-Einstellung (JSON) hochladen (mit Code)"');
+    expect(out).toContain(
+      'aria-label="Firefly III: Import-Einstellung (JSON) hochladen (mit Code)"',
+    );
     expect(out).toContain('accept=".json,application/json"');
     const empty = html(<AppRow app={app({ importConfigs: { files: [] } })} />);
     expect(empty).toContain('Noch keine Import-Einstellung hochgeladen.');
