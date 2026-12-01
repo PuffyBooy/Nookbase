@@ -133,6 +133,8 @@ export class SwitchbotService {
   private readonly background = new Set<Promise<unknown>>();
   private removeJob: (() => void) | null = null;
   private readonly unsubscribe: (() => void)[] = [];
+  /** Cloud id of the Bot the door module uses as its opener (DoorService), or null. */
+  private doorBotId: () => string | null = () => null;
 
   constructor(
     private readonly ctx: FeatureContext,
@@ -468,7 +470,8 @@ export class SwitchbotService {
       kind,
       ...e.status,
       online: e.dev.cloud && e.status.online,
-      commands: e.dev.cloud ? [...SWITCHBOT_COMMANDS[kind]] : [],
+      // The door opener Bot is pressed only through the door (step-up), never from here.
+      commands: e.dev.cloud && !this.isDoorBot(e.dev.id) ? [...SWITCHBOT_COMMANDS[kind]] : [],
       guestLock: sameRef(this.stored().guestLock, { source: 'cloud', id: e.dev.id }),
       updatedAt: e.updatedAt === null ? null : new Date(e.updatedAt).toISOString(),
     };
@@ -510,7 +513,7 @@ export class SwitchbotService {
     source: SwitchbotSource,
     id: string,
     cmd: SwitchbotCommand,
-    by: { actor: string; who: 'admin' | 'guest'; label?: string } = {
+    by: { actor: string; who: 'admin' | 'guest'; label?: string; door?: true } = {
       actor: 'admin',
       who: 'admin',
     },
@@ -518,7 +521,21 @@ export class SwitchbotService {
     if (!this.enabled) throw new HttpError(404, 'module_disabled');
     const dev = this.device(source, id);
     if (!dev) throw new HttpError(404, 'not_found');
-    if (!SWITCHBOT_COMMANDS[dev.kind].includes(cmd) || !dev.commands.includes(cmd)) {
+    const doorBot = source === 'cloud' && this.isDoorBot(id);
+    // The door opener Bot: only `press`, only from the door service (which checked
+    // step-up, wall permission or the guest link). Everything else is refused.
+    if (doorBot !== (by.door === true)) {
+      throw new HttpError(
+        403,
+        'forbidden',
+        undefined,
+        doorBot ? 'Dieser Bot ist der Türöffner: nur über die Tür' : 'Kein Türöffner',
+      );
+    }
+    const allowed = doorBot
+      ? cmd === 'press' && dev.kind === 'bot' && (this.cloud.get(id)?.dev.cloud ?? false)
+      : SWITCHBOT_COMMANDS[dev.kind].includes(cmd) && dev.commands.includes(cmd);
+    if (!allowed) {
       throw new HttpError(400, 'invalid_input', undefined, 'Befehl für dieses Gerät nicht erlaubt');
     }
     const key = `${source}:${id}`;
@@ -636,6 +653,51 @@ export class SwitchbotService {
         });
       },
     };
+  }
+
+  // ---- door opener Bot ----------------------------------------------------------------
+
+  /** Set by app.ts: the Bot the door settings name as opener (`openerBot`). */
+  setDoorBot(fn: () => string | null): void {
+    this.doorBotId = fn;
+  }
+
+  private isDoorBot(id: string): boolean {
+    return this.doorBotId() === id;
+  }
+
+  /**
+   * A cloud Bot the door can use as opener, or null (module off, unknown, not a Bot).
+   * `press` is only for the door service; it has checked step-up, the wall rules or
+   * the guest link, and its own one-open-per-interval rule.
+   */
+  doorBot(id: string): {
+    label: string;
+    available: boolean;
+    press(actor: string): Promise<void>;
+  } | null {
+    if (!this.enabled) return null;
+    const e = this.cloud.get(id);
+    if (!e || kindOf(e.dev.type) !== 'bot' || !e.dev.cloud) return null;
+    const view = this.cloudView(e);
+    return {
+      label: view.name,
+      available: view.online,
+      press: async (actor) => {
+        if (!this.isDoorBot(id)) throw new HttpError(404, 'not_found');
+        await this.command('cloud', id, 'press', {
+          actor,
+          who: actor.startsWith('guest:') ? 'guest' : 'admin',
+          door: true,
+        });
+      },
+    };
+  }
+
+  /** The device list knows this cloud Bot (door settings check it before saving). */
+  isCloudBot(id: string): boolean {
+    const e = this.cloud.get(id);
+    return this.enabled && e !== undefined && kindOf(e.dev.type) === 'bot' && e.dev.cloud;
   }
 
   // ---- history ------------------------------------------------------------------------

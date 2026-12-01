@@ -37,7 +37,7 @@ function state(over: Partial<DoorState> = {}): DoorState {
     ring: null,
     lastRingAt: null,
     lastOpenAt: null,
-    opener: { entityId: 'lock.haustuer', label: 'Haustür', available: true },
+    opener: { kind: 'ha', entityId: 'lock.haustuer', label: 'Haustür', available: true },
     camera: false,
     ...over,
   };
