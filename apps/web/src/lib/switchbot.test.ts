@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { SwitchbotDevice } from '@hz/shared';
-import { deviceStatus, deviceSummary, eventTitle, parseHaLocks } from './switchbot.js';
+import { resetLanguageForTests } from '../i18n/lang.js';
+import {
+  commandLabel,
+  deviceStatus,
+  deviceSummary,
+  eventTitle,
+  parseHaLocks,
+} from './switchbot.js';
 
 const base: SwitchbotDevice = {
   source: 'cloud',
@@ -70,5 +77,16 @@ describe('switchbot texts', () => {
     expect(eventTitle({ ...e, kind: 'unlocked_outside', by: 'outside' })).toBe(
       'Wohnungstür aufgesperrt (am Schloss oder in der App)',
     );
+  });
+
+  it('texts in English (M42)', () => {
+    resetLanguageForTests('en');
+    try {
+      expect(deviceSummary(base)).toBe('locked · door closed · battery 87 %');
+      expect(commandLabel('unlock')).toBe('Unlock');
+      expect(parseHaLocks('lock.a, switch.b').error).toContain('switch.b');
+    } finally {
+      resetLanguageForTests('de');
+    }
   });
 });

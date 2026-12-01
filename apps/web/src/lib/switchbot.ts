@@ -1,6 +1,4 @@
 import {
-  SWITCHBOT_COMMAND_LABEL,
-  SWITCHBOT_ERROR_TEXT,
   switchbotCommandResultSchema,
   switchbotEventsResponseSchema,
   switchbotHaLockSchema,
@@ -17,6 +15,10 @@ import {
 } from '@hz/shared';
 import { api } from './api.js';
 import { formatNumber, formatTemp } from './format.js';
+import { tr } from '../i18n/dict.js';
+import { switchbotDict } from '../pages/switchbot/i18n.js';
+
+const t = tr(switchbotDict);
 
 /** SwitchBot (module switchbot, api/switchbot.ts). */
 
@@ -69,26 +71,26 @@ export async function sendSwitchbotCommand(
 // ---- texts ------------------------------------------------------------------------------
 
 export function switchbotErrorText(e: SwitchbotError | null): string {
-  return e === null ? '' : SWITCHBOT_ERROR_TEXT[e];
+  return e === null ? '' : t(`err_${e}`);
 }
 
 export function commandLabel(c: SwitchbotCommand): string {
-  return SWITCHBOT_COMMAND_LABEL[c];
+  return t(`cmd_${c}`);
 }
 
 export function lockLabel(d: SwitchbotDevice): string {
-  if (!d.online) return 'offline';
+  if (!d.online) return t('offline');
   switch (d.lock?.state) {
     case 'locked':
-      return 'zugesperrt';
+      return t('lockLocked');
     case 'unlocked':
-      return 'offen';
+      return t('lockUnlocked');
     case 'jammed':
-      return 'blockiert';
+      return t('lockJammed');
     case 'moving':
-      return 'bewegt sich';
+      return t('lockMoving');
     default:
-      return 'unbekannt';
+      return t('lockUnknown');
   }
 }
 
@@ -109,41 +111,48 @@ export function deviceSummary(d: SwitchbotDevice): string {
   const parts: string[] = [];
   if (d.lock) {
     parts.push(lockLabel(d));
-    if (d.lock.door) parts.push(d.lock.door === 'open' ? 'Tür offen' : 'Tür zu');
+    if (d.lock.door) parts.push(t(d.lock.door === 'open' ? 'doorOpen' : 'doorClosed'));
   }
-  if (d.power) parts.push(d.power === 'on' ? 'ein' : 'aus');
+  if (d.power) parts.push(t(d.power === 'on' ? 'on' : 'off'));
   if (d.position !== null) {
-    parts.push(d.position <= 5 ? 'offen' : d.position >= 95 ? 'geschlossen' : `${d.position} % zu`);
+    parts.push(
+      d.position <= 5
+        ? t('posOpen')
+        : d.position >= 95
+          ? t('posClosed')
+          : t('posPart', { n: d.position }),
+    );
   }
   if (d.temperature !== null) parts.push(formatTemp(d.temperature));
-  if (d.humidity !== null) parts.push(`${d.humidity} % Luftfeuchte`);
-  if (d.co2 !== null) parts.push(`CO₂ ${formatNumber(d.co2, 0)} ppm`);
-  if (d.contact) parts.push(d.contact === 'open' ? 'offen' : 'geschlossen');
-  if (d.motion !== null) parts.push(d.motion ? 'Bewegung' : 'keine Bewegung');
+  if (d.humidity !== null) parts.push(t('humidity', { n: d.humidity }));
+  if (d.co2 !== null) parts.push(t('co2', { n: formatNumber(d.co2, 0) }));
+  if (d.contact) parts.push(t(d.contact === 'open' ? 'contactOpen' : 'contactClosed'));
+  if (d.motion !== null) parts.push(t(d.motion ? 'motion' : 'noMotion'));
   if (d.watts !== null) parts.push(`${formatNumber(d.watts, 1)} W`);
-  if (d.battery !== null) parts.push(`Akku ${d.battery} %`);
-  if (!d.online && !d.lock) parts.unshift('offline');
+  if (d.battery !== null) parts.push(t('battery', { n: d.battery }));
+  if (!d.online && !d.lock) parts.unshift(t('offline'));
   return parts.join(' · ');
 }
 
 export function eventTitle(e: SwitchbotEvent): string {
-  const who = e.by === 'guest' ? ' (Gast-Link)' : e.by === 'outside' ? '' : '';
-  const dev = e.device ?? 'Gerät';
+  const who = e.by === 'guest' ? t('byGuest') : '';
+  const dev = e.device ?? t('device');
+  const cmd = e.command ? commandLabel(e.command) : t('command');
   switch (e.kind) {
     case 'unlock':
-      return `${dev} aufgesperrt${who}`;
+      return t('evUnlock', { dev, who });
     case 'lock':
-      return `${dev} zugesperrt${who}`;
+      return t('evLock', { dev, who });
     case 'unlock_failed':
-      return `${dev}: Aufsperren fehlgeschlagen${who}`;
+      return t('evUnlockFailed', { dev, who });
     case 'command':
-      return `${dev}: ${e.command ? commandLabel(e.command) : 'Befehl'}`;
+      return t('evCommand', { dev, cmd });
     case 'command_failed':
-      return `${dev}: ${e.command ? commandLabel(e.command) : 'Befehl'} fehlgeschlagen`;
+      return t('evCommandFailed', { dev, cmd });
     case 'unlocked_outside':
-      return `${dev} aufgesperrt (am Schloss oder in der App)`;
+      return t('evOutside', { dev });
     case 'jammed':
-      return `${dev} blockiert`;
+      return t('evJammed', { dev });
   }
 }
 
@@ -177,9 +186,7 @@ export function parseHaLocks(text: string): { locks: string[]; error: string | n
         .filter(Boolean),
     ),
   ];
-  if (locks.length > 10) return { locks, error: 'Höchstens 10 Schlösser.' };
+  if (locks.length > 10) return { locks, error: t('errHaMax') };
   const bad = locks.find((l) => !switchbotHaLockSchema.safeParse(l).success);
-  return bad
-    ? { locks, error: `Nur lock.… Entitäten, z. B. lock.wohnungstuer („${bad.slice(0, 40)}“).` }
-    : { locks, error: null };
+  return bad ? { locks, error: t('errHaOnly', { bad: bad.slice(0, 40) }) } : { locks, error: null };
 }

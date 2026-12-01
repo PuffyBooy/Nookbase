@@ -145,7 +145,8 @@ export const errorsDict = defineDict({
     cloud_error: 'Azure nicht erreichbar oder hat abgelehnt. Details auf der Seite Cloud.',
     ai_error:
       'KI-Anbieter nicht erreichbar oder Antwort verworfen. Die Regel-Vorschläge laufen weiter.',
-    switchbot_error: 'SwitchBot nicht erreichbar oder hat abgelehnt. Details auf der Seite SwitchBot.',
+    switchbot_error:
+      'SwitchBot nicht erreichbar oder hat abgelehnt. Details auf der Seite SwitchBot.',
     bad_response: 'Antwort der Zentrale unerwartet. Versionen von Core und Web prüfen.',
     fallback: 'Fehler in der Zentrale. Log des Core-Containers prüfen.',
   },

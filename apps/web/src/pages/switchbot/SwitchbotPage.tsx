@@ -23,6 +23,8 @@ import {
   switchbotEventsKey,
   switchbotKey,
 } from '../../lib/switchbot.js';
+import { useT } from '../../i18n/dict.js';
+import { switchbotDict } from './i18n.js';
 import { SwitchbotSettingsTile } from './SwitchbotSettingsTile.js';
 
 function shownError(err: unknown): string | null {
@@ -77,21 +79,23 @@ export function SwitchbotPage(): ReactElement | null {
 }
 
 function StatusAlerts({ state: s }: { state: SwitchbotState }): ReactElement | null {
+  const t = useT(switchbotDict);
   const items: ReactElement[] = [];
   if (s.cloud === 'error' && s.error) {
     items.push(
-      <Alert key="cloud" tone="warn" title={`SwitchBot-Cloud: ${switchbotErrorText(s.error)}.`}>
-        {s.error === 'unauthorized'
-          ? 'Token und Secret in der SwitchBot-App neu holen und unten eintragen.'
-          : 'Die Zentrale versucht es regelmäßig wieder.'}
+      <Alert
+        key="cloud"
+        tone="warn"
+        title={t('cloudError', { error: switchbotErrorText(s.error) })}
+      >
+        {s.error === 'unauthorized' ? t('cloudErrorAuth') : t('cloudErrorRetry')}
       </Alert>,
     );
   }
   if (s.haOff) {
     items.push(
-      <Alert key="ha" tone="warn" title="Home Assistant ist nicht verbunden.">
-        Die Schlösser aus Home Assistant sind gerade nicht erreichbar.{' '}
-        <Link to="/settings#ha">Einstellungen → Home Assistant</Link>
+      <Alert key="ha" tone="warn" title={t('haOff')}>
+        {t('haOffText')} <Link to="/settings#ha">{t('haOffLink')}</Link>
       </Alert>,
     );
   }
@@ -106,6 +110,7 @@ function LockTile({
   device: SwitchbotDevice;
   onUnlock: () => void;
 }): ReactElement {
+  const t = useT(switchbotDict);
   const qc = useQueryClient();
   const lock = useMutation({
     mutationFn: () => sendSwitchbotCommand(d, 'lock'),
@@ -119,21 +124,18 @@ function LockTile({
     <Tile span={2} title={d.name} icon="lock" status={deviceStatus(d)} statusLabel={lockLabel(d)}>
       <div className="app-stack" data-testid="switchbot-lock">
         <dl className="app-kv">
-          <dt>Zustand</dt>
+          <dt>{t('state')}</dt>
           <dd>{deviceSummary(d) || '—'}</dd>
-          <dt>Über</dt>
-          <dd>{d.source === 'ha' ? 'Home Assistant' : `SwitchBot-Cloud · ${d.type}`}</dd>
+          <dt>{t('via')}</dt>
+          <dd>{d.source === 'ha' ? t('viaHa') : t('viaCloud', { type: d.type })}</dd>
           {d.guestLock ? (
             <>
-              <dt>Gast-Link</dt>
-              <dd>sperrt auch dieses Schloss auf</dd>
+              <dt>{t('guestLink')}</dt>
+              <dd>{t('guestLinkOn')}</dd>
             </>
           ) : null}
         </dl>
-        <p className="app-text">
-          Aufsperren braucht eine Bestätigung und den Code aus der Authenticator-App. Bei jedem
-          Aufsperren kommt ein Push, auch wenn es am Schloss oder in der App passiert.
-        </p>
+        <p className="app-text">{t('lockHint')}</p>
         {err ? <FormError title={err} /> : null}
         <div className="hz-form-actions">
           <Button
@@ -142,7 +144,7 @@ function LockTile({
             onClick={() => lock.mutate()}
             data-testid="switchbot-lock-btn"
           >
-            {lock.isPending ? 'Läuft …' : 'Zusperren'}
+            {lock.isPending ? t('busy') : t('cmd_lock')}
           </Button>
           <Button
             icon="door"
@@ -150,7 +152,7 @@ function LockTile({
             onClick={onUnlock}
             data-testid="switchbot-unlock-btn"
           >
-            Aufsperren
+            {t('cmd_unlock')}
           </Button>
         </div>
       </div>
@@ -165,6 +167,7 @@ function UnlockDialog({
   device: SwitchbotDevice;
   onClose: () => void;
 }): ReactElement {
+  const t = useT(switchbotDict);
   const qc = useQueryClient();
   const unlock = useMutation({
     mutationFn: () => sendSwitchbotCommand(d, 'unlock'),
@@ -176,23 +179,23 @@ function UnlockDialog({
   });
   return (
     <ConfirmDialog
-      title={`${d.name}: aufsperren?`}
-      action="Aufsperren"
+      title={t('unlockQ', { name: d.name })}
+      action={t('cmd_unlock')}
       busy={unlock.isPending}
       error={unlock.error}
       onConfirm={() => unlock.mutate()}
       onClose={() => !unlock.isPending && onClose()}
     >
-      Das Schloss wird aufgesperrt. Danach fragt die Zentrale nach dem Code, wenn er älter als 15
-      Minuten ist. Du bekommst einen Push.
+      {t('unlockText')}
     </ConfirmDialog>
   );
 }
 
 function DevicesTile({ devices }: { devices: SwitchbotDevice[] }): ReactElement {
+  const t = useT(switchbotDict);
   return (
-    <Tile span={4} title="Geräte" icon="plug" count={devices.length} flush>
-      <ul className="app-door-events" aria-label="SwitchBot-Geräte">
+    <Tile span={4} title={t('devices')} icon="plug" count={devices.length} flush>
+      <ul className="app-door-events" aria-label={t('devicesAria')}>
         {devices.map((d) => (
           <DeviceRow key={refKey(d)} device={d} />
         ))}
@@ -247,18 +250,19 @@ function HistoryTile({
   events: SwitchbotEvent[] | undefined;
   error: string | null;
 }): ReactElement {
+  const t = useT(switchbotDict);
   return (
-    <Tile span={4} title="Verlauf" icon="bell" count={events?.length} flush>
+    <Tile span={4} title={t('history')} icon="bell" count={events?.length} flush>
       {error ? (
         <div className="app-pad">
           <FormError title={error} />
         </div>
       ) : !events ? (
-        <p className="app-empty app-pad">Lade Verlauf …</p>
+        <p className="app-empty app-pad">{t('loadingHistory')}</p>
       ) : events.length === 0 ? (
-        <p className="app-empty app-pad">Noch nichts passiert.</p>
+        <p className="app-empty app-pad">{t('nothingYet')}</p>
       ) : (
-        <ul className="app-door-events" aria-label="Letzte 50 Ereignisse">
+        <ul className="app-door-events" aria-label={t('last50')}>
           {events.map((e) => (
             <li key={e.id} className="hz-row app-door-event" data-testid="switchbot-event">
               <StatusDot status={eventStatus(e)} hideLabel />

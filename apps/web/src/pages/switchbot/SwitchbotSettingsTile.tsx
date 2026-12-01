@@ -20,6 +20,8 @@ import {
   switchbotKey,
   switchbotSettingsKey,
 } from '../../lib/switchbot.js';
+import { useT } from '../../i18n/dict.js';
+import { switchbotDict } from './i18n.js';
 
 function shownError(err: unknown): string | null {
   if (!err || isApiError(err, 'step_up_required')) return null;
@@ -55,6 +57,7 @@ function SettingsForm({
   state: SwitchbotState;
   guideOpen: boolean;
 }): ReactElement {
+  const t = useT(switchbotDict);
   const qc = useQueryClient();
   const [token, setToken] = useState('');
   const [secret, setSecret] = useState('');
@@ -79,30 +82,30 @@ function SettingsForm({
   };
   const save = useMutation({
     mutationFn: saveSwitchbotSettings,
-    onSuccess: (next) => after(next, 'Gespeichert.'),
+    onSuccess: (next) => after(next, t('savedNotice')),
   });
   const refresh = useMutation({
     mutationFn: refreshSwitchbot,
     onSuccess: (next) => {
       qc.setQueryData(switchbotKey, next);
       void qc.invalidateQueries({ queryKey: switchbotSettingsKey });
-      setNotice(next.cloud === 'ok' ? 'Geräte neu geladen.' : null);
+      setNotice(next.cloud === 'ok' ? t('reloaded') : null);
     },
   });
   const remove = useMutation({
     mutationFn: clearSwitchbotCredentials,
     onSuccess: (next) => {
       setConfirm(false);
-      after(next, 'Token und Secret gelöscht.');
+      after(next, t('deleted'));
     },
   });
 
   const locks = state.devices.filter((d) => d.kind === 'lock');
   const options = [
-    { value: '', label: 'Keins (Gast-Link öffnet nur die Haustür)' },
+    { value: '', label: t('guestLockNone') },
     ...locks.map((d) => ({
       value: refKey(d),
-      label: `${d.name} (${d.source === 'ha' ? 'Home Assistant' : 'SwitchBot-Cloud'})`,
+      label: `${d.name} (${t(d.source === 'ha' ? 'via_ha' : 'via_cloud')})`,
     })),
   ];
 
@@ -110,21 +113,21 @@ function SettingsForm({
     e.preventDefault();
     setNotice(null);
     const next: typeof errors = {};
-    const t = token.trim();
+    const tok = token.trim();
     const sec = secret.trim();
-    if (t || sec) {
-      if (!t) next.token = 'Token fehlt.';
-      else if (t.length < 16) next.token = 'Token ist zu kurz.';
-      if (!sec) next.secret = 'Secret fehlt.';
-      else if (sec.length < 8) next.secret = 'Secret ist zu kurz.';
+    if (tok || sec) {
+      if (!tok) next.token = t('errTokenMissing');
+      else if (tok.length < 16) next.token = t('errTokenShort');
+      if (!sec) next.secret = t('errSecretMissing');
+      else if (sec.length < 8) next.secret = t('errSecretShort');
     }
     const ha = parseHaLocks(haText);
     if (ha.error) next.ha = ha.error;
     setErrors(next);
     if (Object.keys(next).length) return;
     const body: SwitchbotSettingsUpdate = {};
-    if (t && sec) {
-      body.token = t;
+    if (tok && sec) {
+      body.token = tok;
       body.secret = sec;
     }
     if (ha.locks.join(',') !== s.haLocks.join(',')) body.haLocks = ha.locks;
@@ -138,7 +141,7 @@ function SettingsForm({
           : { source: 'cloud', id: dev.id };
     }
     if (Object.keys(body).length === 0) {
-      setNotice('Nichts geändert.');
+      setNotice(t('noChange'));
       return;
     }
     save.mutate(body);
@@ -151,16 +154,16 @@ function SettingsForm({
   return (
     <Tile
       span={4}
-      title={guideOpen ? 'SwitchBot einrichten' : 'Einstellungen'}
+      title={guideOpen ? t('setupTitle') : t('settingsTitle')}
       icon="link"
       status={cloudStatus}
-      statusLabel={!s.tokenSet ? 'Cloud aus' : s.lastError ? 'Cloud-Fehler' : 'Cloud verbunden'}
+      statusLabel={!s.tokenSet ? t('cloudOff') : s.lastError ? t('cloudFailed') : t('cloudOk')}
     >
       {guideOpen ? (
         <Guide />
       ) : (
         <details className="app-finance-guide">
-          <summary>Anleitung: Token, Secret und Home Assistant</summary>
+          <summary>{t('guideSummary')}</summary>
           <Guide />
         </details>
       )}
@@ -168,18 +171,18 @@ function SettingsForm({
         <StatusDot status={cloudStatus} className="app-status-auto" />
         <span>
           {!s.tokenSet
-            ? 'SwitchBot-Cloud nicht eingerichtet.'
+            ? t('statusNone')
             : s.lastError
-              ? `Fehler: ${switchbotErrorText(s.lastError)}.`
+              ? t('statusError', { error: switchbotErrorText(s.lastError) })
               : s.lastOkAt
-                ? `Zuletzt erreicht ${formatWhen(new Date(s.lastOkAt))}.`
-                : 'Token gespeichert, noch nicht abgefragt.'}
+                ? t('statusOk', { when: formatWhen(new Date(s.lastOkAt)) })
+                : t('statusSaved')}
         </span>
       </p>
       <form className="hz-form" onSubmit={submit} noValidate>
         <div className="app-fields">
           <Field
-            label="Token"
+            label={t('token')}
             mono
             type="password"
             autoComplete="new-password"
@@ -190,12 +193,12 @@ function SettingsForm({
             }}
             placeholder={s.tokenSet ? 'gespeichert' : ''}
             error={errors.token}
-            hint={s.tokenSet ? 'gespeichert · leer lassen = unverändert' : 'aus der SwitchBot-App'}
+            hint={s.tokenSet ? t('tokenKeep') : t('tokenFrom')}
             spellCheck={false}
             maxLength={512}
           />
           <Field
-            label="Secret"
+            label={t('secret')}
             mono
             type="password"
             autoComplete="new-password"
@@ -206,31 +209,31 @@ function SettingsForm({
             }}
             placeholder={s.tokenSet ? 'gespeichert' : ''}
             error={errors.secret}
-            hint="Nur zusammen mit dem Token"
+            hint={t('secretHint')}
             spellCheck={false}
             maxLength={256}
           />
           <Field
-            label="Schlösser aus Home Assistant (optional)"
+            label={t('haLocks')}
             mono
             value={haText}
             onChange={(e) => {
               setHaText(e.target.value);
               setErrors((x) => ({ ...x, ha: undefined }));
             }}
-            placeholder="lock.wohnungstuer"
+            placeholder={t('haPlaceholder')}
             error={errors.ha}
-            hint="Lokal über die SwitchBot-Integration in Home Assistant, mit Komma getrennt"
+            hint={t('haLocksHint')}
             spellCheck={false}
             autoComplete="off"
             maxLength={900}
           />
           <SelectField
-            label="Gast-Tür-Link sperrt auch auf"
+            label={t('guestLock')}
             options={options}
             value={guest}
             onChange={(e) => setGuest(e.target.value)}
-            hint="Gilt nur für neue Gast-Links: ab dem ersten Druck 5 Min lang (höchstens alle 10 s), jedes Aufsperren mit Push. Freunde können nie aufsperren."
+            hint={t('guestLockHint')}
           />
         </div>
         {err ? <FormError title={err} /> : null}
@@ -243,28 +246,27 @@ function SettingsForm({
               disabled={busy}
               onClick={() => setConfirm(true)}
             >
-              Token löschen
+              {t('deleteToken')}
             </Button>
           ) : null}
           <Button icon="refresh" disabled={busy || !s.tokenSet} onClick={() => refresh.mutate()}>
-            {refresh.isPending ? 'Lädt …' : 'Neu laden'}
+            {refresh.isPending ? t('loading') : t('reload')}
           </Button>
           <Button type="submit" disabled={busy}>
-            {save.isPending ? 'Wird gespeichert …' : 'Speichern'}
+            {save.isPending ? t('saving') : t('save')}
           </Button>
         </div>
       </form>
       {confirm ? (
         <ConfirmDialog
-          title="Token und Secret löschen?"
-          action="Löschen"
+          title={t('deleteQ')}
+          action={t('delete')}
           busy={remove.isPending}
           error={remove.error}
           onConfirm={() => remove.mutate()}
           onClose={() => setConfirm(false)}
         >
-          Die Zentrale vergisst den Zugang zur SwitchBot-Cloud. Schlösser aus Home Assistant
-          bleiben.
+          {t('deleteText')}
         </ConfirmDialog>
       ) : null}
     </Tile>
@@ -272,31 +274,17 @@ function SettingsForm({
 }
 
 function Guide(): ReactElement {
+  const t = useT(switchbotDict);
   return (
     <div className="app-stack" data-testid="switchbot-guide">
-      <p className="app-text">
-        Zwei Wege, beide freiwillig: die SwitchBot-Cloud (alle Geräte, braucht einen Hub für das
-        Schloss) oder lokal über Home Assistant (nur Schlösser, ohne Cloud).
-      </p>
+      <p className="app-text">{t('guideIntro')}</p>
       <ol className="app-howto">
-        <li>
-          In der SwitchBot-App: Profil → Einstellungen → zehnmal auf „App-Version“ tippen →
-          „Entwickleroptionen“. Dort stehen Token und Secret.
-        </li>
-        <li>Beide unten eintragen und speichern. Speichern braucht deinen Code.</li>
-        <li>
-          Für das Schloss in der App „Cloud-Dienste“ einschalten (Schloss → Einstellungen), sonst
-          sieht die Zentrale es nicht.
-        </li>
-        <li>
-          Optional lokal: in Home Assistant die Integration „SwitchBot Bluetooth“ einrichten und die
-          Entität (z. B. <code>lock.wohnungstuer</code>) unten eintragen.
-        </li>
+        <li>{t('guide1')}</li>
+        <li>{t('guide2')}</li>
+        <li>{t('guide3')}</li>
+        <li>{t('guide4')}</li>
       </ol>
-      <p className="app-foot-text">
-        Aufsperren nur mit Code, Zusperren ohne. Jedes Aufsperren schickt dir einen Push, auch am
-        Schloss, per Fingerabdruck oder in der App.
-      </p>
+      <p className="app-foot-text">{t('guideFoot')}</p>
     </div>
   );
 }
