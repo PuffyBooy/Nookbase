@@ -182,9 +182,10 @@ export function InstallRow({
                 variant="ghost"
                 icon="lock"
                 aria-label={t('accessLabel', { name: i.appName })}
-                title={t('access')}
                 onClick={() => setSecrets(true)}
-              />
+              >
+                {t('access')}
+              </Button>
             ) : null}
             {app ? (
               <Button
