@@ -27,6 +27,7 @@ export const navDict = defineDict({
     door: 'Door',
     projects: 'Projects',
     files: 'File requests',
+    switchbot: 'SwitchBot',
     settings: 'Settings',
   },
   de: {
@@ -54,6 +55,7 @@ export const navDict = defineDict({
     door: 'Tür',
     projects: 'Projekte',
     files: 'Sammel-Links',
+    switchbot: 'SwitchBot',
     settings: 'Einstellungen',
   },
 });

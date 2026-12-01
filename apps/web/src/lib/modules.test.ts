@@ -41,6 +41,7 @@ const off = {
   door: false,
   projects: false,
   filerequest: false,
+  switchbot: false,
 };
 
 describe('modules', () => {

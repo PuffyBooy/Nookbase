@@ -116,6 +116,14 @@ export interface DoorDeps {
   onWallRelink?: (fn: (deviceId: string) => void) => () => void;
 }
 
+/** The SwitchBot lock of the guest door link (SwitchbotService.guestLock). */
+export type GuestLockSource = () => {
+  /** `source:id` of the lock. */
+  key: string;
+  label: string;
+  unlock(guest: { id: string; name: string }): Promise<void>;
+} | null;
+
 function parseJson(text: string | null): unknown {
   if (!text) return {};
   try {
@@ -156,6 +164,7 @@ export class DoorService {
   private readonly background = new Set<Promise<unknown>>();
   private readonly unsubscribe: (() => void)[] = [];
   private haWasReady = false;
+  private guestLock: GuestLockSource | null = null;
 
   constructor(private readonly deps: DoorDeps) {
     this.images = new DoorImages(deps.dataDir);
@@ -504,8 +513,14 @@ export class DoorService {
   async guestOpen(
     guest: { id: string; name: string },
     stillValid: () => boolean,
+    /** The SwitchBot lock fixed on the link at creation (null: front door only). */
+    lockKey: string | null = null,
   ): Promise<{ at: number; imageId: string | null } | null> {
-    if (this.settings().openerEntity === null) {
+    const hasOpener = this.settings().openerEntity !== null;
+    // Only the lock the link was made for, and only while it is still the guest lock.
+    const current = lockKey !== null ? (this.guestLock?.() ?? null) : null;
+    const lock = current !== null && current.key === lockKey ? current : null;
+    if (!hasOpener && lock === null) {
       throw new HttpError(409, 'conflict', undefined, 'Kein Türöffner eingestellt');
     }
     const actor = `guest:${guest.id}`;
@@ -524,7 +539,28 @@ export class DoorService {
       this.audit('door.open_failed', actor, { ...base, imageId, reason: 'Link nicht mehr gültig' });
       return null;
     }
-    const at = await this.open('guest', guest, { imageId });
+    let at: number;
+    if (hasOpener) {
+      at = await this.open('guest', guest, { imageId });
+    } else {
+      // Only the SwitchBot lock: the same one-open-per-interval rule as the opener.
+      this.openBlockedUntil = this.deps.now() + DOOR_OPEN_INTERVAL_MS;
+      at = this.deps.now();
+    }
+    if (lock !== null) {
+      try {
+        // Its own history entry and push (SwitchBot module, by `guest`).
+        await lock.unlock(guest);
+      } catch (err) {
+        if (!hasOpener) {
+          this.openBlockedUntil = 0;
+          throw err;
+        }
+        // The front door is open, the apartment lock refused: the door entry stays.
+        this.deps.log.info('guest lock unlock failed');
+      }
+      if (!hasOpener) this.audit('door.open', actor, { ...base, imageId });
+    }
     const time = clockTime(at);
     this.track(
       this.deps.push.sendUrgent({
@@ -537,6 +573,32 @@ export class DoorService {
       }),
     );
     return { at, imageId };
+  }
+
+  /**
+   * SwitchBot: the lock a guest door link also unlocks (null: none). Set by app.ts after
+   * the SwitchBot module is set up; that module checks its own switch and settings.
+   */
+  setGuestLock(fn: GuestLockSource | null): void {
+    this.guestLock = fn;
+  }
+
+  /** `source:id` of the current SwitchBot guest lock (stored on a new guest link), or null. */
+  guestLockKey(): string | null {
+    return this.guestLock?.()?.key ?? null;
+  }
+
+  /** A guest door link can do something: an HA opener or a SwitchBot guest lock. */
+  canGuestOpen(): boolean {
+    return this.settings().openerEntity !== null || (this.guestLock?.() ?? null) !== null;
+  }
+
+  /** What a guest door link opens, for the link list ("Haustür", "Haustür und Wohnungstür"). */
+  guestTarget(): string {
+    const lock = this.guestLock?.() ?? null;
+    const opener = this.settings().openerEntity !== null;
+    if (lock === null) return 'Haustür';
+    return (opener ? `Haustür und ${lock.label}` : lock.label).slice(0, 80);
   }
 
   /** Snapshot of the configured camera, stored like a ring image; null without camera. */
