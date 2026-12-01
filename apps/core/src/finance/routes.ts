@@ -1,6 +1,9 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  accountBalanceResultSchema,
+  accountBalanceSetSchema,
+  financeAccountIdSchema,
   FINANCE_IMAGE_MAX_BYTES,
   FINANCE_IMAGE_TYPES,
   financeOverviewQuerySchema,
@@ -33,6 +36,7 @@ export const FINANCE_TESTS_PER_MIN = 5;
 
 const serviceParamsSchema = z.strictObject({ service: financeServiceSchema });
 const goalParamsSchema = z.strictObject({ id: goalIdSchema });
+const accountParamsSchema = z.strictObject({ id: financeAccountIdSchema });
 const noQuerySchema = z.strictObject({});
 
 function declaredImageType(request: FastifyRequest): GoalImageType | null {
@@ -49,8 +53,8 @@ export interface FinanceRoutesOptions {
 
 /**
  * /api/finance (api/finance.ts). Admin session (global guard), module gate
- * `finance` (404 module_disabled). Step-up: every change of URL, token or CA and
- * DELETE settings. Responses are read back from the store and go through the
+ * `finance` (404 module_disabled). Step-up: every change of URL, token or CA,
+ * DELETE settings and the account balance (the one write to Firefly). Responses are read back from the store and go through the
  * shared schemas, never the request body. Goal ids are checked with
  * goalIdSchema before anything else (they name the image file).
  */
@@ -105,6 +109,16 @@ export const financeRoutes: FastifyPluginAsync<FinanceRoutesOptions> = async (ap
   app.get('/finance/sources', async (request) => {
     noQuerySchema.parse(request.query ?? {});
     return financeSourcesSchema.parse(await svc.sources());
+  });
+
+  // The only write to Firefly: opening balance of one asset account (step-up).
+  app.post('/finance/accounts/:id/balance', { preHandler: stepUp }, async (request) => {
+    const { id } = accountParamsSchema.parse(request.params);
+    const body = accountBalanceSetSchema.parse(request.body);
+    const r = await svc.setAccountBalance(id, body.balanceCents);
+    // No amount in the audit log.
+    audit('finance.account_balance', id);
+    return accountBalanceResultSchema.parse(r);
   });
 
   // ---- goals --------------------------------------------------------------------------

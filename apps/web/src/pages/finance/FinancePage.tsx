@@ -1,4 +1,4 @@
-import type { FinanceOverview, GoalView } from '@hz/shared';
+import type { FinanceAccount, FinanceOverview, GoalView } from '@hz/shared';
 import { useState, type ReactElement } from 'react';
 import {
   Alert,
@@ -42,6 +42,7 @@ import {
 } from '../../lib/finance.js';
 import { formatNumber, formatTime } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
+import { BalanceDialog } from './BalanceDialog.js';
 import { DepositDialog } from './DepositDialog.js';
 import { FinanceSetupTile } from './FinanceSetupTile.js';
 import { GoalDialog } from './GoalDialog.js';
@@ -450,6 +451,7 @@ function AccountsTile({
   now: Date;
 }): ReactElement {
   const t = useT(financeDict);
+  const [fix, setFix] = useState<FinanceAccount | null>(null);
   const stale = ov.accounts.filter((a) => a.stale).length;
   // Largest first; only positive balances in the main currency are part of the bar.
   const sorted = [...ov.accounts].sort((a, b) => {
@@ -508,8 +510,18 @@ function AccountsTile({
                       </span>
                     ) : null}
                   </span>
-                  <span className="app-account-val hz-mono">
-                    {formatMoney(a.balanceCents, a.currency)}
+                  <span className="app-account-end">
+                    <span className="app-account-val hz-mono">
+                      {formatMoney(a.balanceCents, a.currency)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('fixBalanceAria', { name: a.name })}
+                      onClick={() => setFix(a)}
+                    >
+                      {t('fixBalance')}
+                    </Button>
                   </span>
                 </li>
               );
@@ -519,6 +531,7 @@ function AccountsTile({
       ) : (
         <p className="app-empty">{t('noAccountsInFirefly')}</p>
       )}
+      {fix ? <BalanceDialog account={fix} onClose={() => setFix(null)} /> : null}
     </Tile>
   );
 }

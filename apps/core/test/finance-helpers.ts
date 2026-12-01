@@ -33,6 +33,10 @@ export interface FireflyData {
     iban: string | null;
     active?: boolean;
     lastTx: number | null;
+    /** Defaults to 'asset'. */
+    type?: string;
+    opening_balance?: string | null;
+    opening_balance_date?: string | null;
   }[];
   piggies: { id: string; name: string; current_amount: string; target_amount: string | null }[];
   months: Record<string, FakeMonth>;
@@ -160,6 +164,37 @@ export function fireflyHandler(data: FireflyData, token = FF_TOKEN) {
         })),
         data.perPage,
       );
+    } else if (/^\/api\/v1\/accounts\/\d+$/.test(p)) {
+      const a = data.accounts.find((x) => x.id === p.split('/')[4]);
+      if (!a) {
+        json(res, 404, { message: 'Resource not found' });
+        return;
+      }
+      if (req.method === 'PUT') {
+        const body = JSON.parse(req.body) as {
+          opening_balance: string;
+          opening_balance_date: string;
+        };
+        const toC = (v: string | null | undefined): number => Math.round(Number(v ?? '0') * 100);
+        const delta = toC(body.opening_balance) - toC(a.opening_balance);
+        a.current_balance = ((toC(a.current_balance) + delta) / 100).toFixed(2);
+        a.opening_balance = body.opening_balance;
+        a.opening_balance_date = `${body.opening_balance_date}T00:00:00+01:00`;
+      }
+      json(res, 200, {
+        data: {
+          type: 'accounts',
+          id: a.id,
+          attributes: {
+            name: a.name,
+            type: a.type ?? 'asset',
+            current_balance: a.current_balance,
+            currency_code: a.currency_code,
+            opening_balance: a.opening_balance ?? null,
+            opening_balance_date: a.opening_balance_date ?? null,
+          },
+        },
+      });
     } else if (/^\/api\/v1\/accounts\/\d+\/transactions$/.test(p)) {
       const id = p.split('/')[4];
       const a = data.accounts.find((x) => x.id === id);

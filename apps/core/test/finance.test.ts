@@ -2,6 +2,8 @@ import { statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  accountBalanceResultSchema,
+  STEP_UP_MINUTES,
   FINANCE_MAX_GOALS,
   FINANCE_SYNC_ALERT_KEY,
   financeGoalAlertKey,
@@ -305,6 +307,81 @@ describe('finance overview (Firefly + Ghostfolio attrappe)', () => {
     await x.t.app.hzCore.scheduler.tick();
     await x.svc.idle();
     expect(ff.requests.length).toBe(off);
+  });
+});
+
+describe('finance account balance (opening balance in Firefly)', () => {
+  it('sets the opening balance so the balance matches the bank, behind step-up', async () => {
+    const data = defaultFireflyData(T0);
+    const ff = await fake(fireflyHandler(data));
+    s = await withFinance();
+    await s.configure({ firefly: { url: ff.url, token: FF_TOKEN } });
+    await s.svc.idle();
+    const path = '/api/finance/accounts/1/balance';
+    // configure() did a step-up; let it run out. Without step-up: refused, nothing written.
+    s.t.clock.advance(STEP_UP_MINUTES * 60_000 + 1_000);
+    const denied = await s.req('POST', path, { balanceCents: 500_000 });
+    expect(denied.statusCode).toBe(403);
+    expect(ff.requests.some((r) => r.method === 'PUT')).toBe(false);
+
+    await s.stepUp();
+    const res = await s.req('POST', path, { balanceCents: 500_000 });
+    expect(res.statusCode, res.body).toBe(200);
+    // No opening balance yet: dated the day before the oldest booking (lastTx = T0 - 1 day).
+    expect(accountBalanceResultSchema.parse(res.json())).toEqual({
+      balanceCents: 500_000,
+      openingBalanceCents: 500_000 - 234_567,
+      openingBalanceDate: '2026-11-23',
+    });
+    const put = ff.requests.filter((r) => r.method === 'PUT');
+    expect(put.map((r) => r.url)).toEqual(['/api/v1/accounts/1']);
+    expect(JSON.parse(put[0]?.body ?? '{}')).toEqual({
+      name: 'Girokonto Erste',
+      opening_balance: '2654.33',
+      opening_balance_date: '2026-11-23',
+    });
+    expect(put[0]?.headers['content-type']).toBe('application/json');
+    // The overview shows the new balance at once.
+    const o = financeOverviewSchema.parse((await s.req('GET', '/api/finance/overview')).json());
+    expect(o.accounts.find((a) => a.id === '1')?.balanceCents).toBe(500_000);
+
+    // Again, lower: the existing opening balance and its date are adjusted, not replaced.
+    const again = await s.req('POST', path, { balanceCents: -1_050 });
+    expect(again.statusCode, again.body).toBe(200);
+    const r2 = accountBalanceResultSchema.parse(again.json());
+    expect(r2.balanceCents).toBe(-1_050);
+    expect(r2.openingBalanceCents).toBe(-1_050 - 234_567);
+    expect(r2.openingBalanceDate).toBe('2026-11-23');
+    const last = ff.requests.filter((r) => r.method === 'PUT').at(-1);
+    expect(JSON.parse(last?.body ?? '{}')).toMatchObject({ opening_balance: '-2356.17' });
+  });
+
+  it('refuses unknown or non-asset accounts and bad input', async () => {
+    const data = defaultFireflyData(T0);
+    const ff = await fake(fireflyHandler(data));
+    s = await withFinance();
+    await s.configure({ firefly: { url: ff.url, token: FF_TOKEN } });
+    await s.svc.idle();
+    await s.stepUp();
+    expect(
+      (await s.req('POST', '/api/finance/accounts/42/balance', { balanceCents: 1 })).statusCode,
+    ).toBe(404);
+    for (const [path, body] of [
+      ['/api/finance/accounts/1/balance', { balanceCents: 1.5 }],
+      ['/api/finance/accounts/1/balance', { balanceCents: '100' }],
+      ['/api/finance/accounts/1/balance', { balanceCents: 1, extra: true }],
+      ['/api/finance/accounts/..%2F1/balance', { balanceCents: 1 }],
+      ['/api/finance/accounts/1a/balance', { balanceCents: 1 }],
+    ] as const) {
+      expect((await s.req('POST', path, body)).statusCode, path).toBe(400);
+    }
+    // Listed as asset by the list, but the account itself says otherwise: never written.
+    const acc = data.accounts[0];
+    if (acc) acc.type = 'expense';
+    const res = await s.req('POST', '/api/finance/accounts/1/balance', { balanceCents: 1 });
+    expect(res.statusCode).toBe(502);
+    expect(res.body).not.toContain(FF_TOKEN);
+    expect(ff.requests.some((r) => r.method === 'PUT')).toBe(false);
   });
 });
 
