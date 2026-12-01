@@ -73,6 +73,28 @@ describe('door bot: settings', () => {
     expect(presses(d)).toEqual([]);
   });
 
+  it('old stored settings and old clients without openerBot keep working', async () => {
+    s = await withSwitchbot();
+    const d = s;
+    const old: Partial<DoorSettings> = { ...FULL_SETTINGS };
+    delete old.openerBot;
+    await stepUp(d.t, d.secret, d.cookie);
+    // An older client does not send openerBot.
+    expect((await d.req('PUT', '/api/door/settings', old)).statusCode).toBe(200);
+    // Settings stored before this field existed.
+    d.t.db.sqlite
+      .prepare("UPDATE settings SET value_json = ? WHERE key = 'door.settings'")
+      .run(JSON.stringify(old));
+    // Drop the cached copy so the service reads the stored row again.
+    (d.t.app.hzCore.door.service as unknown as { cache: unknown }).cache = null;
+    const got = await d.req('GET', '/api/door/settings');
+    expect(got.statusCode).toBe(200);
+    expect(got.json()).toMatchObject({ openerBot: null, openerEntity: FULL_SETTINGS.openerEntity });
+    expect((await d.req('POST', '/api/door/open', { confirm: true })).statusCode).toBe(200);
+    expect(openCalls(d).length).toBeGreaterThan(0);
+    expect(presses(d)).toEqual([]);
+  });
+
   it('shows the Bot as opener', async () => {
     const d = await setup();
     const st = await d.req('GET', '/api/door');

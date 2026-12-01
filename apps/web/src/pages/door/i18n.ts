@@ -71,7 +71,7 @@ export const doorDict = defineDict({
       'Enter the entities below or pick the Bot. The hub only talks to Home Assistant and SwitchBot.',
     fBot: 'Or: SwitchBot Bot as door opener',
     fBotHint:
-      'Presses the door key once. Same rules as every opener: code needed, friends never. The SwitchBot page cannot press this Bot. Changing it needs a code.',
+      'Presses the door key once. Same rules as every opener: a code or a guest door link, friends never. The SwitchBot page cannot press this Bot; do not add it to Home Assistant as well. Changing it needs a code.',
     fBotNone: 'No SwitchBot Bot found (module SwitchBot with token, Bot in cloud mode).',
     botNone: 'none (Home Assistant opener)',
     errOneOpener: 'Only one door opener: leave this empty when a SwitchBot Bot is chosen.',
@@ -172,7 +172,7 @@ export const doorDict = defineDict({
       'Die Entitäten unten eintragen oder den Bot wählen. Die Zentrale spricht nur mit Home Assistant und SwitchBot.',
     fBot: 'Oder: SwitchBot Bot als Türöffner',
     fBotHint:
-      'Drückt die Türöffner-Taste einmal. Gleiche Regeln wie jeder Türöffner: Code nötig, Freunde nie. Auf der SwitchBot-Seite lässt sich dieser Bot nicht drücken. Ändern braucht einen Code.',
+      'Drückt die Türöffner-Taste einmal. Gleiche Regeln wie jeder Türöffner: Code oder Gast-Türlink, Freunde nie. Auf der SwitchBot-Seite lässt sich dieser Bot nicht drücken; ihn nicht zusätzlich in Home Assistant einbinden. Ändern braucht einen Code.',
     fBotNone: 'Kein SwitchBot Bot gefunden (Modul SwitchBot mit Token, Bot im Cloud-Modus).',
     botNone: 'keiner (Türöffner über Home Assistant)',
     errOneOpener: 'Nur ein Türöffner: leer lassen, wenn ein SwitchBot Bot gewählt ist.',

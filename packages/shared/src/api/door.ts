@@ -87,8 +87,11 @@ const wallDeviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 export const doorSettingsSchema = z.strictObject({
   ringEntity: doorRingEntitySchema.nullable(),
   openerEntity: doorOpenerEntitySchema.nullable(),
-  /** SwitchBot Bot instead of an HA opener (never both; core answers 400). */
-  openerBot: doorOpenerBotSchema.nullable(),
+  /**
+   * SwitchBot Bot instead of an HA opener (never both; core answers 400). Optional in a
+   * request (older clients do not send it), always present in a response.
+   */
+  openerBot: doorOpenerBotSchema.nullable().default(null),
   cameraEntity: doorCameraEntitySchema.nullable(),
   announceEntity: doorAnnounceEntitySchema.nullable(),
   arrivalEntity: doorArrivalEntitySchema.nullable(),

@@ -512,7 +512,7 @@ export class DoorService {
   // ---- open ----------------------------------------------------------------------------
 
   /**
-   * Opens the door through the HA opener. The caller has checked step-up (phone) or
+   * Opens the door through the HA opener or the SwitchBot Bot. The caller has checked step-up (phone) or
    * permission, window and code (wall). One open per DOOR_OPEN_INTERVAL_MS, plus the
    * door opener limit of the HA module (3 per minute).
    */

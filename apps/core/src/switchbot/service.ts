@@ -685,7 +685,11 @@ export class SwitchbotService {
       available: view.online,
       press: async (actor) => {
         if (!this.isDoorBot(id)) throw new HttpError(404, 'not_found');
-        await this.command('cloud', id, 'press', { actor, who: 'admin', door: true });
+        await this.command('cloud', id, 'press', {
+          actor,
+          who: actor.startsWith('guest:') ? 'guest' : 'admin',
+          door: true,
+        });
       },
     };
   }
