@@ -64,8 +64,17 @@ export const doorDict = defineDict({
     loadingSettings: 'Loading settings …',
     daysRange: '1 to 30 days.',
     howto1:
-      'Set up the “BTicino Intercom” integration (HACS) for the Classe 100X in Home Assistant. Without it: a Shelly on the door opener contact, installed by a qualified electrician.',
-    howto2: 'Enter the entities below. The hub only talks to Home Assistant.',
+      'BTicino Classe 100X with firmware 2.x (Home + Security app): set up the “BTicino Intercom” integration (HACS) in Home Assistant.',
+    howto2:
+      'Older Classe 100X (firmware 1.x, Door Entry app) has no interface for other apps. Opener: a SwitchBot Bot on a mechanical door key, or a Shelly on the opener contact (qualified electrician). Doorbell: a Shelly input (binary_sensor).',
+    howto3:
+      'Enter the entities below or pick the Bot. The hub only talks to Home Assistant and SwitchBot.',
+    fBot: 'Or: SwitchBot Bot as door opener',
+    fBotHint:
+      'Presses the door key once. Same rules as every opener: a code or a guest door link, friends never. The SwitchBot page cannot press this Bot; do not add it to Home Assistant as well. Changing it needs a code.',
+    fBotNone: 'No SwitchBot Bot found (module SwitchBot with token, Bot in cloud mode).',
+    botNone: 'none (Home Assistant opener)',
+    errOneOpener: 'Only one door opener: leave this empty when a SwitchBot Bot is chosen.',
     keepDays: 'Keep pictures (days)',
     keepDaysHint: 'After that the pictures are deleted. The history entry stays.',
     quietRing: 'Ring during quiet hours too',
@@ -156,8 +165,17 @@ export const doorDict = defineDict({
     loadingSettings: 'Lade Einstellungen …',
     daysRange: '1 bis 30 Tage.',
     howto1:
-      'In Home Assistant die Integration „BTicino Intercom“ (HACS) für die Classe 100X einrichten. Ohne sie: ein Shelly am Türöffner-Kontakt, eingebaut von einer Elektrofachkraft.',
-    howto2: 'Die Entitäten unten eintragen. Die Zentrale spricht nur mit Home Assistant.',
+      'BTicino Classe 100X mit Firmware 2.x (App Home + Security): in Home Assistant die Integration „BTicino Intercom“ (HACS) einrichten.',
+    howto2:
+      'Ältere Classe 100X (Firmware 1.x, App Door Entry) hat keine Schnittstelle für andere Apps. Öffnen: ein SwitchBot Bot auf einer mechanischen Türöffner-Taste oder ein Shelly am Öffner-Kontakt (Elektrofachkraft). Klingel: ein Shelly-Eingang (binary_sensor).',
+    howto3:
+      'Die Entitäten unten eintragen oder den Bot wählen. Die Zentrale spricht nur mit Home Assistant und SwitchBot.',
+    fBot: 'Oder: SwitchBot Bot als Türöffner',
+    fBotHint:
+      'Drückt die Türöffner-Taste einmal. Gleiche Regeln wie jeder Türöffner: Code oder Gast-Türlink, Freunde nie. Auf der SwitchBot-Seite lässt sich dieser Bot nicht drücken; ihn nicht zusätzlich in Home Assistant einbinden. Ändern braucht einen Code.',
+    fBotNone: 'Kein SwitchBot Bot gefunden (Modul SwitchBot mit Token, Bot im Cloud-Modus).',
+    botNone: 'keiner (Türöffner über Home Assistant)',
+    errOneOpener: 'Nur ein Türöffner: leer lassen, wenn ein SwitchBot Bot gewählt ist.',
     keepDays: 'Bilder aufheben (Tage)',
     keepDaysHint: 'Danach werden die Bilder gelöscht. Der Eintrag im Verlauf bleibt.',
     quietRing: 'Klingeln auch in der Ruhezeit',

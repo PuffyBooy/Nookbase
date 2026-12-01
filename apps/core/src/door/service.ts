@@ -14,6 +14,7 @@ import {
   doorArrivalEntitySchema,
   doorCameraEntitySchema,
   doorImageIdSchema,
+  doorOpenerBotSchema,
   doorOpenerEntitySchema,
   doorRingEntitySchema,
   doorSettingsNeedStepUp,
@@ -59,6 +60,7 @@ type DoorAction = (typeof ACTIONS)[number];
 const storedSchema = z.object({
   ringEntity: doorRingEntitySchema.nullable().catch(null),
   openerEntity: doorOpenerEntitySchema.nullable().catch(null),
+  openerBot: doorOpenerBotSchema.nullable().catch(null),
   cameraEntity: doorCameraEntitySchema.nullable().catch(null),
   announceEntity: doorAnnounceEntitySchema.nullable().catch(null),
   arrivalEntity: doorArrivalEntitySchema.nullable().catch(null),
@@ -124,6 +126,16 @@ export type GuestLockSource = () => {
   unlock(guest: { id: string; name: string }): Promise<void>;
 } | null;
 
+/** The SwitchBot Bot that presses the door key (SwitchbotService.doorBot / isCloudBot). */
+export interface DoorBotSource {
+  get(id: string): {
+    label: string;
+    available: boolean;
+    press(actor: string): Promise<void>;
+  } | null;
+  known(id: string): boolean;
+}
+
 function parseJson(text: string | null): unknown {
   if (!text) return {};
   try {
@@ -165,6 +177,7 @@ export class DoorService {
   private readonly unsubscribe: (() => void)[] = [];
   private haWasReady = false;
   private guestLock: GuestLockSource | null = null;
+  private bot: DoorBotSource | null = null;
 
   constructor(private readonly deps: DoorDeps) {
     this.images = new DoorImages(deps.dataDir);
@@ -229,8 +242,36 @@ export class DoorService {
     return doorSettingsNeedStepUp(this.settings(), next);
   }
 
-  /** Full replace. Unknown wall devices are refused (400). */
+  /**
+   * SwitchBot: the Bot that may be the door opener. Set by app.ts after the SwitchBot
+   * module is set up; that module checks its own switch.
+   */
+  setOpenerBot(source: DoorBotSource | null): void {
+    this.bot = source;
+  }
+
+  /** An opener is set: an HA entity or a SwitchBot Bot. */
+  private hasOpener(s: DoorSettings = this.settings()): boolean {
+    return s.openerEntity !== null || s.openerBot !== null;
+  }
+
+  /** Full replace. Unknown wall devices and unknown Bots are refused (400). */
   setSettings(next: DoorSettings): DoorSettings {
+    if (next.openerEntity !== null && next.openerBot !== null) {
+      throw new HttpError(
+        400,
+        'invalid_input',
+        undefined,
+        'Nur ein Türöffner: Home Assistant oder SwitchBot',
+      );
+    }
+    if (
+      next.openerBot !== null &&
+      next.openerBot !== this.settings().openerBot &&
+      !(this.bot?.known(next.openerBot) ?? false)
+    ) {
+      throw new HttpError(400, 'invalid_input', undefined, 'Unbekannter SwitchBot Bot');
+    }
     for (const id of next.wallOpenDevices) {
       if (this.deps.wallDevice(id) === null) {
         throw new HttpError(400, 'invalid_input', undefined, 'Unbekanntes Wandgerät');
@@ -390,14 +431,17 @@ export class DoorService {
     const ready = this.deps.ha.ready;
     const r = this.activeRing();
     const info = s.openerEntity !== null ? this.deps.ha.entityInfo(s.openerEntity) : null;
+    const bot = s.openerBot !== null ? (this.bot?.get(s.openerBot) ?? null) : null;
     const iso = (ms: number | null): string | null =>
       ms === null ? null : new Date(ms).toISOString();
     return {
-      status: !ready
-        ? 'ha_off'
-        : s.openerEntity === null && s.ringEntity === null
-          ? 'not_configured'
-          : 'ready',
+      // A SwitchBot opener works without Home Assistant (only the ring needs HA).
+      status:
+        !ready && s.openerBot === null
+          ? 'ha_off'
+          : !this.hasOpener(s) && s.ringEntity === null
+            ? 'not_configured'
+            : 'ready',
       ring: r
         ? {
             at: new Date(r.at).toISOString(),
@@ -410,11 +454,19 @@ export class DoorService {
       opener:
         s.openerEntity !== null
           ? {
+              kind: 'ha',
               entityId: s.openerEntity,
               label: info?.label ?? s.openerEntity,
               available: info?.available ?? false,
             }
-          : null,
+          : s.openerBot !== null
+            ? {
+                kind: 'switchbot',
+                entityId: s.openerBot,
+                label: (bot?.label ?? s.openerBot).slice(0, 200),
+                available: bot?.available ?? false,
+              }
+            : null,
       camera: s.cameraEntity !== null,
     };
   }
@@ -460,7 +512,7 @@ export class DoorService {
   // ---- open ----------------------------------------------------------------------------
 
   /**
-   * Opens the door through the HA opener. The caller has checked step-up (phone) or
+   * Opens the door through the HA opener or the SwitchBot Bot. The caller has checked step-up (phone) or
    * permission, window and code (wall). One open per DOOR_OPEN_INTERVAL_MS, plus the
    * door opener limit of the HA module (3 per minute).
    */
@@ -473,7 +525,7 @@ export class DoorService {
     const actor =
       source === 'guest' && device ? `guest:${device.id}` : device ? `wall:${device.id}` : 'admin';
     const base = { source, device: device?.name ?? null, ...extra };
-    if (s.openerEntity === null) {
+    if (!this.hasOpener(s)) {
       throw new HttpError(409, 'conflict', undefined, 'Kein Türöffner eingestellt');
     }
     const now = this.deps.now();
@@ -485,7 +537,15 @@ export class DoorService {
     const previous = this.openBlockedUntil;
     this.openBlockedUntil = now + DOOR_OPEN_INTERVAL_MS;
     try {
-      await this.deps.ha.pressOpener(s.openerEntity);
+      if (s.openerEntity !== null) {
+        await this.deps.ha.pressOpener(s.openerEntity);
+      } else if (s.openerBot !== null) {
+        const bot = this.bot?.get(s.openerBot) ?? null;
+        if (bot === null) {
+          throw new HttpError(502, 'switchbot_error', undefined, 'SwitchBot Bot nicht erreichbar');
+        }
+        await bot.press(actor);
+      }
     } catch (err) {
       // The door did not open (HA down, timeout, refused): the slot is given back.
       this.openBlockedUntil = previous;
@@ -516,7 +576,7 @@ export class DoorService {
     /** The SwitchBot lock fixed on the link at creation (null: front door only). */
     lockKey: string | null = null,
   ): Promise<{ at: number; imageId: string | null } | null> {
-    const hasOpener = this.settings().openerEntity !== null;
+    const hasOpener = this.hasOpener();
     // Only the lock the link was made for, and only while it is still the guest lock.
     const current = lockKey !== null ? (this.guestLock?.() ?? null) : null;
     const lock = current !== null && current.key === lockKey ? current : null;
@@ -590,13 +650,13 @@ export class DoorService {
 
   /** A guest door link can do something: an HA opener or a SwitchBot guest lock. */
   canGuestOpen(): boolean {
-    return this.settings().openerEntity !== null || (this.guestLock?.() ?? null) !== null;
+    return this.hasOpener() || (this.guestLock?.() ?? null) !== null;
   }
 
   /** What a guest door link opens, for the link list ("Haustür", "Haustür und Wohnungstür"). */
   guestTarget(): string {
     const lock = this.guestLock?.() ?? null;
-    const opener = this.settings().openerEntity !== null;
+    const opener = this.hasOpener();
     if (lock === null) return 'Haustür';
     return (opener ? `Haustür und ${lock.label}` : lock.label).slice(0, 80);
   }
@@ -665,7 +725,7 @@ export class DoorService {
             image: r.imageId !== null && (deviceId === null || allowed),
           }
         : null,
-      canOpen: allowed && s.openerEntity !== null,
+      canOpen: allowed && this.hasOpener(s),
     };
   }
 
