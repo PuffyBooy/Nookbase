@@ -175,7 +175,11 @@ describe('accounts page', () => {
     const st = accountState(f, NOW);
     expect(st.status).toBe('warn');
     expect(st.tag).toBe('LOGIN GESPERRT');
+    // The row reads the clock itself: pin it, or the lock is over once NOW is past.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
     const out = html(<AccountRow friend={f} roles={roles} onConfirm={() => {}} />);
+    vi.useRealTimers();
     expect(out).toContain('Nach falschen Passwörtern gesperrt bis');
     expect(out).toContain('„Entsperren“ hebt auch die Passwort-Sperre auf.');
     expect(out).toContain('aria-label="Lena entsperren"');

@@ -1,4 +1,5 @@
 import { errorResponseSchema, type ErrorCode, type InsufficientRamDetails } from '@hz/shared';
+import { checkForNewBuild } from './appUpdate.js';
 
 /** Anything with a zod-like `parse`. Keeps zod out of the web package's direct dependencies. */
 export interface Schema<T> {
@@ -215,5 +216,7 @@ export function badResponse(
         .map((i) => `${(i.path ?? []).map(String).join('.') || '(root)'} [${i.code ?? '?'}]`)
     : [];
   console.warn(`hz: unexpected response for ${e.request}`, fields);
+  // Usually an old build still open after a core update: fetch the new one.
+  checkForNewBuild();
   return e;
 }
