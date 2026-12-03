@@ -20,7 +20,7 @@
     "dockerode": "^5.0.1",
     "gamedig": "^5.3.3",
     "minecraft-server-util": "^5.4.4",
-    "systeminformation": "^5.33.26",
+    "systeminformation": "^5.33.30",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
