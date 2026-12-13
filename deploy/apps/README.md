@@ -14,7 +14,7 @@ Use the installer ([`deploy/install.sh`](../install.sh)) instead when the server
 ## What you need
 
 1. A Tailscale account with **MagicDNS** and **HTTPS certificates** switched on ([DNS page](https://login.tailscale.com/admin/dns)). Note your tailnet DNS name there, for example `tail1234.ts.net`.
-2. An **auth key** ([Keys page](https://login.tailscale.com/admin/settings/keys)). A one-off key is enough: it is only used for the first login, then the node keeps its state in a volume.
+2. An **auth key** ([Keys page](https://login.tailscale.com/admin/settings/keys)). A one-off key is enough: it is only used for the first login, then the node keeps its state in a volume and you can clear `TS_AUTHKEY` again.
 3. A **secret key** for Nookbase: `openssl rand -base64 32`. Every stored token is encrypted with it, so put it in your password manager.
 
 | Variable | Required | Example |
@@ -55,7 +55,7 @@ The tile on the CasaOS dashboard does not open Nookbase, because Nookbase is not
 
 ## TrueNAS SCALE (24.10 or newer)
 
-Apps → **Discover Apps** → **⋮** → **Install via YAML**. Paste the file, then replace the three `${...:?...}` and `${TS_AUTHKEY:-}` values with your own, because this screen has no env file.
+Apps → **Discover Apps** → **⋮** → **Install via YAML**. Paste the file, then replace `${HZ_SECRET_KEY:?...}`, `${TAILNET_DNS_NAME:?...}` and `${TS_AUTHKEY:-}` with your own, because this screen has no env file.
 
 ## Portainer, Dockge, Synology Container Manager
 
@@ -77,6 +77,7 @@ Nookbase sees nothing on its own; every server, this one included, gets a small 
 
 - **`set HZ_SECRET_KEY` / `set TAILNET_DNS_NAME`**: a required variable is empty.
 - **No `nookbase` device in the Tailscale admin console**: the auth key expired or was already used. Create a new one, set `TS_AUTHKEY`, recreate the `tailscale` container.
+- **The setup link or the agent command points at the wrong name**: the name `nookbase` was already taken in your tailnet, so Tailscale called the node `nookbase-1`. Remove the old device in the admin console, or set `NOOKBASE_HOSTNAME` to the name Tailscale shows, and recreate both containers.
 - **The page loads without HTTPS or shows a certificate error**: HTTPS certificates are off in the tailnet's DNS settings, or the first certificate is still being issued (wait a minute).
 - **`operation not permitted` when a container starts**: Docker from Snap or inside an LXC container refuses `no-new-privileges`. Use Docker from your distribution's or Docker's own packages, or remove the two `security_opt` blocks.
 - **`configs.content` is not supported**: update Docker Compose to 2.23.1 or newer.

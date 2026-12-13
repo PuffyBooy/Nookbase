@@ -32,6 +32,9 @@ services:
     image: ${NOOKBASE_TAILSCALE_IMAGE:-ghcr.io/tailscale/tailscale:stable}
     hostname: ${NOOKBASE_HOSTNAME:-nookbase}
     restart: unless-stopped
+    labels:
+      # The core lives in this container's network: never stopped or replaced from the UI.
+      hz.role: core-net
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_HOSTNAME: ${NOOKBASE_HOSTNAME:-nookbase}

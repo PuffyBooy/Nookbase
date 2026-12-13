@@ -45,6 +45,8 @@ describe('deploy/apps/docker-compose.yml', () => {
     expect(code).toContain('"HTTPS": true');
     const ts = service('tailscale');
     expect(ts).toContain('TS_SERVE_CONFIG: /config/serve.json');
+    // Protected from UI actions by the agent (apps/agent/src/actions/protected.ts).
+    expect(ts).toContain('hz.role: core-net');
     expect(ts).toMatch(/cap_drop:\n\s+- ALL/);
     expect(ts).not.toContain('privileged');
     expect(ts).not.toMatch(/SYS_ADMIN|SYS_MODULE/);

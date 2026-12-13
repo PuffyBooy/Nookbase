@@ -1,9 +1,18 @@
 import os from 'node:os';
 import { ActionError } from './types.js';
 
-/** Containers with this label (agent, core, M17 updater helper) are never stopped, restarted or replaced. */
+/**
+ * Containers with this label (agent, core, M17 updater helper, and `core-net`: the Tailscale
+ * node whose network the core uses in deploy/apps/docker-compose.yml) are never stopped,
+ * restarted or replaced.
+ */
 export const ROLE_LABEL = 'hz.role';
-export const PROTECTED_ROLES: ReadonlySet<string> = new Set(['agent', 'core', 'updater']);
+export const PROTECTED_ROLES: ReadonlySet<string> = new Set([
+  'agent',
+  'core',
+  'core-net',
+  'updater',
+]);
 const COMPOSE_DIR_LABEL = 'com.docker.compose.project.working_dir';
 
 interface InspectLike {
