@@ -16,3 +16,4 @@ test-results/
 .turbo/
 *.log
 .hz-local-ca.crt
+_site/

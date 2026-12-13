@@ -12,11 +12,20 @@ initTheme();
 initLanguage();
 initAppUpdate();
 
-const root = document.getElementById('root');
-if (!root) throw new Error('#root missing');
+function render(): void {
+  const root = document.getElementById('root');
+  if (!root) throw new Error('#root missing');
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}
 
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// The public live demo (docs/DEMO.md) answers the API from a recording; normal builds drop
+// this branch and never load the demo code.
+if (import.meta.env.VITE_HZ_STATIC_DEMO === '1') {
+  void import('./demo/static.js').then((m) => m.installStaticDemo()).then(render);
+} else {
+  render();
+}

@@ -1,0 +1,64 @@
+name: Live demo
+
+# Publishes the read-only live demo (docs/DEMO.md) to GitHub Pages: a static build of the
+# web app that answers the API from a recording of a demo core (HZ_DEMO=1, sample data
+# only). No core, no agent and no secret is deployed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/core/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'design/**'
+      - 'scripts/demo-site/**'
+      - '.github/workflows/demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build demo site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build
+      - name: record the demo data
+        run: pnpm exec tsx scripts/demo-site/capture.ts test-results/demo-snapshot.json
+      - name: static build
+        run: pnpm exec tsx scripts/demo-site/build-site.ts test-results/demo-snapshot.json _site
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

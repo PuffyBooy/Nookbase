@@ -96,7 +96,14 @@ function precompress(): Plugin {
   };
 }
 
+/**
+ * Static live demo (docs/DEMO.md): VITE_HZ_STATIC_DEMO=1 answers the API from a recording,
+ * HZ_DEMO_BASE is the path on GitHub Pages. No service worker there.
+ */
+const STATIC_DEMO = process.env.VITE_HZ_STATIC_DEMO === '1';
+
 export default defineConfig({
+  base: STATIC_DEMO ? (process.env.HZ_DEMO_BASE ?? '/') : '/',
   plugins: [
     stripGoogleFonts(),
     productName(),
@@ -139,6 +146,7 @@ export default defineConfig({
         importScripts: ['/sw-push.js'],
       },
       devOptions: { enabled: false },
+      disable: STATIC_DEMO,
     }),
     precompress(),
   ],
