@@ -46,8 +46,8 @@ You need a Linux server (Debian, Ubuntu or Raspberry Pi OS, 64 bit is easiest) a
 ### With the installer (recommended)
 
 ```bash
-git clone https://github.com/PuffyBooy/homelab-zentrale.git
-cd homelab-zentrale
+git clone https://github.com/PuffyBooy/Nookbase.git
+cd Nookbase
 sudo ./deploy/install.sh
 ```
 
@@ -88,6 +88,15 @@ docker compose -f deploy/docker-compose.core.yml logs core | grep setup
 ```
 
 The core log shows the one-time setup link. Never forward port 8080 on your router and never use `tailscale funnel`.
+
+### As an app on CasaOS, Unraid, TrueNAS, Portainer …
+
+No installer, no host changes: [`deploy/apps/docker-compose.yml`](deploy/apps/docker-compose.yml) brings its own Tailscale node and shares Nookbase as `https://nookbase.<tailnet>.ts.net`. You only fill in three values (a Tailscale auth key, your tailnet name and a secret key). Step by step for each system: [`deploy/apps/README.md`](deploy/apps/README.md).
+
+```bash
+cp deploy/apps/.env.example deploy/apps/.env   # fill in TS_AUTHKEY, TAILNET_DNS_NAME, HZ_SECRET_KEY
+docker compose -f deploy/apps/docker-compose.yml up -d
+```
 
 ### Add servers
 
