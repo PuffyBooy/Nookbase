@@ -8,7 +8,7 @@ Templates for home-server systems with an app store, so you can try Nookbase wit
 | **CasaOS / ZimaOS** | [`casaos/docker-compose.yml`](../deploy/appstores/casaos/docker-compose.yml) | App Store → **Custom Install** → Import → paste the file |
 | **umbrelOS** 1.x | [`umbrel/`](../deploy/appstores/umbrel) (community app store) | App Store → ⋯ → **Community App Stores** → add the store URL |
 
-The CasaOS file is a plain Compose file and also works in Portainer, Dockge or `docker compose up -d`.
+The CasaOS file is a plain Compose file and also works in Portainer, Dockge or `docker compose up -d`. For a Compose setup with a `.env` file (TrueNAS, Synology, Unraid Compose Manager) see also [`deploy/apps/`](../deploy/apps/README.md).
 
 ## How it stays private
 

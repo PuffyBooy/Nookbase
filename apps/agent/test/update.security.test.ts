@@ -74,7 +74,8 @@ function service(o: FakeOpts = {}, emit: (m: AgentEvent) => boolean = () => true
 
 describe('protected roles', () => {
   it('include the updater helper', () => {
-    expect([...PROTECTED_ROLES].sort()).toEqual(['agent', 'core', 'updater']);
+    expect([...PROTECTED_ROLES].sort()).toEqual(['agent', 'core', 'core-net', 'updater']);
+    expect(isProtectedContainer({ id: 'x', labels: { 'hz.role': 'core-net' } }, 'host')).toBe(true);
     expect(isProtectedContainer({ id: 'x', labels: { 'hz.role': 'updater' } }, 'host')).toBe(true);
   });
 
