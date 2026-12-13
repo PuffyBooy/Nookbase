@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, relative, sep } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 
 /**
@@ -29,20 +29,38 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-/** Static files like GitHub Pages: index.html for folders, 404.html for the SPA routes. */
+/** Every file under `dir`, as absolute paths. */
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    return statSync(p).isDirectory() ? walk(p) : [p];
+  });
+}
+
+/**
+ * Static files like GitHub Pages: index.html for folders, 404.html for the SPA routes.
+ * Only files listed up front are served; the request path is a map key, never a file path.
+ */
 function serve(root: string): Server {
+  const files = new Map<string, Buffer>();
+  for (const file of walk(root)) {
+    const url = '/' + relative(root, file).split(sep).join('/');
+    const data = readFileSync(file);
+    files.set(url, data);
+    if (url.endsWith('/index.html')) files.set(url.slice(0, -'index.html'.length), data);
+  }
+  const notFound = files.get(`${BASE}/404.html`) ?? Buffer.from('not found');
   return createServer((req, res) => {
-    const path = normalize(decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/'));
-    let file = join(root, path);
-    if (!file.startsWith(root)) file = join(root, '404');
-    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-    if (!existsSync(file)) {
+    const path = (req.url ?? '/').split('?')[0] ?? '/';
+    const data = files.get(path) ?? files.get(`${path}/`);
+    if (!data) {
       res.writeHead(404, { 'Content-Type': 'text/html' });
-      res.end(readFileSync(join(root, BASE, '404.html')));
+      res.end(notFound);
       return;
     }
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
-    res.end(readFileSync(file));
+    const type = data === files.get(`${path}/`) ? '.html' : extname(path);
+    res.writeHead(200, { 'Content-Type': TYPES[type] ?? 'text/html' });
+    res.end(data);
   }).listen(PORT, '127.0.0.1');
 }
 
