@@ -101,10 +101,14 @@ describe('unraid templates', () => {
     const post = /^-c '(.*)'$/.exec(unescape(tag(ts, 'PostArgs')));
     expect(post).not.toBeNull();
     expect(serveConfigOf(post?.[1] ?? '')).toEqual(SERVE);
-    // Only comments and descriptions may mention Funnel (to say it is off).
-    const code = (xml: string): string =>
-      xml.replace(/<!--[\s\S]*?-->/g, '').replace(/Description="[^"]*"/g, '');
-    expect(code(ts) + code(core)).not.toMatch(/funnel/i);
+    // Comments and descriptions may say Funnel is off; what Unraid runs must not name it.
+    const runs = (xml: string): string =>
+      [
+        tag(xml, 'ExtraParams'),
+        tag(xml, 'PostArgs'),
+        ...[...xml.matchAll(/Target="([^"]*)"[^>]*>([^<]*)</g)].map((m) => `${m[1]}=${m[2]}`),
+      ].join('\n');
+    expect(runs(ts) + runs(core)).not.toMatch(/funnel/i);
     expect(ts).toMatch(/Target="TS_USERSPACE"[^>]*>true</);
   });
 });

@@ -249,15 +249,16 @@ export function resolveSecretKeyFile(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   if (!file.startsWith('/') || file.includes('\0')) {
     throw new ConfigError(['HZ_SECRET_KEY_FILE: absoluter Pfad erwartet']);
   }
-  if (existsSync(file)) {
-    let content: string;
+  const readKey = (): string | undefined => {
     try {
-      content = readFileSync(file, 'utf8').trim();
-    } catch {
+      return readFileSync(file, 'utf8').trim();
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw new ConfigError(['HZ_SECRET_KEY_FILE: Datei nicht lesbar']);
     }
-    return { ...env, HZ_SECRET_KEY: content };
-  }
+  };
+  const existing = readKey();
+  if (existing !== undefined) return { ...env, HZ_SECRET_KEY: existing };
   const dataDir =
     env.HZ_DATA_DIR !== undefined && env.HZ_DATA_DIR !== '' ? env.HZ_DATA_DIR : './data';
   if (existsSync(join(dataDir, 'hz.sqlite'))) {
@@ -268,8 +269,13 @@ export function resolveSecretKeyFile(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   const key = randomBytes(32).toString('base64');
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    // 'wx' creates atomically and never replaces a file that appeared meanwhile.
     writeFileSync(file, `${key}\n`, { mode: 0o600, flag: 'wx' });
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+      const raced = readKey();
+      if (raced !== undefined) return { ...env, HZ_SECRET_KEY: raced };
+    }
     throw new ConfigError(['HZ_SECRET_KEY_FILE: Datei konnte nicht angelegt werden']);
   }
   return { ...env, HZ_SECRET_KEY: key };
