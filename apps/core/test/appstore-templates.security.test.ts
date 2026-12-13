@@ -1,7 +1,7 @@
 // The app-store templates (deploy/appstores, docs/APP-STORES.md) must keep the core
 // off the LAN and the internet: it shares the Tailscale container's network, binds
 // 127.0.0.1, publishes no port, and the serve config never turns on Funnel.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -82,6 +82,16 @@ describe.each(Object.entries(composeFiles))('%s template', (_name, file) => {
   });
 });
 
+describe('umbrel data folders', () => {
+  it('ship in the app folder, so umbrelOS creates them for uid 1000 and not as root', () => {
+    for (const dir of ['core', 'secrets', 'tailscale']) {
+      expect(existsSync(join(root, 'umbrel', 'puffybooy-nookbase', 'data', dir, '.gitkeep'))).toBe(
+        true,
+      );
+    }
+  });
+});
+
 describe('unraid templates', () => {
   const ts = read('unraid/nookbase-tailscale.xml');
   const core = read('unraid/nookbase.xml');
@@ -93,6 +103,9 @@ describe('unraid templates', () => {
   it('joins the Tailscale container, binds loopback and publishes no port', () => {
     expect(tag(core, 'Network')).toBe('container:Nookbase-Tailscale');
     expect(tag(ts, 'Name')).toBe('Nookbase-Tailscale');
+    expect(tag(ts, 'Repository')).toMatch(
+      /^tailscale\/tailscale:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/,
+    );
     expect(tag(ts, 'Network')).toBe('bridge');
     expect(core + ts).not.toMatch(/Type="Port"/);
     expect(core).toMatch(/Target="HZ_HOST"[^>]*>127\.0\.0\.1</);
