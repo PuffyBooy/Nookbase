@@ -17,6 +17,13 @@
 3. MagicDNS ist im Tailnet aktiv, dadurch heißen alle Server einfach `heimserver`, `oracle-a1`, `pi`. Eigene DNS-Einträge im Router sind nicht nötig.
 4. **Nicht** `tailscale funnel` für den Core verwenden.
 
+## App-Store-Vorlagen (Unraid, CasaOS, umbrelOS)
+
+- Der Core teilt sich den Netz-Namespace mit einem eigenen Tailscale-Container (`tailscale/tailscale`, gepinnt, Userspace-Netz) und lauscht dort auf `127.0.0.1:8080`. Kein Port wird veröffentlicht.
+- Der Tailscale-Container schreibt beim Start eine feste Serve-Konfiguration: HTTPS 443 im Tailnet auf `127.0.0.1:8080`, kein Funnel.
+- CasaOS und umbrelOS brauchen einen „Öffnen“-Knopf mit LAN-Port. Dafür läuft eine statische Info-Seite in einem eigenen Container (`dist/appstore-info.js`), ohne Weg zum Core. Sie nennt nur die ts.net-Adresse.
+- Tests: `apps/core/test/appstore-templates.security.test.ts`. Details: `docs/APP-STORES.md`.
+
 ## Agents
 
 - Der Agent verbindet sich ausgehend zu `wss://heimserver.<tailnet>.ts.net/agent`.

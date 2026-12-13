@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
   DEFAULT_LANGUAGE,
@@ -182,7 +185,7 @@ export class ConfigError extends Error {
  * and the rule, never the received value, so secrets never end up in logs.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = configSchema.safeParse(env);
+  const parsed = configSchema.safeParse(resolveSecretKeyFile(env));
   if (!parsed.success) {
     throw new ConfigError(
       parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`),
@@ -228,6 +231,48 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     fileRequestDir: c.HZ_FILE_REQUEST_DIR,
     clamav: c.HZ_CLAMAV_ADDR === undefined ? undefined : parseClamavAddr(c.HZ_CLAMAV_ADDR),
   };
+}
+
+/**
+ * HZ_SECRET_KEY_FILE (app-store templates: Unraid, CasaOS, Umbrel): read the key from
+ * a file. If the file is missing on a fresh install (no database yet), generate 32
+ * random bytes and write them there (0600, never overwritten). With an existing
+ * database and no key file the core refuses to start: a new key would make every
+ * stored secret unreadable. Errors name the variable, never the value or the path.
+ */
+export function resolveSecretKeyFile(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const file = env.HZ_SECRET_KEY_FILE;
+  if (file === undefined || file === '') return env;
+  if (env.HZ_SECRET_KEY !== undefined && env.HZ_SECRET_KEY !== '') {
+    throw new ConfigError(['HZ_SECRET_KEY und HZ_SECRET_KEY_FILE nicht gemeinsam setzen']);
+  }
+  if (!file.startsWith('/') || file.includes('\0')) {
+    throw new ConfigError(['HZ_SECRET_KEY_FILE: absoluter Pfad erwartet']);
+  }
+  if (existsSync(file)) {
+    let content: string;
+    try {
+      content = readFileSync(file, 'utf8').trim();
+    } catch {
+      throw new ConfigError(['HZ_SECRET_KEY_FILE: Datei nicht lesbar']);
+    }
+    return { ...env, HZ_SECRET_KEY: content };
+  }
+  const dataDir =
+    env.HZ_DATA_DIR !== undefined && env.HZ_DATA_DIR !== '' ? env.HZ_DATA_DIR : './data';
+  if (existsSync(join(dataDir, 'hz.sqlite'))) {
+    throw new ConfigError([
+      'HZ_SECRET_KEY_FILE: Datei fehlt, aber es gibt schon Daten. Alten Schlüssel wiederherstellen, ein neuer würde gespeicherte Secrets unlesbar machen',
+    ]);
+  }
+  const key = randomBytes(32).toString('base64');
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, `${key}\n`, { mode: 0o600, flag: 'wx' });
+  } catch {
+    throw new ConfigError(['HZ_SECRET_KEY_FILE: Datei konnte nicht angelegt werden']);
+  }
+  return { ...env, HZ_SECRET_KEY: key };
 }
 
 /** `host:port` of clamd: loopback, a private IPv4 (RFC 1918) or a MagicDNS name. */

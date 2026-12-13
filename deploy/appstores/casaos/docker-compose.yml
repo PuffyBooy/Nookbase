@@ -1,0 +1,122 @@
+# Nookbase for CasaOS and ZimaOS (docs/APP-STORES.md). Works in any compose UI too
+# (Portainer, Dockge); the x-casaos block is ignored there.
+#
+# Nookbase is never on your LAN or the internet. The core joins the network namespace
+# of its own Tailscale container, binds 127.0.0.1:8080 there and is reached only
+# through `tailscale serve` at https://nookbase.<your-tailnet>.ts.net (docs/NETWORK.md).
+# The only LAN port is the static info page, which says where Nookbase is.
+name: nookbase
+
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.106.5@sha256:9119cc18a8d35d208f30dab95072c4311516c05f2419bc58b6f380008d10b387
+    container_name: nookbase-tailscale
+    hostname: nookbase
+    restart: unless-stopped
+    environment:
+      # Optional: a Tailscale auth key (admin console -> Settings -> Keys). Without
+      # one, open this container's log and follow the login link once.
+      TS_AUTHKEY: ''
+      TS_HOSTNAME: nookbase
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: 'true'
+      TS_AUTH_ONCE: 'true'
+      TS_SERVE_CONFIG: /tmp/serve.json
+    # Writes the fixed serve config (HTTPS 443 in the tailnet -> 127.0.0.1:8080, no
+    # Funnel) and starts the normal entrypoint. Decoded:
+    # {"TCP":{"443":{"HTTPS":true}},"Web":{"${TS_CERT_DOMAIN}:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - echo eyJUQ1AiOnsiNDQzIjp7IkhUVFBTIjp0cnVlfX0sIldlYiI6eyIke1RTX0NFUlRfRE9NQUlOfTo0NDMiOnsiSGFuZGxlcnMiOnsiLyI6eyJQcm94eSI6Imh0dHA6Ly8xMjcuMC4wLjE6ODA4MCJ9fX19fQ== | base64 -d > /tmp/serve.json && exec /usr/local/bin/containerboot
+    volumes:
+      - type: bind
+        source: /DATA/AppData/nookbase/tailscale
+        target: /var/lib/tailscale
+
+  core:
+    image: ghcr.io/puffybooy/homelab-core:latest
+    container_name: nookbase
+    restart: unless-stopped
+    depends_on:
+      - tailscale
+    # Shares the Tailscale container's network: 127.0.0.1 here is only reachable
+    # by tailscale serve. No ports are published.
+    network_mode: service:tailscale
+    environment:
+      HZ_HOST: 127.0.0.1
+      HZ_PORT: '8080'
+      # Generated on first start, kept in its own volume. Back it up: without it a
+      # database backup is useless (docs/APP-STORES.md).
+      HZ_SECRET_KEY_FILE: /secrets/hz.key
+      HZ_TIMEZONE: $TZ
+    labels:
+      hz.role: core
+    volumes:
+      - nookbase-data:/data
+      - nookbase-secrets:/secrets
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  info:
+    image: ghcr.io/puffybooy/homelab-core:latest
+    container_name: nookbase-info
+    restart: unless-stopped
+    command: ['node', 'dist/appstore-info.js']
+    environment:
+      HZ_TS_HOSTNAME: nookbase
+    ports:
+      - target: 8080
+        published: '8480'
+        protocol: tcp
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  nookbase-data:
+  nookbase-secrets:
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: info
+  index: /
+  port_map: '8480'
+  scheme: http
+  id: nookbase
+  title:
+    en_us: Nookbase
+  tagline:
+    en_us: Private control centre for your homelab, only inside your tailnet
+    de_de: Privates Kontrollzentrum fürs Homelab, nur im Tailnet
+  description:
+    en_us: |
+      Servers, Docker containers, game servers, GitHub deploys, website checks with push alerts and Home Assistant in one place.
+      Nookbase is never on your LAN or the internet: it is reached only through Tailscale at https://nookbase.<your-tailnet>.ts.net. The "Open" button shows a page with that address.
+    de_de: |
+      Server, Docker-Container, Gameserver, GitHub-Deploys, Website-Checks mit Push und Home Assistant an einem Ort.
+      Nookbase ist nie im Heimnetz oder Internet erreichbar, nur über Tailscale unter https://nookbase.<dein-tailnet>.ts.net. Der Knopf „Öffnen“ zeigt eine Seite mit dieser Adresse.
+  tips:
+    before_install:
+      en_us: |
+        You need a Tailscale account with MagicDNS and HTTPS certificates switched on (admin console -> DNS).
+        Optional: paste an auth key into TS_AUTHKEY of the tailscale container. Without one, open the log of nookbase-tailscale after install and follow the login link.
+        The first-start link with the setup token is in the log of the nookbase container. Replace http://127.0.0.1:8080 in it with your https://nookbase.<tailnet>.ts.net address.
+  category: Utilities
+  developer: Nookbase contributors
+  author: PuffyBooy
+  icon: https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/deploy/appstores/icon.png
+  screenshot_link:
+    - https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/docs/screenshots/m42/overview-dark.png
+  thumbnail: https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/deploy/appstores/icon.png
+  website: https://github.com/PuffyBooy/Nookbase
+  repo: https://github.com/PuffyBooy/Nookbase
+  support: https://github.com/PuffyBooy/Nookbase/issues

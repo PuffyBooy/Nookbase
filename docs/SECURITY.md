@@ -16,6 +16,7 @@ Die Zentrale hat Root-ähnliche Macht über alle Server. Diese Regeln sind **nic
 
 ## Secrets
 - Gespeichert mit AES-256-GCM (`crypto.ts`), Schlüssel aus `HZ_SECRET_KEY`, pro Wert ein eigener zufälliger Nonce.
+- App-Store-Vorlagen (Unraid, CasaOS, umbrelOS, `docs/APP-STORES.md`): statt `HZ_SECRET_KEY` geht `HZ_SECRET_KEY_FILE` (absoluter Pfad, eigenes Volume). Fehlt die Datei bei einer neuen Installation, erzeugt der Core 32 zufällige Byte (0600, `wx`, nie überschrieben). Gibt es schon eine Datenbank, startet er nicht. Beide Variablen zugleich sind ein Fehler; Fehlermeldungen nennen nie Wert oder Pfad.
 - Tokens, die nur verglichen werden (Agent, Share, Gerät, Enrollment), werden gehasht gespeichert (SHA-256 reicht, da zufällig mit ≥ 128 Bit), nicht verschlüsselt.
 - Secrets tauchen nie in Logs, API-Antworten, Fehlermeldungen oder im Frontend auf. Die API liefert nur „gesetzt / nicht gesetzt“.
 

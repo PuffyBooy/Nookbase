@@ -89,6 +89,10 @@ docker compose -f deploy/docker-compose.core.yml logs core | grep setup
 
 The core log shows the one-time setup link. Never forward port 8080 on your router and never use `tailscale funnel`.
 
+### On Unraid, CasaOS or umbrelOS
+
+App-store templates with their own Tailscale container, so the core stays tailnet-only there too: [`docs/APP-STORES.md`](docs/APP-STORES.md).
+
 ### Add servers
 
 In the app, **Add server** shows a command with a one-time code. It installs Tailscale and Docker on the new server if needed and starts the agent (`deploy/install-agent.sh`), which connects **out** to the core over the tailnet.
