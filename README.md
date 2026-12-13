@@ -6,6 +6,14 @@
 
 **A private control centre for your homelab.** Servers, Docker containers, game servers, GitHub deploys, websites and your home, in one place. It runs on your own hardware. The core is reachable **only inside your Tailscale tailnet**; an optional share gateway publishes friend links only.
 
+<p align="center">
+  <a href="https://puffybooy.github.io/Nookbase/"><strong>Try the live demo</strong></a> (sample data, read only, nothing to install)
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/demo/nookbase-tour.gif" alt="A short tour through Nookbase with sample data: overview, servers, server detail, containers, game servers, app store, map and rack view" width="100%">
+</p>
+
 > **Note on names.** Nookbase is the product name. The repository, the npm packages (`@hz/...`), the environment variables (`HZ_...`), the CSS classes (`hz-...`) and the Docker images (`homelab-core`, `homelab-agent`) still use the old project name **homelab-zentrale** for now. The UI and this README use the name from one constant, `PRODUCT_NAME` in [`packages/shared/src/product.ts`](packages/shared/src/product.ts).
 
 Each installation is meant to look like its owner's: on the first login a short setup wizard asks for a name, an optional logo, an accent colour, a theme, the language (English or German), the modules you want and the layout of the start page. You can skip it and open it again later under **Settings → Appearance**.
