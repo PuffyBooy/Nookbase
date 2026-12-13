@@ -58,7 +58,13 @@ describe.each(Object.entries(composeFiles))('%s template', (_name, file) => {
   it('serves HTTPS in the tailnet to 127.0.0.1:8080 and never enables Funnel', () => {
     expect(tailscale?.image).toMatch(/^tailscale\/tailscale:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
     expect(tailscale?.ports).toBeUndefined();
-    expect(tailscale?.environment?.TS_USERSPACE).toBe('true');
+    expect(tailscale?.environment?.TS_USERSPACE).toBe('false');
+    expect((tailscale as { labels?: Record<string, string> })?.labels?.['hz.role']).toBe(
+      'core-net',
+    );
+    expect((tailscale as { cap_add?: string[] })?.cap_add).toEqual(['NET_ADMIN', 'NET_RAW']);
+    expect(tailscale?.cap_drop).toEqual(['ALL']);
+    expect(tailscale?.security_opt).toContain('no-new-privileges:true');
     expect(tailscale?.environment?.TS_SERVE_CONFIG).toBe('/tmp/serve.json');
     const cmd = Array.isArray(tailscale?.command) ? tailscale.command.join(' ') : '';
     expect(serveConfigOf(cmd)).toEqual(SERVE);
@@ -109,6 +115,8 @@ describe('unraid templates', () => {
         ...[...xml.matchAll(/Target="([^"]*)"[^>]*>([^<]*)</g)].map((m) => `${m[1]}=${m[2]}`),
       ].join('\n');
     expect(runs(ts) + runs(core)).not.toMatch(/funnel/i);
-    expect(ts).toMatch(/Target="TS_USERSPACE"[^>]*>true</);
+    expect(ts).toMatch(/Target="TS_USERSPACE"[^>]*>false</);
+    expect(tag(ts, 'ExtraParams')).toContain('--label=hz.role=core-net');
+    expect(tag(ts, 'ExtraParams')).toContain('--cap-drop=ALL');
   });
 });

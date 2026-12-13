@@ -19,7 +19,10 @@ services:
     environment:
       TS_HOSTNAME: nookbase
       TS_STATE_DIR: /var/lib/tailscale
-      TS_USERSPACE: 'true'
+      # Kernel networking, so the core can also reach tailnet devices (checks, Home
+      # Assistant, Ollama on tailnet addresses). NET_ADMIN/NET_RAW act only inside this
+      # container's own network namespace.
+      TS_USERSPACE: 'false'
       TS_AUTH_ONCE: 'true'
       TS_SERVE_CONFIG: /tmp/serve.json
     # Fixed serve config (HTTPS 443 in the tailnet -> 127.0.0.1:8080, no Funnel), decoded:
@@ -27,6 +30,18 @@ services:
     entrypoint: ['/bin/sh', '-c']
     command:
       - echo eyJUQ1AiOnsiNDQzIjp7IkhUVFBTIjp0cnVlfX0sIldlYiI6eyIke1RTX0NFUlRfRE9NQUlOfTo0NDMiOnsiSGFuZGxlcnMiOnsiLyI6eyJQcm94eSI6Imh0dHA6Ly8xMjcuMC4wLjE6ODA4MCJ9fX19fQ== | base64 -d > /tmp/serve.json && exec /usr/local/bin/containerboot
+    labels:
+      # The core lives in this container's network: never stopped or replaced from the UI.
+      hz.role: core-net
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ${APP_DATA_DIR}/data/tailscale:/var/lib/tailscale
 
