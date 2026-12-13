@@ -41,6 +41,7 @@ export function errorText(err: unknown): string {
     case 'cloud_error':
     case 'ai_error':
     case 'switchbot_error':
+    case 'android_error':
     case 'bad_response':
       if (err.error === 'bad_response' && err.request) {
         return `${t('bad_response')} (${err.request})`;

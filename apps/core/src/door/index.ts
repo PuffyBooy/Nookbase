@@ -33,12 +33,15 @@ export async function setupDoor(
     const n = await service.prune();
     if (n > 0) deps.log.info({ removed: n }, 'door snapshots pruned');
   });
+  // Virtual Android: ring by app notification, availability of ADB and app.
+  const stopAndroid = deps.scheduler.every('door.android', 5_000, () => service.androidTick());
   return {
     service,
     idle: () => service.idle(),
     shutdown: () => {
       off();
       stopPrune();
+      stopAndroid();
       service.shutdown();
     },
   };

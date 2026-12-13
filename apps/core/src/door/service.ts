@@ -10,6 +10,7 @@ import {
   DOOR_RING_COOLDOWN_MS,
   DOOR_RING_WINDOW_MS,
   DOOR_SETTINGS_DEFAULTS,
+  doorAndroidSchema,
   doorAnnounceEntitySchema,
   doorArrivalEntitySchema,
   doorCameraEntitySchema,
@@ -38,6 +39,7 @@ import { HaCameraError, type HaService } from '../homeassistant/service.js';
 import { HttpError } from '../http/errors.js';
 import type { FilterLevel } from '../push/notifier.js';
 import { WindowLimiter } from '../share/limits.js';
+import { DoorAndroidService } from './android.js';
 import { DoorImages, type DoorImageType } from './images.js';
 
 export const DOOR_SETTINGS_KEY = 'door.settings';
@@ -61,6 +63,7 @@ const storedSchema = z.object({
   ringEntity: doorRingEntitySchema.nullable().catch(null),
   openerEntity: doorOpenerEntitySchema.nullable().catch(null),
   openerBot: doorOpenerBotSchema.nullable().catch(null),
+  openerAndroid: doorAndroidSchema.nullable().catch(null),
   cameraEntity: doorCameraEntitySchema.nullable().catch(null),
   announceEntity: doorAnnounceEntitySchema.nullable().catch(null),
   arrivalEntity: doorArrivalEntitySchema.nullable().catch(null),
@@ -178,9 +181,18 @@ export class DoorService {
   private haWasReady = false;
   private guestLock: GuestLockSource | null = null;
   private bot: DoorBotSource | null = null;
+  /** The intercom app in a virtual Android (opener `openerAndroid`). */
+  readonly android: DoorAndroidService;
+  /** Last known: ADB answered and the app is installed (null: not checked yet). */
+  private androidOk: boolean | null = null;
+  private androidTicks = 0;
 
   constructor(private readonly deps: DoorDeps) {
     this.images = new DoorImages(deps.dataDir);
+    this.android = new DoorAndroidService({
+      log: deps.log,
+      settings: () => this.settings().openerAndroid,
+    });
     this.wallAttempts = new WindowLimiter(DOOR_WALL_ATTEMPTS, DOOR_WALL_WINDOW_MS, deps.now);
     // Three wrong codes in 5 minutes block that device for 15 minutes (then doubling).
     this.wallFailures = new FailureLimiter(
@@ -222,6 +234,7 @@ export class DoorService {
     if (on === this.enabled) return;
     this.enabled = on;
     this.ring = null;
+    this.android.reset();
     if (on) this.seed();
   }
 
@@ -250,19 +263,22 @@ export class DoorService {
     this.bot = source;
   }
 
-  /** An opener is set: an HA entity or a SwitchBot Bot. */
+  /** An opener is set: an HA entity, a SwitchBot Bot or the app in a virtual Android. */
   private hasOpener(s: DoorSettings = this.settings()): boolean {
-    return s.openerEntity !== null || s.openerBot !== null;
+    return s.openerEntity !== null || s.openerBot !== null || s.openerAndroid !== null;
   }
 
   /** Full replace. Unknown wall devices and unknown Bots are refused (400). */
   setSettings(next: DoorSettings): DoorSettings {
-    if (next.openerEntity !== null && next.openerBot !== null) {
+    const openers = [next.openerEntity, next.openerBot, next.openerAndroid].filter(
+      (o) => o !== null,
+    );
+    if (openers.length > 1) {
       throw new HttpError(
         400,
         'invalid_input',
         undefined,
-        'Nur ein Türöffner: Home Assistant oder SwitchBot',
+        'Nur ein Türöffner: Home Assistant, SwitchBot oder Android-App',
       );
     }
     if (
@@ -280,8 +296,33 @@ export class DoorService {
     const clean: DoorSettings = { ...next, wallOpenDevices: [...new Set(next.wallOpenDevices)] };
     writeSetting(this.deps.db, DOOR_SETTINGS_KEY, clean, this.deps.now());
     this.cache = null;
+    this.android.reset();
+    this.androidOk = null;
+    this.androidTicks = 0;
     this.seed();
     return this.settings();
+  }
+
+  /**
+   * Virtual Android, every few seconds (scheduler): a new notification of the app is a
+   * ring; every 6th run (and the first) checks that ADB answers and the app is installed.
+   */
+  async androidTick(): Promise<void> {
+    if (!this.enabled) return;
+    const a = this.settings().openerAndroid;
+    if (a === null) return;
+    if (this.androidOk === null || this.androidTicks % 6 === 0) {
+      this.androidOk = await this.android.available();
+    }
+    this.androidTicks++;
+    if (await this.android.pollRing()) this.onRing('android');
+  }
+
+  /** ADB status for the settings, also refreshes the door state. */
+  async androidStatus(): Promise<ReturnType<DoorAndroidService['status']>> {
+    const st = await this.android.status();
+    if (st.configured) this.androidOk = st.connected && st.appInstalled;
+    return st;
   }
 
   /** Remembers the current state of the watched entities (no ring on the first event). */
@@ -336,16 +377,19 @@ export class DoorService {
     return inQuietHours(at, n.quietStart, n.quietEnd);
   }
 
-  private onRing(): void {
+  private onRing(from: 'ha' | 'android' = 'ha'): void {
     const at = this.deps.now();
     if (this.lastRingAt !== null && at - this.lastRingAt < DOOR_RING_COOLDOWN_MS) return;
     this.lastRingAt = at;
     const ring = { at, imageId: null as string | null };
     this.ring = ring;
-    this.track(this.handleRing(ring));
+    this.track(this.handleRing(ring, from));
   }
 
-  private async handleRing(ring: { at: number; imageId: string | null }): Promise<void> {
+  private async handleRing(
+    ring: { at: number; imageId: string | null },
+    from: 'ha' | 'android',
+  ): Promise<void> {
     const s = this.settings();
     if (s.cameraEntity !== null) {
       try {
@@ -393,7 +437,7 @@ export class DoorService {
       }
       await Promise.allSettled(tasks);
     }
-    this.audit('door.ring', 'ha', {
+    this.audit('door.ring', from, {
       imageId: ring.imageId,
       pushed,
       ...(loud ? {} : { quiet: true }),
@@ -435,9 +479,9 @@ export class DoorService {
     const iso = (ms: number | null): string | null =>
       ms === null ? null : new Date(ms).toISOString();
     return {
-      // A SwitchBot opener works without Home Assistant (only the ring needs HA).
+      // A SwitchBot or Android opener works without Home Assistant.
       status:
-        !ready && s.openerBot === null
+        !ready && s.openerBot === null && s.openerAndroid === null
           ? 'ha_off'
           : !this.hasOpener(s) && s.ringEntity === null
             ? 'not_configured'
@@ -466,7 +510,14 @@ export class DoorService {
                 label: (bot?.label ?? s.openerBot).slice(0, 200),
                 available: bot?.available ?? false,
               }
-            : null,
+            : s.openerAndroid !== null
+              ? {
+                  kind: 'android',
+                  entityId: s.openerAndroid.appPackage,
+                  label: 'Android',
+                  available: this.androidOk ?? false,
+                }
+              : null,
       camera: s.cameraEntity !== null,
     };
   }
@@ -545,6 +596,8 @@ export class DoorService {
           throw new HttpError(502, 'switchbot_error', undefined, 'SwitchBot Bot nicht erreichbar');
         }
         await bot.press(actor);
+      } else if (s.openerAndroid !== null) {
+        await this.android.press();
       }
     } catch (err) {
       // The door did not open (HA down, timeout, refused): the slot is given back.

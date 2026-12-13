@@ -1,0 +1,40 @@
+# Optional virtual Android for intercoms whose only interface is an old phone app
+# (e.g. BTicino Classe 100X with firmware 1.x and the app "Door Entry"). The core opens
+# the door by tapping the open button in that app over ADB. Guide: docs/DOOR-ANDROID.md.
+#
+# Run it on the same host as the core. Once per host (Ubuntu 22.04/24.04):
+#   sudo apt install linux-modules-extra-$(uname -r)
+#   echo binder_linux | sudo tee /etc/modules-load.d/redroid.conf
+#   echo 'options binder_linux devices=binder,hwbinder,vndbinder' | sudo tee /etc/modprobe.d/redroid.conf
+#   sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+# Then:
+#   docker compose -f deploy/docker-compose.door-android.yml up -d
+#
+# ADB listens on loopback only (the core uses the host network). Whoever reaches this
+# port controls the app and can open the door: never forward it, never `tailscale serve`
+# it. The APK is not part of this repository; upload it on the page "Tür".
+name: homelab-door-android
+
+services:
+  android:
+    # Android 11 image with ARM translation (libndk), so ARM-only apps run on x86 hosts.
+    image: ${HZ_ANDROID_IMAGE:-redroid/redroid:11.0.0-latest}
+    restart: unless-stopped
+    labels:
+      hz.role: door-android
+    # Redroid needs it (binder, mounts inside Android). It runs nothing but Android.
+    privileged: true
+    ports:
+      - '127.0.0.1:${HZ_ANDROID_ADB_PORT:-5555}:5555'
+    volumes:
+      # Installed app and its login stay across restarts and image updates.
+      - android-data:/data
+    command:
+      - androidboot.redroid_width=720
+      - androidboot.redroid_height=1280
+      - androidboot.redroid_dpi=320
+      - androidboot.redroid_fps=15
+    mem_limit: 3g
+
+volumes:
+  android-data:

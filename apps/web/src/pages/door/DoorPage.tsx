@@ -21,6 +21,7 @@ import {
 import { errorText } from '../../lib/errors.js';
 import { formatTime, formatWhen } from '../../lib/format.js';
 import { useNow } from '../../lib/useNow.js';
+import { DoorAndroidTile } from './DoorAndroidTile.js';
 import { DoorSettingsTile } from './DoorSettingsTile.js';
 import { useT } from '../../i18n/dict.js';
 import { doorDict } from './i18n.js';
@@ -77,6 +78,7 @@ export function DoorPage(): ReactElement | null {
           error={events.isError ? errorText(events.error) : null}
           onImage={setShown}
         />
+        {s.opener?.kind === 'android' ? <DoorAndroidTile /> : null}
         <DoorSettingsTile />
       </div>
       {confirm ? <OpenDialog state={s} onClose={() => setConfirm(false)} /> : null}

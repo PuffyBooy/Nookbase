@@ -1,4 +1,4 @@
-import type { DoorSettings } from '@hz/shared';
+import { DOOR_ANDROID_DEFAULTS, doorAndroidSchema, type DoorSettings } from '@hz/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Button, Tile, Toggle } from '@hz/ui';
@@ -106,6 +106,16 @@ function DoorSettingsForm({
     arrivalEntity: saved.arrivalEntity ?? '',
   });
   const [bot, setBot] = useState(saved.openerBot ?? '');
+  const a0 = saved.openerAndroid ?? DOOR_ANDROID_DEFAULTS;
+  const [androidOn, setAndroidOn] = useState(saved.openerAndroid !== null);
+  const [android, setAndroid] = useState({
+    host: a0.host,
+    port: String(a0.port),
+    appPackage: a0.appPackage,
+    buttons: [...a0.buttons],
+    ringNotifications: a0.ringNotifications,
+  });
+  const [androidErr, setAndroidErr] = useState<string | null>(null);
   const [days, setDays] = useState(String(saved.retentionDays));
   const [errors, setErrors] = useState<Partial<Record<DoorEntityField | 'days', string>>>({});
   const save = useMutation({
@@ -125,16 +135,29 @@ function DoorSettingsForm({
     }
     // One opener only: an HA entity or a SwitchBot Bot.
     if (bot !== '' && entities.openerEntity.trim() !== '') next.openerEntity = t('errOneOpener');
+    if (androidOn && (bot !== '' || entities.openerEntity.trim() !== '')) {
+      next.openerEntity = t('errOneOpenerAndroid');
+    }
+    const parsedAndroid = doorAndroidSchema.safeParse({
+      host: android.host.trim(),
+      port: Number(android.port),
+      appPackage: android.appPackage.trim(),
+      buttons: android.buttons.map((b) => b.trim()).filter((b) => b !== ''),
+      ringNotifications: android.ringNotifications,
+    });
+    const aErr = androidOn && !parsedAndroid.success ? t('errAndroid') : null;
+    setAndroidErr(aErr);
     const n = Number(days);
     if (!Number.isInteger(n) || n < 1 || n > 30) next.days = t('daysRange');
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length || aErr) return;
     const v = (f: DoorEntityField): string | null => entities[f].trim() || null;
     save.mutate({
       ...draft,
       ringEntity: v('ringEntity'),
       openerEntity: v('openerEntity'),
       openerBot: bot || null,
+      openerAndroid: androidOn && parsedAndroid.success ? parsedAndroid.data : null,
       cameraEntity: v('cameraEntity'),
       announceEntity: v('announceEntity'),
       arrivalEntity: v('arrivalEntity'),
@@ -193,6 +216,70 @@ function DoorSettingsForm({
           hint={bots.length === 0 && bot === '' ? t('fBotNone') : t('fBotHint')}
           data-testid="door-opener-bot"
         />
+        <Toggle
+          label={t('fAndroid')}
+          hint={androidOn ? t('fAndroidOn') : t('fAndroidOff')}
+          checked={androidOn}
+          onChange={setAndroidOn}
+        />
+        {androidOn ? (
+          <div className="app-stack" data-testid="door-android-settings">
+            <Field
+              label={t('fAndroidHost')}
+              mono
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={253}
+              value={android.host}
+              onChange={(e) => setAndroid((x) => ({ ...x, host: e.target.value }))}
+              hint={t('fAndroidHostHint')}
+            />
+            <Field
+              label={t('fAndroidPort')}
+              inputMode="numeric"
+              value={android.port}
+              onChange={(e) => setAndroid((x) => ({ ...x, port: e.target.value }))}
+            />
+            <Field
+              label={t('fAndroidPkg')}
+              mono
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={150}
+              value={android.appPackage}
+              onChange={(e) => setAndroid((x) => ({ ...x, appPackage: e.target.value }))}
+              hint={t('fAndroidPkgHint')}
+            />
+            {Array.from(
+              { length: Math.min(4, android.buttons.filter((b) => b.trim() !== '').length + 1) },
+              (_, i) => (
+                <Field
+                  key={i}
+                  label={t('fAndroidButton', { n: i + 1 })}
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={80}
+                  value={android.buttons[i] ?? ''}
+                  onChange={(e) =>
+                    setAndroid((x) => {
+                      const buttons = [...x.buttons];
+                      buttons[i] = e.target.value;
+                      return { ...x, buttons };
+                    })
+                  }
+                  hint={i === 0 ? t('fAndroidButtonHint') : undefined}
+                />
+              ),
+            )}
+            <Toggle
+              label={t('fAndroidRing')}
+              hint={android.ringNotifications ? t('fAndroidRingOn') : t('fAndroidRingOff')}
+              checked={android.ringNotifications}
+              onChange={(on) => setAndroid((x) => ({ ...x, ringNotifications: on }))}
+            />
+            {androidErr ? <FormError title={androidErr} /> : null}
+          </div>
+        ) : null}
         <Field
           label={t('keepDays')}
           inputMode="numeric"

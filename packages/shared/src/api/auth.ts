@@ -193,6 +193,8 @@ export const errorCodeSchema = z.enum([
   'ai_error',
   /** SwitchBot cloud refused or did not answer (502); `message` is a fixed German text. */
   'switchbot_error',
+  /** Door: the virtual Android (ADB) did not answer or the open button was not found (502). */
+  'android_error',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 export const errorResponseSchema = z.strictObject({

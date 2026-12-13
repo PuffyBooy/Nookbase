@@ -3405,6 +3405,40 @@ a.hz-btn {
   line-height: 14px;
   color: var(--ink-faint);
 }
+/* Virtual Android (door opener through the intercom app): screen view for the setup. */
+.app-android {
+  display: grid;
+  grid-template-columns: minmax(180px, 320px) 1fr;
+  gap: var(--space-5);
+  align-items: start;
+}
+@media (max-width: 720px) {
+  .app-android {
+    grid-template-columns: 1fr;
+  }
+}
+.app-android-screen {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-200);
+  overflow: hidden;
+  cursor: crosshair;
+}
+.app-android-screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.app-android-screen:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.app-android-keys {
+  flex-wrap: wrap;
+}
 .app-wall-door .hz-tile-body {
   padding: var(--space-5) var(--space-6) var(--space-6);
 }

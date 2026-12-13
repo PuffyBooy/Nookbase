@@ -11,3 +11,5 @@ ignoredBuiltDependencies:
 overrides:
   # gamedig pins 5.8.0 (GHSA-474x-hrwr-fgx4, low); 5.x is API compatible.
   fast-xml-parser: ^5.12.0
+  # @fastify/static > glob pins minimatch 11.0.9 (GHSA-3924-r96c-gp9w, low).
+  minimatch@>=11.0.6 <11.0.10: ^11.0.10
