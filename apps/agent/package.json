@@ -21,7 +21,7 @@
     "gamedig": "^5.3.3",
     "minecraft-server-util": "^5.4.4",
     "systeminformation": "^5.33.26",
-    "ws": "^8.23.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
