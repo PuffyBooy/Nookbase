@@ -25,7 +25,13 @@ function render(): void {
 // The public live demo (docs/DEMO.md) answers the API from a recording; normal builds drop
 // this branch and never load the demo code.
 if (import.meta.env.VITE_HZ_STATIC_DEMO === '1') {
-  void import('./demo/static.js').then((m) => m.installStaticDemo()).then(render);
+  import('./demo/static.js')
+    .then((m) => m.installStaticDemo())
+    .then(render)
+    .catch((err: unknown) => {
+      console.error(err);
+      document.body.textContent = 'The demo could not load its sample data. Please reload.';
+    });
 } else {
   render();
 }

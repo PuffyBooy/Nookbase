@@ -110,8 +110,11 @@ async function main(): Promise<void> {
   rmSync(DATA, { recursive: true, force: true });
   mkdirSync(DATA, { recursive: true });
   const core: ChildProcess = spawn('node', ['apps/core/dist/index.js'], {
+    // Only what the core needs: no HZ_* settings of the developer's shell leak in.
     env: {
-      ...process.env,
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? '',
+      HZ_HOST: '127.0.0.1',
       HZ_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
       HZ_PORT: String(PORT),
       HZ_DATA_DIR: DATA,
@@ -164,6 +167,7 @@ async function main(): Promise<void> {
       const req = res.request();
       const url = new URL(req.url());
       if (req.method() !== 'GET' || !url.pathname.startsWith('/api/')) return;
+      if (url.pathname.startsWith('/api/auth/') && url.pathname !== '/api/auth/state') return;
       if (!(res.headers()['content-type'] ?? '').includes('application/json')) return;
       try {
         const key = url.pathname + url.search;
@@ -206,8 +210,15 @@ async function main(): Promise<void> {
     await page.goto('/');
     await page.waitForTimeout(12_000);
 
+    const text = JSON.stringify(snapshot);
+    // The demo is public: stop on anything that looks like a secret or a real address.
+    const leak =
+      /ghp_|github_pat_|\.ts\.net|-----BEGIN|recoveryCodes|"(?:token|secret|password)":"[^"]/i.exec(
+        text,
+      );
+    if (leak) throw new Error(`snapshot looks like it holds a secret: ${leak[0]}`);
     mkdirSync(dirname(OUT), { recursive: true });
-    writeFileSync(OUT, JSON.stringify(snapshot));
+    writeFileSync(OUT, text);
     console.warn(
       `demo snapshot: ${Object.keys(snapshot.responses).length} responses, ` +
         `${Object.keys(snapshot.live.snapshots).length} live topics, ${seen.size} pages -> ${OUT}`,

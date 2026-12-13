@@ -12,6 +12,9 @@ on:
       - 'apps/web/**'
       - 'packages/**'
       - 'design/**'
+      - 'templates/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
       - 'scripts/demo-site/**'
       - '.github/workflows/demo.yml'
   workflow_dispatch:

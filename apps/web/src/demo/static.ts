@@ -80,10 +80,11 @@ function fakeSocketClass(snapshot: DemoSnapshot, shift: () => number) {
     private readonly topics = new Set<string>();
     private timer: ReturnType<typeof setInterval> | undefined;
     private next = 0;
+    private readonly opening: ReturnType<typeof setTimeout>;
 
     constructor(readonly url: string) {
       super();
-      setTimeout(() => {
+      this.opening = setTimeout(() => {
         this.readyState = 1;
         const e = new Event('open');
         this.onopen?.(e);
@@ -130,6 +131,7 @@ function fakeSocketClass(snapshot: DemoSnapshot, shift: () => number) {
     close(): void {
       if (this.readyState === 3) return;
       this.readyState = 3;
+      clearTimeout(this.opening);
       clearInterval(this.timer);
       const e = new CloseEvent('close', { code: 1000 });
       this.onclose?.(e);
@@ -138,7 +140,7 @@ function fakeSocketClass(snapshot: DemoSnapshot, shift: () => number) {
   };
 }
 
-/** A thin bar above the app: what this is, and where to get the real thing. */
+/** A note pinned to the bottom of the window: what this is, and where to get the real thing. */
 function banner(): void {
   const bar = document.createElement('div');
   bar.className = 'hz-demo-banner';
@@ -154,6 +156,7 @@ function banner(): void {
 export async function installStaticDemo(): Promise<void> {
   const base = import.meta.env.BASE_URL;
   const res = await fetch(`${base}demo-snapshot.json`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`demo data missing (${res.status})`);
   const snapshot = (await res.json()) as DemoSnapshot;
   const capturedAt = Date.parse(snapshot.capturedAt);
   const shift = (): number => Date.now() - capturedAt;
