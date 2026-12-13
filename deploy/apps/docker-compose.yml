@@ -1,0 +1,135 @@
+# Nookbase in one Compose file, for any Docker host and the "custom app" or "stack"
+# screens of CasaOS, ZimaOS, Unraid (Compose Manager plugin), TrueNAS SCALE, Portainer,
+# Dockge and Synology Container Manager. No script, no host changes, no open port.
+#
+# How it stays private (docs/NETWORK.md): the core runs inside the network namespace of
+# its own Tailscale node (`tailscale` below) and binds 127.0.0.1 there. That node shares
+# it in your tailnet with `tailscale serve` (HTTPS on https://<hostname>.<tailnet>.ts.net).
+# Nothing listens on the host or the LAN, there is no `ports:` section and no Funnel.
+#
+# You need (see deploy/apps/README.md):
+#   TS_AUTHKEY         a Tailscale auth key (admin console -> Settings -> Keys). One-off
+#                      is enough; it is only used for the first login, the node state
+#                      stays in the `tailscale` volume.
+#   TAILNET_DNS_NAME   your tailnet DNS name, e.g. tail1234.ts.net (admin console -> DNS).
+#                      MagicDNS and HTTPS certificates must be switched on there.
+#   HZ_SECRET_KEY      32 random bytes as base64: `openssl rand -base64 32`.
+#                      Every stored token is encrypted with it. Back it up.
+# Optional: NOOKBASE_HOSTNAME (default nookbase), HZ_TIMEZONE, HZ_DEFAULT_LANGUAGE (en|de).
+#
+# Start:  docker compose -f deploy/apps/docker-compose.yml up -d
+# First login: the core prints a one-time link `https://<hostname>.<tailnet>.ts.net/setup#token=...`
+#   docker compose -f deploy/apps/docker-compose.yml logs core | grep setup
+#
+# Servers and containers are added afterwards from the UI (Servers -> Add server), which
+# gives you a one-line agent install per server, this one included.
+#
+# Needs Docker Compose 2.23.1 or newer (inline `configs.content`).
+name: nookbase
+
+services:
+  tailscale:
+    image: ${NOOKBASE_TAILSCALE_IMAGE:-ghcr.io/tailscale/tailscale:stable}
+    hostname: ${NOOKBASE_HOSTNAME:-nookbase}
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${NOOKBASE_HOSTNAME:-nookbase}
+      TS_STATE_DIR: /var/lib/tailscale
+      # Kernel networking (needs /dev/net/tun and NET_ADMIN below), so the core can also
+      # reach tailnet devices (agents dial in, but checks, Home Assistant or Ollama may
+      # live on tailnet addresses).
+      TS_USERSPACE: 'false'
+      TS_SERVE_CONFIG: /config/serve.json
+    configs:
+      - source: serve
+        target: /config/serve.json
+    volumes:
+      - tailscale:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    # NET_ADMIN + NET_RAW: the tailscale0 interface, routes and iptables rules, inside
+    # this container's own network namespace only.
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  core:
+    image: ${HZ_CORE_IMAGE:-ghcr.io/puffybooy/homelab-core:latest}
+    restart: unless-stopped
+    depends_on:
+      - tailscale
+    # Same network namespace as the Tailscale node: 127.0.0.1 here is that node's
+    # loopback, which `tailscale serve` proxies to. Not reachable from the host or LAN.
+    network_mode: service:tailscale
+    labels:
+      # Never stopped, restarted or replaced from the UI (the agent refuses).
+      hz.role: core
+    environment:
+      HZ_SECRET_KEY: ${HZ_SECRET_KEY:?set HZ_SECRET_KEY (openssl rand -base64 32)}
+      HZ_BASE_URL: https://${NOOKBASE_HOSTNAME:-nookbase}.${TAILNET_DNS_NAME:?set TAILNET_DNS_NAME, e.g. tail1234.ts.net}
+      HZ_HOST: 127.0.0.1
+      HZ_PORT: 8080
+      HZ_DATA_DIR: /data
+      HZ_WEB_DIR: /app/web
+      HZ_TIMEZONE: ${HZ_TIMEZONE:-}
+      HZ_DEFAULT_LANGUAGE: ${HZ_DEFAULT_LANGUAGE:-}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+configs:
+  serve:
+    # `$$` is a literal `$`: containerboot fills in the node's own name.
+    content: |
+      {
+        "TCP": { "443": { "HTTPS": true } },
+        "Web": {
+          "$${TS_CERT_DOMAIN}:443": {
+            "Handlers": { "/": { "Proxy": "http://127.0.0.1:8080" } }
+          }
+        }
+      }
+
+volumes:
+  data:
+  tailscale:
+
+# CasaOS / ZimaOS app metadata (ignored by everything else).
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: core
+  author: Nookbase
+  developer: Nookbase
+  category: Utilities
+  icon: https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/design/brand/nookbase-icon.png
+  tagline:
+    en_us: Private control centre for your homelab
+    de_de: Private Zentrale für dein Homelab
+  description:
+    en_us: >-
+      Servers, Docker containers, game servers with friend links, GitHub deploys, website
+      checks and Home Assistant in one place. Reachable only inside your Tailscale tailnet:
+      set TS_AUTHKEY, TAILNET_DNS_NAME and HZ_SECRET_KEY, then open
+      https://nookbase.<your-tailnet>.ts.net. The one-time setup link is in the core log.
+    de_de: >-
+      Server, Docker-Container, Gameserver mit Freundes-Links, GitHub-Deploys,
+      Website-Checks und Home Assistant an einem Ort. Nur in deinem Tailscale-Tailnet
+      erreichbar: TS_AUTHKEY, TAILNET_DNS_NAME und HZ_SECRET_KEY setzen, dann
+      https://nookbase.<dein-tailnet>.ts.net öffnen. Der Einrichtungslink steht im Log.
+  title:
+    en_us: Nookbase
+  index: /
+  port_map: ''

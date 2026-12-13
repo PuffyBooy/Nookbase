@@ -11,8 +11,8 @@ Ein Skript richtet die ganze Zentrale auf einem frischen Server ein: `deploy/ins
 ## In 3 Schritten
 
 ```bash
-git clone https://github.com/PuffyBooy/homelab-zentrale.git
-cd homelab-zentrale
+git clone https://github.com/PuffyBooy/Nookbase.git
+cd Nookbase
 sudo ./deploy/install.sh
 ```
 
