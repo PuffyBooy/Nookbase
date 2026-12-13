@@ -2,3 +2,7 @@
 # golang.org/x/net HTML parser DoS inside the bundled docker-compose binary.
 # Compose never parses untrusted HTML; no Compose release with x/net >= 0.62 yet (2026-11-26).
 CVE-2026-78661 exp:2027-01-15
+# klauspost/compress zstd (HIGH) inside the bundled docker-compose binary, published
+# 2026-12-13; the pinned docker:29-cli has no Compose build with compress >= 1.20.2 yet.
+# The agent runs compose only on files the admin wrote. Bump the docker-cli digest instead.
+CVE-2026-116591 exp:2027-01-15
