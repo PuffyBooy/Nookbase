@@ -106,6 +106,10 @@ cp deploy/apps/.env.example deploy/apps/.env   # fill in TS_AUTHKEY, TAILNET_DNS
 docker compose -f deploy/apps/docker-compose.yml up -d
 ```
 
+### From the app store of Unraid, CasaOS or umbrelOS
+
+App-store templates with their own Tailscale container, so the core stays tailnet-only there too: [`docs/APP-STORES.md`](docs/APP-STORES.md).
+
 ### Add servers
 
 In the app, **Add server** shows a command with a one-time code. It installs Tailscale and Docker on the new server if needed and starts the agent (`deploy/install-agent.sh`), which connects **out** to the core over the tailnet.

@@ -1,0 +1,38 @@
+manifestVersion: 1
+id: puffybooy-nookbase
+name: Nookbase
+tagline: Private control centre for your homelab, only inside your tailnet
+icon: https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/deploy/appstores/icon.png
+category: developer
+version: '0.1.0'
+port: 8480
+description: >-
+  Servers, Docker containers, game servers, GitHub deploys, website checks with push
+  alerts and Home Assistant in one place.
+
+
+  Nookbase is never on your local network or the internet. It runs inside its own
+  Tailscale node and is reached only at https://nookbase.<your-tailnet>.ts.net. The
+  "Open" button shows a page with that address.
+
+
+  First start: open the logs of this app (Settings -> Troubleshoot). Follow the
+  Tailscale login link from the tailscale container once, then open the setup link
+  from the core container and replace http://127.0.0.1:8080 in it with your
+  https://nookbase.<your-tailnet>.ts.net address. You need MagicDNS and HTTPS
+  certificates switched on in the Tailscale admin console (DNS).
+developer: Nookbase contributors
+website: https://github.com/PuffyBooy/Nookbase
+submitter: PuffyBooy
+submission: https://github.com/PuffyBooy/Nookbase
+repo: https://github.com/PuffyBooy/Nookbase
+support: https://github.com/PuffyBooy/Nookbase/issues
+gallery:
+  - https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/docs/screenshots/m42/overview-dark.png
+  - https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/docs/screenshots/m42/overview-light.png
+  - https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/docs/screenshots/m42/wizard-look-dark.png
+releaseNotes: ''
+dependencies: []
+path: ''
+defaultUsername: ''
+defaultPassword: ''

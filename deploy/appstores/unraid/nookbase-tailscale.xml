@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- Nookbase, step 1 of 2: its own Tailscale node (docs/APP-STORES.md).
+     Serves https://nookbase.<tailnet>.ts.net -> 127.0.0.1:8080 in this container's
+     network, which the Nookbase container joins. No port is published, no Funnel. -->
+<Container version="2">
+  <Name>Nookbase-Tailscale</Name>
+  <Repository>tailscale/tailscale:v1.106.5@sha256:9119cc18a8d35d208f30dab95072c4311516c05f2419bc58b6f380008d10b387</Repository>
+  <Registry>https://hub.docker.com/r/tailscale/tailscale</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/PuffyBooy/Nookbase/issues</Support>
+  <Project>https://github.com/PuffyBooy/Nookbase</Project>
+  <Overview>Tailscale node for Nookbase. Install this first, then the "Nookbase" template. Nookbase is never on your LAN or the internet; it is reached only at https://nookbase.&lt;your-tailnet&gt;.ts.net. Needs MagicDNS and HTTPS certificates in the Tailscale admin console (DNS). Without an auth key, open this container's log after the first start and follow the login link.</Overview>
+  <Category>Network:Other Tools:Utilities</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/deploy/appstores/unraid/nookbase-tailscale.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/deploy/appstores/icon.png</Icon>
+  <ExtraParams>--hostname=nookbase --entrypoint=/bin/sh --device=/dev/net/tun --cap-drop=ALL --cap-add=NET_ADMIN --cap-add=NET_RAW --security-opt=no-new-privileges:true --label=hz.role=core-net</ExtraParams>
+  <PostArgs>-c 'echo eyJUQ1AiOnsiNDQzIjp7IkhUVFBTIjp0cnVlfX0sIldlYiI6eyIke1RTX0NFUlRfRE9NQUlOfTo0NDMiOnsiSGFuZGxlcnMiOnsiLyI6eyJQcm94eSI6Imh0dHA6Ly8xMjcuMC4wLjE6ODA4MCJ9fX19fQ== | base64 -d &gt; /tmp/serve.json &amp;&amp; exec /usr/local/bin/containerboot'</PostArgs>
+  <Requires>Install "Nookbase" after this container. Keep the name Nookbase-Tailscale: the Nookbase container joins its network by that name.</Requires>
+  <Config Name="Tailscale auth key (optional)" Target="TS_AUTHKEY" Default="" Mode="" Description="Auth key from the Tailscale admin console (Settings, Keys). Leave empty to log in with the link in this container's log." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Machine name" Target="TS_HOSTNAME" Default="nookbase" Mode="" Description="Name in your tailnet. Nookbase is then at https://NAME.&lt;your-tailnet&gt;.ts.net." Type="Variable" Display="always" Required="true" Mask="false">nookbase</Config>
+  <Config Name="Tailscale state" Target="/var/lib/tailscale" Default="/mnt/user/appdata/nookbase/tailscale" Mode="rw" Description="Login state of this Tailscale node." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/nookbase/tailscale</Config>
+  <Config Name="TS_STATE_DIR" Target="TS_STATE_DIR" Default="/var/lib/tailscale" Mode="" Description="" Type="Variable" Display="advanced-hide" Required="true" Mask="false">/var/lib/tailscale</Config>
+  <Config Name="TS_USERSPACE" Target="TS_USERSPACE" Default="false" Mode="" Description="Kernel networking, so Nookbase can reach tailnet devices. NET_ADMIN acts only inside this container." Type="Variable" Display="advanced-hide" Required="true" Mask="false">false</Config>
+  <Config Name="TS_AUTH_ONCE" Target="TS_AUTH_ONCE" Default="true" Mode="" Description="" Type="Variable" Display="advanced-hide" Required="true" Mask="false">true</Config>
+  <Config Name="TS_SERVE_CONFIG" Target="TS_SERVE_CONFIG" Default="/tmp/serve.json" Mode="" Description="Written at start: HTTPS 443 in the tailnet to 127.0.0.1:8080, no Funnel." Type="Variable" Display="advanced-hide" Required="true" Mask="false">/tmp/serve.json</Config>
+</Container>

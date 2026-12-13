@@ -40,7 +40,9 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 COPY --from=build --chown=node:node /out /app
-RUN mkdir -p /data && chown node:node /data
+# /secrets holds the generated key of the app-store templates (HZ_SECRET_KEY_FILE,
+# docs/APP-STORES.md). A fresh named volume takes this owner and mode.
+RUN mkdir -p /data /secrets && chown node:node /data /secrets && chmod 700 /secrets
 USER node
 VOLUME ["/data"]
 EXPOSE 8080

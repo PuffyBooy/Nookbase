@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config.js';
 
@@ -75,5 +78,52 @@ describe('loadConfig', () => {
       loadConfig({ HZ_SECRET_KEY: key, NODE_ENV: 'test', HZ_SETUP_TOKEN: 'short' }),
     ).toThrow(/HZ_SETUP_TOKEN/);
     expect(loadConfig({ HZ_SECRET_KEY: key }).setupToken).toBeUndefined();
+  });
+});
+
+describe('HZ_SECRET_KEY_FILE (app-store templates)', () => {
+  const tmp = (): string => mkdtempSync(join(tmpdir(), 'hz-keyfile-'));
+
+  it('generates a key once on a fresh install (0600) and reuses it', () => {
+    const dir = tmp();
+    const file = join(dir, 'secrets', 'hz.key');
+    const env = { HZ_SECRET_KEY_FILE: file, HZ_DATA_DIR: join(dir, 'data') };
+    const first = loadConfig(env);
+    expect(first.secretKey.length).toBe(32);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(loadConfig(env).secretKey.equals(first.secretKey)).toBe(true);
+  });
+
+  it('reads an existing key file', () => {
+    const dir = tmp();
+    const file = join(dir, 'hz.key');
+    writeFileSync(file, `${key}\n`);
+    expect(loadConfig({ HZ_SECRET_KEY_FILE: file }).secretKey.toString('base64')).toBe(key);
+  });
+
+  it('refuses to make a new key when data already exists', () => {
+    const dir = tmp();
+    mkdirSync(join(dir, 'data'));
+    writeFileSync(join(dir, 'data', 'hz.sqlite'), '');
+    const file = join(dir, 'hz.key');
+    expect(() => loadConfig({ HZ_SECRET_KEY_FILE: file, HZ_DATA_DIR: join(dir, 'data') })).toThrow(
+      /HZ_SECRET_KEY_FILE/,
+    );
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it('refuses both variables, relative paths and a broken file, without echoing the value', () => {
+    const dir = tmp();
+    const file = join(dir, 'hz.key');
+    expect(() => loadConfig({ HZ_SECRET_KEY: key, HZ_SECRET_KEY_FILE: file })).toThrow(ConfigError);
+    expect(() => loadConfig({ HZ_SECRET_KEY_FILE: 'hz.key' })).toThrow(/absoluter Pfad/);
+    writeFileSync(file, 'not-a-key-but-secret-looking');
+    try {
+      loadConfig({ HZ_SECRET_KEY_FILE: file });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigError);
+      expect(String(err)).not.toContain('secret-looking');
+    }
   });
 });

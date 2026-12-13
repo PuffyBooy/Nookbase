@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<!-- Nookbase, step 2 of 2 (docs/APP-STORES.md). Joins the network of the
+     Nookbase-Tailscale container and binds 127.0.0.1:8080 there, so only
+     `tailscale serve` reaches it. No port is published. -->
+<Container version="2">
+  <Name>Nookbase</Name>
+  <Repository>ghcr.io/puffybooy/homelab-core:latest</Repository>
+  <Registry>https://github.com/PuffyBooy/Nookbase/pkgs/container/homelab-core</Registry>
+  <Network>container:Nookbase-Tailscale</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/PuffyBooy/Nookbase/issues</Support>
+  <Project>https://github.com/PuffyBooy/Nookbase</Project>
+  <Overview>A private control centre for your homelab: servers, Docker containers, game servers, GitHub deploys, website checks with push alerts and Home Assistant in one place. Install "Nookbase-Tailscale" first. Nookbase is never on your LAN or the internet; open https://nookbase.&lt;your-tailnet&gt;.ts.net. First start: the setup link is in this container's log; replace http://127.0.0.1:8080 in it with your ts.net address. Back up appdata/nookbase/secrets: without the key a database backup is useless.</Overview>
+  <Category>Tools:Utilities Network:Management</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/deploy/appstores/unraid/nookbase.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/PuffyBooy/Nookbase/main/deploy/appstores/icon.png</Icon>
+  <ExtraParams>--user=99:100 --read-only --tmpfs=/tmp --cap-drop=ALL --security-opt=no-new-privileges:true --label=hz.role=core</ExtraParams>
+  <PostArgs/>
+  <Requires>The "Nookbase-Tailscale" container from the same repository, running. After updating Nookbase-Tailscale, restart Nookbase so it joins the new network.</Requires>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/nookbase/data" Mode="rw" Description="Database and settings." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/nookbase/data</Config>
+  <Config Name="Secret key" Target="/secrets" Default="/mnt/user/appdata/nookbase/secrets" Mode="rw" Description="hz.key is generated on the first start. Back it up; never share it." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/nookbase/secrets</Config>
+  <Config Name="Time zone" Target="HZ_TIMEZONE" Default="Europe/Vienna" Mode="" Description="IANA time zone, e.g. Europe/Berlin or America/New_York." Type="Variable" Display="always" Required="false" Mask="false">Europe/Vienna</Config>
+  <Config Name="HZ_SECRET_KEY_FILE" Target="HZ_SECRET_KEY_FILE" Default="/secrets/hz.key" Mode="" Description="" Type="Variable" Display="advanced-hide" Required="true" Mask="false">/secrets/hz.key</Config>
+  <Config Name="HZ_HOST" Target="HZ_HOST" Default="127.0.0.1" Mode="" Description="Loopback only. Never change." Type="Variable" Display="advanced-hide" Required="true" Mask="false">127.0.0.1</Config>
+</Container>
