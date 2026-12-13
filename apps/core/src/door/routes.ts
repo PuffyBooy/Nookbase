@@ -1,5 +1,17 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import {
+  DOOR_ANDROID_APK_MAX_BYTES,
+  DOOR_ANDROID_INPUT_PER_MIN,
+  DOOR_ANDROID_SCREEN_PER_MIN,
+  doorAndroidCheckSchema,
+  doorAndroidConfirmSchema,
+  doorAndroidInputSchema,
+  doorAndroidInstallSchema,
+  doorAndroidOkSchema,
+  doorAndroidPickRequestSchema,
+  doorAndroidPickSchema,
+  doorAndroidScreenSchema,
+  doorAndroidStatusSchema,
   doorEventsResponseSchema,
   doorImageParamsSchema,
   doorOpenRequestSchema,
@@ -14,6 +26,7 @@ import type { Clock } from '../clock.js';
 import { writeAudit } from '../db/audit.js';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../http/errors.js';
+import { WindowLimiter } from '../share/limits.js';
 import type { DoorImageType } from './images.js';
 import type { DoorService } from './service.js';
 
@@ -72,6 +85,7 @@ export const doorRoutes: FastifyPluginAsync<DoorRoutesOptions> = async (app, o) 
         ringEntity: saved.ringEntity,
         openerEntity: saved.openerEntity,
         openerBot: saved.openerBot,
+        openerAndroid: saved.openerAndroid,
         cameraEntity: saved.cameraEntity,
         announceEntity: saved.announceEntity,
         arrivalEntity: saved.arrivalEntity,
@@ -99,6 +113,96 @@ export const doorRoutes: FastifyPluginAsync<DoorRoutesOptions> = async (app, o) 
   app.get('/door/camera', noStore, async (_request, reply) =>
     sendImage(reply, await door.cameraNow()),
   );
+
+  // ---- virtual Android (setup screen) ----------------------------------------------------
+  // Whoever controls the screen can press the open button in the app: everything that
+  // shows or touches the screen needs step-up, like opening itself.
+
+  const inputs = new WindowLimiter(DOOR_ANDROID_INPUT_PER_MIN, 60_000, o.now);
+  const screens = new WindowLimiter(DOOR_ANDROID_SCREEN_PER_MIN, 60_000, o.now);
+  const limit = (l: WindowLimiter): void => {
+    const wait = l.hit('admin');
+    if (wait !== null) throw new HttpError(429, 'rate_limited', wait);
+  };
+
+  app.get('/door/android', async () => doorAndroidStatusSchema.parse(await door.androidStatus()));
+
+  app.get('/door/android/screen', { preHandler: stepUp }, async () => {
+    limit(screens);
+    const s = await door.android.screen();
+    return doorAndroidScreenSchema.parse({
+      image: s.png.toString('base64'),
+      width: s.width,
+      height: s.height,
+    });
+  });
+
+  // The text of an input (login form) is never logged or stored.
+  app.post('/door/android/input', { preHandler: stepUp }, async (request) => {
+    const input = doorAndroidInputSchema.parse(request.body);
+    limit(inputs);
+    await door.android.input(input);
+    // Kind only: a tap may press the open button, the text is never written anywhere.
+    writeAudit(o.db, o.now(), {
+      actor: 'admin',
+      action: 'door.android_input',
+      target: 'door',
+      details: { kind: input.kind },
+    });
+    return doorAndroidOkSchema.parse({ ok: true });
+  });
+
+  app.post('/door/android/launch', { preHandler: stepUp }, async (request) => {
+    doorAndroidConfirmSchema.parse(request.body);
+    limit(inputs);
+    await door.android.launch();
+    writeAudit(o.db, o.now(), {
+      actor: 'admin',
+      action: 'door.android_launch',
+      target: 'door',
+      details: {},
+    });
+    return doorAndroidOkSchema.parse({ ok: true });
+  });
+
+  app.post('/door/android/check', { preHandler: stepUp }, async (request) => {
+    doorAndroidConfirmSchema.parse(request.body);
+    limit(inputs);
+    return doorAndroidCheckSchema.parse({ found: await door.android.check() });
+  });
+
+  app.post('/door/android/pick', { preHandler: stepUp }, async (request) => {
+    const { x, y } = doorAndroidPickRequestSchema.parse(request.body);
+    limit(inputs);
+    return doorAndroidPickSchema.parse({ button: await door.android.pick(x, y) });
+  });
+
+  // Raw APK upload, only in this child context.
+  await app.register(async (child) => {
+    child.addContentTypeParser(
+      'application/octet-stream',
+      { parseAs: 'buffer', bodyLimit: DOOR_ANDROID_APK_MAX_BYTES },
+      (_req, body, done) => done(null, body),
+    );
+    child.post(
+      '/door/android/apk',
+      { preHandler: stepUp, bodyLimit: DOOR_ANDROID_APK_MAX_BYTES },
+      async (request) => {
+        const body: unknown = request.body;
+        if (!Buffer.isBuffer(body) || body.length === 0) {
+          throw new HttpError(400, 'invalid_input', undefined, 'APK-Datei fehlt');
+        }
+        const pkg = await door.android.install(body);
+        writeAudit(o.db, o.now(), {
+          actor: 'admin',
+          action: 'door.android_install',
+          target: 'door',
+          details: { package: pkg, bytes: body.length },
+        });
+        return doorAndroidInstallSchema.parse({ ok: true, package: pkg });
+      },
+    );
+  });
 
   // ---- wall device ---------------------------------------------------------------------
 

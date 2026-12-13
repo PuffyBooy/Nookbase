@@ -79,6 +79,69 @@ export const doorArrivalEntitySchema = z
 /** SwitchBot Bot (cloud device id) that presses the door key. */
 export const doorOpenerBotSchema = switchbotCloudIdSchema;
 
+// ---- virtual Android (the old intercom app in a Redroid container) ---------------------
+/*
+ * Intercoms whose only interface is an old phone app (BTicino Classe 100X, firmware 1.x,
+ * app "Door Entry") can open through that app running in a virtual Android (Redroid,
+ * deploy/docker-compose.door-android.yml). The core talks ADB to it over loopback and
+ * sends only fixed commands (apps/core/src/door/android.ts): screenshot, tap, swipe,
+ * key, text, start the app, install an uploaded APK, read the notification list. To
+ * open, it finds the button by its text, description or resource id in the UI dump and
+ * taps its center: no coordinates in the settings. A new app notification can count as
+ * a ring. The APK is never in the repository: the admin uploads it.
+ */
+
+/**
+ * ADB address: loopback, a private IPv4 address (RFC 1918) or a single-label name (a
+ * container). ADB has no key check and no encryption, so never a public address.
+ */
+export const doorAndroidHostSchema = z
+  .string()
+  .max(63)
+  .refine((h) => {
+    if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(h) && !/^\d+$/.test(h)) return true;
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (!m) return false;
+    const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number];
+    if ([a, b, c, d].some((x) => x > 255)) return false;
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  });
+/** Java package name of the intercom app. */
+export const androidPackageSchema = z
+  .string()
+  .max(150)
+  .regex(/^[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+$/);
+/** Text, description or resource id of the open button (matched in the core, never sent to the shell). */
+export const doorAndroidButtonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}]+$/u);
+
+export const doorAndroidSchema = z.strictObject({
+  host: doorAndroidHostSchema,
+  port: z.number().int().min(1).max(65535),
+  appPackage: androidPackageSchema,
+  /**
+   * The buttons to tap in this order (e.g. "live view", then "open"). Each is found by its
+   * text, description or resource id; the setup screen fills them by "pick on screen".
+   */
+  buttons: z.array(doorAndroidButtonSchema).min(1).max(4),
+  /** A new notification of the app counts as a ring. */
+  ringNotifications: z.boolean(),
+});
+export type DoorAndroid = z.infer<typeof doorAndroidSchema>;
+
+export const DOOR_ANDROID_DEFAULTS: DoorAndroid = {
+  host: '127.0.0.1',
+  port: 5555,
+  /** BTicino "Door Entry CLASSE100X". */
+  appPackage: 'com.legrandgroup.c100x',
+  buttons: ['Open'],
+  ringNotifications: true,
+};
+
 const wallDeviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
 // GET /api/door/settings, PUT /api/door/settings (full replace) -> doorSettingsSchema
@@ -92,6 +155,8 @@ export const doorSettingsSchema = z.strictObject({
    * request (older clients do not send it), always present in a response.
    */
   openerBot: doorOpenerBotSchema.nullable().default(null),
+  /** The intercom app in a virtual Android (never together with another opener). */
+  openerAndroid: doorAndroidSchema.nullable().default(null),
   cameraEntity: doorCameraEntitySchema.nullable(),
   announceEntity: doorAnnounceEntitySchema.nullable(),
   arrivalEntity: doorArrivalEntitySchema.nullable(),
@@ -110,6 +175,7 @@ export const DOOR_SETTINGS_DEFAULTS: DoorSettings = {
   ringEntity: null,
   openerEntity: null,
   openerBot: null,
+  openerAndroid: null,
   cameraEntity: null,
   announceEntity: null,
   arrivalEntity: null,
@@ -123,6 +189,7 @@ export const DOOR_SETTINGS_DEFAULTS: DoorSettings = {
 export function doorSettingsNeedStepUp(prev: DoorSettings, next: DoorSettings): boolean {
   if (next.openerEntity !== prev.openerEntity) return true;
   if (next.openerBot !== prev.openerBot) return true;
+  if (JSON.stringify(next.openerAndroid) !== JSON.stringify(prev.openerAndroid)) return true;
   if (next.cameraEntity !== prev.cameraEntity) return true;
   return next.wallOpenDevices.some((id) => !prev.wallOpenDevices.includes(id));
 }
@@ -158,9 +225,9 @@ export const doorStateSchema = z.strictObject({
   lastOpenAt: z.iso.datetime().nullable(),
   opener: z
     .strictObject({
-      /** `ha`: HA entity; `switchbot`: SwitchBot Bot (cloud id). */
-      kind: z.enum(['ha', 'switchbot']),
-      entityId: z.union([doorOpenerEntitySchema, doorOpenerBotSchema]),
+      /** `ha`: HA entity; `switchbot`: SwitchBot Bot (cloud id); `android`: app package. */
+      kind: z.enum(['ha', 'switchbot', 'android']),
+      entityId: z.union([doorOpenerEntitySchema, doorOpenerBotSchema, androidPackageSchema]),
       label: z.string().max(200),
       available: z.boolean(),
     })
@@ -236,4 +303,74 @@ export type WallDoorState = z.infer<typeof wallDoorStateSchema>;
 export const wallDoorOpenRequestSchema = z.strictObject({
   confirm: z.literal(true),
   code: z.string().regex(/^\d{6}$/),
+});
+
+// ---- virtual Android: setup screen (admin, step-up) -------------------------------------
+// GET  /api/door/android          -> doorAndroidStatusSchema (no step-up, no screen)
+// GET  /api/door/android/screen   -> doorAndroidScreenSchema (step-up)
+// POST /api/door/android/input    doorAndroidInputSchema -> { ok } (step-up)
+// POST /api/door/android/launch   { confirm: true } -> { ok } (step-up)
+// POST /api/door/android/check    { confirm: true } -> { found } (step-up, never taps)
+// POST /api/door/android/pick     { x, y } -> { button } (step-up, never taps): the id of the
+//                                  element at that point, for the buttons list
+// POST /api/door/android/apk      raw APK (application/octet-stream) -> doorAndroidInstallSchema (step-up)
+
+/** Biggest APK the core accepts. */
+export const DOOR_ANDROID_APK_MAX_BYTES = 200 * 1024 * 1024;
+/** Screen inputs per minute. */
+export const DOOR_ANDROID_INPUT_PER_MIN = 120;
+/** Screenshots per minute. */
+export const DOOR_ANDROID_SCREEN_PER_MIN = 60;
+
+export const doorAndroidStatusSchema = z.strictObject({
+  configured: z.boolean(),
+  /** ADB answered. */
+  connected: z.boolean(),
+  /** The app package is installed. */
+  appInstalled: z.boolean(),
+  /** Why it is not connected (the web app has the text), null when fine. */
+  error: z
+    .enum(['connect', 'auth', 'timeout', 'protocol', 'refused', 'too_big', 'other'])
+    .nullable(),
+});
+export type DoorAndroidStatus = z.infer<typeof doorAndroidStatusSchema>;
+
+export const doorAndroidScreenSchema = z.strictObject({
+  /** PNG, base64. */
+  image: z.string().max(12 * 1024 * 1024),
+  width: z.number().int().min(1).max(10_000),
+  height: z.number().int().min(1).max(10_000),
+});
+
+const coord = z.number().int().min(0).max(9_999);
+export const DOOR_ANDROID_KEYS = ['back', 'home', 'enter', 'delete', 'recents'] as const;
+export const doorAndroidInputSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('tap'), x: coord, y: coord }),
+  z.strictObject({ kind: z.literal('swipe'), x1: coord, y1: coord, x2: coord, y2: coord }),
+  z.strictObject({ kind: z.literal('key'), key: z.enum(DOOR_ANDROID_KEYS) }),
+  /** Printable ASCII only (the login form); never stored or logged. */
+  z.strictObject({
+    kind: z.literal('text'),
+    text: z
+      .string()
+      .min(1)
+      .max(200)
+      .regex(/^[\x20-\x7e]+$/),
+  }),
+]);
+export type DoorAndroidInput = z.infer<typeof doorAndroidInputSchema>;
+
+export const doorAndroidConfirmSchema = z.strictObject({ confirm: z.literal(true) });
+export const doorAndroidOkSchema = z.strictObject({ ok: z.literal(true) });
+/** How many of the buttons were found on the current screen (the first one at least). */
+export const doorAndroidCheckSchema = z.strictObject({ found: z.boolean() });
+export const doorAndroidPickRequestSchema = z.strictObject({ x: coord, y: coord });
+export const doorAndroidPickSchema = z.strictObject({
+  /** Resource id, description or text of the element there (null: nothing usable). */
+  button: doorAndroidButtonSchema.nullable(),
+});
+export const doorAndroidInstallSchema = z.strictObject({
+  ok: z.literal(true),
+  /** Newly installed package (null for an update of an installed app). */
+  package: androidPackageSchema.nullable(),
 });

@@ -1,4 +1,10 @@
 import {
+  doorAndroidCheckSchema,
+  doorAndroidInstallSchema,
+  doorAndroidOkSchema,
+  doorAndroidPickSchema,
+  doorAndroidScreenSchema,
+  doorAndroidStatusSchema,
   doorAnnounceEntitySchema,
   doorArrivalEntitySchema,
   doorCameraEntitySchema,
@@ -9,6 +15,8 @@ import {
   doorSettingsSchema,
   doorStateSchema,
   wallDoorStateSchema,
+  type DoorAndroidInput,
+  type DoorAndroidStatus,
   type DoorEvent,
   type DoorSettings,
   type DoorState,
@@ -59,6 +67,68 @@ export function doorImageUrl(id: string): string {
 /** A fresh image of the camera; `n` busts the browser cache (the core sends no-store anyway). */
 export function doorCameraUrl(n: number): string {
   return `/api/door/camera?n=${n}`;
+}
+
+// ---- virtual Android (setup screen) ------------------------------------------------------
+
+export const doorAndroidKey = ['door', 'android'] as const;
+
+export function fetchDoorAndroid(signal?: AbortSignal): Promise<DoorAndroidStatus> {
+  return api('/api/door/android', { schema: doorAndroidStatusSchema, signal });
+}
+
+/** Screenshot as a data URL plus its size (step-up: api() asks for the code). */
+export async function fetchAndroidScreen(
+  signal?: AbortSignal,
+): Promise<{ src: string; width: number; height: number }> {
+  const r = await api('/api/door/android/screen', { schema: doorAndroidScreenSchema, signal });
+  return { src: `data:image/png;base64,${r.image}`, width: r.width, height: r.height };
+}
+
+export async function androidInput(input: DoorAndroidInput): Promise<void> {
+  await api('/api/door/android/input', {
+    method: 'POST',
+    body: input,
+    schema: doorAndroidOkSchema,
+  });
+}
+
+export async function androidLaunch(): Promise<void> {
+  await api('/api/door/android/launch', {
+    method: 'POST',
+    body: { confirm: true },
+    schema: doorAndroidOkSchema,
+  });
+}
+
+export async function androidCheck(): Promise<boolean> {
+  return (
+    await api('/api/door/android/check', {
+      method: 'POST',
+      body: { confirm: true },
+      schema: doorAndroidCheckSchema,
+    })
+  ).found;
+}
+
+export async function androidPick(x: number, y: number): Promise<string | null> {
+  return (
+    await api('/api/door/android/pick', {
+      method: 'POST',
+      body: { x, y },
+      schema: doorAndroidPickSchema,
+    })
+  ).button;
+}
+
+export async function androidInstall(file: File): Promise<string | null> {
+  return (
+    await api('/api/door/android/apk', {
+      method: 'POST',
+      raw: { data: file, contentType: 'application/octet-stream' },
+      schema: doorAndroidInstallSchema,
+    })
+  ).package;
 }
 
 // ---- wall device ---------------------------------------------------------------------

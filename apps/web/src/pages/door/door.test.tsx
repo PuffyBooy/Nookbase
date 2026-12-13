@@ -1,4 +1,5 @@
 import {
+  DOOR_ANDROID_DEFAULTS,
   DOOR_SETTINGS_DEFAULTS,
   MODULE_DEFAULTS,
   type DoorEvent,
@@ -12,6 +13,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { resetLanguageForTests } from '../../i18n/lang.js';
 import { authStateKey } from '../../lib/auth.js';
 import {
+  doorAndroidKey,
   doorEntityError,
   doorEventTitle,
   doorEventsKey,
@@ -120,6 +122,48 @@ describe('DoorPage', () => {
     expect(out).toContain('Home Assistant ist nicht verbunden.');
     expect(out).not.toContain('data-testid="door-ring"');
     expect(out).toContain('Noch nichts passiert.');
+  });
+});
+
+describe('DoorPage with the Android app', () => {
+  it('shows the Android tile and the Android settings, never the screen before asked', () => {
+    const out = html(<DoorPage />, (qc) => {
+      qc.setQueryData(doorKey, {
+        ...state(),
+        opener: {
+          kind: 'android',
+          entityId: DOOR_ANDROID_DEFAULTS.appPackage,
+          label: 'Android-App',
+          available: false,
+        },
+      });
+      qc.setQueryData(doorEventsKey, []);
+      qc.setQueryData(doorSettingsKey, {
+        ...DOOR_SETTINGS_DEFAULTS,
+        openerAndroid: DOOR_ANDROID_DEFAULTS,
+      });
+      qc.setQueryData(doorAndroidKey, {
+        configured: true,
+        connected: true,
+        appInstalled: false,
+        error: null,
+      });
+    });
+    expect(out).toContain('data-testid="door-android"');
+    expect(out).toContain('App fehlt');
+    expect(out).toContain('APK hochladen');
+    expect(out).toContain('data-testid="door-android-settings"');
+    expect(out).toContain('com.legrandgroup.c100x');
+    expect(out).not.toContain('data-testid="door-android-screen"');
+  });
+
+  it('without the Android opener: no Android tile', () => {
+    const out = html(<DoorPage />, (qc) => {
+      qc.setQueryData(doorKey, state());
+      qc.setQueryData(doorEventsKey, []);
+    });
+    expect(out).not.toContain('data-testid="door-android"');
+    expect(out).not.toContain('data-testid="door-android-settings"');
   });
 });
 
