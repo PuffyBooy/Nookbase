@@ -5,7 +5,9 @@ import {
   findButton,
   labelAt,
   notificationIds,
+  parseStep,
   parseUiDump,
+  slidePath,
   quoteText,
 } from '../src/door/android.js';
 import { stepUp } from './agent-helpers.js';
@@ -37,7 +39,7 @@ afterEach(async () => {
 const ALLOWED = [
   /^screencap -p$/,
   /^input tap \d{1,4} \d{1,4}$/,
-  /^input swipe \d{1,4} \d{1,4} \d{1,4} \d{1,4} 300$/,
+  /^input swipe \d{1,4} \d{1,4} \d{1,4} \d{1,4} (?:300|800)$/,
   /^input keyevent \d{1,4}$/,
   /^input text '(?:[^']|'\\'')*'$/,
   /^uiautomator dump \/data\/local\/tmp\/nb-ui\.xml >\/dev\/null 2>&1; cat \/data\/local\/tmp\/nb-ui\.xml; rm -f \/data\/local\/tmp\/nb-ui\.xml$/,
@@ -121,6 +123,24 @@ describe('door android: commands', () => {
     expect(labelAt(nodes, 700, 700)).toBeNull();
   });
 
+  it('reads slide steps and drags knobs to the screen edge, tracks to their end', () => {
+    expect(parseStep('btn_open')).toEqual({ label: 'btn_open', slide: null });
+    expect(parseStep('slide:knob')).toEqual({ label: 'knob', slide: 'right' });
+    expect(parseStep('slide-up: knob')).toEqual({ label: 'knob', slide: 'up' });
+    const knob = {
+      text: '',
+      desc: '',
+      id: 'k',
+      enabled: true,
+      bounds: { l: 0, t: 1000, r: 100, b: 1100 },
+    };
+    const screen = { w: 720, h: 1280 };
+    expect(slidePath(knob, 'right', screen)).toEqual({ x1: 50, y1: 1050, x2: 670, y2: 1050 });
+    expect(slidePath(knob, 'up', screen)).toEqual({ x1: 50, y1: 1050, x2: 50, y2: 50 });
+    const track = { ...knob, bounds: { l: 100, t: 1000, r: 620, b: 1100 } };
+    expect(slidePath(track, 'left', screen)).toEqual({ x1: 570, y1: 1050, x2: 150, y2: 1050 });
+  });
+
   it('counts only active notifications of the app, never the archive', () => {
     const dump = notificationDump([
       { pkg: APP, id: 1, time: 1000 },
@@ -181,6 +201,21 @@ describe('door android: open', () => {
     expect((await d.req('POST', '/api/door/open', { confirm: true })).statusCode).toBe(200);
     expect(a.commands.some((c) => c.startsWith('monkey -p'))).toBe(true);
     expect(taps(a)).toEqual(['input tap 200 1050', 'input tap 100 50']);
+    expect(allAllowed(a.commands)).toBe(true);
+  });
+
+  it('slides a "slide to open" control from its start to its end', async () => {
+    const { d, a } = await setup({
+      screen: uiDump([{ id: `${APP}:id/slider`, bounds: '[100,1000][620,1100]' }]),
+      extra: { buttons: ['slide:slider'] },
+    });
+    await stepUp(d.t, d.secret, d.cookie);
+    expect((await d.req('POST', '/api/door/open', { confirm: true })).statusCode).toBe(200);
+    // Track 520x100: from 50 px in on the left to 50 px before the right end, slowly.
+    expect(a.commands.filter((c) => c.startsWith('input swipe'))).toEqual([
+      'input swipe 150 1050 570 1050 800',
+    ]);
+    expect(taps(a)).toEqual([]);
     expect(allAllowed(a.commands)).toBe(true);
   });
 

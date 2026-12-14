@@ -45,7 +45,9 @@ door links with their own rules. Voice, automations, AI and friend links can nev
    stored or logged).
 5. Bring up the screen that shows the open button, then "Pick on screen" and tap the
    button. "Use as the only button" (or "Add as next button" for a second step).
-   "Find button" checks it.
+   "Find button" checks it. For a "slide to open" control, pick the knob or its track and
+   use "Use as slider": the step is stored as `slide:<id>` and the hub drags it slowly to
+   the right (also `slide-left:`, `slide-up:`, `slide-down:`).
 6. Test "Open door" once while someone watches the door.
 
 ## Security notes

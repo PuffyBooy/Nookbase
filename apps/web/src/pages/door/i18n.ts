@@ -90,7 +90,7 @@ export const doorDict = defineDict({
     fAndroidPkgHint: 'BTicino Door Entry CLASSE100X: com.legrandgroup.c100x',
     fAndroidButton: 'Button {n}',
     fAndroidButtonHint:
-      'Text, description or id of the button, tapped in this order. Easiest: “Pick on screen” in the Android tile.',
+      'Text, description or id of the button, tapped in this order. A slider: slide:<id> (also slide-left:, slide-up:). Easiest: “Pick on screen” in the Android tile.',
     fAndroidRing: 'Ring from app notifications',
     fAndroidRingOn: 'on · a new notification of the app counts as a ring',
     fAndroidRingOff: 'off',
@@ -140,6 +140,7 @@ export const doorDict = defineDict({
     aPicked: 'Found: {label}',
     aUseOnly: 'Use as the only button',
     aUseNext: 'Add as next button',
+    aUseSlide: 'Use as slider (swipe right)',
     aSaved: 'Saved.',
     aErr_connect: 'Android not reachable (ADB). Is the container running?',
     aErr_auth: 'Android asks for an ADB key (needs ro.adb.secure=0, Redroid default).',
@@ -264,7 +265,7 @@ export const doorDict = defineDict({
     fAndroidPkgHint: 'BTicino Door Entry CLASSE100X: com.legrandgroup.c100x',
     fAndroidButton: 'Knopf {n}',
     fAndroidButtonHint:
-      'Text, Beschreibung oder ID des Knopfs, in dieser Reihenfolge gedrückt. Am einfachsten: „Am Bildschirm wählen“ in der Kachel Android.',
+      'Text, Beschreibung oder ID des Knopfs, in dieser Reihenfolge gedrückt. Ein Schieberegler: slide:<ID> (auch slide-left:, slide-up:). Am einfachsten: „Am Bildschirm wählen“ in der Kachel Android.',
     fAndroidRing: 'Klingeln aus App-Benachrichtigungen',
     fAndroidRingOn: 'an · eine neue Benachrichtigung der App zählt als Klingeln',
     fAndroidRingOff: 'aus',
@@ -316,6 +317,7 @@ export const doorDict = defineDict({
     aPicked: 'Gefunden: {label}',
     aUseOnly: 'Als einzigen Knopf nehmen',
     aUseNext: 'Als nächsten Knopf anhängen',
+    aUseSlide: 'Als Schieberegler nehmen (nach rechts wischen)',
     aSaved: 'Gespeichert.',
     aErr_connect: 'Android nicht erreichbar (ADB). Läuft der Container?',
     aErr_auth:

@@ -334,6 +334,13 @@ function Screen({ started, onClose }: { started: number; onClose: () => void }):
                   <Button size="sm" onClick={() => takeButton(picked, true)}>
                     {t('aUseNext')}
                   </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => takeButton(`slide:${picked}`.slice(0, 80), false)}
+                    data-testid="door-android-slide"
+                  >
+                    {t('aUseSlide')}
+                  </Button>
                 </div>
               </div>
             ) : null}
