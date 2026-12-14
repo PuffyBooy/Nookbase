@@ -331,6 +331,7 @@ describe('door android: setup screen', () => {
     };
     await stepUp(d.t, d.secret, d.cookie);
     const launch = await d.req('POST', '/api/door/android/launch', { confirm: true });
+    // No other app installed yet: nothing to adopt, a clear error.
     expect(launch.statusCode).toBe(502);
     expect(launch.json<{ message: string }>().message).toMatch(/App-Paket/);
     const res = await d.t.app.inject({
@@ -342,6 +343,24 @@ describe('door android: setup screen', () => {
     expect(res.json()).toEqual({ ok: true, package: APP, adopted: true });
     const saved = (await d.req('GET', '/api/door/settings')).json<DoorSettings>();
     expect(saved.openerAndroid?.appPackage).toBe(APP);
+  });
+
+  it('launch takes the only installed app when the configured package is missing', async () => {
+    const { d, a } = await setup({ extra: { appPackage: 'com.wrong.name' } });
+    const orig = a.handler;
+    a.handler = (cmd) => {
+      if (cmd === 'pm list packages -3') return `package:${APP}\n`;
+      if (cmd === 'pm path com.wrong.name') return '';
+      return orig(cmd);
+    };
+    await stepUp(d.t, d.secret, d.cookie);
+    expect((await d.req('POST', '/api/door/android/launch', { confirm: true })).statusCode).toBe(
+      200,
+    );
+    expect(a.commands).toContain(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+    const saved = (await d.req('GET', '/api/door/settings')).json<DoorSettings>();
+    expect(saved.openerAndroid?.appPackage).toBe(APP);
+    expect(allAllowed(a.commands)).toBe(true);
   });
 
   it('installs an XAPK: splits together, OBB to its folder, nothing else', async () => {

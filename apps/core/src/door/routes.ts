@@ -155,12 +155,12 @@ export const doorRoutes: FastifyPluginAsync<DoorRoutesOptions> = async (app, o) 
   app.post('/door/android/launch', { preHandler: stepUp }, async (request) => {
     doorAndroidConfirmSchema.parse(request.body);
     limit(inputs);
-    await door.android.launch();
+    const adopted = await door.androidLaunch();
     writeAudit(o.db, o.now(), {
       actor: 'admin',
       action: 'door.android_launch',
       target: 'door',
-      details: {},
+      details: { adopted },
     });
     return doorAndroidOkSchema.parse({ ok: true });
   });

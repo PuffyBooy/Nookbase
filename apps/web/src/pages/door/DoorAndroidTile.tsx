@@ -157,7 +157,15 @@ function Screen({ started, onClose }: { started: number; onClose: () => void }):
     mutationFn: async (input: DoorAndroidInput) => androidInput(input),
     onSuccess: refresh,
   });
-  const launch = useMutation({ mutationFn: androidLaunch, onSuccess: refresh });
+  const launch = useMutation({
+    mutationFn: androidLaunch,
+    onSuccess: () => {
+      // The core may have taken the installed app as the app package.
+      void qc.invalidateQueries({ queryKey: doorSettingsKey });
+      void qc.invalidateQueries({ queryKey: doorAndroidKey });
+      refresh();
+    },
+  });
   const check = useMutation({
     mutationFn: androidCheck,
     onSuccess: (found) => setNote(found ? t('aCheckFound') : t('aCheckMissing')),

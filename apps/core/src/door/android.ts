@@ -396,6 +396,15 @@ export class DoorAndroidService {
     });
   }
 
+  /** Apps the admin installed (third-party packages). */
+  userPackages(): Promise<string[]> {
+    return this.run(async (adb) => [
+      ...packageList(
+        (await adb.exec(ANDROID_COMMANDS.packages(), { timeoutMs: 10_000 })).toString('utf8'),
+      ),
+    ]);
+  }
+
   /** The configured app package is installed. */
   installed(): Promise<boolean> {
     return this.run(async (adb, s) =>
