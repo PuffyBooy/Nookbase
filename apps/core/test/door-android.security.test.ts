@@ -10,6 +10,7 @@ import {
 } from '../src/door/android.js';
 import { stepUp } from './agent-helpers.js';
 import { authHeaders } from './helpers.js';
+import { buildZip } from './zip-builder.js';
 import { FakeAdbd, fakePng, notificationDump, uiDump } from './adb-helpers.js';
 import { FULL_SETTINGS, audit, closeDoor, withDoor, type DoorSetup } from './door-helpers.js';
 
@@ -44,6 +45,7 @@ const ALLOWED = [
   /^pm path [\w.]+$/,
   /^pm list packages -3$/,
   /^pm install -r -g \/data\/local\/tmp\/nb-door\.apk; rm -f \/data\/local\/tmp\/nb-door\.apk$/,
+  /^pm install -r -g (?:\/data\/local\/tmp\/nb-split-\d{1,2}\.apk ?)+; rm -f (?:\/data\/local\/tmp\/nb-split-\d{1,2}\.apk ?)+$/,
   /^dumpsys notification --noredact$/,
 ];
 const allAllowed = (cmds: string[]): boolean => cmds.every((c) => ALLOWED.some((r) => r.test(c)));
@@ -299,13 +301,89 @@ describe('door android: setup screen', () => {
         payload,
       });
     expect((await up(Buffer.from('MZ not an apk'))).statusCode).toBe(400);
-    const apk = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(200_000, 1)]);
+    const apk = buildZip([
+      { name: 'AndroidManifest.xml', data: 'manifest' },
+      { name: 'classes.dex', data: Buffer.alloc(200_000, 1) },
+    ]);
     const res = await up(apk);
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toEqual({ ok: true, package: APP });
     expect(a.pushes).toEqual([{ path: '/data/local/tmp/nb-door.apk', size: apk.length }]);
     expect(audit(d, 'door.android_install')).toHaveLength(1);
     expect(allAllowed(a.commands)).toBe(true);
+  });
+
+  it('installs an XAPK: splits together, OBB to its folder, nothing else', async () => {
+    const { d, a } = await setup();
+    const orig = a.handler;
+    a.handler = (cmd) =>
+      cmd.startsWith('pm install') ? 'Success\n' : cmd === 'pm list packages -3' ? '' : orig(cmd);
+    await stepUp(d.t, d.secret, d.cookie);
+    const apk = (tag: string) => buildZip([{ name: 'AndroidManifest.xml', data: tag }]);
+    const xapk = buildZip([
+      { name: 'manifest.json', data: '{"package_name":"x"}' },
+      { name: 'icon.png', data: 'png' },
+      { name: 'config.arm64_v8a.apk', data: apk('arm'), method: 0 },
+      { name: 'base.apk', data: apk('base'), method: 0 },
+      { name: `Android/obb/${APP}/main.1.${APP}.obb`, data: 'obbdata' },
+      { name: 'Android/obb/evil/../../x.obb', data: 'x' },
+    ]);
+    const res = await d.t.app.inject({
+      method: 'POST',
+      url: '/api/door/android/apk',
+      headers: { ...authHeadersOf(d), 'content-type': 'application/octet-stream' },
+      payload: xapk,
+    });
+    // `..` in any entry name refuses the whole archive (zip slip).
+    expect(res.statusCode).toBe(400);
+    expect(a.pushes).toEqual([]);
+    const ok = buildZip([
+      { name: 'manifest.json', data: '{}' },
+      { name: 'config.arm64_v8a.apk', data: apk('arm'), method: 0 },
+      { name: 'base.apk', data: apk('base'), method: 0 },
+      { name: `Android/obb/${APP}/main.1.${APP}.obb`, data: 'obbdata' },
+      { name: 'other/thing.apk', data: apk('nested') },
+    ]);
+    const res2 = await d.t.app.inject({
+      method: 'POST',
+      url: '/api/door/android/apk',
+      headers: { ...authHeadersOf(d), 'content-type': 'application/octet-stream' },
+      payload: ok,
+    });
+    expect(res2.statusCode, res2.body).toBe(200);
+    expect(a.pushes.map((p) => p.path)).toEqual([
+      '/data/local/tmp/nb-split-0.apk',
+      '/data/local/tmp/nb-split-1.apk',
+      `/sdcard/Android/obb/${APP}/main.1.${APP}.obb`,
+    ]);
+    expect(a.commands.filter((c) => c.startsWith('pm install'))).toEqual([
+      'pm install -r -g /data/local/tmp/nb-split-0.apk /data/local/tmp/nb-split-1.apk; rm -f /data/local/tmp/nb-split-0.apk /data/local/tmp/nb-split-1.apk',
+    ]);
+    expect(allAllowed(a.commands)).toBe(true);
+  });
+
+  it('refuses bundles without APK, with a fake APK, symlinks or too many files', async () => {
+    const { d, a } = await setup();
+    await stepUp(d.t, d.secret, d.cookie);
+    const up = (payload: Buffer) =>
+      d.t.app.inject({
+        method: 'POST',
+        url: '/api/door/android/apk',
+        headers: { ...authHeadersOf(d), 'content-type': 'application/octet-stream' },
+        payload,
+      });
+    const apk = buildZip([{ name: 'AndroidManifest.xml', data: 'm' }]);
+    for (const bad of [
+      buildZip([{ name: 'manifest.json', data: '{}' }]),
+      buildZip([{ name: 'base.apk', data: 'not a zip' }]),
+      buildZip([{ name: 'base.apk', data: apk, unixMode: 0o120777 }]),
+      buildZip([{ name: '/abs.apk', data: apk }]),
+      buildZip(Array.from({ length: 21 }, (_, i) => ({ name: `s${i}.apk`, data: apk }))),
+    ]) {
+      expect((await up(bad)).statusCode).toBe(400);
+    }
+    expect(a.pushes).toEqual([]);
+    expect(a.commands.filter((c) => c.startsWith('pm install'))).toEqual([]);
   });
 
   it('module door off: no Android route answers', async () => {

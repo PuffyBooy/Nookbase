@@ -33,7 +33,11 @@ door links with their own rules. Voice, automations, AI and friend links can nev
 2. In Nookbase: module "Door" on, page "Door", settings: switch on "Intercom app in a
    virtual Android". Address `127.0.0.1`, port `5555`, package
    `com.legrandgroup.c100x` for the BTicino app. Save (needs the code).
-3. Tile "Virtual Android": "Upload APK". Get the APK of the exact app version you use on
+3. Tile "Virtual Android": "Upload APK / XAPK". A plain APK is installed as is; an
+   XAPK or APKS bundle is unpacked in memory, its top-level APKs (base and splits) are
+   installed together and `Android/obb/<package>/*.obb` files go to shared storage.
+   Everything else in the bundle is ignored; unsafe archives (`..`, absolute paths,
+   symlinks, zip bombs, more than 20 APKs) are refused. Get the APK of the exact app version you use on
    your phone (for example exported from your phone with an APK export app). The APK is
    never part of this repository.
 4. "Show screen": start the app and log in. Tap on the picture to tap in the app; type

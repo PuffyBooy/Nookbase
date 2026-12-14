@@ -6,6 +6,7 @@ import {
   type DoorAndroidStatus,
 } from '@hz/shared';
 import type { FastifyBaseLogger } from 'fastify';
+import { readZip, ZipError, type ZipArchive } from '../games/zip.js';
 import { HttpError } from '../http/errors.js';
 import { adbClient, AdbError, type AdbClient, type AdbTarget } from './adb.js';
 
@@ -18,6 +19,76 @@ import { adbClient, AdbError, type AdbClient, type AdbTarget } from './adb.js';
 
 const UI_FILE = '/data/local/tmp/nb-ui.xml';
 const APK_FILE = '/data/local/tmp/nb-door.apk';
+/** XAPK / APKS bundle: at most this many APKs and OBB files. */
+export const XAPK_MAX_APKS = 20;
+export const XAPK_MAX_OBBS = 5;
+const XAPK_LIMITS = {
+  maxBytes: 200 * 1024 * 1024,
+  maxEntries: 500,
+  maxUncompressed: 400 * 1024 * 1024,
+  maxRatio: 100,
+};
+const splitFile = (i: number): string => `/data/local/tmp/nb-split-${i}.apk`;
+const APK_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\.apk$/;
+const OBB_PATH =
+  /^Android\/obb\/([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)\/([A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\.obb)$/;
+
+export interface Bundle {
+  /** Base first, then splits. */
+  apks: { name: string; data: Buffer }[];
+  obbs: { path: string; data: Buffer }[];
+}
+
+/**
+ * An upload is a plain APK (AndroidManifest.xml at the top) or an XAPK/APKS bundle:
+ * top-level `*.apk` files are installed together, `Android/obb/<package>/*.obb` go to
+ * shared storage, everything else (manifest.json, icon) is ignored. Unsafe archives
+ * (zip slip, symlinks, bombs, ZIP64) are refused by readZip.
+ */
+export function readBundle(buf: Buffer): Bundle {
+  let zip: ZipArchive;
+  try {
+    zip = readZip(buf, XAPK_LIMITS);
+  } catch (err) {
+    const msg = err instanceof ZipError ? err.message : 'Archiv nicht lesbar';
+    throw new HttpError(
+      400,
+      'invalid_input',
+      undefined,
+      `Keine gültige APK/XAPK: ${msg}`.slice(0, 200),
+    );
+  }
+  if (zip.has('AndroidManifest.xml')) return { apks: [{ name: 'base.apk', data: buf }], obbs: [] };
+  const files = zip.entries.filter((e) => !e.dir);
+  const apkNames = files.map((e) => e.name).filter((n) => APK_NAME.test(n));
+  const obbNames = files.map((e) => e.name).filter((n) => OBB_PATH.test(n));
+  if (apkNames.length === 0) {
+    throw new HttpError(400, 'invalid_input', undefined, 'Keine APK im Archiv');
+  }
+  if (apkNames.length > XAPK_MAX_APKS || obbNames.length > XAPK_MAX_OBBS) {
+    throw new HttpError(400, 'invalid_input', undefined, 'Zu viele Dateien im Archiv');
+  }
+  // The base APK first (pm takes the first path as base when names say nothing).
+  apkNames.sort(
+    (a, b) => Number(b === 'base.apk') - Number(a === 'base.apk') || a.localeCompare(b),
+  );
+  const apks = apkNames.map((name) => {
+    const data = zip.read(name, XAPK_LIMITS.maxUncompressed);
+    if (data.length < 4 || data.readUInt32LE(0) !== 0x04034b50) {
+      throw new HttpError(400, 'invalid_input', undefined, 'Datei im Archiv ist keine APK');
+    }
+    return { name, data };
+  });
+  const obbs = obbNames.map((name) => {
+    const m = OBB_PATH.exec(name);
+    return {
+      path: `/sdcard/Android/obb/${m?.[1] ?? ''}/${m?.[2] ?? ''}`,
+      data: zip.read(name, XAPK_LIMITS.maxUncompressed),
+    };
+  });
+  return { apks, obbs };
+}
+
 const KEYCODES = { back: 4, home: 3, enter: 66, delete: 67, recents: 187 } as const;
 const KEY_WAKEUP = 224;
 /** Time for the app to come up after a start, and between two buttons. */
@@ -54,6 +125,12 @@ export const ANDROID_COMMANDS = {
   installed: (p: string) => `pm path ${pkg(p)}`,
   packages: () => 'pm list packages -3',
   install: () => `pm install -r -g ${APK_FILE}; rm -f ${APK_FILE}`,
+  /** Base APK plus splits of an XAPK/APKS bundle, pushed as nb-split-<i>.apk. */
+  installSplits: (n: number) => {
+    if (!Number.isInteger(n) || n < 1 || n > XAPK_MAX_APKS) throw new Error('bad split count');
+    const files = Array.from({ length: n }, (_, i) => splitFile(i)).join(' ');
+    return `pm install -r -g ${files}; rm -f ${files}`;
+  },
   notifications: () => 'dumpsys notification --noredact',
 } as const;
 
@@ -373,31 +450,41 @@ export class DoorAndroidService {
     });
   }
 
-  /** Installs an uploaded APK; returns the new package (null for an update). */
+  /** Installs an uploaded APK or XAPK/APKS bundle; returns the new package (null for an update). */
   async install(apk: Buffer): Promise<string | null> {
     if (apk.length < 4 || apk.readUInt32LE(0) !== 0x04034b50) {
       throw new HttpError(400, 'invalid_input', undefined, 'Keine APK-Datei');
     }
+    const bundle = readBundle(apk);
     if (this.installing) {
       throw new HttpError(409, 'conflict', undefined, 'Die App wird gerade installiert');
     }
     this.installing = true;
     try {
-      return await this.installNow(apk);
+      return await this.installNow(bundle);
     } finally {
       this.installing = false;
     }
   }
 
-  private installNow(apk: Buffer): Promise<string | null> {
+  private installNow(bundle: Bundle): Promise<string | null> {
     return this.run(async (adb) => {
       const before = packageList(
         (await adb.exec(ANDROID_COMMANDS.packages(), { timeoutMs: 10_000 })).toString('utf8'),
       );
-      await adb.push(APK_FILE, apk, { timeoutMs: 300_000 });
-      const out = (await adb.exec(ANDROID_COMMANDS.install(), { timeoutMs: 180_000 })).toString(
-        'utf8',
-      );
+      let cmd: string;
+      const [single] = bundle.apks;
+      if (bundle.apks.length === 1 && single) {
+        await adb.push(APK_FILE, single.data, { timeoutMs: 300_000 });
+        cmd = ANDROID_COMMANDS.install();
+      } else {
+        for (const [i, a] of bundle.apks.entries()) {
+          await adb.push(splitFile(i), a.data, { timeoutMs: 300_000 });
+        }
+        cmd = ANDROID_COMMANDS.installSplits(bundle.apks.length);
+      }
+      for (const o of bundle.obbs) await adb.push(o.path, o.data, { timeoutMs: 300_000 });
+      const out = (await adb.exec(cmd, { timeoutMs: 180_000 })).toString('utf8');
       if (!/\bSuccess\b/.test(out)) {
         this.deps.log.info('android apk install refused');
         throw new HttpError(502, 'android_error', undefined, 'Android hat die APK abgelehnt');

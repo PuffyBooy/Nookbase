@@ -151,7 +151,7 @@ describe('DoorPage with the Android app', () => {
     });
     expect(out).toContain('data-testid="door-android"');
     expect(out).toContain('App fehlt');
-    expect(out).toContain('APK hochladen');
+    expect(out).toContain('APK / XAPK hochladen');
     expect(out).toContain('data-testid="door-android-settings"');
     expect(out).toContain('com.legrandgroup.c100x');
     expect(out).not.toContain('data-testid="door-android-screen"');
