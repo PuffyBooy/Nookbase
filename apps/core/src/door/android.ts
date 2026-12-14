@@ -118,6 +118,9 @@ export const ANDROID_COMMANDS = {
   tap: (x: number, y: number) => `input tap ${num(x)} ${num(y)}`,
   swipe: (x1: number, y1: number, x2: number, y2: number) =>
     `input swipe ${num(x1)} ${num(y1)} ${num(x2)} ${num(y2)} 300`,
+  /** A slow drag for "slide to open" controls. */
+  slide: (x1: number, y1: number, x2: number, y2: number) =>
+    `input swipe ${num(x1)} ${num(y1)} ${num(x2)} ${num(y2)} 800`,
   key: (code: number) => `input keyevent ${num(code)}`,
   text: (text: string) => `input text ${quoteText(text)}`,
   uiDump: () => `uiautomator dump ${UI_FILE} >/dev/null 2>&1; cat ${UI_FILE}; rm -f ${UI_FILE}`,
@@ -201,6 +204,48 @@ export function findButton(nodes: UiNode[], label: string): UiNode | null {
     (n.text !== '' && norm(n.text) === want);
   const found = nodes.filter((n) => hit(n) && n.bounds.r > n.bounds.l && n.bounds.b > n.bounds.t);
   return found.find((n) => n.enabled) ?? found[0] ?? null;
+}
+
+export type SlideDir = 'right' | 'left' | 'up' | 'down';
+
+/**
+ * A step of the open sequence: a tap on a button, or `slide:<label>` (also
+ * `slide-left:`, `slide-up:`, `slide-down:`) for a "slide to open" control.
+ */
+export function parseStep(step: string): { label: string; slide: SlideDir | null } {
+  const m = /^slide(?:-(left|right|up|down))?:(.+)$/.exec(step);
+  if (!m?.[2]) return { label: step, slide: null };
+  return { label: m[2].trim(), slide: (m[1] as SlideDir | undefined) ?? 'right' };
+}
+
+/**
+ * Start and end of a slide over a found element. A long element is the track (the knob
+ * sits at its start, the drag ends at its other end); a small one is the knob itself (the
+ * drag goes to the screen edge).
+ */
+export function slidePath(
+  n: UiNode,
+  dir: SlideDir,
+  screen: { w: number; h: number },
+): { x1: number; y1: number; x2: number; y2: number } {
+  const { l, t, r, b } = n.bounds;
+  const w = r - l;
+  const h = b - t;
+  const cx = Math.floor((l + r) / 2);
+  const cy = Math.floor((t + b) / 2);
+  const clamp = (v: number, max: number): number => Math.max(0, Math.min(max - 1, Math.floor(v)));
+  if (dir === 'right' || dir === 'left') {
+    const track = w > 2 * h;
+    const half = h / 2;
+    const start = track ? (dir === 'right' ? l + half : r - half) : cx;
+    const end = dir === 'right' ? (track ? r - half : screen.w - half) : track ? l + half : half;
+    return { x1: clamp(start, screen.w), y1: cy, x2: clamp(end, screen.w), y2: cy };
+  }
+  const track = h > 2 * w;
+  const half = w / 2;
+  const start = track ? (dir === 'down' ? t + half : b - half) : cy;
+  const end = dir === 'down' ? (track ? b - half : screen.h - half) : track ? t + half : half;
+  return { x1: cx, y1: clamp(start, screen.h), x2: cx, y2: clamp(end, screen.h) };
 }
 
 export function center(n: UiNode): { x: number; y: number } {
@@ -425,7 +470,8 @@ export class DoorAndroidService {
   /** The first button is on the current screen (nothing is tapped). */
   check(): Promise<boolean> {
     return this.run(
-      async (adb, s) => findButton(await this.dump(adb), s.buttons[0] ?? '') !== null,
+      async (adb, s) =>
+        findButton(await this.dump(adb), parseStep(s.buttons[0] ?? '').label) !== null,
     );
   }
 
@@ -457,13 +503,16 @@ export class DoorAndroidService {
   private pressSteps(): Promise<void> {
     return this.run(async (adb, s) => {
       await adb.exec(ANDROID_COMMANDS.key(KEY_WAKEUP), { timeoutMs: 5_000 });
-      for (const [i, label] of s.buttons.entries()) {
+      for (const [i, step] of s.buttons.entries()) {
         if (i > 0) await this.sleep(ANDROID_STEP_WAIT_MS);
-        let node = findButton(await this.dump(adb), label);
+        const { label, slide } = parseStep(step);
+        let nodes = await this.dump(adb);
+        let node = findButton(nodes, label);
         if (node === null && i === 0) {
           await adb.exec(ANDROID_COMMANDS.launch(s.appPackage), { timeoutMs: 10_000 });
           await this.sleep(ANDROID_LAUNCH_WAIT_MS);
-          node = findButton(await this.dump(adb), label);
+          nodes = await this.dump(adb);
+          node = findButton(nodes, label);
         }
         if (node === null) {
           throw new HttpError(
@@ -473,8 +522,16 @@ export class DoorAndroidService {
             `Knopf ${i + 1} in der App nicht gefunden`,
           );
         }
-        const c = center(node);
-        await adb.exec(ANDROID_COMMANDS.tap(c.x, c.y), { timeoutMs: 5_000 });
+        if (slide !== null) {
+          // Screen size: the biggest node of the dump (the root window).
+          const w = Math.max(...nodes.map((n) => n.bounds.r));
+          const h = Math.max(...nodes.map((n) => n.bounds.b));
+          const p = slidePath(node, slide, { w, h });
+          await adb.exec(ANDROID_COMMANDS.slide(p.x1, p.y1, p.x2, p.y2), { timeoutMs: 8_000 });
+        } else {
+          const c = center(node);
+          await adb.exec(ANDROID_COMMANDS.tap(c.x, c.y), { timeoutMs: 5_000 });
+        }
       }
     });
   }
