@@ -109,6 +109,9 @@ export const doorDict = defineDict({
     apkUploading: 'Installing …',
     apkInstalled: 'App updated.',
     apkInstalledPkg: 'Installed: {pkg}',
+    apkAdopted: 'Installed: {pkg}. It is now the app package of the door opener.',
+    aDrawer: 'App menu',
+    aRecents: 'Open apps',
     aScreenHint:
       'A tap on the picture taps in the app. Whoever sees this screen can open the door, so it needs the code.',
     aPickHint: 'Tap the button the hub should press. Nothing is tapped in the app.',
@@ -280,6 +283,9 @@ export const doorDict = defineDict({
     apkUploading: 'Wird installiert …',
     apkInstalled: 'App aktualisiert.',
     apkInstalledPkg: 'Installiert: {pkg}',
+    apkAdopted: 'Installiert: {pkg}. Ist jetzt das App-Paket des Türöffners.',
+    aDrawer: 'App-Menü',
+    aRecents: 'Offene Apps',
     aScreenHint:
       'Ein Tipp aufs Bild tippt in der App. Wer diesen Bildschirm sieht, kann die Tür öffnen, deshalb braucht er den Code.',
     aPickHint:

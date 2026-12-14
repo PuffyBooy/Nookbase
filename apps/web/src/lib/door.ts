@@ -121,14 +121,15 @@ export async function androidPick(x: number, y: number): Promise<string | null> 
   ).button;
 }
 
-export async function androidInstall(file: File): Promise<string | null> {
-  return (
-    await api('/api/door/android/apk', {
-      method: 'POST',
-      raw: { data: file, contentType: 'application/octet-stream' },
-      schema: doorAndroidInstallSchema,
-    })
-  ).package;
+export async function androidInstall(
+  file: File,
+): Promise<{ package: string | null; adopted: boolean }> {
+  const r = await api('/api/door/android/apk', {
+    method: 'POST',
+    raw: { data: file, contentType: 'application/octet-stream' },
+    schema: doorAndroidInstallSchema,
+  });
+  return { package: r.package, adopted: r.adopted };
 }
 
 // ---- wall device ---------------------------------------------------------------------

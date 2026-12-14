@@ -373,4 +373,6 @@ export const doorAndroidInstallSchema = z.strictObject({
   ok: z.literal(true),
   /** Newly installed package (null for an update of an installed app). */
   package: androidPackageSchema.nullable(),
+  /** The new package became the app package of the opener (the old one was not installed). */
+  adopted: z.boolean().default(false),
 });

@@ -318,6 +318,28 @@ export class DoorService {
     if (await this.android.pollRing()) this.onRing('android');
   }
 
+  /**
+   * After an install: when the configured app package is not installed but a new one
+   * just was, the new one becomes the app package (the admin uploaded the app to use).
+   */
+  async androidAdopt(pkg: string | null): Promise<boolean> {
+    const s = this.settings();
+    if (pkg === null || s.openerAndroid === null || s.openerAndroid.appPackage === pkg) {
+      return false;
+    }
+    if (await this.android.installed()) return false;
+    writeSetting(
+      this.deps.db,
+      DOOR_SETTINGS_KEY,
+      { ...s, openerAndroid: { ...s.openerAndroid, appPackage: pkg } },
+      this.deps.now(),
+    );
+    this.cache = null;
+    this.android.reset();
+    this.androidOk = null;
+    return true;
+  }
+
   /** ADB status for the settings, also refreshes the door state. */
   async androidStatus(): Promise<ReturnType<DoorAndroidService['status']>> {
     const st = await this.android.status();

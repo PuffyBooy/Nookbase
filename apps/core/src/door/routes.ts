@@ -193,13 +193,15 @@ export const doorRoutes: FastifyPluginAsync<DoorRoutesOptions> = async (app, o) 
           throw new HttpError(400, 'invalid_input', undefined, 'APK-Datei fehlt');
         }
         const pkg = await door.android.install(body);
+        // Install route has step-up, like a settings change of the opener.
+        const adopted = await door.androidAdopt(pkg).catch(() => false);
         writeAudit(o.db, o.now(), {
           actor: 'admin',
           action: 'door.android_install',
           target: 'door',
-          details: { package: pkg, bytes: body.length },
+          details: { package: pkg, bytes: body.length, adopted },
         });
-        return doorAndroidInstallSchema.parse({ ok: true, package: pkg });
+        return doorAndroidInstallSchema.parse({ ok: true, package: pkg, adopted });
       },
     );
   });

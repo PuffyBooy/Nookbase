@@ -379,10 +379,30 @@ export class DoorAndroidService {
     });
   }
 
+  /** Starts the app; refuses when Android has no such app (wrong package in the settings). */
   launch(): Promise<void> {
     return this.run(async (adb, s) => {
-      await adb.exec(ANDROID_COMMANDS.launch(s.appPackage), { timeoutMs: 10_000 });
+      const out = (
+        await adb.exec(ANDROID_COMMANDS.launch(s.appPackage), { timeoutMs: 10_000 })
+      ).toString('utf8');
+      if (/No activities found|monkey aborted/i.test(out)) {
+        throw new HttpError(
+          502,
+          'android_error',
+          undefined,
+          'App nicht gefunden: App-Paket in den Einstellungen prüfen',
+        );
+      }
     });
+  }
+
+  /** The configured app package is installed. */
+  installed(): Promise<boolean> {
+    return this.run(async (adb, s) =>
+      (await adb.exec(ANDROID_COMMANDS.installed(s.appPackage), { timeoutMs: 5_000 }))
+        .toString('utf8')
+        .includes('package:'),
+    );
   }
 
   private async dump(adb: AdbClient): Promise<UiNode[]> {
