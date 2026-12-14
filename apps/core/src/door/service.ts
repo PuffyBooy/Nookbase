@@ -318,6 +318,42 @@ export class DoorService {
     if (await this.android.pollRing()) this.onRing('android');
   }
 
+  /**
+   * After an install: when the configured app package is not installed but a new one
+   * just was, the new one becomes the app package (the admin uploaded the app to use).
+   */
+  async androidAdopt(pkg: string | null): Promise<boolean> {
+    const s = this.settings();
+    if (s.openerAndroid === null || s.openerAndroid.appPackage === pkg) return false;
+    if (await this.android.installed()) return false;
+    if (pkg === null) {
+      // An update of an app that was already there: take it when it is the only one.
+      const user = await this.android.userPackages();
+      if (user.length !== 1 || user[0] === undefined) return false;
+      pkg = user[0];
+    }
+    writeSetting(
+      this.deps.db,
+      DOOR_SETTINGS_KEY,
+      { ...s, openerAndroid: { ...s.openerAndroid, appPackage: pkg } },
+      this.deps.now(),
+    );
+    this.cache = null;
+    this.android.reset();
+    this.androidOk = null;
+    return true;
+  }
+
+  /**
+   * Starts the app. When the configured package is not installed and exactly one app
+   * is, that one becomes the app package first (the usual first-setup mistake).
+   */
+  async androidLaunch(): Promise<boolean> {
+    const adopted = await this.androidAdopt(null).catch(() => false);
+    await this.android.launch();
+    return adopted;
+  }
+
   /** ADB status for the settings, also refreshes the door state. */
   async androidStatus(): Promise<ReturnType<DoorAndroidService['status']>> {
     const st = await this.android.status();

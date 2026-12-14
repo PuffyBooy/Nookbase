@@ -307,9 +307,59 @@ describe('door android: setup screen', () => {
     ]);
     const res = await up(apk);
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toEqual({ ok: true, package: APP });
+    // The configured package is installed (pm path answers): nothing is adopted.
+    expect(res.json()).toEqual({ ok: true, package: APP, adopted: false });
     expect(a.pushes).toEqual([{ path: '/data/local/tmp/nb-door.apk', size: apk.length }]);
     expect(audit(d, 'door.android_install')).toHaveLength(1);
+    expect(allAllowed(a.commands)).toBe(true);
+  });
+
+  it('adopts a new package when the configured app is not installed; launch reports a missing app', async () => {
+    const { d, a } = await setup({ extra: { appPackage: 'com.wrong.name' } });
+    let installed = false;
+    const orig = a.handler;
+    a.handler = (cmd) => {
+      if (cmd === 'pm list packages -3') return installed ? `package:${APP}\n` : '';
+      if (cmd.startsWith('pm install')) {
+        installed = true;
+        return 'Success\n';
+      }
+      if (cmd === 'pm path com.wrong.name') return '';
+      if (cmd.startsWith('monkey -p com.wrong.name'))
+        return '** No activities found to run, monkey aborted.';
+      return orig(cmd);
+    };
+    await stepUp(d.t, d.secret, d.cookie);
+    const launch = await d.req('POST', '/api/door/android/launch', { confirm: true });
+    // No other app installed yet: nothing to adopt, a clear error.
+    expect(launch.statusCode).toBe(502);
+    expect(launch.json<{ message: string }>().message).toMatch(/App-Paket/);
+    const res = await d.t.app.inject({
+      method: 'POST',
+      url: '/api/door/android/apk',
+      headers: { ...authHeadersOf(d), 'content-type': 'application/octet-stream' },
+      payload: buildZip([{ name: 'AndroidManifest.xml', data: 'm' }]),
+    });
+    expect(res.json()).toEqual({ ok: true, package: APP, adopted: true });
+    const saved = (await d.req('GET', '/api/door/settings')).json<DoorSettings>();
+    expect(saved.openerAndroid?.appPackage).toBe(APP);
+  });
+
+  it('launch takes the only installed app when the configured package is missing', async () => {
+    const { d, a } = await setup({ extra: { appPackage: 'com.wrong.name' } });
+    const orig = a.handler;
+    a.handler = (cmd) => {
+      if (cmd === 'pm list packages -3') return `package:${APP}\n`;
+      if (cmd === 'pm path com.wrong.name') return '';
+      return orig(cmd);
+    };
+    await stepUp(d.t, d.secret, d.cookie);
+    expect((await d.req('POST', '/api/door/android/launch', { confirm: true })).statusCode).toBe(
+      200,
+    );
+    expect(a.commands).toContain(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+    const saved = (await d.req('GET', '/api/door/settings')).json<DoorSettings>();
+    expect(saved.openerAndroid?.appPackage).toBe(APP);
     expect(allAllowed(a.commands)).toBe(true);
   });
 

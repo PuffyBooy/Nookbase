@@ -51,10 +51,15 @@ export function DoorAndroidTile(): ReactElement {
   const [apkMsg, setApkMsg] = useState<string | null>(null);
   const install = useMutation({
     mutationFn: androidInstall,
-    onSuccess: (pkg) => {
-      setApkMsg(pkg ? t('apkInstalledPkg', { pkg }) : t('apkInstalled'));
+    onSuccess: (r) => {
+      setApkMsg(
+        r.package
+          ? t(r.adopted ? 'apkAdopted' : 'apkInstalledPkg', { pkg: r.package })
+          : t('apkInstalled'),
+      );
       void qc.invalidateQueries({ queryKey: doorAndroidKey });
       void qc.invalidateQueries({ queryKey: doorKey });
+      void qc.invalidateQueries({ queryKey: doorSettingsKey });
     },
   });
   const st = status.data;
@@ -152,7 +157,15 @@ function Screen({ started, onClose }: { started: number; onClose: () => void }):
     mutationFn: async (input: DoorAndroidInput) => androidInput(input),
     onSuccess: refresh,
   });
-  const launch = useMutation({ mutationFn: androidLaunch, onSuccess: refresh });
+  const launch = useMutation({
+    mutationFn: androidLaunch,
+    onSuccess: () => {
+      // The core may have taken the installed app as the app package.
+      void qc.invalidateQueries({ queryKey: doorSettingsKey });
+      void qc.invalidateQueries({ queryKey: doorAndroidKey });
+      refresh();
+    },
+  });
   const check = useMutation({
     mutationFn: androidCheck,
     onSuccess: (found) => setNote(found ? t('aCheckFound') : t('aCheckMissing')),
@@ -239,8 +252,29 @@ function Screen({ started, onClose }: { started: number; onClose: () => void }):
             <Button size="sm" onClick={() => send.mutate({ kind: 'key', key: 'home' })}>
               {t('aHome')}
             </Button>
-            <Button size="sm" onClick={() => launch.mutate()}>
+            <Button size="sm" onClick={() => launch.mutate()} data-testid="door-android-launch">
               {t('aLaunch')}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                // Swipe up from the bottom: the app drawer of the launcher.
+                const sc = screen.data;
+                if (!sc) return;
+                const x = Math.round(sc.width / 2);
+                send.mutate({
+                  kind: 'swipe',
+                  x1: x,
+                  y1: Math.round(sc.height * 0.92),
+                  x2: x,
+                  y2: Math.round(sc.height * 0.25),
+                });
+              }}
+            >
+              {t('aDrawer')}
+            </Button>
+            <Button size="sm" onClick={() => send.mutate({ kind: 'key', key: 'recents' })}>
+              {t('aRecents')}
             </Button>
             <Button size="sm" onClick={() => setN((x) => x + 1)}>
               {t('reload')}
