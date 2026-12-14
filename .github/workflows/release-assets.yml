@@ -1,0 +1,70 @@
+name: Release assets
+
+# Attaches the deploy files to a GitHub release, so a release has more than the
+# source archives: installer scripts, Compose files, the app-store templates
+# (docs/APP-STORES.md) as one zip, and SHA256SUMS. Only for v* tags; the images for
+# the same tag come from images.yml (push of the tag).
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (v*)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-assets-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  assets:
+    name: attach deploy files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Check tag
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "not a version tag, nothing to attach"; echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.SKIP != '1'
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Collect files
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/assets"
+          mkdir -p "$out"
+          cp deploy/install.sh deploy/install-agent.sh "$out/"
+          cp deploy/docker-compose.core.yml deploy/docker-compose.agent.yml "$out/"
+          if [[ -f deploy/apps/docker-compose.yml ]]; then
+            cp deploy/apps/docker-compose.yml "$out/nookbase-compose.yml"
+            cp deploy/apps/.env.example "$out/nookbase-compose.env.example"
+          fi
+          if [[ -d deploy/appstores ]]; then
+            # Pin the core image of the templates to this release.
+            tmp="$RUNNER_TEMP/appstores"
+            cp -r deploy/appstores "$tmp"
+            grep -rl 'homelab-core:latest' "$tmp" | xargs -r sed -i "s#homelab-core:latest#homelab-core:${TAG}#g"
+            (cd "$RUNNER_TEMP" && zip -qr "$out/nookbase-appstores-${TAG}.zip" appstores)
+          fi
+          (cd "$out" && sha256sum -- * > SHA256SUMS)
+          ls -l "$out"
+      - name: Upload to the release
+        if: env.SKIP != '1'
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/assets/* --clobber --repo "$REPO"
