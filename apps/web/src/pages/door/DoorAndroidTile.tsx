@@ -102,7 +102,7 @@ export function DoorAndroidTile(): ReactElement {
           <label className="hz-btn hz-btn-secondary hz-btn-sm app-file">
             <input
               type="file"
-              accept=".apk,application/vnd.android.package-archive"
+              accept=".apk,.xapk,.apks,application/vnd.android.package-archive"
               className="hz-sr"
               aria-label={t('apkUpload')}
               disabled={install.isPending}
