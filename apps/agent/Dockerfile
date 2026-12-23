@@ -7,7 +7,7 @@
 # Docker CLI + Compose plugin for compose.* actions. The official image ships static,
 # multi-arch (amd64/arm64) binaries, so no apt repository or GPG key is needed.
 # Pinned by digest; update tag and digest together.
-FROM docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
+FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS dockercli
 
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=1
